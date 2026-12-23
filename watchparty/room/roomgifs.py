@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from aiohttp import web
 
@@ -92,7 +92,7 @@ class RoomGifs:
         """At start, once history.json has been read: delete the files no room lists."""
         self.files.sweep({g["id"] for r in self.hub.rooms.values() for g in r.party.gifs})
 
-    async def _tell(self, room: Room, op: str, name: str, user: str) -> None:
+    async def _tell(self, room: Room, op: Literal["add", "remove"], name: str, user: str) -> None:
         nick = self.hub.profiles.get(user)["nick"] or user
         await self.hub._broadcast(
             room, {"type": "gifs", "gifs": room.party.gifs, "op": op, "name": name, "user": user, "nick": nick}

@@ -13,9 +13,12 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 import aiohttp
+
+if TYPE_CHECKING:
+    from watchparty.jsonfile import Json
 
 SEVENTV_SET_URL = "https://7tv.io/v3/emote-sets/{}"
 CDN_BASE = "https://cdn.7tv.app/emote/{}/"
@@ -37,7 +40,7 @@ class Emote(TypedDict):
 
 
 type EmoteMap = dict[str, Emote]  # by name
-type Fetcher = Callable[[str], Awaitable[list[Any]]]  # a set's id -> its emotes, as 7TV lists them
+type Fetcher = Callable[[str], Awaitable[list[Json]]]  # a set's id -> its emotes, as 7TV lists them
 
 
 class RoomEmotes(TypedDict):
@@ -161,9 +164,10 @@ class EmoteCache:
             self._lock = asyncio.Lock()
         async with self._lock:
             ids = list(set_ids or [])
+            maps: list[EmoteMap] = []
             if enabled:
                 results = await asyncio.gather(*[fetcher(i) for i in ids], return_exceptions=True)
-                maps, errors = [], []
+                errors: list[str] = []
                 for sid, res in zip(ids, results, strict=True):
                     if isinstance(res, BaseException):
                         errors.append("%s: %s" % (sid, res))
@@ -187,7 +191,6 @@ class EmoteCache:
             else:
                 # Clear the error too: leaving a stale one would make the admin status line
                 # read "0 emotes loaded · last error: ..." when nothing is actually wrong.
-                maps = []
                 self.last_error = None
                 self.fail_streak = 0
 
@@ -217,7 +220,7 @@ class EmoteCache:
             if not enabled:
                 self.rooms, self.room_per_set = {}, {}
                 return sorted(before)
-            wanted = []
+            wanted: list[str] = []
             for g in sorted(room_sets):
                 for sid in room_sets[g]:
                     if sid not in self.per_set and sid not in wanted:
@@ -249,13 +252,13 @@ class EmoteCache:
 def http_fetcher(session: aiohttp.ClientSession) -> Fetcher:
     """Bind a real 7TV fetcher to an aiohttp ClientSession (see EmoteCache.refresh)."""
 
-    async def fetch(set_id: str) -> list[Any]:
+    async def fetch(set_id: str) -> list[Json]:
         url = SEVENTV_SET_URL.format(set_id)
         timeout = aiohttp.ClientTimeout(total=FETCH_TIMEOUT)
         async with session.get(url, timeout=timeout) as r:
             r.raise_for_status()
-            data = await r.json()
-        emotes_list = (data or {}).get("emotes")
+            data: Json = await r.json()
+        emotes_list = data.get("emotes") if isinstance(data, dict) else None
         if not isinstance(emotes_list, list):
             raise ValueError("7TV set %s: no emotes list in response" % set_id)
         return emotes_list

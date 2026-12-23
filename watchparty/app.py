@@ -11,7 +11,7 @@ import os
 import re
 from collections import deque
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from aiohttp import web
 from aiohttp.web_log import AccessLogger
@@ -176,7 +176,7 @@ class AccessLog(AccessLogger):
 
     def _format_line(
         self, request: web.BaseRequest, response: web.StreamResponse, time: float
-    ) -> list[tuple[Any, Any]]:
+    ) -> list[tuple[str | tuple[str, str], str]]:
         # (aiohttp looks its _format_a up on its own class, so overriding that one does nothing)
         try:
             ip = _address(wire.client_ip(request)) if isinstance(request, web.Request) else ""

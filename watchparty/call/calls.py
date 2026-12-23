@@ -6,23 +6,24 @@ import asyncio
 import base64
 import hashlib
 import hmac
-import json
 import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Iterable
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 import aiohttp
 from aiohttp import web
 
 from watchparty.call.relayprobe import PROBE_PATH
+from watchparty.messages import CallOkOut, CallStateOut, IceServer, PhotoEndOut, PhotoNoOut, PhotoReqOut, dump
 from watchparty.wire import _clean_field, _display_name
 
 if TYPE_CHECKING:
     from watchparty.chat.hub import Client, Conn, Hub, Room
     from watchparty.config import Config
-    from watchparty.wire import Frame
+    from watchparty.jsonfile import Json
+    from watchparty.messages import CallIn, CallJoinIn, CallView, MemberView, PhotoIn
 
 log = logging.getLogger("watchparty")
 # Voice/video call signaling (media is peer-to-peer; the server only introduces peers).
@@ -44,7 +45,6 @@ PHOTO_TOTAL_MAX = 12 << 20  # base64 chars per photo (a 4K JPEG is ~2-4 MB raw)
 PHOTO_TTL_S = 30  # an open request with no progress for this long is dropped
 PHOTO_EVERY_S = 2  # one request per photographer this often
 PHOTO_OPEN_MAX = 2  # open requests per photographer
-PHOTO_FRAMES = ("call-photo-req", "call-photo-part", "call-photo-end", "call-photo-no")
 
 # ---- STUN/TURN: how two browsers find a path to each other (README "Self-hosting") ----
 # On a tailnet or a LAN two browsers reach each other's own addresses. Across the internet most sit
@@ -59,15 +59,7 @@ TURN_RETRY_S = 60  # after a failed mint, joins go without TURN this long before
 _ICE_URL_RE = re.compile(r"^(stun|turns?):[^\s,]{1,200}$")
 
 
-class IceServer(TypedDict):
-    """An RTCIceServer, as the browser takes it."""
-
-    urls: list[str]
-    username: NotRequired[str]
-    credential: NotRequired[str]
-
-
-type Mint = Callable[[str, str, int], Awaitable[Any]]  # (key id, token, ttl) -> the relay's JSON (cloudflare_mint)
+type Mint = Callable[[str, str, int], Awaitable[Json]]  # (key id, token, ttl) -> the relay's JSON (cloudflare_mint)
 
 
 class CallMember(TypedDict):
@@ -86,25 +78,6 @@ class CallMember(TypedDict):
 
 # An open call photo request, from one call id to another. t: when it last moved, bytes: how much has passed.
 PhotoRequest = TypedDict("PhotoRequest", {"from": str, "to": str, "t": float, "seq": int, "bytes": int})
-
-
-class MemberView(TypedDict):
-    id: str
-    user: str
-    nick: str
-    cam: bool
-    mic: bool
-    grace: bool
-    photos: bool
-
-
-class CallView(TypedDict):
-    """A room's call as its pages are told of it (`call-state`, `joined`)."""
-
-    members: list[MemberView]
-    pure: bool
-    pureBy: str
-    purePaused: bool
 
 
 class RosterEntry(TypedDict):
@@ -162,7 +135,7 @@ def shared_secret_ice(urls: list[str], secret: str, user: str, ttl: int, now: fl
     return out
 
 
-async def cloudflare_mint(key_id: str, key_token: str, ttl: int) -> Any:
+async def cloudflare_mint(key_id: str, key_token: str, ttl: int) -> Json:
     """Cloudflare Realtime TURN: one set of credentials -> its JSON ({iceServers: [...]})."""
     timeout = aiohttp.ClientTimeout(total=TURN_MINT_TIMEOUT_S)
     async with aiohttp.ClientSession(timeout=timeout) as s:
@@ -347,7 +320,7 @@ class CallRelay:
         }
 
     async def send_state(self, room: Room) -> None:
-        await self.hub._broadcast(room, dict({"type": "call-state"}, **self.view(room)))
+        await self.hub._broadcast(room, CallStateOut(**self.view(room), type="call-state"))
 
     @staticmethod
     def owned(room: Room, ws: web.WebSocketResponse) -> str | None:
@@ -357,23 +330,22 @@ class CallRelay:
     def peers(room: Room, cid: str) -> list[str]:
         return [c for c, x in room.call.items() if c != cid and not x["grace"]]
 
-    async def frame(self, c: Conn, m: Frame, raw: str) -> None:
-        room, ws, mtype = c.room, c.ws, m.get("type")
+    async def frame(self, c: Conn, m: CallIn, raw: str) -> None:
+        room, ws = c.room, c.ws
         rec = room.clients.get(ws)
         if rec is None:
             return
         mine = self.owned(room, ws)
-        if mtype == "rtc":
-            if len(raw.encode("utf-8")) > RTC_MAX_BYTES or m.get("kind") not in RTC_KINDS:
+        if m["type"] == "rtc":
+            kind, to_id = m.get("kind"), m.get("to")
+            if len(raw.encode("utf-8")) > RTC_MAX_BYTES or not isinstance(kind, str) or kind not in RTC_KINDS:
                 return
-            to = room.call.get(m.get("to")) if isinstance(m.get("to"), str) else None
-            if mine is None or to is None or to["ws"] is None or m.get("to") == mine:  # (None: in grace)
+            to = room.call.get(to_id) if isinstance(to_id, str) else None
+            if mine is None or to is None or to["ws"] is None or to_id == mine:  # (None: in grace)
                 return
-            await self.hub._send(
-                to["ws"], json.dumps({"type": "rtc", "from": mine, "kind": m["kind"], "data": m.get("data")})
-            )
+            await self.hub._send(to["ws"], dump({"type": "rtc", "from": mine, "kind": kind, "data": m.get("data")}))
             return
-        if mtype == "call-leave":
+        if m["type"] == "call-leave":
             if mine is not None:
                 gone = room.call.pop(mine, None)
                 if not room.call:
@@ -381,7 +353,7 @@ class CallRelay:
                 self.hub.calllog.left(room.group, gone["user"] if gone else rec["user"], len(room.call))
                 await self.send_state(room)
             return
-        if mtype == "call-pure":
+        if m["type"] == "call-pure":
             # pure call on/off for everyone in the call (only a member may switch it); paused =
             # whether the switcher's page paused the group's playback (said in everyone's notice)
             on = bool(m.get("on"))
@@ -391,7 +363,7 @@ class CallRelay:
                 self.hub.calllog.pure(room.group, rec["user"], on, room.call_pure_paused)
                 await self.send_state(room)
             return
-        if mtype == "call-media":
+        if m["type"] == "call-media":
             if mine is not None:
                 room.call[mine]["cam"], room.call[mine]["mic"] = bool(m.get("cam")), bool(m.get("mic"))
                 room.call[mine]["photos"] = bool(m.get("photos"))
@@ -400,7 +372,7 @@ class CallRelay:
                 )
                 await self.send_state(room)
             return
-        if mtype == "call-join":
+        if m["type"] == "call-join":
             # The caller's TURN credentials first, OUTSIDE the lock: a Cloudflare mint takes up to
             # TURN_MINT_TIMEOUT_S, and joins in one room would queue behind it. Under the lock,
             # join -> ok asks again and gets them from Turn's cache (a failed mint: its retry hold).
@@ -411,7 +383,7 @@ class CallRelay:
             async with room.join_lock:
                 await self.join(room, ws, m)
 
-    async def join(self, room: Room, ws: web.WebSocketResponse, m: Frame) -> None:
+    async def join(self, room: Room, ws: web.WebSocketResponse, m: CallJoinIn) -> None:
         """call-join {id, cam?, mic?}, under room.join_lock."""
         rec = room.clients.get(ws)
         if rec is None:
@@ -419,14 +391,14 @@ class CallRelay:
         mine = self.owned(room, ws)
         cid = m.get("id")
         if not isinstance(cid, str) or not CALL_ID_RE.match(cid):
-            await self.hub._send(ws, json.dumps({"type": "call-error", "reason": "bad-id"}))
+            await self.hub._send(ws, dump({"type": "call-error", "reason": "bad-id"}))
             return
         if mine == cid:  # already in with this id
-            await self.hub._send(ws, json.dumps(await self.ok(room, cid, rec)))
+            await self.hub._send(ws, dump(await self.ok(room, cid, rec)))
             return
         existing = room.call.get(cid)
         if existing is not None and existing["user"] != rec["user"]:
-            await self.hub._send(ws, json.dumps({"type": "call-error", "reason": "id-taken"}))
+            await self.hub._send(ws, dump({"type": "call-error", "reason": "id-taken"}))
             return
         switched = mine is not None
         # a resume into an empty call (the server restarted) brings the call's pure mode back
@@ -460,14 +432,14 @@ class CallRelay:
                 self.hub.calllog.joined(room.group, rec["user"], cam, mic, len(room.call))
         if resumed_pure:
             self.hub.calllog.pure(room.group, rec["user"], True, why="resume")  # (after the session's start row)
-        await self.hub._send(ws, json.dumps(await self.ok(room, cid, rec)))
+        await self.hub._send(ws, dump(await self.ok(room, cid, rec)))
         await self.send_state(room)
 
     @staticmethod
     def photos_all_on(room: Room) -> bool:
         return len(room.call) >= 2 and all(e.get("photos") for e in room.call.values())
 
-    async def photo_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def photo_frame(self, c: Conn, m: PhotoIn) -> None:
         """Call photos. call-photo-req {to, rid} from the photographer: forwarded to the subject
         (with the photographer's server-stamped name) only when both are in the call, the subject
         isn't in grace and EVERYONE in the call has photos on, within a per-photographer rate;
@@ -476,7 +448,7 @@ class CallRelay:
         this server forwarded, from its subject, in sequence and size-capped, to the requester.
         p2p (both on current code, mesh): the requester's req says it takes the bytes on the pair's
         own data channel; the subject then sends them there and only call-photo-end {p2p} here."""
-        room, ws, mtype = c.room, c.ws, m.get("type")
+        room, ws = c.room, c.ws
         mine = self.owned(room, ws)
         rid = m.get("rid")
         if mine is None or not isinstance(rid, str) or not PHOTO_RID_RE.match(rid):
@@ -484,15 +456,13 @@ class CallRelay:
         now = time.monotonic()
         for old in [r for r, p in room.photos.items() if now - p["t"] > PHOTO_TTL_S]:
             room.photos.pop(old, None)
-        if mtype == "call-photo-req":
+        if m["type"] == "call-photo-req":
             to = m.get("to")
             to = to if isinstance(to, str) else ""
             me, target = room.call[mine], room.call.get(to)
 
             async def no(reason: str) -> None:
-                await self.hub._send(
-                    ws, json.dumps({"type": "call-photo-no", "from": to, "rid": rid, "reason": reason})
-                )
+                await self.hub._send(ws, dump({"type": "call-photo-no", "from": to, "rid": rid, "reason": reason}))
 
             if target is None or to == mine or target["ws"] is None:  # (None: in grace)
                 return await no("gone")
@@ -506,17 +476,17 @@ class CallRelay:
                 return await no("slow-down")
             me["photo_t"] = now
             room.photos[rid] = {"from": mine, "to": to, "t": now, "seq": 0, "bytes": 0}
-            rec = room.clients.get(ws) or {}
-            fwd = {
+            rec = room.clients.get(ws)
+            fwd: PhotoReqOut = {
                 "type": "call-photo-req",
                 "from": mine,
                 "rid": rid,
                 "user": me["user"],
-                "nick": rec.get("nick") or me.get("nick") or "",
+                "nick": (rec["nick"] if rec else "") or me["nick"],
             }
             if m.get("p2p") is True:  # the requester takes the bytes on the pair's photo channel
                 fwd["p2p"] = True
-            await self.hub._send(target["ws"], json.dumps(fwd))
+            await self.hub._send(target["ws"], dump(fwd))
             return
         p = room.photos.get(rid)
         if p is None or p["to"] != mine:
@@ -525,7 +495,7 @@ class CallRelay:
         if req is None or req["ws"] is None:  # the photographer left or dropped
             room.photos.pop(rid, None)
             return
-        if mtype == "call-photo-part":
+        if m["type"] == "call-photo-part":
             data, seq = m.get("data"), m.get("seq")
             if (
                 type(seq) is not int
@@ -537,36 +507,43 @@ class CallRelay:
             ):
                 room.photos.pop(rid, None)
                 await self.hub._send(
-                    req["ws"], json.dumps({"type": "call-photo-no", "from": mine, "rid": rid, "reason": "garbled"})
+                    req["ws"], dump({"type": "call-photo-no", "from": mine, "rid": rid, "reason": "garbled"})
                 )
                 return
             p["seq"] += 1
             p["bytes"] += len(data)
             p["t"] = now  # a slow uplink keeps it open while it moves
             await self.hub._send(
-                req["ws"], json.dumps({"type": "call-photo-part", "from": mine, "rid": rid, "seq": seq, "data": data})
+                req["ws"], dump({"type": "call-photo-part", "from": mine, "rid": rid, "seq": seq, "data": data})
             )
             return
         room.photos.pop(rid, None)
-        if mtype == "call-photo-end":
+        if m["type"] == "call-photo-end":
 
             def dim(v: object) -> int:
                 return v if type(v) is int and 0 < v <= 20000 else 0
 
-            out = {"type": "call-photo-end", "from": mine, "rid": rid, "w": dim(m.get("w")), "h": dim(m.get("h"))}
+            end: PhotoEndOut = {
+                "type": "call-photo-end",
+                "from": mine,
+                "rid": rid,
+                "w": dim(m.get("w")),
+                "h": dim(m.get("h")),
+            }
             if m.get("p2p") is True:  # the bytes went peer to peer: this only closes the request
-                out["p2p"] = True
+                end["p2p"] = True
+            await self.hub._send(req["ws"], dump(end))
         else:
-            out = {
+            no_photo: PhotoNoOut = {
                 "type": "call-photo-no",
                 "from": mine,
                 "rid": rid,
                 "reason": _clean_field(m.get("reason"), 40) or "declined",
             }
-        await self.hub._send(req["ws"], json.dumps(out))
+            await self.hub._send(req["ws"], dump(no_photo))
 
-    async def ok(self, room: Room, cid: str, rec: Client) -> Frame:
-        ok = {"type": "call-ok", "id": cid, "peers": self.peers(room, cid)}
+    async def ok(self, room: Room, cid: str, rec: Client) -> CallOkOut:
+        ok: CallOkOut = {"type": "call-ok", "id": cid, "peers": self.peers(room, cid)}
         ice = await self.ice(rec["user"])
         if ice:
             ok["ice"] = ice

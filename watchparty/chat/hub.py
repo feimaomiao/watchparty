@@ -9,8 +9,8 @@ import re
 import time
 import urllib.parse
 from collections import deque
-from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, assert_never
 
 import aiohttp
 from aiohttp import WSMsgType, web
@@ -31,10 +31,23 @@ from watchparty.chat.stickers import (
 )
 from watchparty.identity import Identity
 from watchparty.jsonfile import write_json
+from watchparty.messages import (
+    CopyStatesOut,
+    CopyUser,
+    JoinedTimeline,
+    MsgOut,
+    PresentOut,
+    StickerOut,
+    SubfileOut,
+    TimelineOut,
+    TypingOut,
+    dump,
+    read_hello,
+    read_message,
+)
 from watchparty.room import roomgifs, rooms
 from watchparty.room import timeline as tlmod
 from watchparty.room.party import PartyRoom, room_meta, room_name
-from watchparty.room.timeline import TimelineWire
 from watchparty.telemetry import Lat, rtt_new, rtt_next_ping, rtt_note_pong, rtt_summary
 from watchparty.wire import (
     _ITEM_ID_RE,
@@ -57,10 +70,36 @@ if TYPE_CHECKING:
     from watchparty.chat.stickers import Sticker, StickerRate
     from watchparty.config import Config
     from watchparty.identity import Whoami
+    from watchparty.jsonfile import Json
+    from watchparty.messages import (
+        CallEventIn,
+        CallStatsIn,
+        ClockIn,
+        ColorIn,
+        CopyPrefIn,
+        CopyStateIn,
+        MsgIn,
+        NickIn,
+        PageMessage,
+        Present,
+        ReactIn,
+        RoomMetaIn,
+        ServerMessage,
+        ShowsIn,
+        StickerIn,
+        SubFile,
+        SubfileIn,
+        SuboffsetIn,
+        TimelineIn,
+        TlPlayerIn,
+        TypingIn,
+        UnstickerIn,
+        Waiting,
+    )
     from watchparty.profiles import Profile, ProfileStore
     from watchparty.room.party import SavedParty, ShowWire
     from watchparty.room.timeline import Timeline
-    from watchparty.wire import Frame, HistoryEntry, HistoryWire
+    from watchparty.wire import HistoryEntry, HistoryWire
 
 log = logging.getLogger("watchparty")
 HISTORY_SAVE_DELAY_S = 1.0  # a burst of messages/reactions is one write
@@ -91,7 +130,6 @@ LOGGED_STATES = ("stalled", "failed")  # (low comes and goes every few seconds o
 SUB_OFFSETS_MAX = 32  # items a room remembers an offset for (and a synced subtitle)
 _SUBFILE_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")  # subsync.py's file keys
 GATE_LOG_S = 10  # a party room start that waited this long is logged, with who held it
-TIMELINE_FRAMES = ("tl-load", "tl-cmd", "tl-ready", "tl-wait", "tl-ended", "tl-next", "tl-player")
 
 
 class CopyState(TypedDict):
@@ -127,24 +165,12 @@ class Client(TypedDict):
 
 
 class SavedRoom(TypedDict):
-    """A room in history.json (HistoryStore)."""
-
     seq: int
     entries: list[HistoryWire]
     party: NotRequired[SavedParty]
 
 
-class SubFile(TypedDict):
-    """A subtitle the room plays from its synced copy. key: its file's (subsync.py)."""
-
-    sub: int
-    key: str
-    fmt: str
-
-
-class Waiting(TypedDict):
-    user: str
-    name: str
+type HistoryFile = dict[str, SavedRoom]  # history.json (HistoryStore): the rooms, by group
 
 
 class Gate(TypedDict):
@@ -153,23 +179,6 @@ class Gate(TypedDict):
     rev: int
     since: float
     users: list[str]
-
-
-class Present(TypedDict):
-    """Someone here. pic: the id of their account picture, "" for none."""
-
-    user: str
-    name: str
-    pic: str
-
-
-class TimelineFrame(TimelineWire):
-    type: Literal["timeline"]
-    now: int
-    waitingFor: list[Waiting]
-
-
-type FrameHandler = Callable[[Conn, Frame, str], Awaitable[None]]  # (conn, frame, its raw text)
 
 
 class Room:
@@ -225,25 +234,27 @@ class HistoryStore:
         self._warned = False
         self.was_read = False  # load() found a history.json it could read: what isn't in it is in no room
 
-    def load(self) -> dict[str, Any]:
+    def load(self) -> dict[str, Json]:
         if not self.path:
             return {}
         try:
             with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
+                data: Json = json.load(f)
         except FileNotFoundError:
             return {}
         except Exception as e:
             log.warning("history.json unreadable (%s); starting with empty chat", e)
             return {}
-        self.was_read = isinstance(data, dict)
-        return data if self.was_read else {}
+        if not isinstance(data, dict):
+            return {}
+        self.was_read = True
+        return data
 
     def write(self, rooms: dict[str, Room]) -> bool:
         """Whether what is on disk is `rooms` now (memory only: it always is)."""
         if not self.path:
             return True
-        data: dict[str, SavedRoom] = {}
+        data: HistoryFile = {}
         for g, r in rooms.items():
             p = r.party.to_json(wire.now_ms(), r.active_at)
             if r.history or p:
@@ -332,7 +343,7 @@ class Outbox:
 
 
 class Conn:
-    """A chat socket past its hello: what every frame handler gets (Hub._frames)."""
+    """A chat socket past its hello: what every frame handler gets."""
 
     __slots__ = ("room", "ws", "user", "lat")
 
@@ -362,7 +373,7 @@ def _sec(pos: float) -> str:
 
 
 def timeline_note(
-    before: tuple[str | None, str, float, str, int], tl: Timeline, now: int, mtype: str, op: str | None = None
+    before: tuple[str | None, str, float, str, int], tl: Timeline, now: int, mtype: str, op: object = None
 ) -> str:
     """One log line's worth of what a timeline frame changed, or "" for a change not worth a line: the
     room starting to play once everyone is ready, or again after a stall (the same item and why, only
@@ -374,7 +385,7 @@ def timeline_note(
         return ""
     out = "op=%s%s item=%s pos=%s phase=%s why=%s" % (
         mtype,
-        "/" + op if op else "",
+        "/%s" % op if op else "",
         _id8(tl.item),
         _sec(tl.position(now)),
         tl.phase,
@@ -442,31 +453,6 @@ class Hub:
         self.emote_sets_changed: Callable[[str], object] | None = None
         self.build = ""  # web_build() of the files served (create_app): tabs on older code offer a reload
         self.calls = calls.CallRelay(self)  # call + photo frames (calls.py)
-        # what each frame type does: every handler is (conn, frame, raw text)
-        self._frames: dict[str, Callable[[Any, dict, str], Awaitable[Any]]] = {
-            "msg": self._msg_frame,
-            "react": self._react_frame,
-            "nick": self._nick_frame,
-            "color": self._color_frame,
-            "typing": self._typing_frame,
-            "sticker": self._sticker_frame,
-            "unsticker": self._sticker_frame,
-            "suboffset": self._suboffset_frame,
-            "subfile": self._subfile_frame,
-            "clock": self._clock_frame,
-            "room-meta": self._room_meta_frame,
-            "shows": self._shows_frame,
-            "copy-pref": self._copy_pref_frame,
-            "copy-state": self._copy_state_frame,
-            "call-stats": self._call_stats_frame,
-            "call-event": self._call_event_frame,
-        }
-        for t in ("call-join", "call-leave", "call-media", "call-pure", "rtc"):
-            self._frames[t] = self.calls.frame
-        for t in calls.PHOTO_FRAMES:
-            self._frames[t] = self.calls.photo_frame
-        for t in TIMELINE_FRAMES:
-            self._frames[t] = self._timeline_frame
         self.sticker_rate: dict[str, StickerRate] = {}  # user -> sticker_gate state; per USER so extra tabs don't help
         self.parties = rooms.PartyRooms(self)  # party rooms' lifecycle (rooms.py)
         self.gifs = roomgifs.RoomGifs(self, gifs_dir)  # the rooms' own GIFs (gifs_dir None: in memory, for tests)
@@ -518,7 +504,7 @@ class Hub:
         """Push the authoritative profile to every connection of `user` in this room, and
         re-sync their per-connection records so the roster and later messages agree."""
         prof = self.profiles.get(user)
-        data = json.dumps({"type": "profile", "nick": prof["nick"], "color": prof["color"]})
+        data = dump({"type": "profile", "nick": prof["nick"], "color": prof["color"]})
         for ws, rec in list(room.clients.items()):
             if rec["user"] != user:
                 continue
@@ -533,19 +519,18 @@ class Hub:
             if not isinstance(d, dict) or not tlmod.is_room(group):
                 continue  # (only a party room's id is a room: anything else in the file is not one)
             r = self.room(str(group))
-            for e in d.get("entries") if isinstance(d.get("entries"), list) else []:
+            entries, seq, p = d.get("entries"), d.get("seq"), d.get("party")
+            for e in entries if isinstance(entries, list) else []:
                 ent = _restore_entry(e)
                 if ent is not None:
                     r.history.append(ent)
-            try:
-                r._seq = max(int(d.get("seq") or 0), r._seq)
-            except (TypeError, ValueError):
-                pass
+            if isinstance(seq, int):
+                r._seq = max(seq, r._seq)
             # its own section: a bad chat costs the chat only, never the room
-            p = d["party"] if isinstance(d.get("party"), dict) else {}
             r.party = PartyRoom.from_json(p)
-            if isinstance(p.get("active"), (int, float)) and not isinstance(p.get("active"), bool):
-                r.active_at = float(p["active"])
+            active = p.get("active") if isinstance(p, dict) else None
+            if isinstance(active, (int, float)) and not isinstance(active, bool):
+                r.active_at = float(active)
             self._arm_expire(r.group, r)  # (nobody's in a room just restored; a named one isn't armed)
         if self.history.was_read:  # (else no room is known, and every GIF would look like nobody's)
             self.gifs.sweep()
@@ -577,7 +562,7 @@ class Hub:
         grace = 60 * self.config.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])
         room.expire = asyncio.get_running_loop().call_later(grace, expire)
 
-    async def _suboffset_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _suboffset_frame(self, c: Conn, m: SuboffsetIn) -> None:
         """One subtitle offset per item for the whole room: kept (for a page that joins later) and sent
         to everyone, the sender too -- two people tuning at once both end on the server's last word."""
         room, ws, user = c.room, c.ws, c.user
@@ -593,7 +578,7 @@ class Hub:
             room, {"type": "suboffset", "item": item, "s": s, "user": user, "nick": _display_name(rec) if rec else user}
         )
 
-    async def _subfile_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _subfile_frame(self, c: Conn, m: SubfileIn) -> None:
         """A party room plays one of an item's subtitles from its synced copy (subsync.py: a fix that
         changes speed, which an offset can't), or (key None) Jellyfin's again. For everyone, like the
         offset; the key names a file /subsync/file serves, so a made-up one just finds nothing."""
@@ -601,42 +586,41 @@ class Hub:
         item, sub, key, fmt = m.get("item"), m.get("sub"), m.get("key"), m.get("fmt")
         if not (isinstance(item, str) and _ITEM_ID_RE.match(item)):
             return
+        rec = room.clients.get(ws)
+        out: SubfileOut = {
+            "type": "subfile",
+            "item": item,
+            "sub": None,
+            "key": None,
+            "fmt": None,
+            "user": user,
+            "nick": _display_name(rec) if rec else user,
+        }
         if key is None:
             room.subfiles.pop(item, None)
-            sub = fmt = None
         elif (
             isinstance(sub, int)
             and not isinstance(sub, bool)
             and 0 <= sub < 1000
+            and isinstance(fmt, str)
             and fmt in ("srt", "ass")
             and isinstance(key, str)
             and _SUBFILE_KEY_RE.match(key)
         ):
             room.subfiles.pop(item, None)
             room.subfiles[item] = {"sub": sub, "key": key, "fmt": fmt}
+            out["sub"], out["key"], out["fmt"] = sub, key, fmt
             while len(room.subfiles) > SUB_OFFSETS_MAX:
                 room.subfiles.pop(next(iter(room.subfiles)))
         else:
             return
-        rec = room.clients.get(ws)
-        await self._broadcast(
-            room,
-            {
-                "type": "subfile",
-                "item": item,
-                "sub": sub,
-                "key": key,
-                "fmt": fmt,
-                "user": user,
-                "nick": _display_name(rec) if rec else user,
-            },
-        )
+        await self._broadcast(room, out)
 
-    async def _sticker_frame(self, c: Conn, m: Frame, raw: str) -> None:
-        room, ws, user, mtype = c.room, c.ws, c.user, m.get("type")
+    async def _sticker_frame(self, c: Conn, m: StickerIn | UnstickerIn) -> None:
+        room, ws, user = c.room, c.ws, c.user
         now = time.monotonic()
         prune_stickers(room.stickers, now)
-        if mtype == "unsticker":
+        if m["type"] == "unsticker":
             sid = str(m.get("id") or "")
             st = next((x for x in room.stickers if x["id"] == sid), None)
             if st is not None and st["user"] == user:
@@ -648,8 +632,8 @@ class Hub:
         e = m.get("e")
         scale = snap_scale(m.get("s"))
 
-        async def no(reason: str, retry_ms: int = 0) -> None:
-            await self._send(ws, json.dumps({"type": "sticker-no", "reason": reason, "retry_ms": retry_ms}))
+        async def no(reason: Literal["bad", "cooldown", "full"], retry_ms: int = 0) -> None:
+            await self._send(ws, dump({"type": "sticker-no", "reason": reason, "retry_ms": retry_ms}))
 
         if scale is None or not sticker_ok(e, names, self.config.get("reactionSet", []), gifs):
             return await no("bad")
@@ -677,7 +661,7 @@ class Hub:
             "t": now,
         }
         room.stickers.append(st)
-        await self._broadcast(room, dict(sticker_wire(st, now), type="sticker", evicted=evict))
+        await self._broadcast(room, StickerOut(**sticker_wire(st, now), type="sticker", evicted=evict))
 
     def room(self, group: str) -> Room:
         r = self.rooms.get(group)
@@ -693,13 +677,13 @@ class Hub:
 
     def _waiting_for(self, room: Room) -> list[Waiting]:
         """Who a start waits for, [{user, name}] (empty when the room isn't starting)."""
-        names = {}
+        names: dict[str, str] = {}
         for rec in room.clients.values():
             names.setdefault(rec["user"], _display_name(rec))
         return [{"user": u, "name": names.get(u, u)} for u in room.party.timeline.unready(self._players(room))]
 
-    def _tl_wire(self, room: Room, now: int) -> TimelineFrame:
-        return TimelineFrame(**room.party.timeline.wire(), type="timeline", now=now, waitingFor=self._waiting_for(room))
+    def _tl_wire(self, room: Room, now: int) -> TimelineOut:
+        return TimelineOut(**room.party.timeline.wire(), type="timeline", now=now, waitingFor=self._waiting_for(room))
 
     async def _watch_gate(self, room: Room, sent: list[Waiting] | None = None) -> None:
         """After anything that can change who a start waits for: tell the pages when that changed (a
@@ -794,15 +778,16 @@ class Hub:
         await self._broadcast(room, frame)
         await self._watch_gate(room, frame["waitingFor"])
 
-    async def _room_meta_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _room_meta_frame(self, c: Conn, m: RoomMetaIn) -> None:
         # naming a passing room keeps it for good: past ROOMS_MAX that would be a way around create()'s
         # cap (a hello to any unused room id makes one), so the name stays off and the editor is told
         if not c.room.party.kept and room_name(m.get("name")) and self.parties.full():
-            m = {k: v for k, v in m.items() if k != "name"}
-            await self._send(c.ws, json.dumps({"type": "error", "reason": "rooms-full"}))
+            m = m.copy()
+            del m["name"]
+            await self._send(c.ws, dump({"type": "error", "reason": "rooms-full"}))
         await self.parties.edit(c.room, c.user, m)
 
-    async def _shows_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _shows_frame(self, c: Conn, m: ShowsIn) -> None:
         # the room's shows aren't playback: any member edits them, a page whose player failed too
         # (review R2: a non-player's edits were dropped, so Edit room half-saved). add and next only: the
         # whole list (removing, reordering) comes with Edit room's room-meta
@@ -820,7 +805,7 @@ class Hub:
             )
             await self.send_shows(c.room)
 
-    async def _copy_pref_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _copy_pref_frame(self, c: Conn, m: CopyPrefIn) -> None:
         """A member's own party-copies choice for this party room (Streaming only, or download); every
         page of theirs in the room hears it."""
         on = m.get("streamOnly")
@@ -829,12 +814,12 @@ class Hub:
         if c.room.party.set_stream_only(c.user, on):
             log.info("stream-only group=%s user=%s %s", c.room.group, c.user, "on" if on else "off")
             self.save_history()
-        data = json.dumps({"type": "copy-pref", "streamOnly": c.user in c.room.party.stream_only})
+        data = dump({"type": "copy-pref", "streamOnly": c.user in c.room.party.stream_only})
         for ws, rec in list(c.room.clients.items()):
             if rec["user"] == c.user:
                 await self._send(ws, data)
 
-    async def _copy_state_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _copy_state_frame(self, c: Conn, m: CopyStateIn) -> None:
         """What a page holds of what the room plays (web/local-copy-roll.js: a movie in pieces, as much
         as that browser's storage budget allows): {item, mode stream|copy|pieces, ahead s here past
         the room, held bytes, budget bytes}. The room hears everyone's (copy-states), so who would be
@@ -846,14 +831,14 @@ class Hub:
         item = m.get("item")
         mode = m.get("mode")
         state = m.get("state")
-        state = state if state in PLAYER_STATES else "ok"
+        state = state if isinstance(state, str) and state in PLAYER_STATES else "ok"
         eta = _copy_num(m.get("eta"), 600) or None
         was = (c.rec.get("copy") or {}).get("state", "ok")
         if state != was and (state in LOGGED_STATES or was in LOGGED_STATES):
             log.info("player group=%s user=%s %s -> %s eta=%s", c.room.group, c.user, was, state, eta)
         c.rec["copy"] = {
             "item": item if isinstance(item, str) and _ITEM_ID_RE.match(item) else None,
-            "mode": mode if mode in ("stream", "copy", "pieces") else "stream",
+            "mode": mode if isinstance(mode, str) and mode in ("stream", "copy", "pieces") else "stream",
             "ahead": _copy_num(m.get("ahead"), 1e6),
             "held": _copy_num(m.get("held"), 1e15),
             "budget": _copy_num(m.get("budget"), 1e15),
@@ -862,11 +847,11 @@ class Hub:
         }
         await self._broadcast(c.room, self._copy_states(c.room))
 
-    def _copy_states(self, room: Room) -> Frame:
-        users = []
+    def _copy_states(self, room: Room) -> CopyStatesOut:
+        users: list[CopyUser] = []
         for rec in room.clients.values():
             if rec.get("copy"):
-                users.append(dict(rec["copy"], user=rec["user"], name=_display_name(rec)))
+                users.append(CopyUser(**rec["copy"], user=rec["user"], name=_display_name(rec)))
         # (whose connection just died, while the room plays on for them: timeline.py's grace)
         for user, name in room.party.timeline.away():
             users.append({"user": user, "name": name, "item": None, "mode": "stream", "state": "away", "eta": None})
@@ -877,12 +862,12 @@ class Hub:
         self.save_history()
         await self._broadcast(room, {"type": "shows", "shows": room.party.shows_wire()})
 
-    def let_go(self, ws: web.WebSocketResponse, frame: Mapping[str, object]) -> None:
+    def let_go(self, ws: web.WebSocketResponse, frame: ServerMessage) -> None:
         """Send one last frame, then close the socket: in a task of its own, so whoever caused it (an
         editor's read loop, an HTTP handler) isn't held while the frame drains (review R6)."""
         box = self.outboxes.get(ws)
         if box is not None:
-            box.put(json.dumps(frame))
+            box.put(dump(frame))
 
         async def close() -> None:
             if box is not None:
@@ -896,13 +881,13 @@ class Hub:
         self._bg.add(task)
         task.add_done_callback(self._bg.discard)
 
-    async def _timeline_frame(self, c: Conn, m: Frame, raw: str) -> None:
-        room, ws, user, mtype = c.room, c.ws, c.user, str(m.get("type"))
+    async def _timeline_frame(self, c: Conn, m: TimelineIn | TlPlayerIn) -> None:
+        room, ws, user = c.room, c.ws, c.user
         tl = room.party.timeline
         rec = room.clients.get(ws)
         if rec is None:
             return
-        if mtype == "tl-player":
+        if m["type"] == "tl-player":
             # a page whose player gave up stops counting (like leaving), and counts again on Retry
             rec["player"] = m.get("on") is True
             now, players = wire.now_ms(), self._players(room)
@@ -915,7 +900,7 @@ class Hub:
             return
         now, players, who, rev = wire.now_ms(), self._players(room), (user, _display_name(rec)), m.get("rev")
         before = (tl.item, tl.phase, tl.position(now), tl.why, tl.rev)
-        if mtype == "tl-load":
+        if m["type"] == "tl-load":
             changed = tl.load(
                 now,
                 players,
@@ -927,38 +912,35 @@ class Hub:
                 m.get("queue"),
                 m.get("play", True) is not False,
             )
-        elif mtype == "tl-cmd":
+        elif m["type"] == "tl-cmd":
             changed = tl.command(now, players, who, m.get("op"), m.get("pos"), rev)
-        elif mtype == "tl-ready":
+        elif m["type"] == "tl-ready":
             changed = tl.mark_ready(now, players, id(ws), rev)
-        elif mtype == "tl-wait":
+        elif m["type"] == "tl-wait":
             changed = tl.wait(now, players, id(ws), who, rev, m.get("on") is True)
-        elif mtype == "tl-next":
+        elif m["type"] == "tl-next":
             changed = tl.up_next(now, players, who, m.get("op"), m.get("item"), rev, m.get("pos"))
         else:  # tl-ended
             changed = tl.ended(now, players, who, rev)
         if changed:
-            line = timeline_note(before, tl, now, mtype, m.get("op"))
+            op = m.get("op") if m["type"] in ("tl-cmd", "tl-next") else None
+            line = timeline_note(before, tl, now, m["type"], op)
             if line:
-                if mtype == "tl-cmd" and m.get("via") in CMD_VIA:
-                    line += " via=%s" % m["via"]
+                if m["type"] == "tl-cmd" and m.get("via") in CMD_VIA:
+                    line += " via=%s" % m.get("via")
                 log.info("timeline group=%s by=%s %s", room.group, user, line)
             await self._send_timeline(room)
             return
-        if mtype in ("tl-load", "tl-cmd", "tl-next"):
+        if m["type"] in ("tl-load", "tl-cmd", "tl-next"):
             # dropped (stale seek, nothing to do): the sender gets the room's real state back
-            await self._send(ws, json.dumps(self._tl_wire(room, now)))
+            await self._send(ws, dump(self._tl_wire(room, now)))
         await self._watch_gate(room)
 
     def _present(self, room: Room) -> list[str]:
-        out, seen = [], set()
+        names: dict[str, str] = {}
         for rec in room.clients.values():
-            u = rec["user"]
-            if u in seen:
-                continue
-            seen.add(u)
-            out.append(_display_name(rec))
-        return out
+            names.setdefault(rec["user"], _display_name(rec))
+        return list(names.values())
 
     def who(self, room: Room) -> list[Present]:
         """_present with whose each name is: [{user, name, pic}], in its order (pic: the id of their
@@ -970,7 +952,7 @@ class Hub:
                 out[u] = {"user": u, "name": _display_name(rec), "pic": self.profiles.get(u)["pic"]}
         return list(out.values())
 
-    def _present_frame(self, room: Room) -> Frame:
+    def _present_frame(self, room: Room) -> PresentOut:
         return {"type": "present", "users": self._present(room), "who": self.who(room)}
 
     def _history_pics(self, room: Room) -> dict[str, str]:
@@ -978,8 +960,8 @@ class Hub:
         pics = {u: self.profiles.get(u)["pic"] for u in {e["user"] for e in room.history}}
         return {u: pic for u, pic in pics.items() if pic}
 
-    def _typing_payload(self, room: Room) -> Frame:
-        users = []
+    def _typing_payload(self, room: Room) -> TypingOut:
+        users: list[Waiting] = []
         for ws in room.typing:
             rec = room.clients.get(ws)
             if rec is not None:
@@ -993,10 +975,8 @@ class Hub:
         if box is not None:
             box.put(data)
 
-    async def _broadcast(
-        self, room: Room, obj: Mapping[str, object], exclude: web.WebSocketResponse | None = None
-    ) -> None:
-        data = json.dumps(obj)
+    async def _broadcast(self, room: Room, obj: ServerMessage, exclude: web.WebSocketResponse | None = None) -> None:
+        data = dump(obj)
         for ws in list(room.clients):
             if ws is not exclude:
                 await self._send(ws, data)
@@ -1065,8 +1045,49 @@ class Hub:
             lat["unanswered"] += 1
             await asyncio.sleep(PLAYER_PING_S if player else WS_RTT_PING_S)
 
-    # ---- the frames a joined socket sends (self._frames) ----
-    async def _msg_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    # ---- the frames a joined socket sends ----
+    async def _handle_message(self, c: Conn, m: PageMessage, raw: str) -> None:
+        match m["type"]:
+            case "msg":
+                await self._msg_frame(c, m)
+            case "react":
+                await self._react_frame(c, m)
+            case "nick":
+                await self._nick_frame(c, m)
+            case "color":
+                await self._color_frame(c, m)
+            case "typing":
+                await self._typing_frame(c, m)
+            case "sticker" | "unsticker":
+                await self._sticker_frame(c, m)
+            case "suboffset":
+                await self._suboffset_frame(c, m)
+            case "subfile":
+                await self._subfile_frame(c, m)
+            case "clock":
+                await self._clock_frame(c, m)
+            case "room-meta":
+                await self._room_meta_frame(c, m)
+            case "shows":
+                await self._shows_frame(c, m)
+            case "copy-pref":
+                await self._copy_pref_frame(c, m)
+            case "copy-state":
+                await self._copy_state_frame(c, m)
+            case "tl-player" | "tl-load" | "tl-cmd" | "tl-ready" | "tl-wait" | "tl-ended" | "tl-next":
+                await self._timeline_frame(c, m)
+            case "call-join" | "call-leave" | "call-media" | "call-pure" | "rtc":
+                await self.calls.frame(c, m, raw)
+            case "call-photo-req" | "call-photo-part" | "call-photo-end" | "call-photo-no":
+                await self.calls.photo_frame(c, m)
+            case "call-stats":
+                await self._call_stats_frame(c, m)
+            case "call-event":
+                await self._call_event_frame(c, m)
+            case _:
+                assert_never(m)
+
+    async def _msg_frame(self, c: Conn, m: MsgIn) -> None:
         room, user = c.room, c.user
         text = _clean_text(m.get("text", "")).strip()[:2000]
         if not text:
@@ -1089,11 +1110,11 @@ class Hub:
         room.history.append(entry)
         room.active_at = time.time()
         self.save_history()
-        await self._broadcast(room, {"type": "msg", **hist_wire(entry)})
+        await self._broadcast(room, MsgOut(**hist_wire(entry), type="msg"))
 
-    async def _react_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _react_frame(self, c: Conn, m: ReactIn) -> None:
         emoji, mid = m.get("emoji"), str(m.get("id") or "")
-        if emoji not in self.config.get("reactionSet", []):
+        if not isinstance(emoji, str) or emoji not in self.config.get("reactionSet", []):
             return
         entry = c.room.find(mid)
         if entry is None:
@@ -1141,7 +1162,7 @@ class Hub:
             await self._broadcast(room, self._present_frame(room))
         return self.profiles.get(user)
 
-    async def edit_profile(self, user: str, changes: Frame) -> Profile:
+    async def edit_profile(self, user: str, changes: Mapping[str, object]) -> Profile:
         """POST /profile: `changes` holds "nick" and/or "color", each as its frame would carry it. Every
         room `user` has a socket in hears it as after that frame. -> their profile now."""
         if "nick" in changes:
@@ -1152,19 +1173,19 @@ class Hub:
             await self.tell_profile(room, user, "nick" in changes)
         return self.profiles.get(user)
 
-    async def _nick_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _nick_frame(self, c: Conn, m: NickIn) -> None:
         if c.rec is None:
             return
         self.set_nick(c.user, m.get("nick"))
         await self.tell_profile(c.room, c.user, True)
 
-    async def _color_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _color_frame(self, c: Conn, m: ColorIn) -> None:
         if c.rec is None:
             return
         self.set_color(c.user, m.get("color"))
         await self.tell_profile(c.room, c.user, False)
 
-    async def _typing_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _typing_frame(self, c: Conn, m: TypingIn) -> None:
         before = c.ws in c.room.typing
         if m.get("state"):
             c.room.typing.add(c.ws)
@@ -1175,7 +1196,7 @@ class Hub:
 
     # Call telemetry: stored for the admin page, never relayed to anyone. Stats need call
     # membership; events don't (a join can fail before there is any).
-    async def _call_stats_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _call_stats_frame(self, c: Conn, m: CallStatsIn) -> None:
         """A member's report on one of its links. `peer` must be someone else in this call (a
         member in grace counts: the report can trail a leave): any other name would be a made-up
         pair on /admin, and a new row in calllog.latest per name (review 2026-10-10 #8)."""
@@ -1187,13 +1208,13 @@ class Hub:
                 id(c.ws), c.room.group, c.user, m.get("data"), chat_rtt=rtt_summary(c.lat["rtts"])
             )
 
-    async def _call_event_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _call_event_frame(self, c: Conn, m: CallEventIn) -> None:
         self.calllog.client_event(id(c.ws), c.room.group, c.user, m.get("data"))
 
-    async def _clock_frame(self, c: Conn, m: Frame, raw: str) -> None:
+    async def _clock_frame(self, c: Conn, m: ClockIn) -> None:
         t = m.get("c")
         if isinstance(t, (int, float)) and not isinstance(t, bool):
-            await self._send(c.ws, json.dumps({"type": "clock", "c": t, "s": wire.now_ms()}))
+            await self._send(c.ws, dump({"type": "clock", "c": t, "s": wire.now_ms()}))
 
     async def handle(self, ws: web.WebSocketResponse, ip: str = "", abort: Callable[[], object] | None = None) -> None:
         """One chat socket, hello to goodbye. abort: drops the connection at once (the Outbox's
@@ -1212,12 +1233,12 @@ class Hub:
                     first = await ws.receive()
             if first.type != WSMsgType.TEXT:
                 return
-            hello = json.loads(first.data) if len(first.data) <= HELLO_MAX else None
-            if isinstance(hello, dict):
+            hello = read_hello(first.data) if len(first.data) <= HELLO_MAX else None
+            if hello is not None:
                 group = _clean_field(hello.get("groupId"), GROUP_ID_MAX)
             # anything but a party room's id is refused before anyone asks Jellyfin who the token is
-            if not isinstance(hello, dict) or hello.get("type") != "hello" or not tlmod.is_room(group):
-                await ws.send_str(json.dumps({"type": "error", "reason": "bad-hello"}))
+            if hello is None or not tlmod.is_room(group):
+                await ws.send_str(dump({"type": "error", "reason": "bad-hello"}))
                 return
             # The page's own Jellyfin sign-in decides who this is; the hello's `user` is only what
             # the page believes (and anyone can type any name there), trusted with checks off.
@@ -1225,13 +1246,13 @@ class Hub:
             if user is None:
                 reason = "auth" if why == "auth" else "auth-unavailable"
                 self._log_refusal(reason, group, ip)
-                await ws.send_str(json.dumps({"type": "error", "reason": reason}))
+                await ws.send_str(dump({"type": "error", "reason": reason}))
                 return
             no = self.parties.refuse(group, user)
             if no is not None:
                 if no["reason"] == "not-invited":
                     self._log_refusal("not-invited", group, ip)
-                await ws.send_str(json.dumps(no))
+                await ws.send_str(dump(no))
                 return
             prof = self.profiles.get(user)  # (the server's alone: the hello carries no name or color)
             nick, color = prof["nick"], prof["color"]
@@ -1240,7 +1261,7 @@ class Hub:
             if not room.party.meta.get("by"):
                 # a room made by a hello (a link to an unused id) is its first comer's: a guest's first
                 # Edit room no longer makes them its creator, who decides who may join
-                room.party.meta = room_meta(dict(room.party.meta, by=user, created=int(time.time())))
+                room.party.meta = room_meta({**room.party.meta, "by": user, "created": int(time.time())})
             if room.expire is not None:  # someone came back before the wipe
                 room.expire.cancel()
                 room.expire = None
@@ -1257,7 +1278,7 @@ class Hub:
                 "player": hello.get("player") is True,
             }
             box.put(
-                json.dumps(
+                dump(
                     {
                         "type": "joined",
                         "room": group,
@@ -1279,8 +1300,8 @@ class Hub:
                         ],
                         "suboffsets": dict(room.suboffsets),
                         "subfiles": dict(room.subfiles),
-                        "timeline": dict(room.party.timeline.wire(), waitingFor=self._waiting_for(room)),
-                        "meta": dict(room.party.meta),
+                        "timeline": JoinedTimeline(**room.party.timeline.wire(), waitingFor=self._waiting_for(room)),
+                        "meta": room.party.meta.copy(),
                         "shows": room.party.shows_wire(),
                         "gifs": room.party.gifs,
                         "streamOnly": user in room.party.stream_only,
@@ -1289,7 +1310,7 @@ class Hub:
                 )
             )
             if room.typing:  # (typing frames go out only on a change: who is typing already)
-                box.put(json.dumps(self._typing_payload(room)))
+                box.put(dump(self._typing_payload(room)))
             await self._broadcast(room, self._present_frame(room), exclude=ws)
             # (back: a reconnecting room page's own account of how it lost its last socket)
             log.info(
@@ -1322,13 +1343,9 @@ class Hub:
                     continue
                 if msg.type != WSMsgType.TEXT:
                     continue
-                try:
-                    m = json.loads(msg.data)
-                except Exception:
-                    continue
-                handler = self._frames.get(m.get("type")) if isinstance(m, dict) else None
-                if handler is not None:
-                    await handler(conn, m, msg.data)
+                m = read_message(msg.data)
+                if m is not None:
+                    await self._handle_message(conn, m, msg.data)
         except Exception as e:
             log.info("conn closed/err: %s", e)
         finally:

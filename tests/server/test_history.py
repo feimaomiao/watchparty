@@ -9,6 +9,7 @@ from watchparty import keys
 from watchparty.app import create_app
 from watchparty.chat import hub
 from watchparty.room.party import PartyRoom
+from watchparty.messages import MsgOut, ReactOut
 
 QUICK = 0.1 / 60  # roomGraceMin: an empty room goes after 0.1 s
 
@@ -22,7 +23,7 @@ async def _start(history_path, grace_min=None):
 
 async def _say(ws, text):
     await ws.send(json.dumps({"type": "msg", "text": text}))
-    return await _recv_type(ws, "msg")
+    return await _recv_type(ws, MsgOut)
 
 
 def test_history_survives_a_restart():
@@ -35,7 +36,7 @@ def test_history_survives_a_restart():
             await _say(a, "one")
             two = await _say(a, "two")
             await a.send(json.dumps({"type": "react", "id": two["id"], "emoji": "👍"}))
-            await _recv_type(a, "react")
+            await _recv_type(a, ReactOut)
         await runner.cleanup()  # a deploy: flushed on the way down
         runner, url, _ = await _start(path)
         async with websockets.connect(url) as b:

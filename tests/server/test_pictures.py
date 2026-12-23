@@ -10,6 +10,7 @@ from helpers import chat_ws, default_cfg, join, recv_type, scratch_path, serve
 from watchparty import keys
 from watchparty import profiles as p
 from watchparty.app import create_app
+from watchparty.messages import MsgOut, PresentOut
 
 ALICE, BOB = {"X-Watchparty-User": "alice"}, {"X-Watchparty-User": "bob"}
 GOOD = "g00dtoken0123456789"
@@ -131,11 +132,11 @@ def test_the_room_hears_it_and_a_joiner_gets_everyones():
             j = await join(a, "room:group1", "alice")
             assert j["who"] == [{"user": "alice", "name": "alice", "pic": ""}] and j["pics"] == {}
             await join(b, "room:group1", "bob")
-            await recv_type(a, "present")
+            await recv_type(a, PresentOut)
             pic = (await (await s.post(base + "/profile/picture", data=jpeg(), headers=ALICE)).json())["pic"]
-            m = await recv_type(b, "present")
+            m = await recv_type(b, PresentOut)
             while not m["who"][0]["pic"]:
-                m = await recv_type(b, "present")
+                m = await recv_type(b, PresentOut)
             # (the names as before, for a tab from before pictures)
             assert m["users"] == ["alice", "bob"]
             assert m["who"] == [
@@ -146,9 +147,9 @@ def test_the_room_hears_it_and_a_joiner_gets_everyones():
             assert card["people"] == ["alice", "bob"] and card["who"] == m["who"]
             # one who wrote in the chat and left is still drawn with theirs
             await a.send('{"type": "msg", "text": "hi"}')
-            await recv_type(b, "msg")
+            await recv_type(b, MsgOut)
             await a.close()
-            await recv_type(b, "present")
+            await recv_type(b, PresentOut)
             async with websockets.connect(url) as c:
                 j = await join(c, "room:group1", "carol")
                 assert [w["user"] for w in j["who"]] == ["bob", "carol"] and j["pics"] == {"alice": pic}

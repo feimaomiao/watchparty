@@ -16,6 +16,7 @@ from watchparty.chat.stickers import (
     sticker_ok,
 )
 from watchparty.app import create_app
+from watchparty.messages import StickerNoOut, StickerOut, UnstickerOut
 
 
 def st(sid, user, cost, t=0.0):
@@ -128,11 +129,11 @@ def test_sticker_broadcast_with_stamped_identity():
                     {"type": "sticker", "e": "KEKW", "x": 1.7, "y": 0.25, "s": 1.1, "user": "Mallory", "nick": "Mal"}
                 )
             )
-            got = await _recv_type(b, "sticker")
+            got = await _recv_type(b, StickerOut)
             assert got["user"] == "Alice" and got["nick"] == "Ali"
             assert got["e"] == "KEKW" and got["x"] == 1.0 and got["y"] == 0.25 and got["s"] == 1.0
             assert got["evicted"] == [] and 14000 < got["ttl_ms"] <= 15000
-            mine = await _recv_type(a, "sticker")  # the sender gets it too
+            mine = await _recv_type(a, StickerOut)  # the sender gets it too
             assert mine["id"] == got["id"]
         await runner.cleanup()
 
@@ -146,7 +147,7 @@ def test_bad_emote_refused_to_sender_only():
             await _join(a, "room:group0", "Alice")
             await _join(b, "room:group0", "Bob")
             await a.send(json.dumps({"type": "sticker", "e": "free text", "x": 0.5, "y": 0.5, "s": 1}))
-            no = await _recv_type(a, "sticker-no")
+            no = await _recv_type(a, StickerNoOut)
             assert no["reason"] == "bad"
             assert not [f for f in await until_mark(b, a) if f["type"] == "sticker"]
         await runner.cleanup()
@@ -162,9 +163,9 @@ def test_cooldown_shared_across_one_users_sockets():
             await _join(a2, "room:group0", "Alice")
             for ws in (a1, a2, a1):
                 await ws.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 0.5}))
-                await _recv_type(ws, "sticker")
+                await _recv_type(ws, StickerOut)
             await a2.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 0.5}))
-            no = await _recv_type(a2, "sticker-no")
+            no = await _recv_type(a2, StickerNoOut)
             assert no["reason"] == "cooldown" and no["retry_ms"] > 9000
         await runner.cleanup()
 
@@ -178,10 +179,10 @@ def test_full_board_evicts_and_reports():
             await _join(a, "room:group0", "Alice")
             await _join(b, "room:group0", "Bob")
             await a.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 2}))  # 4
-            first = await _recv_type(b, "sticker")
-            await _recv_type(a, "sticker")  # Alice's own echo
+            first = await _recv_type(b, StickerOut)
+            await _recv_type(a, StickerOut)  # Alice's own echo
             await b.send(json.dumps({"type": "sticker", "e": "👍", "x": 0.5, "y": 0.5, "s": 1.5}))  # 2.25
-            got = await _recv_type(a, "sticker")
+            got = await _recv_type(a, StickerOut)
             assert got["user"] == "Bob" and got["evicted"] == [first["id"]]
         await runner.cleanup()
 
@@ -195,7 +196,7 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
             await _join(a, "room:group0", "Alice")
             await _join(b, "room:group0", "Bob")
             await a.send(json.dumps({"type": "sticker", "e": "😂", "x": 0.3, "y": 0.6, "s": 1}))
-            sid = (await _recv_type(b, "sticker"))["id"]
+            sid = (await _recv_type(b, StickerOut))["id"]
             async with websockets.connect(url) as c:
                 joined = await _join(c, "room:group0", "Carol")
                 assert [x["id"] for x in joined["stickers"]] == [sid]
@@ -203,7 +204,7 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
             await b.send(json.dumps({"type": "unsticker", "id": sid}))  # not Bob's
             assert not [f for f in await until_mark(a, b) if f["type"] == "unsticker"]
             await a.send(json.dumps({"type": "unsticker", "id": sid}))
-            assert (await _recv_type(b, "unsticker"))["id"] == sid
+            assert (await _recv_type(b, UnstickerOut))["id"] == sid
             assert app[keys.HUB].rooms["room:group0"].stickers == []
         await runner.cleanup()
 

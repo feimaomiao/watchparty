@@ -42,6 +42,12 @@ class StoredProfile(TypedDict):
     pic: NotRequired[str]
 
 
+class ProfilesFile(TypedDict):
+    """profiles.json."""
+
+    profiles: dict[str, StoredProfile]
+
+
 def jpeg_size(data: bytes) -> tuple[int, int] | None:
     """(width, height) of a JPEG, read from its frame header, or None when `data` isn't one."""
     if data[:3] != b"\xff\xd8\xff":
@@ -209,11 +215,12 @@ class ProfileStore:
         if not self.path or not self._dirty:
             return False
         self._evict()
+        data: ProfilesFile = {"profiles": self.profiles}
         try:
             # backslashreplace: a lone surrogate used to raise, on every later save
             write_json(
                 self.path,
-                {"profiles": self.profiles},
+                data,
                 mkdir=True,
                 errors="backslashreplace",
                 indent=2,

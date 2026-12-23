@@ -5,11 +5,18 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any
+
+type Json = None | bool | int | float | str | list[Json] | dict[str, Json]  # what json.loads gives back
 
 
 def write_json(
-    path: str, data: object, mkdir: bool = False, errors: str = "strict", private: bool = False, **dump: Any
+    path: str,
+    data: object,
+    mkdir: bool = False,
+    errors: str = "strict",
+    private: bool = False,
+    indent: int | None = None,
+    ensure_ascii: bool = True,
 ) -> None:
     """Write beside `path`, then move it over: the old file stays whole until the new one is complete.
     On failure nothing is left behind and the OSError / ValueError is the caller's to handle.
@@ -23,7 +30,7 @@ def write_json(
         with open(tmp, "w", encoding="utf-8", errors=errors) as f:
             if private:
                 os.chmod(tmp, 0o600)
-            json.dump(data, f, **dump)
+            json.dump(data, f, indent=indent, ensure_ascii=ensure_ascii)
         os.replace(tmp, path)
     except (OSError, ValueError):
         try:

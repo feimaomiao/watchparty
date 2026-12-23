@@ -16,7 +16,7 @@ import sys
 import time
 import urllib.parse
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 import aiohttp
 from aiohttp import web
@@ -28,6 +28,7 @@ from watchparty.wire import _ITEM_ID_RE, BadBody, _clean_field, read_json_object
 
 if TYPE_CHECKING:
     from watchparty.config import Config
+    from watchparty.jsonfile import Json
 
 log = logging.getLogger("watchparty")
 
@@ -75,6 +76,15 @@ class Lease(TypedDict):
     quiet: NotRequired[float]
     auto: NotRequired[bool]
     fill: NotRequired[str]
+
+
+class CopyMeta(TypedDict):
+    """<key>.json, beside a cached copy's <key>.mp4."""
+
+    item: str
+    name: str
+    size: int
+    ver: str
 
 
 class SlotView(TypedDict):
@@ -450,7 +460,7 @@ async def copies_slot_post(request: web.Request) -> web.Response:
                 lease,
                 "freed",
                 # every page says how it ended; one that says something else stopped (no success claimed)
-                outcome=outcome if outcome in COPY_OUTCOMES else "stopped",
+                outcome=outcome if isinstance(outcome, str) and outcome in COPY_OUTCOMES else "stopped",
                 detail=_clean_field(data.get("why"), 160),
                 size=_copy_size(data.get("bytes")),
             )
@@ -656,7 +666,9 @@ class CopyFill:
     ) -> None:
         self.key, self.src, self.owner, self.token, self.lease_id, self.dl = key, src, owner, token, lease_id, dl
         self.run_s = run_s  # the item's runtime as the booking gave it (None: unknown)
-        self.size, self.done, self.error, self.task = 0, False, None, None
+        self.size, self.done = 0, False
+        self.error: str | None = None
+        self.task: asyncio.Future[None] | None = None
         self.changed = asyncio.Event()
 
     def poke(self) -> None:
@@ -714,7 +726,9 @@ class CopyCache:
     def __init__(self, path: str, cap_bytes: float, max_age_s: float | None = None, reserve: int | None = None) -> None:
         self.dir, self.cap, self.reserve = path, cap_bytes, reserve
         self.max_age = 30 * 86400 if max_age_s is None else max_age_s
-        self.entries, self.tickets, self.closing = {}, {}, False
+        self.entries: dict[str, CopyEntry] = {}
+        self.tickets: dict[str, Ticket] = {}
+        self.closing = False
         self.refused: dict[str, float] = {}  # key -> monotonic time its refusal stands until
 
     def load(self) -> CopyCache:
@@ -727,15 +741,10 @@ class CopyCache:
             if not name.endswith(".mp4"):
                 continue
             key = name[:-4]
-            meta: dict[str, Any] = {}
-            try:
-                with open(os.path.join(self.dir, key + ".json"), encoding="utf-8") as f:
-                    meta = json.load(f)
-            except (OSError, ValueError):
-                pass
+            meta = _read_meta(os.path.join(self.dir, key + ".json"))
             st = os.stat(full)
-            ver = meta.get("ver")
-            if not (isinstance(ver, str) and _COPY_VER_RE.match(ver)):
+            ver = meta.get("ver", "")
+            if not _COPY_VER_RE.match(ver):
                 ver = "i%x" % st.st_ino  # (cached before vers: the file itself, while it lasts)
             self.entries[key] = CopyEntry(
                 key, full, meta.get("item", ""), meta.get("name", ""), st.st_size, st.st_mtime, ver=ver
@@ -768,7 +777,7 @@ class CopyCache:
         one read in pieces in the last COPY_PIN_S (a movie being watched: its next part is asked for later).
         -> the futures of the file deletions still under way (_drop): await them before asking the disk
         how much is free; a caller that only needs the books right (total()) can leave them."""
-        gone = []
+        gone: list[asyncio.Future[None]] = []
         now = time.time()
         idle = sorted(
             (e for e in self.entries.values() if e.fill is None and e.readers == 0 and now - e.rolled > COPY_PIN_S),
@@ -893,7 +902,7 @@ class CopyCache:
                 raise IOError(short)
             await loop.run_in_executor(None, f.close)
             f = None
-            meta = json.dumps({"item": ent.item, "name": ent.name, "size": fill.size, "ver": ent.ver})
+            meta: CopyMeta = {"item": ent.item, "name": ent.name, "size": fill.size, "ver": ent.ver}
             await loop.run_in_executor(
                 None, _finish_copy, tmp, ent.path, os.path.join(self.dir, ent.key + ".json"), meta
             )
@@ -998,9 +1007,19 @@ async def _open_copy(ent: CopyEntry, fill: CopyFill | None, loop: asyncio.Abstra
             pass
 
 
-def _finish_copy(tmp: str, path: str, meta_path: str, meta: str) -> None:
+def _read_meta(path: str) -> dict[str, str]:
+    """The words of a CopyMeta; {} when there is none to read."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            meta: Json = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in meta.items() if isinstance(v, str)} if isinstance(meta, dict) else {}
+
+
+def _finish_copy(tmp: str, path: str, meta_path: str, meta: CopyMeta) -> None:
     with open(meta_path, "w", encoding="utf-8") as f:
-        f.write(meta)
+        json.dump(meta, f)
     os.replace(tmp, path)
 
 

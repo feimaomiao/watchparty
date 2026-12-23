@@ -58,9 +58,17 @@ One `aiohttp` application on one port, wired in `watchparty/app.py`:
 - **Frozen `Application` rule**: because `aiohttp` freezes `app[...]` once started, mutable runtime
   state lives inside pre-created dicts (`app[keys.AUTH]`, `app[keys.CONFIG_STATE]`, `app[keys.ADMIN_CACHE]`,
   `app[keys.TELEMETRY_STATE]`).
-- **Atomic JSON persistence**: `config.py`, `profiles.py`, `HistoryStore` (`chat/hub.py`), and
-  `calltel.py` persist JSON files via `watchparty/jsonfile.py:write_json` (temp file + replace).
-  There is no database.
+- **Atomic JSON persistence**: the state is JSON files, written by `watchparty/jsonfile.py:write_json`
+  (temp file + replace). There is no database. Each file has a type that says what is in it:
+
+  | File | Type |
+  | --- | --- |
+  | `config.json` | `Config` (`config.py`) |
+  | `profiles.json` | `ProfilesFile` (`profiles.py`) |
+  | `history.json` | `HistoryFile` (`chat/hub.py`) |
+  | `copies/<key>.json` | `CopyMeta` (`media/copies.py`) |
+  | `subsync/index.json` | `SubsyncIndex` (`media/subsync.py`) |
+  | `telemetry.jsonl`, one row a line | `PlayerRow` (`telemetry.py`); `CallRow`, `StatsRow`, `EventRow` (`call/calltel.py`) |
 - **Uploaded files** (`filestore.py`): account pictures and rooms' GIFs are files under random IDs, named by
   `profiles.json` and `history.json`. A list is saved before the file it no longer names is deleted, and a
   start sweeps the files nothing names, except the GIFs when `history.json` was missing or couldn't be read:
@@ -93,15 +101,17 @@ Source of truth: route registration in `watchparty/app.py`.
 
 ## WebSocket protocol (`/ws`)
 
-Source of truth: `Hub.handle()` and `Hub._frames` in `watchparty/chat/hub.py`.
+Source of truth: `watchparty/messages.py`, where every message is a type: `PageMessage` is what a page
+sends and `ServerMessage` what the server sends. A field a page sends is `Unchecked` until its handler has
+looked at it. `Hub.handle()` in `watchparty/chat/hub.py` runs the connection.
 
 ### Handshake and connection lifecycle
 1. A client connects to `/ws` (when `jellyfinAuth: false`, cross-origin `Origin` headers are
    rejected with `403`).
 2. The first frame must be `{"type": "hello", "groupId": "room:<id>", ...}` within `HELLO_WAIT_S`
-   (20 s). Any non-room group ID is rejected with `bad-hello`; deleted or invite-only rooms are
-   refused by `PartyRooms.refuse()`. With `jellyfinAuth: true`, the hello's Jellyfin token
-   determines the user identity.
+   (20 s). A refusal is `{"type": "error", "reason": ...}`. Any non-room group ID is rejected with
+   `bad-hello`; deleted or invite-only rooms are refused by `PartyRooms.refuse()`. With
+   `jellyfinAuth: true`, the hello's Jellyfin token determines the user identity.
 3. The server replies with `{"type": "joined", ...}` containing the room's chat history, present
    users, active stickers, subtitle offsets/synced files, `timeline`, `meta`, `shows`, `gifs`, `streamOnly`,
    server clock `now`, and `build` (`assets.web_build()`, so stale tabs offer a reload).
@@ -114,7 +124,8 @@ Source of truth: `Hub.handle()` and `Hub._frames` in `watchparty/chat/hub.py`.
 
 ### Frame groups
 
-Every post-hello client frame dispatches through `Hub._frames` (`{type: handler}`):
+Every message after the hello goes through `Hub._handle_message`, one `case` for each type. A new type
+needs its shape in `messages.py`, its `case` (`ty` fails without one) and its name in this list:
 
 - **Chat & presence**: `msg`, `react`, `nick`, `color`, `typing` → broadcasts `msg`, `react`,
   `profile`, `typing`, `present`. Server pushes `emotes` when 7TV sets change (`emotepoll.py`).
@@ -128,7 +139,7 @@ Every post-hello client frame dispatches through `Hub._frames` (`{type: handler}
 - **Room metadata, shows, copies**: `room-meta`, `shows`, `copy-pref`, `copy-state` → broadcasts
   `room-meta`, `shows`, `copy-states`, `room-deleted`, or sends `copy-pref`.
 - **Clock sync**: `clock` → echoed with server `now` so each browser estimates clock offset.
-- **Playback timeline** (`TIMELINE_FRAMES`): `tl-load`, `tl-cmd`, `tl-ready`, `tl-wait`,
+- **Playback timeline** (`TimelineIn`): `tl-load`, `tl-cmd`, `tl-ready`, `tl-wait`,
   `tl-ended`, `tl-next`, `tl-player` → server broadcasts `timeline` and `tl-waiting`.
 - **Call signaling & photos** (`CallRelay` in `watchparty/call/calls.py`): `call-join`,
   `call-leave`, `call-media`, `call-pure`, `rtc`, `call-photo-req`, `call-photo-part`,

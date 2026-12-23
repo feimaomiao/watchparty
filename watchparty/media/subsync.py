@@ -15,7 +15,7 @@ import shutil
 import tempfile
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Literal, NamedTuple, NotRequired, TypedDict
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
@@ -23,6 +23,9 @@ from watchparty import identity, keys
 from watchparty.identity import _TOKEN_RE
 from watchparty.jsonfile import write_json
 from watchparty.wire import _ITEM_ID_RE, BadBody, read_json_object
+
+if TYPE_CHECKING:
+    from watchparty.jsonfile import Json
 
 log = logging.getLogger("watchparty")
 
@@ -94,6 +97,21 @@ class Kept(TypedDict):
     fit: NotRequired[float | None]
     fmt: str
     at: int
+
+
+type SubsyncIndex = dict[str, Kept]  # index.json (SubsyncStore)
+
+
+class JobReply(TypedDict):
+    """What POST /subsync answers. The rest of a Kept: once it is done."""
+
+    ok: bool
+    state: NotRequired[Literal["queued", "running", "done", "failed"]]
+    error: NotRequired[str | None]
+    offset: NotRequired[float]
+    scale: NotRequired[float]
+    key: NotRequired[str]
+    fmt: NotRequired[str]
 
 
 class Job(TypedDict):
@@ -235,7 +253,8 @@ def _ass_t(x: float) -> str:
 
 def shift_ass(text: str, scale: float, offset: float) -> str:
     """An ASS/SSA subtitle with every event's Start and End moved to scale * t + offset (not before 0)."""
-    out, fields, events = [], None, False
+    out: list[str] = []
+    fields, events = None, False
     for line in text.splitlines(keepends=True):
         st = line.strip()
         if st.startswith("["):
@@ -355,6 +374,22 @@ def real_runner(tools: Tools) -> Runner:
     return run
 
 
+def _kept(v: Json) -> Kept | None:
+    """An answer read back from index.json, or None: not one."""
+    if not isinstance(v, dict):
+        return None
+    key, offset, scale, fmt, at = v.get("key"), v.get("offset"), v.get("scale"), v.get("fmt"), v.get("at")
+    if not (isinstance(key, str) and _KEY_RE.match(key) and isinstance(fmt, str) and fmt in FMTS):
+        return None
+    if not (isinstance(offset, (int, float)) and isinstance(scale, (int, float))):
+        return None
+    rec: Kept = {"key": key, "offset": offset, "scale": scale, "fmt": fmt, "at": at if isinstance(at, int) else 0}
+    if "fit" in v:
+        fit = v["fit"]
+        rec["fit"] = fit if isinstance(fit, (int, float)) else None
+    return rec
+
+
 class SubsyncStore:
     """Results by job key -> {key (the file's name), offset, scale, fit, fmt, at}; files beside index.json.
     path None: in memory only (tests), files in a temp dir."""
@@ -362,14 +397,15 @@ class SubsyncStore:
     def __init__(self, path: str | None) -> None:
         self.path = path
         self.dir = path or tempfile.mkdtemp(prefix="wp-subsync-store-")
-        self.recs: dict[str, Kept] = {}
+        self.recs: SubsyncIndex = {}
 
     def load(self) -> SubsyncStore:
         try:
             os.makedirs(self.dir, exist_ok=True)
             with open(os.path.join(self.dir, "index.json"), encoding="utf-8") as f:
-                recs = json.load(f)
-            self.recs = {k: v for k, v in recs.items() if isinstance(v, dict) and _KEY_RE.match(str(v.get("key", "")))}
+                recs: Json = json.load(f)
+            kept = {k: _kept(v) for k, v in recs.items()} if isinstance(recs, dict) else {}
+            self.recs = {k: v for k, v in kept.items() if v is not None}
         except (OSError, ValueError):
             self.recs = {}
         return self
@@ -421,11 +457,11 @@ def setup(app: web.Application, run: Runner | None = None, path: str | None = No
     app[keys.SUBS_GZ] = collections.OrderedDict()  # /subs: gzipped subtitles, by content hash
 
 
-def _json(d: dict[str, Any], status: int = 200) -> web.Response:
+def _json(d: JobReply, status: int = 200) -> web.Response:
     return web.json_response(d, status=status, headers={"Cache-Control": "no-store"})
 
 
-def _done(rec: Kept) -> dict[str, Any]:
+def _done(rec: Kept) -> JobReply:
     return {
         "ok": True,
         "state": "done",
@@ -487,6 +523,7 @@ async def subsync_post(request: web.Request) -> web.Response:
     if not (
         _ITEM_ID_RE.match(item)
         and _ITEM_ID_RE.match(msid)
+        and isinstance(fmt, str)
         and fmt in FMTS
         and isinstance(sub, int)
         and not isinstance(sub, bool)

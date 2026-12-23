@@ -25,6 +25,17 @@ from watchparty.wire import _normalize_color, toggle_reaction
 from watchparty.app import create_app
 from watchparty.chat.emotepoll import refresh_emotes
 from watchparty import settings
+from watchparty.messages import (
+    EmotesOut,
+    ErrorOut,
+    JoinedOut,
+    MsgOut,
+    PresentOut,
+    ProfileOut,
+    ReactOut,
+    StickerOut,
+    TypingOut,
+)
 
 
 async def _start_app(app):
@@ -48,7 +59,7 @@ def test_broadcast_within_room():
             await _join(a, "room:group1", "Alice")
             await _join(b, "room:group1", "Bob")
             await a.send(json.dumps({"type": "msg", "text": "hi"}))
-            got = await _recv_type(b, "msg")
+            got = await _recv_type(b, MsgOut)
             assert got["user"] == "Alice" and got["text"] == "hi" and isinstance(got["ts"], int)
         await runner.cleanup()
 
@@ -62,7 +73,7 @@ def test_rooms_are_isolated():
             await _join(a, "room:group1", "Alice")
             await _join(c, "room:group2", "Carol")
             await a.send(json.dumps({"type": "msg", "text": "secret"}))
-            await _recv_type(a, "msg")  # (sent to the whole room by now)
+            await _recv_type(a, MsgOut)  # (sent to the whole room by now)
             assert "secret" not in json.dumps(await until_mark(c))
         await runner.cleanup()
 
@@ -76,8 +87,8 @@ def test_history_replayed_to_late_joiner():
             await _join(a, "room:group1", "Alice")
             await a.send(json.dumps({"type": "msg", "text": "one"}))
             await a.send(json.dumps({"type": "msg", "text": "two"}))
-            await _recv_type(a, "msg")
-            await _recv_type(a, "msg")
+            await _recv_type(a, MsgOut)
+            await _recv_type(a, MsgOut)
             async with websockets.connect(url) as b:
                 joined = await _join(b, "room:group1", "Bob")
                 texts = [m["text"] for m in joined["history"]]
@@ -94,10 +105,10 @@ def test_presence_updates_on_join_and_leave():
             await _join(a, "room:group1", "Alice")
             b = await websockets.connect(url)
             await _join(b, "room:group1", "Bob")
-            p = await _recv_type(a, "present")
+            p = await _recv_type(a, PresentOut)
             assert set(p["users"]) == {"Alice", "Bob"}
             await b.close()
-            p2 = await _recv_type(a, "present")
+            p2 = await _recv_type(a, PresentOut)
             assert p2["users"] == ["Alice"]
         await runner.cleanup()
 
@@ -120,7 +131,7 @@ def test_toggle_reaction_add_remove_cleanup():
 
 
 async def _msg_id(ws):
-    m = await _recv_type(ws, "msg")
+    m = await _recv_type(ws, MsgOut)
     return m["id"], m
 
 
@@ -134,12 +145,12 @@ def test_reaction_broadcasts_and_toggles():
             await a.send(json.dumps({"type": "msg", "text": "hi"}))
             mid, m = await _msg_id(a)
             assert mid and m["reactions"] == {}
-            await _recv_type(b, "msg")
+            await _recv_type(b, MsgOut)
             await b.send(json.dumps({"type": "react", "id": mid, "emoji": "👍"}))
-            r = await _recv_type(a, "react")
+            r = await _recv_type(a, ReactOut)
             assert r["id"] == mid and r["emoji"] == "👍" and r["users"] == ["Bob"]
             await b.send(json.dumps({"type": "react", "id": mid, "emoji": "👍"}))
-            r2 = await _recv_type(a, "react")
+            r2 = await _recv_type(a, ReactOut)
             assert r2["users"] == []  # toggled off
         await runner.cleanup()
 
@@ -230,11 +241,11 @@ def test_a_message_carries_its_episode_and_its_name_from_the_server():
             await _join(b, "room:group1", "Bob")
             bad = {"nick": "Admin", "user": "Eve", "color": "#ff0000"}
             await a.send(json.dumps(dict(bad, type="msg", text="hi", item="S01E02")))
-            got = await _recv_type(b, "msg")
+            got = await _recv_type(b, MsgOut)
             assert (got["user"], got["nick"], got["color"]) == ("Alice", "Ali", "#7fd1c0")
             assert got["item"] == "S01E02"
             await b.send(json.dumps({"type": "msg", "text": "x"}))  # no profile, no episode
-            got = await _recv_type(b, "msg")
+            got = await _recv_type(b, MsgOut)
             assert (got["nick"], got["color"], got["item"]) == ("", "", "")
         await runner.cleanup()
 
@@ -247,7 +258,7 @@ def test_present_uses_display_names():
         async with websockets.connect(url) as a:
             await _join(a, "room:group1", "alice")
             await a.send(json.dumps({"type": "nick", "nick": "Ally"}))
-            await _recv_type(a, "present")
+            await _recv_type(a, PresentOut)
             async with websockets.connect(url) as b:
                 joined = await _join(b, "room:group1", "Bob")  # Bob has no nick
                 assert set(joined["present"]) == {"Ally", "Bob"}  # nick shown, username fallback
@@ -262,10 +273,10 @@ def test_nick_control_cannot_change_other_users():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group1", "alice")
             await _join(b, "room:group1", "Bob")
-            await _recv_type(a, "present")
+            await _recv_type(a, PresentOut)
             # a tries to forge identity in the nick frame; it only renames itself
             await a.send(json.dumps({"type": "nick", "nick": "Ally", "user": "Bob"}))
-            p = await _recv_type(b, "present")
+            p = await _recv_type(b, PresentOut)
             assert set(p["users"]) == {"Ally", "Bob"}  # Bob unchanged, alice -> Ally
         await runner.cleanup()
 
@@ -293,10 +304,10 @@ def test_a_color_frame_is_lifted_to_the_floor_stored_echoed_and_on_the_next_mess
             await _join(a, "room:group1", "Alice")
             await _join(b, "room:group1", "Bob")
             await a.send(json.dumps({"type": "color", "color": "#222222"}))
-            assert (await _recv_type(a, "profile"))["color"] == "#737373"
+            assert (await _recv_type(a, ProfileOut))["color"] == "#737373"
             assert store.get("Alice")["color"] == "#737373"
             await a.send(json.dumps({"type": "msg", "text": "y"}))
-            assert (await _recv_type(b, "msg"))["color"] == "#737373"
+            assert (await _recv_type(b, MsgOut))["color"] == "#737373"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -308,14 +319,14 @@ def test_color_absent_or_invalid_is_blank():
         async with websockets.connect(url) as a:
             await _join(a, "room:group1", "Alice")
             await a.send(json.dumps({"type": "msg", "text": "x"}))  # never set
-            assert (await _recv_type(a, "msg"))["color"] == ""
+            assert (await _recv_type(a, MsgOut))["color"] == ""
             await a.send(json.dumps({"type": "color", "color": "potato"}))  # invalid -> cleared
-            await _recv_type(a, "profile")
+            await _recv_type(a, ProfileOut)
             await a.send(json.dumps({"type": "msg", "text": "y"}))
-            assert (await _recv_type(a, "msg"))["color"] == ""
+            assert (await _recv_type(a, MsgOut))["color"] == ""
             # and a per-message color is now ignored outright
             await a.send(json.dumps({"type": "msg", "text": "z", "color": "#ff4d4d"}))
-            assert (await _recv_type(a, "msg"))["color"] == ""
+            assert (await _recv_type(a, MsgOut))["color"] == ""
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -328,17 +339,17 @@ def test_typing_names_the_sender_and_clears_on_stop_and_on_disconnect():
             await _join(b, "room:group1", "Bob")
             a = await websockets.connect(url)
             await _join(a, "room:group1", "Alice")
-            await _recv_type(b, "present")  # Alice joined
+            await _recv_type(b, PresentOut)  # Alice joined
             # the name is the server's: a forged user/name in the frame is ignored
             await a.send(json.dumps({"type": "typing", "state": True, "user": "Eve", "name": "Eve"}))
-            assert (await _recv_type(b, "typing"))["users"] == [{"user": "Alice", "name": "Alice"}]
+            assert (await _recv_type(b, TypingOut))["users"] == [{"user": "Alice", "name": "Alice"}]
             await a.send(json.dumps({"type": "typing", "state": False}))
-            assert (await _recv_type(b, "typing"))["users"] == []
+            assert (await _recv_type(b, TypingOut))["users"] == []
             await a.send(json.dumps({"type": "typing", "state": True}))
-            assert (await _recv_type(b, "typing"))["users"] == [{"user": "Alice", "name": "Alice"}]
+            assert (await _recv_type(b, TypingOut))["users"] == [{"user": "Alice", "name": "Alice"}]
             await a.close()
             # disconnect re-broadcasts presence AND clears typing
-            assert (await _recv_type(b, "typing"))["users"] == []
+            assert (await _recv_type(b, TypingOut))["users"] == []
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -350,9 +361,9 @@ def test_typing_goes_out_only_on_a_change_and_a_newcomer_learns_who_is_typing():
         async with websockets.connect(url) as b, websockets.connect(url) as a:
             await _join(b, "room:group1", "Bob")
             await _join(a, "room:group1", "Alice")
-            await _recv_type(b, "present")  # Alice joined
+            await _recv_type(b, PresentOut)  # Alice joined
             await a.send(json.dumps({"type": "typing", "state": True}))
-            assert (await _recv_type(b, "typing"))["users"] == [{"user": "Alice", "name": "Alice"}]
+            assert (await _recv_type(b, TypingOut))["users"] == [{"user": "Alice", "name": "Alice"}]
             # the same state again, and a stop from someone who wasn't typing: nothing to tell
             await a.send(json.dumps({"type": "typing", "state": True}))
             await b.send(json.dumps({"type": "typing", "state": False}))
@@ -372,7 +383,7 @@ def test_typing_goes_out_only_on_a_change_and_a_newcomer_learns_who_is_typing():
                 assert frames[-1]["users"] == [{"user": "Alice", "name": "Alice"}]
                 # Bob leaving wasn't typing: Cara hears presence, but no typing frame
                 await b.close()
-                await _recv_type(c, "present")
+                await _recv_type(c, PresentOut)
                 await a.send(json.dumps({"type": "msg", "text": "still here"}))
                 while True:
                     m = json.loads(await asyncio.wait_for(c.recv(), timeout=2))
@@ -419,7 +430,7 @@ def test_emote_change_broadcasts_frame_to_connected_clients():
             await _join(a, "room:group1", "Alice")
             fetched["global"] = [emote_entry("KEKW", "k"), emote_entry("PogU", "p")]
             assert await refresh_emotes(app) is True
-            frame = await _recv_type(a, "emotes")
+            frame = await _recv_type(a, EmotesOut)
             assert frame["rev"] == 2
         await runner.cleanup()
 
@@ -594,10 +605,10 @@ def test_a_hello_never_names_or_colors_its_user():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             hello = {"type": "hello", "groupId": "room:group1", "nick": "Browser", "color": "#7fd1c0"}
             await a.send(json.dumps(dict(hello, user="Alice")))
-            j = await _recv_type(a, "joined")
+            j = await _recv_type(a, JoinedOut)
             assert (j["nick"], j["color"]) == ("Server", "")
             await b.send(json.dumps(dict(hello, user="Bob")))
-            j = await _recv_type(b, "joined")
+            j = await _recv_type(b, JoinedOut)
             assert (j["nick"], j["color"]) == ("", "") and store.get("Bob") == {"nick": "", "color": "", "pic": ""}
         await runner.cleanup()
 
@@ -614,7 +625,7 @@ def test_profile_frame_reaches_every_tab_of_the_same_user():
             await _join(b, "room:group1", "Alice")  # Alice's second tab
             await _join(c, "room:group1", "Bob")
             await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
-            assert (await _recv_type(b, "profile"))["nick"] == "Ali"
+            assert (await _recv_type(b, ProfileOut))["nick"] == "Ali"
             assert not [m for m in await until_mark(c, a) if m["type"] == "profile"]  # Bob gets `present`
         await runner.cleanup()
 
@@ -631,7 +642,7 @@ def test_profiles_survive_a_restart():
             async with websockets.connect(url) as a:
                 await _join(a, "room:group1", "Alice")
                 await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
-                await _recv_type(a, "profile")
+                await _recv_type(a, ProfileOut)
             await runner.cleanup()
 
             runner2, url2 = await _start(profiles=profmod.ProfileStore(path).load())
@@ -672,10 +683,10 @@ def test_reply_denormalizes_the_parent_quote():
             await _join(a, "room:group1", "Alice")
             await _join(b, "room:group1", "Bob")
             await a.send(json.dumps({"type": "msg", "text": "the twist is coming"}))
-            await _recv_type(a, "msg")  # drain Alice's own echo: msg broadcasts include the sender
-            parent = await _recv_type(b, "msg")
+            await _recv_type(a, MsgOut)  # drain Alice's own echo: msg broadcasts include the sender
+            parent = await _recv_type(b, MsgOut)
             await b.send(json.dumps({"type": "msg", "text": "called it", "replyTo": parent["id"]}))
-            child = await _recv_type(a, "msg")
+            child = await _recv_type(a, MsgOut)
             assert child["replyTo"] == {
                 "id": parent["id"],
                 "user": "Alice",
@@ -699,7 +710,7 @@ def test_unknown_reply_id_still_delivers_the_message():
             await _join(b, "room:group1", "Bob")
             for bad in ["9999", "", {"id": "1"}, ["1"], None, "x" * 500]:
                 await a.send(json.dumps({"type": "msg", "text": "still here", "replyTo": bad}))
-                got = await _recv_type(b, "msg")
+                got = await _recv_type(b, MsgOut)
                 assert got["text"] == "still here" and got["replyTo"] is None
         await runner.cleanup()
 
@@ -718,11 +729,11 @@ def test_quote_survives_eviction_of_its_parent():
             await _join(a, "room:group1", "Alice")
             await _join(b, "room:group1", "Bob")
             await a.send(json.dumps({"type": "msg", "text": "parent line"}))
-            parent = await _recv_type(b, "msg")
+            parent = await _recv_type(b, MsgOut)
             await b.send(json.dumps({"type": "msg", "text": "reply line", "replyTo": parent["id"]}))
-            await _recv_type(a, "msg")
+            await _recv_type(a, MsgOut)
             await a.send(json.dumps({"type": "msg", "text": "pushes the parent out"}))
-            await _recv_type(b, "msg")
+            await _recv_type(b, MsgOut)
             async with websockets.connect(url) as c:
                 j = await _join(c, "room:group1", "Carol")
                 ids = [h["id"] for h in j["history"]]
@@ -750,10 +761,10 @@ def test_profile_save_failure_warns_once_per_transition(caplog):
                 async with websockets.connect(url) as a:
                     await _join(a, "room:group1", "Alice")
                     await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
-                    await _recv_type(a, "profile")
+                    await _recv_type(a, ProfileOut)
                     # Second failing write -- must not add a second warning.
                     await a.send(json.dumps({"type": "nick", "nick": "Alice2"}))
-                    await _recv_type(a, "profile")
+                    await _recv_type(a, ProfileOut)
             await runner.cleanup()
         assert store.last_error  # the save really did fail both times, not a test no-op
         warnings = [
@@ -784,17 +795,17 @@ def test_a_lone_surrogate_never_wedges_profile_or_history_writes():
             runner, _, url = await _start_app(app)
             async with websockets.connect(url) as a, websockets.connect(url) as b:
                 await a.send(json.dumps({"type": "hello", "groupId": "room:group1" + LONE, "user": "Alice"}))
-                j = await _recv_type(a, "joined")
+                j = await _recv_type(a, JoinedOut)
                 assert LONE not in j["room"]
                 await a.send(json.dumps({"type": "nick", "nick": "Ali" + LONE}))
-                assert (await _recv_type(a, "profile"))["nick"] == "Ali"
+                assert (await _recv_type(a, ProfileOut))["nick"] == "Ali"
                 await a.send(json.dumps({"type": "msg", "text": "hi " + LONE + "there"}))
-                assert (await _recv_type(a, "msg"))["text"] == "hi there"
+                assert (await _recv_type(a, MsgOut))["text"] == "hi there"
                 # someone else's profile write still works (it used to raise for everyone)
                 await b.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "Bob"}))
-                await _recv_type(b, "joined")
+                await _recv_type(b, JoinedOut)
                 await b.send(json.dumps({"type": "nick", "nick": "Bobby"}))
-                assert (await _recv_type(b, "profile"))["nick"] == "Bobby"
+                assert (await _recv_type(b, ProfileOut))["nick"] == "Bobby"
             await runner.cleanup()
             with open(ppath, encoding="utf-8") as f:
                 prof = json.load(f)["profiles"]
@@ -825,7 +836,7 @@ def test_a_group_id_that_is_not_a_room_id_is_refused_whole():
         ):
             async with websockets.connect(url) as a:
                 await a.send(json.dumps({"type": "hello", "user": "Alice", "groupId": bad}))
-                assert (await _recv_type(a, "error"))["reason"] == "bad-hello"
+                assert (await _recv_type(a, ErrorOut))["reason"] == "bad-hello"
         assert not app[keys.HUB].rooms
         await runner.cleanup()
 
@@ -840,10 +851,10 @@ def test_absurd_numbers_never_close_the_senders_socket():
         async with websockets.connect(url) as a:
             await _join(a, "room:group1", "Alice")
             await a.send('{"type":"sticker","e":"\\ud83d\\ude42","s":1,"x":' + big + ',"y":0.5}')
-            st = await _recv_type(a, "sticker")
+            st = await _recv_type(a, StickerOut)
             assert st["x"] == 0.5 and st["y"] == 0.5
             await a.send(json.dumps({"type": "msg", "text": "and after"}))
-            assert (await _recv_type(a, "msg"))["text"] == "and after"
+            assert (await _recv_type(a, MsgOut))["text"] == "and after"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -894,7 +905,7 @@ def test_a_burst_of_nick_and_color_frames_is_one_profiles_write(monkeypatch):
                     await a.send(json.dumps({"type": "nick", "nick": "n%d" % i}))
                     await a.send(json.dumps({"type": "color", "color": "#%06x" % (0x808080 + i)}))
                 for _ in range(60):
-                    await _recv_type(a, "profile")
+                    await _recv_type(a, ProfileOut)
                 await asyncio.sleep(0.5)
                 assert 1 <= len(writes) <= 2, len(writes)
                 with open(path, encoding="utf-8") as f:
@@ -941,7 +952,7 @@ def test_a_socket_must_say_a_small_hello_soon(monkeypatch):
             await asyncio.wait_for(ws.wait_closed(), 3)  # never said hello
         async with websockets.connect(chat_ws(base)) as ws:
             await ws.send(json.dumps({"type": "hello", "groupId": "room:abc123", "pad": "x" * hub.HELLO_MAX}))
-            assert (await _recv_type(ws, "error"))["reason"] == "bad-hello"
+            assert (await _recv_type(ws, ErrorOut))["reason"] == "bad-hello"
         async with websockets.connect(chat_ws(base)) as ws:
             await ws.send("x" * (hub.WS_FRAME_MAX + 1))
             await asyncio.wait_for(ws.wait_closed(), 3)

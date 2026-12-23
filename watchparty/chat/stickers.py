@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Container
-from typing import Any, TypedDict, TypeGuard
+from typing import TypedDict, TypeGuard
 
 # Stickers: emotes dropped onto the movie by drag and drop (web/chat-overlay.js "stickers").
 # Ephemeral -- in Room.stickers only, never in history.json. Sizes are relative to the movie
@@ -68,26 +69,28 @@ def sticker_ok(
     return e in EMOTICON_GLYPHS or e in reaction_set or e in emote_names or e in gif_names
 
 
-def snap_scale(s: Any) -> float | None:
-    """Client scale -> the 0.25 grid in [STICKER_S_MIN, STICKER_S_MAX]; None if not a number."""
-    try:
-        v = float(s)
-    except (TypeError, ValueError, OverflowError):
+def _number(v: object) -> float | None:
+    """As a number, or None; a numeral in text counts."""
+    if not isinstance(v, (int, float, str)):
         return None
-    if v != v or v in (float("inf"), float("-inf")):
+    try:
+        return float(v)
+    except (ValueError, OverflowError):
+        return None
+
+
+def snap_scale(s: object) -> float | None:
+    """Client scale -> the 0.25 grid in [STICKER_S_MIN, STICKER_S_MAX]; None if not a number."""
+    v = _number(s)
+    if v is None or not math.isfinite(v):
         return None
     v = round(v / STICKER_S_STEP) * STICKER_S_STEP
     return min(STICKER_S_MAX, max(STICKER_S_MIN, v))
 
 
-def clamp01(v: Any) -> float:
-    try:
-        v = float(v)
-    except (TypeError, ValueError, OverflowError):
-        return 0.5
-    if v != v:
-        return 0.5
-    return min(1.0, max(0.0, v))
+def clamp01(v: object) -> float:
+    n = _number(v)
+    return 0.5 if n is None or math.isnan(n) else min(1.0, max(0.0, n))
 
 
 def prune_stickers(board: list[Sticker], now: float, ttl: float = STICKER_TTL_S) -> list[Sticker]:
@@ -109,7 +112,8 @@ def plan_sticker(
     need = used + cost - budget
     if need <= eps:
         return True, []
-    protected, kept = set(), {}
+    protected: set[str] = set()
+    kept: dict[str, float] = {}
     for st in reversed(board):  # newest first
         u = st["user"]
         if u == user:
@@ -120,7 +124,7 @@ def plan_sticker(
     order = [st for st in board if st["user"] == user] + [
         st for st in board if st["user"] != user and st["id"] not in protected
     ]
-    evict = []
+    evict: list[str] = []
     for st in order:
         if need <= eps:
             break

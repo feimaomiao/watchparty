@@ -86,7 +86,8 @@ def _find(b: bytes, off: int, end: int, path: Sequence[bytes]) -> tuple[int, int
 def parse_moov(b: bytes) -> Moov:
     """moov box bytes (header included) -> {track id: {"timescale", "kind" ('vide'|'soun'|...), "dur"}}
     plus the trex default sample durations, under the key "defaults"."""
-    tracks, defaults = {}, {}
+    tracks: dict[int, Track] = {}
+    defaults: dict[int, int] = {}
     top = _boxes(b, 0, len(b))
     if not top or top[0][0] != b"moov":
         return {"tracks": tracks, "defaults": defaults}
@@ -115,7 +116,7 @@ def parse_moov(b: bytes) -> Moov:
 
 def parse_moof(b: bytes, defaults: dict[int, int] | None = None) -> dict[int, tuple[int, int]]:
     """moof box bytes -> {track id: (base decode time, summed sample durations)}."""
-    out = {}
+    out: dict[int, tuple[int, int]] = {}
     top = _boxes(b, 0, len(b))
     if not top or top[0][0] != b"moof":
         return out

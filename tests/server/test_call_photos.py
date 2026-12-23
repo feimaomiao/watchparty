@@ -11,6 +11,7 @@ import websockets
 from helpers import until_mark
 from test_call import _start, _join, _call_join, _recv_type, _state_where, A, B, C
 from watchparty.call import calls
+from watchparty.messages import PhotoEndOut, PhotoNoOut, PhotoPartOut, PhotoReqOut
 
 
 @pytest.fixture(autouse=True)
@@ -65,14 +66,14 @@ def test_request_needs_everyone_in_the_call():
         # Cara (photos off) is in the call too: Alice may not photograph Bob even though both allow it
         a, b, c = await _room(url, ("Alice", A, True), ("Bob", B, True), ("Cara", C, False))
         await a.send(_req(B))
-        no = await _recv_type(a, "call-photo-no")
+        no = await _recv_type(a, PhotoNoOut)
         assert no == {"type": "call-photo-no", "from": B, "rid": "ph-0001", "reason": "not-everyone"}
         assert await _no_frame(b, ("call-photo-req",), a)
         # Cara turns it on: now the request goes through, to Bob only, with Alice's server-stamped name
         await c.send(json.dumps({"type": "call-media", "cam": False, "mic": True, "photos": True}))
         await _state_where(a, lambda s: all(m["photos"] for m in s["members"]))
         await a.send(_req(B, "ph-0002"))
-        fwd = await _recv_type(b, "call-photo-req")
+        fwd = await _recv_type(b, PhotoReqOut)
         assert fwd == {"type": "call-photo-req", "from": A, "rid": "ph-0002", "user": "Alice", "nick": ""}
         assert await _no_frame(c, ("call-photo-req",), a)
         for ws in (a, b, c):
@@ -87,20 +88,19 @@ def test_photo_parts_relayed_in_order_to_the_requester_only():
         runner, url, _ = await _start()
         a, b, c = await _room(url, ("Alice", A, True), ("Bob", B, True), ("Cara", C, True))
         await a.send(_req(B, "ph-r1"))
-        await _recv_type(b, "call-photo-req")
+        await _recv_type(b, PhotoReqOut)
         jpeg = base64.b64encode(b"\xff\xd8" + bytes(range(256)) * 40 + b"\xff\xd9").decode()
         parts = [jpeg[i : i + 4096] for i in range(0, len(jpeg), 4096)]
         for i, d in enumerate(parts):
             await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-r1", "seq": i, "data": d}))
         await b.send(json.dumps({"type": "call-photo-end", "rid": "ph-r1", "w": 1920, "h": 1080}))
-        got = []
-        while True:
-            m = await _recv_type(a, ("call-photo-part" if len(got) < len(parts) else "call-photo-end"))
-            if m["type"] == "call-photo-end":
-                assert m == {"type": "call-photo-end", "from": B, "rid": "ph-r1", "w": 1920, "h": 1080}
-                break
+        got: list[str] = []
+        while len(got) < len(parts):
+            m = await _recv_type(a, PhotoPartOut)
             assert m["from"] == B and m["seq"] == len(got)
             got.append(m["data"])
+        end = await _recv_type(a, PhotoEndOut)
+        assert end == {"type": "call-photo-end", "from": B, "rid": "ph-r1", "w": 1920, "h": 1080}
         assert "".join(got) == jpeg
         assert await _no_frame(c, ("call-photo-part", "call-photo-end"), b)
         # the request is closed: a late part is dropped
@@ -118,21 +118,21 @@ def test_only_the_subject_answers_and_out_of_order_or_junk_aborts():
         runner, url, _ = await _start()
         a, b, c = await _room(url, ("Alice", A, True), ("Bob", B, True), ("Cara", C, True))
         await a.send(_req(B, "ph-x1"))
-        await _recv_type(b, "call-photo-req")
+        await _recv_type(b, PhotoReqOut)
         # Cara can't answer a request made of Bob, and nobody can push a photo nobody asked for
         await c.send(json.dumps({"type": "call-photo-part", "rid": "ph-x1", "seq": 0, "data": "AAAA"}))
         await c.send(json.dumps({"type": "call-photo-part", "rid": "ph-zz", "seq": 0, "data": "AAAA"}))
         assert await _no_frame(a, ("call-photo-part", "call-photo-no"), c)
         # a part out of sequence closes the request, and the photographer is told
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-x1", "seq": 1, "data": "AAAA"}))
-        no = await _recv_type(a, "call-photo-no")
+        no = await _recv_type(a, PhotoNoOut)
         assert (no["from"], no["reason"]) == (B, "garbled")
         # not base64 (the relay is not a general-purpose pipe)
         await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(B, "ph-x2"))
-        await _recv_type(b, "call-photo-req")
+        await _recv_type(b, PhotoReqOut)
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-x2", "seq": 0, "data": "<script>"}))
-        assert (await _recv_type(a, "call-photo-no"))["reason"] == "garbled"
+        assert (await _recv_type(a, PhotoNoOut))["reason"] == "garbled"
         for ws in (a, b, c):
             await ws.close()
         await runner.cleanup()
@@ -145,9 +145,9 @@ def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch):
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, True), ("Bob", B, True))
         await a.send(_req(B, "ph-d1"))
-        await _recv_type(b, "call-photo-req")
+        await _recv_type(b, PhotoReqOut)
         await b.send(json.dumps({"type": "call-photo-no", "rid": "ph-d1", "reason": "camera-off\n"}))
-        assert await _recv_type(a, "call-photo-no") == {
+        assert await _recv_type(a, PhotoNoOut) == {
             "type": "call-photo-no",
             "from": B,
             "rid": "ph-d1",
@@ -155,12 +155,12 @@ def test_decline_is_relayed_and_requests_are_rate_limited(monkeypatch):
         }
         # a second request straight away is refused without bothering Bob
         await a.send(_req(B, "ph-d2"))
-        assert (await _recv_type(a, "call-photo-no"))["reason"] == "slow-down"
+        assert (await _recv_type(a, PhotoNoOut))["reason"] == "slow-down"
         assert await _no_frame(b, ("call-photo-req",), a)
         # not yourself, not someone outside the call
         await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(A, "ph-d3"))
-        assert (await _recv_type(a, "call-photo-no"))["reason"] == "gone"
+        assert (await _recv_type(a, PhotoNoOut))["reason"] == "gone"
         for ws in (a, b):
             await ws.close()
         await runner.cleanup()
@@ -175,16 +175,16 @@ def test_size_cap_and_expiry(monkeypatch):
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, True), ("Bob", B, True))
         await a.send(_req(B, "ph-s1"))
-        await _recv_type(b, "call-photo-req")
+        await _recv_type(b, PhotoReqOut)
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-s1", "seq": 0, "data": "A" * 6000}))
-        await _recv_type(a, "call-photo-part")
+        await _recv_type(a, PhotoPartOut)
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-s1", "seq": 1, "data": "A" * 6000}))
-        assert (await _recv_type(a, "call-photo-no"))["reason"] == "garbled"
+        assert (await _recv_type(a, PhotoNoOut))["reason"] == "garbled"
         # an open request with no progress expires: a late answer goes nowhere
         monkeypatch.setattr(calls, "PHOTO_TTL_S", 0.1)
         await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(B, "ph-s2"))
-        await _recv_type(b, "call-photo-req")
+        await _recv_type(b, PhotoReqOut)
         await asyncio.sleep(0.2)
         await b.send(json.dumps({"type": "call-photo-end", "rid": "ph-s2", "w": 10, "h": 10}))
         assert await _no_frame(a, ("call-photo-end",), b)
@@ -257,10 +257,10 @@ def test_p2p_flag_is_forwarded_and_a_p2p_end_closes_the_request():
         runner, url, _ = await _start()
         a, b = await _room(url, ("Alice", A, True), ("Bob", B, True))
         await a.send(json.dumps({"type": "call-photo-req", "to": B, "rid": "ph-p1", "p2p": True}))
-        m = await _recv_type(b, "call-photo-req")
+        m = await _recv_type(b, PhotoReqOut)
         assert m["p2p"] is True and m["from"] == A
         await b.send(json.dumps({"type": "call-photo-end", "rid": "ph-p1", "w": 1920, "h": 1080, "p2p": True}))
-        m = await _recv_type(a, "call-photo-end")
+        m = await _recv_type(a, PhotoEndOut)
         assert m == {"type": "call-photo-end", "from": B, "rid": "ph-p1", "w": 1920, "h": 1080, "p2p": True}
         # closed: the same id can't carry parts any more
         await b.send(json.dumps({"type": "call-photo-part", "rid": "ph-p1", "seq": 0, "data": "AAAA"}))
@@ -268,7 +268,7 @@ def test_p2p_flag_is_forwarded_and_a_p2p_end_closes_the_request():
         # without the flag (an older requester): none forwarded
         await asyncio.sleep(calls.PHOTO_EVERY_S + 0.1)
         await a.send(_req(B, "ph-p2"))
-        m = await _recv_type(b, "call-photo-req")
+        m = await _recv_type(b, PhotoReqOut)
         assert "p2p" not in m
         for ws in (a, b):
             await ws.close()

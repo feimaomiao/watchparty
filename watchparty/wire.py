@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, NamedTuple, TypedDict
 
 from aiohttp import web
 from aiohttp.http_exceptions import HttpProcessingError
@@ -14,6 +14,7 @@ from watchparty import keys
 
 if TYPE_CHECKING:
     from watchparty.chat.hub import Client, Room
+    from watchparty.jsonfile import Json
 
 # Control chars (incl. newlines) in a client-supplied username would let it forge log lines.
 _CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -27,9 +28,6 @@ _LONE_SURROGATES = re.compile("[%s-%s]" % (chr(0xD800), chr(0xDFFF)))
 # CF-Connecting-IP is the one Cloudflare sets itself. For logs, telemetry rows and the per-address limits
 # (/admin's wrong sign-ins, /telemetry); never a permission: a client that gets past the proxy can send any.
 CLIENT_IP_HEADER = "X-Forwarded-For"
-
-
-type Frame = dict[str, Any]  # a chat socket's message, parsed: what is in it is checked where it is read
 
 
 class Reply(TypedDict):
@@ -307,7 +305,7 @@ async def read_body(request: web.Request, limit: int) -> tuple[bytes | None, str
     return bytes(buf), None
 
 
-async def read_json_body(request: web.Request, limit: int) -> tuple[Any, str | None]:
+async def read_json_body(request: web.Request, limit: int) -> tuple[Json, str | None]:
     """read_body as JSON, whatever its Content-Type says (the pages send text/plain: a simple request, no
     preflight): (data, None), (None, "size") or (None, "body")."""
     raw, why = await read_body(request, limit)
@@ -319,7 +317,7 @@ async def read_json_body(request: web.Request, limit: int) -> tuple[Any, str | N
         return None, "body"
 
 
-async def read_json_object(request: web.Request, limit: int) -> dict[str, Any] | BadBody:
+async def read_json_object(request: web.Request, limit: int) -> dict[str, Json] | BadBody:
     """read_json_body for an endpoint whose body must be an object: it, or the BadBody to answer
     {"ok": False, "error": error} with: too big is 413 "size", anything else 400 "body"."""
     data, why = await read_json_body(request, limit)

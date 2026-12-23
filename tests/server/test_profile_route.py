@@ -9,6 +9,7 @@ from helpers import default_cfg, scratch_path, serve, recv_type, chat_ws, join
 from watchparty import keys
 from watchparty.app import create_app
 from watchparty.room import rooms
+from watchparty.messages import MsgOut, PresentOut, ProfileOut
 
 ALICE = {"X-Watchparty-User": "alice"}
 GOOD, OTHER, BAD = "g00dtoken0123456789", "0thertoken123456789", "badtoken0123456789"
@@ -78,19 +79,19 @@ def test_a_change_is_heard_like_the_frame_by_every_room_they_are_in():
             await join(b, "room:group1", "bob")
             await join(a2, "room:group2", "alice")  # a second tab, in another party
             await join(c, "room:group3", "carol")  # a party alice isn't in
-            await recv_type(a1, "present")  # (bob's arrival)
+            await recv_type(a1, PresentOut)  # (bob's arrival)
             r = await s.post(base + "/profile", json={"nick": "Ally", "color": "#222222"}, headers=ALICE)
             assert r.status == 200
             for ws in (a1, a2):  # her own sockets: the profile, as after a nick / color frame
-                assert await recv_type(ws, "profile") == {"type": "profile", "nick": "Ally", "color": "#737373"}
-            assert set((await recv_type(b, "present"))["users"]) == {"Ally", "bob"}  # the room: who's here
-            assert (await recv_type(a2, "present"))["users"] == ["Ally"]
+                assert await recv_type(ws, ProfileOut) == {"type": "profile", "nick": "Ally", "color": "#737373"}
+            assert set((await recv_type(b, PresentOut))["users"]) == {"Ally", "bob"}  # the room: who's here
+            assert (await recv_type(a2, PresentOut))["users"] == ["Ally"]
             await a1.send(json.dumps({"type": "msg", "text": "hi"}))  # and what she says next carries it
-            m = await recv_type(b, "msg")
+            m = await recv_type(b, MsgOut)
             assert (m["user"], m["nick"], m["color"]) == ("alice", "Ally", "#737373")
             # a color alone: no new list of who's here
             await s.post(base + "/profile", json={"color": ""}, headers=ALICE)
-            assert await recv_type(a1, "profile") == {"type": "profile", "nick": "Ally", "color": ""}
+            assert await recv_type(a1, ProfileOut) == {"type": "profile", "nick": "Ally", "color": ""}
             await b.send(json.dumps({"type": "msg", "text": "marker"}))
             nxt = json.loads(await asyncio.wait_for(b.recv(), timeout=2))
             assert nxt["type"] == "msg" and nxt["text"] == "marker"
@@ -121,9 +122,9 @@ def test_the_route_and_the_frames_clean_alike():
             await join(f, "room:group1", "frank")
             for v in values:
                 await f.send(json.dumps({"type": "nick", "nick": v}))
-                await recv_type(f, "profile")
+                await recv_type(f, ProfileOut)
                 await f.send(json.dumps({"type": "color", "color": v}))
-                by_frame = await recv_type(f, "profile")
+                by_frame = await recv_type(f, ProfileOut)
                 r = await s.post(base + "/profile", json={"nick": v, "color": v}, headers=ALICE)
                 by_route = await r.json()
                 assert (by_route["nick"], by_route["color"]) == (by_frame["nick"], by_frame["color"]), repr(v)

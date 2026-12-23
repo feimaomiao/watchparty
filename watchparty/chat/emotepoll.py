@@ -163,7 +163,7 @@ async def _emote_ctx(app: web.Application) -> AsyncIterator[None]:
         session = aiohttp.ClientSession()
         app[keys.EMOTE_FETCH] = emotesmod.http_fetcher(session)
     task = asyncio.create_task(_emote_poll_loop(app)) if app[keys.EMOTE_POLL] else None
-    pending = set()
+    pending: set[asyncio.Task[None]] = set()
 
     def sets_changed(group: str) -> None:  # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
         t = asyncio.create_task(_room_refresh_logged(app, group))

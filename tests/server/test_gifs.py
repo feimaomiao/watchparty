@@ -12,6 +12,7 @@ from helpers import chat_ws, default_cfg, join, recv_type, scratch_path, serve, 
 from watchparty import keys
 from watchparty.app import create_app
 from watchparty.chat import gifs as g
+from watchparty.messages import GifsOut, StickerNoOut, StickerOut
 
 ALICE, BOB, CAROL = ({"X-Watchparty-User": n} for n in ("alice", "bob", "carol"))
 RID = "group1"
@@ -135,7 +136,7 @@ def test_add_serve_hear_and_remove():
                 **{"name": "party_cat", "id": one["id"], "ext": "gif", "w": 40, "h": 30},
                 **{"size": len(gif()), "by": "bob"},
             }
-            assert await recv_type(a, "gifs") == {
+            assert await recv_type(a, GifsOut) == {
                 **{"type": "gifs", "gifs": [one], "op": "add", "name": "party_cat"},
                 **{"user": "bob", "nick": "Bobby"},
             }
@@ -151,9 +152,9 @@ def test_add_serve_hear_and_remove():
             _, two = await post(s, base, "wave", webp())
             r = await s.get(base + "/gifs/%s.webp" % two["id"])
             assert r.headers["Content-Type"] == "image/webp"
-            await recv_type(a, "gifs")
+            await recv_type(a, GifsOut)
             assert (await drop(s, base, one["id"]))[0] == 204  # (alice's room)
-            m = await recv_type(a, "gifs")
+            m = await recv_type(a, GifsOut)
             assert m["gifs"] == [two] and (m["op"], m["name"], m["user"]) == ("remove", "party_cat", "alice")
             assert os.listdir(folder) == [two["id"] + ".webp"]
             assert (await s.get(base + "/gifs/%s.gif" % one["id"])).status == 404
@@ -311,14 +312,14 @@ def test_a_gif_is_a_sticker_with_7tv_off_and_only_in_its_room():
             one = await app[keys.HUB].gifs.add(RID, "alice", "party_cat", gif())
             put = json.dumps({"type": "sticker", "e": "party_cat", "x": 0.5, "y": 0.5, "s": 1})
             await a.send(put)
-            assert (await recv_type(a, "sticker"))["e"] == "party_cat"
+            assert (await recv_type(a, StickerOut))["e"] == "party_cat"
             await b.send(put)
-            assert (await recv_type(b, "sticker-no"))["reason"] == "bad"
+            assert (await recv_type(b, StickerNoOut))["reason"] == "bad"
             await a.send(put.replace("party_cat", "Party_Cat"))
-            assert (await recv_type(a, "sticker-no"))["reason"] == "bad"
+            assert (await recv_type(a, StickerNoOut))["reason"] == "bad"
             await app[keys.HUB].gifs.remove(RID, "alice", one["id"])
             await a.send(put)
-            assert (await recv_type(a, "sticker-no"))["reason"] == "bad"
+            assert (await recv_type(a, StickerNoOut))["reason"] == "bad"
         await runner.cleanup()
 
     asyncio.run(scenario())

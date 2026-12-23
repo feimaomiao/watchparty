@@ -7,7 +7,7 @@ import logging
 import math
 import re
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from watchparty import wire
 from watchparty.chat.gifs import clean_gifs
@@ -16,8 +16,8 @@ from watchparty.wire import _clean_field
 
 if TYPE_CHECKING:
     from watchparty.chat.gifs import Gif
+    from watchparty.messages import RoomMetaIn
     from watchparty.room.timeline import TimelineWire
-    from watchparty.wire import Frame
 
 log = logging.getLogger("watchparty")
 ROOM_ALLOWED_MAX = 50
@@ -101,7 +101,7 @@ def room_name(v: object) -> str:
 
 def user_names(v: object, most: int) -> list[str]:
     """Jellyfin user names, cleaned, no repeats, at most `most`."""
-    out = []
+    out: list[str] = []
     for n in v if isinstance(v, list) else []:
         n = _clean_field(n, 64).strip() if isinstance(n, str) else ""
         if n and n not in out:
@@ -117,7 +117,7 @@ def room_allowed(v: object) -> list[str]:
 def clean_emote_sets(v: object) -> list[str]:
     """A room's 7TV emote set ids, no repeats, at most EMOTE_SETS_MAX; [] = the server's own sets.
     Stricter than /admin's: anyone in a room sets these, and each id is fetched from 7tv.io."""
-    out = []
+    out: list[str] = []
     for x in v if isinstance(v, list) else []:
         x = x.strip() if isinstance(x, str) else ""
         if _EMOTE_SET_RE.match(x) and x not in out:
@@ -192,30 +192,24 @@ def room_meta(d: object) -> RoomMeta:
     return m
 
 
-def edit_meta(meta: RoomMeta, user: str, m: Frame) -> RoomMeta:
+def edit_meta(meta: RoomMeta, user: str, m: RoomMetaIn) -> RoomMeta:
     """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it and changes its
     settings (dropPause, duck, emoteSets, subStyle); only its creator takes the name away (no name makes it a passing room
     again: wiped once empty, so a guest could get round creator-only delete) or changes who may join.
     Its creator (`by`) is set before anyone can edit it: by create, or by the hello that made it."""
-    meta = meta.copy()
+    new: dict[str, object] = {**meta}  # (room_meta cleans it)
     creator = meta.get("by", "")
-    if "name" in m:
-        name = room_name(m.get("name"))
-        if name or user == creator:
-            meta["name"] = name
+    if "name" in m and (room_name(m["name"]) or user == creator):
+        new["name"] = m["name"]
     for k in ("dropPause", "duck", "emoteSets", "subStyle"):
         if k in m:
-            meta[k] = m[k]
+            new[k] = m[k]
     if "access" in m and user == creator:
-        if m.get("access") == "list":
-            meta["access"], meta["allowed"] = "list", room_allowed(m.get("allowed"))
-        else:
-            meta.pop("access", None)
-            meta.pop("allowed", None)
-    return room_meta(meta)
+        new["access"], new["allowed"] = m["access"], m.get("allowed")
+    return room_meta(new)
 
 
-def show_key(x: Mapping[str, Any]) -> str | None:
+def show_key(x: Mapping[str, object]) -> object:
     """A listed show's series id, or a listed movie's id."""
     return x.get("series") or x.get("movie")
 
@@ -225,7 +219,8 @@ def clean_shows(v: object) -> list[Listed]:
     downloads a movie's first stretch ahead, in pieces: web/local-copy-roll.js)."""
     if not isinstance(v, list):
         return []
-    out, seen = [], set()
+    out: list[Listed] = []
+    seen: set[str] = set()
     for x in v:
         if not isinstance(x, dict):
             continue

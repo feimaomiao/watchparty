@@ -12,6 +12,7 @@ from watchparty.app import create_app
 from watchparty import keys
 from watchparty import identity
 from watchparty.media import subsync
+from watchparty.messages import JoinedOut, SubfileOut
 
 ITEM, MS = "fcf3c324f4291930596c5898f52c4779", "fcf3c324f4291930596c5898f52c4779"
 ROOM = "room:k3x9q2m7pa"
@@ -284,7 +285,7 @@ def test_a_move_kept_before_fits_were_is_worked_out_again():
 
 async def _join(ws, group, user):
     await ws.send(json.dumps({"type": "hello", "groupId": group, "user": user, "player": True}))
-    return await _recv_type(ws, "joined")
+    return await _recv_type(ws, JoinedOut)
 
 
 def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later():
@@ -300,7 +301,7 @@ def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later
             await a.send(
                 json.dumps({"type": "subfile", "item": ITEM, "sub": 3, "key": key, "fmt": "ass", "user": "mallory"})
             )
-            got = await _recv_type(b, "subfile")
+            got = await _recv_type(b, SubfileOut)
             assert got == {
                 "type": "subfile",
                 "item": ITEM,
@@ -310,7 +311,7 @@ def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later
                 "user": "alice",
                 "nick": "ali",
             }
-            assert (await _recv_type(a, "subfile"))["key"] == key  # the sender too
+            assert (await _recv_type(a, SubfileOut))["key"] == key  # the sender too
             for bad in ({"sub": "3"}, {"key": "short"}, {"fmt": "vtt"}, {"item": "x"}, {"sub": True}):
                 await a.send(
                     json.dumps(dict({"type": "subfile", "item": ITEM, "sub": 3, "key": key, "fmt": "ass"}, **bad))
@@ -318,7 +319,7 @@ def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later
             async with websockets.connect(url) as c:
                 assert (await _join(c, ROOM, "carol"))["subfiles"] == {ITEM: {"sub": 3, "key": key, "fmt": "ass"}}
             await b.send(json.dumps({"type": "subfile", "item": ITEM, "key": None}))  # back to Jellyfin's
-            got = await _recv_type(a, "subfile")
+            got = await _recv_type(a, SubfileOut)
             assert got["key"] is None and got["sub"] is None and got["user"] == "bob"
             async with websockets.connect(url) as d:
                 assert (await _join(d, ROOM, "dan"))["subfiles"] == {}

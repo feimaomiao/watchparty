@@ -18,7 +18,7 @@ import re
 import secrets
 import time
 from collections import deque
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 from aiohttp import web
 
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from watchparty.chat.emotes import EmoteCache
     from watchparty.config import Config
     from watchparty.identity import AdminLogin, Whoami
+    from watchparty.jsonfile import Json
 
 log = logging.getLogger("watchparty")
 
@@ -219,7 +220,7 @@ def _ways(app: web.Application) -> tuple[str, AdminLogin | None]:
 # into config.json by hand is plain until the next start hashes it (app.make_app), and counts as it is
 # meanwhile. A browser sends HTTP Basic with every request, so a hash worked out is remembered.
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
-_pw_seen = {}
+_pw_seen: dict[str, bool] = {}
 
 
 def hash_password(word: str) -> str:
@@ -634,7 +635,7 @@ async def admin_post(request: web.Request) -> web.Response:
         return await _save(request, app, data)
 
 
-async def _save(request: web.Request, app: web.Application, data: dict[str, Any]) -> web.Response:
+async def _save(request: web.Request, app: web.Application, data: dict[str, Json]) -> web.Response:
     """admin_post, under the save lock: what the current settings become with `data` over them."""
     before = app[keys.CONFIG]
     for k in cfgmod.FILE_ONLY:

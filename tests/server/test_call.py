@@ -13,11 +13,13 @@ from helpers import (
     join as _join,
     recv_type as _recv_type,
     state_where as _state_where,
+    try_call_join,
     chat_ws,
 )
 from watchparty import keys
 from watchparty.app import create_app
 from watchparty.call import calls
+from watchparty.messages import CallStateOut, RtcOut
 
 
 async def _start(cfg=None):
@@ -85,7 +87,7 @@ def test_bad_ids_are_refused():
                 "constructor",
                 "toLocaleString",
             ):  # no "-": a JS built-in
-                r = await _call_join(a, bad)
+                r = await try_call_join(a, bad)
                 assert r == {"type": "call-error", "reason": "bad-id"}, bad
             assert app[keys.HUB].rooms["room:group0"].call == {}
         await runner.cleanup()
@@ -121,7 +123,7 @@ def test_rtc_goes_only_to_target_with_server_stamped_from():
             await a.send(
                 json.dumps({"type": "rtc", "to": B, "kind": "offer", "data": {"sdp": "v=0"}, "from": C})
             )  # forged from
-            got = await _recv_type(b, "rtc")
+            got = await _recv_type(b, RtcOut)
             assert got == {"type": "rtc", "from": A, "kind": "offer", "data": {"sdp": "v=0"}}
             await a.send(json.dumps({"type": "msg", "text": "mark"}))
             assert not [f for f in await _frames_until_marker(c, "mark") if f["type"] == "rtc"]
@@ -148,7 +150,7 @@ def test_rtc_dropped_for_non_members_bad_kind_and_oversize():
             assert not [f for f in await _frames_until_marker(b, "mark") if f["type"] == "rtc"]
             assert not [f for f in await _frames_until_marker(c, "mark") if f["type"] == "rtc"]
             await a.send(_rtc(B, kind="ice", data={"candidate": "c"}))  # socket survived
-            got = await _recv_type(b, "rtc")
+            got = await _recv_type(b, RtcOut)
             assert got["from"] == A and got["kind"] == "ice"
         await runner.cleanup()
 
@@ -257,7 +259,7 @@ def test_takeover_while_old_socket_still_open():
                 await asyncio.sleep(0.2)
                 assert list(call) == [A, B] and call[A]["grace"] is False
                 await b.send(_rtc(A, kind="ice"))  # relay reaches the NEW socket
-                assert (await _recv_type(a_new, "rtc"))["from"] == B
+                assert (await _recv_type(a_new, RtcOut))["from"] == B
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -270,10 +272,10 @@ def test_same_id_from_another_user_is_refused():
             await _join(a, "room:group0", "Alice")
             await _join(m, "room:group0", "Mallory")
             await _call_join(a, A)
-            assert (await _call_join(m, A)) == {"type": "call-error", "reason": "id-taken"}
+            assert (await try_call_join(m, A)) == {"type": "call-error", "reason": "id-taken"}
             await a.close()  # also refused while in grace
             await asyncio.sleep(0.1)
-            assert (await _call_join(m, A)) == {"type": "call-error", "reason": "id-taken"}
+            assert (await try_call_join(m, A)) == {"type": "call-error", "reason": "id-taken"}
             assert app[keys.HUB].rooms["room:group0"].call[A]["user"] == "Alice"
         await runner.cleanup()
 
@@ -293,7 +295,7 @@ def test_grace_expires_and_is_announced(monkeypatch):
             await _call_join(b, B)
             await a.close()
             await _state_where(b, lambda s: any(m["grace"] for m in s["members"]))
-            st = await _recv_type(b, "call-state")  # the expiry announcement
+            st = await _recv_type(b, CallStateOut)  # the expiry announcement
             assert [m["user"] for m in st["members"]] == ["Bob"]
         await runner.cleanup()
 

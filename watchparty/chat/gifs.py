@@ -5,7 +5,7 @@ helpers). The room owns the list, [{name, id, ext, w, h, size, by}] in the order
 from __future__ import annotations
 
 import re
-from typing import TypedDict
+from typing import TypedDict, TypeGuard
 
 from watchparty.filestore import FILE_ID_RE
 
@@ -112,26 +112,28 @@ def check_room(gifs: list[Gif], name: str, size: int = 0) -> None:
         raise GifRefused(409, "This room's GIFs would be over %d MB. Remove one first." % (ROOM_GIFS_BYTES_MAX >> 20))
 
 
-def _whole(v: object, most: int) -> bool:
+def _whole(v: object, most: int) -> TypeGuard[int]:
     return isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= most
 
 
 def clean_gifs(v: object) -> list[Gif]:
     """A saved list as the room holds it: a bad entry, or a name or file listed twice, costs only itself."""
-    out, seen = [], set()
+    out: list[Gif] = []
+    seen: set[str] = set()
     for g in v if isinstance(v, list) else []:
         if not isinstance(g, dict):
             continue
         name, fid, ext, by = (g.get(k) for k in ("name", "id", "ext", "by"))
         if not (isinstance(name, str) and _NAME_RE.fullmatch(name) and isinstance(ext, str) and ext in GIF_TYPES):
             continue
-        if not (isinstance(fid, str) and FILE_ID_RE.fullmatch(fid) and _whole(g.get("size"), GIF_MAX)):
+        w, h, size = g.get("w"), g.get("h"), g.get("size")
+        if not (isinstance(fid, str) and FILE_ID_RE.fullmatch(fid) and _whole(size, GIF_MAX)):
             continue
-        if not (_whole(g.get("w"), GIF_SIDE_MAX) and _whole(g.get("h"), GIF_SIDE_MAX)):
+        if not (_whole(w, GIF_SIDE_MAX) and _whole(h, GIF_SIDE_MAX)):
             continue
         if name.lower() in seen or fid in seen:
             continue
         seen |= {name.lower(), fid}
         by = by[:64] if isinstance(by, str) else ""
-        out.append({"name": name, "id": fid, "ext": ext, "w": g["w"], "h": g["h"], "size": g["size"], "by": by})
+        out.append({"name": name, "id": fid, "ext": ext, "w": w, "h": h, "size": size, "by": by})
     return out[:ROOM_GIFS_MAX]

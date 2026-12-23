@@ -9,21 +9,22 @@ import logging
 import os
 import secrets
 import time
-from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 from aiohttp import web
 
 from watchparty import identity, keys, settings, wire
 from watchparty import profiles as profilesmod
+from watchparty.messages import ErrorOut
 from watchparty.room import timeline as tlmod
 from watchparty.room.party import edit_meta, room_meta, room_name
 
 if TYPE_CHECKING:
     from watchparty.chat.hub import Hub, Present, Room
+    from watchparty.messages import RoomMetaIn
     from watchparty.profiles import Profile
     from watchparty.room.party import Listed, PartyRoom
     from watchparty.room.timeline import Phase
-    from watchparty.wire import Frame
 
 log = logging.getLogger("watchparty")
 _ROOM_ID_RE = tlmod.ROOM_ID_RE
@@ -36,15 +37,6 @@ ROOM_DELETED_HOLD_S = 600  # a deleted room's id is refused this long (a late re
 
 ROOMS_BODY_MAX = 16384  # POST /rooms: a name, up to SHOWS_MAX shows and ROOM_ALLOWED_MAX names
 PROFILE_BODY_MAX = 2048  # POST /profile: a name (64 characters at most) and a color
-
-
-class Refusal(TypedDict):
-    """The error frame a hello is turned away with."""
-
-    type: Literal["error"]
-    reason: str
-    by: NotRequired[str]
-    name: NotRequired[str]
 
 
 class RoomCard(TypedDict):
@@ -93,7 +85,7 @@ class PartyRooms:
         self.hub = hub
         self.deleted: dict[str, float] = {}  # group -> monotonic time its "deleted" stands until (review R5)
 
-    def refuse(self, group: str, user: str) -> Refusal | None:
+    def refuse(self, group: str, user: str) -> ErrorOut | None:
         """Why the hello for a party room (hub checks the id's form first) is turned away (an error
         frame), or None: a room deleted moments ago (a late reconnect would re-make it: R5), or an
         invite-only room `user` isn't on."""
@@ -106,7 +98,7 @@ class PartyRooms:
         return None
 
     @staticmethod
-    def _not_invited(party: PartyRoom) -> Refusal:
+    def _not_invited(party: PartyRoom) -> ErrorOut:
         return {
             "type": "error",
             "reason": "not-invited",
@@ -164,7 +156,7 @@ class PartyRooms:
         log.info("room created id=%s by=%s shows=%d", rid, user, len(room.party.shows))
         return rid, name
 
-    async def edit(self, room: Room, user: str, m: Frame) -> bool:
+    async def edit(self, room: Room, user: str, m: RoomMetaIn) -> bool:
         """room-meta (Edit room's Save, all at once): rename, settings; from its creator, who may join (anyone no
         longer allowed is let go); with `shows`, the whole list. False when nothing changed."""
         party, hub = room.party, self.hub
@@ -185,7 +177,7 @@ class PartyRooms:
                     old_name,
                     meta.get("name", ""),
                 )
-            await hub._broadcast(room, {"type": "room-meta", "meta": dict(meta), "user": user})
+            await hub._broadcast(room, {"type": "room-meta", "meta": meta.copy(), "user": user})
             if meta.get("emoteSets") != old_sets:
                 log.info(
                     "room emote sets id=%s by=%s %s",

@@ -12,6 +12,7 @@ import websockets
 from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws
 from watchparty import keys
 from watchparty.app import create_app
+from watchparty.messages import CallErrorOut, CallOkOut, MsgOut, RtcOut
 
 TOKENS = {"tok-alice-0001": "Alice", "tok-bob-00002": "Bob", "tok-mallory-3": "Mallory"}
 
@@ -49,7 +50,7 @@ def test_the_verified_account_name_wins_over_the_asserted_user():
             assert j["type"] == "joined" and j["you"] == "Alice"
             await _hello(b, "Bob", "tok-bob-00002")
             await a.send(json.dumps({"type": "msg", "text": "hi"}))
-            got = await _recv_type(b, "msg")
+            got = await _recv_type(b, MsgOut)
             assert got["user"] == "Alice"
         await runner.cleanup()
 
@@ -114,15 +115,15 @@ def test_another_account_cannot_take_over_a_call_slot():
             await _hello(bob, "Bob", "tok-bob-00002")
             await _hello(mallory, "Alice", "tok-mallory-3")  # claims to be Alice
             await alice.send(json.dumps({"type": "call-join", "id": "call-alice-01"}))
-            await _recv_type(alice, "call-ok")
+            await _recv_type(alice, CallOkOut)
             await mallory.send(json.dumps({"type": "call-join", "id": "call-alice-01"}))
-            r = await _recv_type(mallory, "call-error")
+            r = await _recv_type(mallory, CallErrorOut)
             assert r["reason"] == "id-taken"
             # the slot still routes to Alice
             await bob.send(json.dumps({"type": "call-join", "id": "call-bob-0002"}))
-            await _recv_type(bob, "call-ok")
+            await _recv_type(bob, CallOkOut)
             await bob.send(json.dumps({"type": "rtc", "to": "call-alice-01", "kind": "offer", "data": {"sdp": "v=0"}}))
-            got = await _recv_type(alice, "rtc")
+            got = await _recv_type(alice, RtcOut)
             assert got["from"] == "call-bob-0002"
         await runner.cleanup()
 

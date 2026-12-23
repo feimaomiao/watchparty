@@ -6,9 +6,12 @@ import copy
 import json
 import logging
 import re
-from typing import Any, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 from watchparty.jsonfile import write_json
+
+if TYPE_CHECKING:
+    from watchparty.jsonfile import Json
 
 log = logging.getLogger("watchparty")
 
@@ -139,8 +142,8 @@ def _num(v: object, lo: float, hi: float, integer: bool = True) -> float | None:
     return v if lo <= v <= hi else None
 
 
-def _merge_defaults(data: object) -> dict[str, Any]:
-    out: dict[str, Any] = {**copy.deepcopy(DEFAULTS)}
+def _merge_defaults(data: object) -> dict[str, Json]:
+    out: dict[str, Json] = {**copy.deepcopy(DEFAULTS)}
     if isinstance(data, dict):
         for k in out:
             if k in data:
@@ -172,7 +175,8 @@ def validate_config(data: object) -> tuple[Config, None] | tuple[None, str]:
     ids = stv.get("setIds")
     if not isinstance(ids, list):
         return None, "sevenTv.setIds must be a list of emote-set ids"
-    clean, seen = [], set()
+    clean: list[Json] = []
+    seen: set[str] = set()
     for x in ids:
         if not isinstance(x, str):
             return None, "sevenTv.setIds entries must be strings"
@@ -252,10 +256,10 @@ def validate_config(data: object) -> tuple[Config, None] | tuple[None, str]:
     return cast(Config, cfg), None  # (every setting was checked above)
 
 
-def overlay(current: Config, changes: object) -> dict[str, Any]:
+def overlay(current: Config, changes: object) -> dict[str, Json]:
     """What /admin's save makes of the config: the keys it sent over the current ones. A key it left
     out keeps its value (a page that predates a setting, a secret nobody retyped)."""
-    out: dict[str, Any] = {**copy.deepcopy(current)}
+    out: dict[str, Json] = {**copy.deepcopy(current)}
     if isinstance(changes, dict):
         for k, v in changes.items():
             if k in DEFAULTS:
