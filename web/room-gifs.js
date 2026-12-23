@@ -1,6 +1,8 @@
-/* Party room: its own GIFs. The one form that adds one (the chat's picker shows it too, through
- * window.__wpHost.gifForm), and the list in Settings, This room. The list comes from the room's socket
- * (room.js: `joined`, `gifs`); drawing them in the chat and over the movie is chat-overlay.js's.
+/* GIFs people add: the room's (Settings, This room) and the viewer's own (Settings, You: on the homepage
+ * too). The one form that adds one (the chat's picker shows it too, through window.__wpHost.gifForm) and the
+ * one list, for either set. The lists come from the room's socket (room.js: `joined`, `gifs`, `my-gifs`), and
+ * on the homepage, which has none, from GET /profile (room-home.js) and the answers here. Drawing them in the
+ * chat and over the movie is chat-overlay.js's.
  * A part of room.js (its header says what the page does): room.html loads it after room-home.js, and they
  * share window.__wpRoomApp (R). ES5 only. */
 (function () {
@@ -35,10 +37,46 @@
     if (tag === 'button') e.type = 'button';
     return e;
   }
-  function gifsUrl(rest) {
-    return '/rooms/' + R.roomId + '/gifs' + rest;
-  }
-  // Why the server didn't do it, as a sentence: its own (roomgifs.py), if it is one
+  // The two sets: where each is kept (api: its routes; files: its pictures) and what is said of it.
+  var ROOM = {
+      box: 'wp-roomgifs',
+      head: 'GIFs',
+      help: 'Anyone here can post it by its name, or stick it on the movie.',
+      formName: 'Add a GIF to this room',
+      files: '/gifs/',
+      api: function () {
+        return '/rooms/' + R.roomId + '/gifs';
+      },
+      under: function (g) {
+        return 'added by ' + (g.by === R.me ? 'you' : g.by);
+      },
+      sure: function (g) {
+        return 'Remove the GIF ' + g.name + ' for everyone here?';
+      },
+      may: function (g) {
+        return mayRemove(g, R.me, R.roomMeta);
+      }
+    },
+    MINE = {
+      box: 'wp-mygifs',
+      head: 'Your GIFs',
+      help: 'Only you can post it or stick it on the movie, in any room.',
+      formName: 'Add a GIF of your own',
+      files: '/profile-gifs/',
+      api: function () {
+        return '/profile/gifs';
+      },
+      under: function () {
+        return '';
+      },
+      sure: function (g) {
+        return 'Remove your GIF ' + g.name + '? Where you posted it, only its name stays.';
+      },
+      may: function () {
+        return true;
+      }
+    };
+  // Why the server didn't do it, as a sentence: its own (roomgifs.py says_why), if it is one
   function whyNot(e) {
     if (e && e.code === 'auth') return Promise.resolve('You are signed out. Reload the page to sign in again.');
     if (!e || !e.res) return Promise.resolve("Can't reach the server. Try again in a moment.");
@@ -49,9 +87,9 @@
     });
   }
 
-  // The form, into `box`: a file, what it looks like, its name. done(gif) once it's saved, done(null) when
-  // it's given up; whoever asked for it takes it away. Not a <form>: the chat's picker is inside one.
-  function gifForm(box, done) {
+  // The form, into `box`, for `set`: a file, what it looks like, its name. done(gif) once it's saved, done(null)
+  // when it's given up; whoever asked for it takes it away. Not a <form>: the chat's picker is inside one.
+  function gifForm(box, set, done) {
     var f = el('div', 'wp-gifform'),
       file = el('input'),
       pic = el('button', 'wp-gifform-pic', 'Choose a file'),
@@ -64,7 +102,7 @@
       url = '', // its preview's
       typed = false; // the name is the viewer's own: another file leaves it
     f.setAttribute('role', 'group');
-    f.setAttribute('aria-label', 'Add a GIF');
+    f.setAttribute('aria-label', set.formName);
     file.type = 'file';
     file.accept = '.gif,.webp,image/gif,image/webp';
     file.hidden = true;
@@ -126,14 +164,17 @@
       save.disabled = pic.disabled = name.disabled = true;
       note.textContent = '';
       save.textContent = 'Saving…';
-      R.roomsApi('POST', gifsUrl('?name=' + encodeURIComponent(name.value.trim())), picked).then(close, function (e) {
-        return whyNot(e).then(function (text) {
-          save.textContent = 'Save';
-          pic.disabled = name.disabled = false;
-          show(text);
-          name.focus();
-        });
-      });
+      R.roomsApi('POST', set.api() + '?name=' + encodeURIComponent(name.value.trim()), picked).then(
+        close,
+        function (e) {
+          return whyNot(e).then(function (text) {
+            save.textContent = 'Save';
+            pic.disabled = name.disabled = false;
+            show(text);
+            name.focus();
+          });
+        }
+      );
     }
     pic.addEventListener('click', function () {
       file.click();
@@ -167,86 +208,98 @@
     file.click(); // (the file is what comes first)
   }
 
-  // ---- Settings, This room: the GIFs, each with who added it, and adding one ----
+  // ---- Settings: a set's GIFs, and adding one ----
+  // -> draw(list): the list as it is now; with none, as it was (who may remove one can change on its own).
   // Rows are kept as the list changes, and the form is never drawn again: either may be in use.
-  var rows = {
-      list: el('div'),
-      note: el('div', 'wp-set-note wp-set-warn'),
-      add: el('div', 'wp-set-item'),
-      form: el('div')
-    },
-    gifs = [],
-    drawn = []; // [{id, el, x: its Remove button}]
-  function start() {
-    var box = $('wp-roomgifs'),
+  function gifList(set) {
+    var box = $(set.box),
+      list = el('div'),
+      note = el('div', 'wp-set-note wp-set-warn'),
+      add = el('div', 'wp-set-item'),
       say = el('span', 'wp-set-name', 'Add a GIF'),
-      open = el('button', 'wp-set-btn', 'Choose a file…');
-    say.appendChild(el('small', '', 'Anyone here can post it by its name, or stick it on the movie.'));
-    rows.add.appendChild(say);
-    rows.add.appendChild(open);
+      open = el('button', 'wp-set-btn', 'Choose a file…'),
+      form = el('div'),
+      gifs = [],
+      drawn = []; // [{id, el, x: its Remove button}]
+    say.appendChild(el('small', '', set.help));
+    add.appendChild(say);
+    add.appendChild(open);
+    [el('h4', '', set.head), list, note, add, form].forEach(function (x) {
+      box.appendChild(x);
+    });
     open.addEventListener('click', function () {
-      rows.add.hidden = true;
-      gifForm(rows.form, function () {
-        rows.form.textContent = '';
-        rows.add.hidden = false;
+      add.hidden = true;
+      gifForm(form, set, function (gif) {
+        form.textContent = '';
+        add.hidden = false;
         open.focus();
+        if (gif) draw(without(gif.id).concat(gif));
       });
     });
-    box.appendChild(el('h4', '', 'GIFs'));
-    box.appendChild(rows.list);
-    box.appendChild(rows.note);
-    box.appendChild(rows.add);
-    box.appendChild(rows.form);
-  }
-  function mkRow(g) {
-    var row = el('div', 'wp-set-item wp-gif-row'),
-      img = el('img'),
-      name = el('span', 'wp-set-name', g.name),
-      x = el('button', 'wp-set-btn', 'Remove');
-    img.alt = '';
-    img.loading = 'lazy';
-    img.src = R.BASE + '/gifs/' + g.id + '.' + g.ext;
-    name.appendChild(el('small', '', 'added by ' + (g.by === R.me ? 'you' : g.by)));
-    x.setAttribute('aria-label', 'Remove ' + g.name);
-    x.addEventListener('click', function () {
-      if (!window.confirm('Remove the GIF ' + g.name + ' for everyone here?')) return;
-      x.disabled = true;
-      rows.note.textContent = '';
-      R.roomsApi('DELETE', gifsUrl('/' + g.id)).then(null, function (e) {
-        return whyNot(e).then(function (text) {
-          x.disabled = false;
-          rows.note.textContent = text;
+    // (an answer is drawn at once: the socket, where there is one, says the same)
+    function without(id) {
+      return gifs.filter(function (g) {
+        return g.id !== id;
+      });
+    }
+    function mkRow(g) {
+      var row = el('div', 'wp-set-item wp-gif-row'),
+        img = el('img'),
+        name = el('span', 'wp-set-name', g.name),
+        under = set.under(g),
+        x = el('button', 'wp-set-btn', 'Remove');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.src = R.BASE + set.files + g.id + '.' + g.ext;
+      if (under) name.appendChild(el('small', '', under));
+      x.setAttribute('aria-label', 'Remove ' + g.name);
+      x.addEventListener('click', function () {
+        if (!window.confirm(set.sure(g))) return;
+        x.disabled = true;
+        note.textContent = '';
+        R.roomsApi('DELETE', set.api() + '/' + g.id).then(
+          function () {
+            draw(without(g.id));
+          },
+          function (e) {
+            return whyNot(e).then(function (text) {
+              x.disabled = false;
+              note.textContent = text;
+            });
+          }
+        );
+      });
+      row.appendChild(img);
+      row.appendChild(name);
+      row.appendChild(x);
+      return { id: g.id, el: row, x: x };
+    }
+    function draw(now) {
+      if (now) gifs = now;
+      drawn = drawn.filter(function (d) {
+        var still = gifs.some(function (g) {
+          return g.id === d.id;
         });
+        if (!still) list.removeChild(d.el);
+        return still;
       });
-    });
-    row.appendChild(img);
-    row.appendChild(name);
-    row.appendChild(x);
-    return { id: g.id, el: row, x: x };
-  }
-  // the list as it is now; with none, as it was (who may remove one goes by the room's meta)
-  function renderGifs(list) {
-    if (list) gifs = list;
-    drawn = drawn.filter(function (d) {
-      var still = gifs.some(function (g) {
-        return g.id === d.id;
+      drawn = gifs.map(function (g, i) {
+        var d =
+          drawn.filter(function (x) {
+            return x.id === g.id;
+          })[0] || mkRow(g);
+        if (list.children[i] !== d.el) list.insertBefore(d.el, list.children[i] || null);
+        d.x.hidden = !set.may(g);
+        return d;
       });
-      if (!still) rows.list.removeChild(d.el);
-      return still;
-    });
-    drawn = gifs.map(function (g, i) {
-      var d =
-        drawn.filter(function (x) {
-          return x.id === g.id;
-        })[0] || mkRow(g);
-      if (rows.list.children[i] !== d.el) rows.list.insertBefore(d.el, rows.list.children[i] || null);
-      d.x.hidden = !mayRemove(g, R.me, R.roomMeta);
-      return d;
-    });
+    }
+    return draw;
   }
-  start();
 
-  R.gifForm = gifForm;
-  R.renderGifs = renderGifs;
+  R.renderGifs = gifList(ROOM);
+  R.renderMyGifs = gifList(MINE);
+  R.gifForm = function (box, mine, done) {
+    gifForm(box, mine ? MINE : ROOM, done);
+  };
   R.ready('gifs');
 })();

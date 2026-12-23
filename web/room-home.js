@@ -1603,6 +1603,7 @@
     me.color = R.validColor(p && p.color).toLowerCase();
     me.pic = String((p && p.pic) || '');
     me.nickAsked = null;
+    if (p && p.gifs && !R.joined) R.renderMyGifs(p.gifs); // (in a room its socket says them, and says them first)
     meNote('');
     renderProfile();
   }

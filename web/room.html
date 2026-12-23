@@ -58,7 +58,7 @@
   <button id="wp-home-signout" class="wp-nav-item" type="button" title="Forget this browser's Jellyfin sign-in"><span class="material-icons" aria-hidden="true">logout</span>Sign out</button>
 </nav>
 <!-- Settings: every setting there is, in a sheet from the left edge over the page (room-home.js): a list of
-     its parts by whose they are (the account's: you, with your name, picture and color; everyone's in the room: this room; this browser's:
+     its parts by whose they are (the account's: you, with your name, picture, color and GIFs; everyone's in the room: this room; this browser's:
      downloads, then the chat's own, which chat-overlay.js puts in #wp-set-overlay), and beside it the one
      part picked. On a phone the list comes first and a part takes its place. A part's data-jump is its
      name in the list, data-icon its icon there, data-group the heading it goes under. -->
@@ -76,6 +76,7 @@
     <section id="wp-set-you" class="wp-set-part" data-jump="You" data-icon="person" aria-labelledby="wp-set-you-h">
       <h3 id="wp-set-you-h">You</h3>
       <div id="wp-you"></div>
+      <div id="wp-mygifs"></div>
     </section>
     <section id="wp-set-room" class="wp-set-part" data-jump="This room" data-icon="group" data-group="Everyone here" aria-labelledby="wp-set-room-h" hidden>
       <h3 id="wp-set-room-h">This room</h3>
