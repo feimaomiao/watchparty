@@ -365,7 +365,7 @@ def test_fail_streak_resets_after_a_clean_cycle() -> None:
     assert c.fail_streak == 0
 
 
-# ---- party rooms' own sets (Edit room) ----
+# ---- party rooms' own sets (Settings, This room) ----
 
 
 def _counting(mapping: Mapping[str, list[Json] | Exception]) -> tuple[Fetcher, list[str]]:

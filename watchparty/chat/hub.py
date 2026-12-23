@@ -832,8 +832,8 @@ class Hub:
 
     async def _shows_frame(self, c: Conn, m: ShowsIn) -> None:
         # the room's shows aren't playback: any member edits them, a page whose player failed too
-        # (review R2: a non-player's edits were dropped, so Edit room half-saved). add and next only: the
-        # whole list (removing, reordering) comes with Edit room's room-meta
+        # (review R2: a non-player's edits were dropped, so a change half-saved). add and next only: the
+        # whole list (removing, reordering) comes with a room-meta
         op = m.get("op")
         if c.rec is None or op not in ("add", "next"):
             return
@@ -1352,7 +1352,7 @@ class Hub:
             room = self.room(group)
             if not room.party.meta.get("by"):
                 # a room made by a hello (a link to an unused id) is its first comer's: a guest's first
-                # Edit room no longer makes them its creator, who decides who may join
+                # edit no longer makes them its creator, who decides who may join
                 room.party.meta = room_meta({**room.party.meta, "by": user, "created": int(time.time())})
             if room.expire is not None:  # someone came back before the wipe
                 room.expire.cancel()

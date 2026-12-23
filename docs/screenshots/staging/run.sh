@@ -79,10 +79,10 @@ for _ in $(seq 1 30); do curl -sf -o /dev/null "$WP/healthz" && break || sleep 1
 
 WP_SHOTS_DIR=$W WP_SHOTS_PW=$PW JF=$JF WP=$WP node "$HERE/take.js"
 
-# 1440x810 pages drawn at 1.5x: four frames scaled to 1920x1080, and the Shows panel cut out at 1152x648
+# 1440x810 pages drawn at 1.5x: four frames scaled to 1920x1080, and Settings at Shows cut out at 1152x648
 cd "$W/shots"
 for n in home lobby watching call; do
   ffmpeg -loglevel error -y -i "$n.png" -vf "scale=1920:1080:flags=lanczos" -q:v 4 "$REPO/docs/screenshots/$n.jpg" </dev/null
 done
-ffmpeg -loglevel error -y -i downloads.png -vf "crop=1152:648:440:0" -q:v 4 "$REPO/docs/screenshots/downloads.jpg" </dev/null
+ffmpeg -loglevel error -y -i downloads.png -vf "crop=1152:648:0:0" -q:v 4 "$REPO/docs/screenshots/downloads.jpg" </dev/null
 echo "done: look at docs/screenshots/*.jpg (git diff --stat), then ./run.sh down"

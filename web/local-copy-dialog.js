@@ -43,10 +43,12 @@
   // (room-home.js), drawn by settingsInto; the dialog's Settings link opens them there --
   LC.dlg = null;
   var dlgT = null,
+    opener = null, // what had the keyboard as it opened
     focusClose = false; // (the first render after openManager puts focus on its ×)
   function openManager() {
     ensureStyles();
     if (!LC.dlg) {
+      opener = document.activeElement;
       LC.dlg = el('div', 'wp-lc-back');
       LC.dlg.setAttribute('data-wp-lc', 'manager');
       LC.dlg.addEventListener('mousedown', function (e) {
@@ -72,8 +74,8 @@
     focusClose = !(document.activeElement && LC.dlg.contains(document.activeElement));
     renderManager();
   }
-  // keep: focus stays where it goes next (the page's Settings); else it goes back to the room's Shows
-  // button, which the dialog is opened from (when it's on the page)
+  // keep: focus stays where it goes next (the page's Settings); else it goes back to what the dialog was
+  // opened from (Copies… in Settings), or to the room's Shows button when that has gone
   function close(keep) {
     clearInterval(dlgT);
     focusClose = false;
@@ -81,14 +83,11 @@
       var had = LC.dlg.contains(document.activeElement);
       LC.dlg.remove();
       LC.dlg = null;
-      var back = document.getElementById('wp-showsbtn');
-      if (
-        !keep &&
-        (had || !document.activeElement || document.activeElement === document.body) &&
-        back &&
-        back.getClientRects().length
-      )
-        back.focus();
+      if (keep || !(had || !document.activeElement || document.activeElement === document.body)) return;
+      var back = [opener, document.getElementById('wp-showsbtn')].filter(function (b) {
+        return b && b !== document.body && b.getClientRects().length;
+      })[0];
+      if (back) back.focus();
     }
   }
   // The dialog's Settings: the page's own, at its downloads (the dialog closes: the sheet is under it)
@@ -289,7 +288,7 @@
           st.idx
             ? so
               ? 'None.'
-              : "None yet. What the room's list holds downloads by itself; Download now (Shows, in the room) starts the next one at once."
+              : "None yet. What the room's list holds downloads by itself; Download now (Settings, Shows) starts the next one at once."
             : st.idxErr
               ? "Can't read the copies: " + explain({ code: st.idxErr })
               : 'Loading…'

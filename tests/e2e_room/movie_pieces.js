@@ -6,8 +6,8 @@
 //   1. A opens a room on movie C: it plays from pieces (hls.js, the roll's loaders), not a stream
 //   2. while it plays, what's held stays within the budget, and parts the room is past are deleted
 //   3. a seek far ahead plays at once (fetched from the server's cache), and the window moves there;
-//      3b. in a call, a burst is paced while plenty is here
-//   4. B joins: pieces too (the server's cache, no second conversion); the Shows panel lists who holds what
+//      3b. a call begins during a burst: from then on it is paced while plenty is here
+//   4. B joins: pieces too (the server's cache, no second conversion); Settings, Shows lists who holds what
 //   5. the room's list takes the movie (+ Movie); a third browser, quiet, downloads its first window
 //      ahead, and stops once full
 //   6. a link that slows down (Chrome's network throttling), in a call: the pace follows it -- half
@@ -27,6 +27,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const { PY, CHROME, portsFree } = require('../toolchain');
+const { ROLL_URGENT_S } = require('../../web/local-copy-roll.js');
 const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8799';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
@@ -113,6 +114,35 @@ const partFiles = p =>
       .map(f => +f.slice(1))
       .sort((a, b) => a - b);
   });
+// The room moved to s seconds, and there. Without the wait a seek made right after is dropped: the server
+// takes none made before it had the last one.
+async function seekTo(p, s) {
+  await p.evaluate(s => {
+    const e = document.getElementById('wp-seek');
+    e.value = String(Math.round((1000 * s) / 600));
+    e.dispatchEvent(new Event('change'));
+  }, s);
+  const there = await until(async () => {
+    const x = await player(p);
+    return x && Math.abs(x.t - s) < 20 && x.rs >= 3;
+  }, 30000);
+  if (!there) throw new Error('the room is not at ' + s + ' s: ' + JSON.stringify(await player(p)));
+}
+// Every part that comes in from here on, in window.__parts: the player only tells the last one, and
+// several can come in between two looks at it. The page hears of each as it is in (onChange).
+const recordParts = p =>
+  p.evaluate(() => {
+    let last = window.__wpRoom._debug.player().roll.last;
+    window.__parts = [];
+    window.__wpLocalCopy.onChange(() => {
+      const x = window.__wpRoom._debug.player(),
+        l = x && x.roll && x.roll.last;
+      if (!l || l === last) return;
+      last = l;
+      window.__parts.push({ ...l, rate: Math.round((l.bytes / Math.max(1, l.ms)) * 1000) });
+    });
+  });
+const partsIn = p => p.evaluate(() => window.__parts);
 const setPrefs = ctx =>
   ctx.addInitScript(
     ([part, gb]) => {
@@ -237,11 +267,7 @@ const setPrefs = ctx =>
       { files2, at2 }
     );
     // seek to 200 s: 120 s behind it is ~ byte 14.7 MB, part 3 -- parts 0-2 go
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 200) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
+    await seekTo(A, 200);
     const moved = await until(
       async () => {
         const f = await partFiles(A);
@@ -319,11 +345,7 @@ const setPrefs = ctx =>
 
     // 3. a seek far out of the window: plays at once (the server's cache), the window follows
     const t3 = Date.now();
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 520) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
+    await seekTo(A, 520);
     const p3 = await until(
       async () => {
         const x = await player(A);
@@ -344,55 +366,45 @@ const setPrefs = ctx =>
     ck('3 the window moved there', !!w3, w3 || (await partFiles(A)));
     const p3b = await player(A);
     ck('3 still within the budget', p3b.roll.held <= BUDGET_GB * 1073741824 + PART, p3b.roll);
-    // back near the start, and play on there for the rest
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 30) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
-    await until(async () => {
-      const x = await player(A);
-      return x && x.t > 30.5 && x.rs >= 3;
-    }, 15000);
+    // back near the start, its window all in
+    await seekTo(A, 30);
+    const back = await until(async () => {
+      const r = (await player(A)).roll;
+      return r.win.at < 3 && !r.win.want.length && !r.fetching ? r : null;
+    }, 30000);
+    ck('3 back near the start, the window is there again', !!back, back || (await player(A)));
 
-    // 3b. in a call: a burst with plenty here is paced (the call's pace: 2 MB/s at most), one that's
-    // nearly out of parts isn't. (The call stubbed: callOn() asks window.__wpCall.inCall().)
+    // 3b. a call begins while parts come in (as the first one is here): from then on, those that start with
+    // plenty here are paced (the call's pace: 2 MB/s at most), those that start nearly out aren't.
+    // (The call stubbed: callOn() asks window.__wpCall.inCall().)
     // (a bigger budget for this step: 64 MB, ~6 min ahead, so a window gets well past ROLL_URGENT_S)
+    await recordParts(A);
     await A.evaluate(() => {
       window.__wpHost.setPref('wp_lc_budget_gb', '0.06');
-      window.__wpCall = Object.assign(window.__wpCall || {}, { inCall: () => true });
+      window.__wpCall = Object.assign(window.__wpCall || {}, { inCall: () => window.__parts.length > 0 });
     });
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 300) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
-    const seen = {};
-    await until(
+    await seekTo(A, 300);
+    const filled = await until(
       async () => {
-        const x = await player(A),
-          l = x && x.roll && x.roll.last;
-        if (l) seen[l.i] = { paced: l.paced, rate: Math.round((l.bytes / Math.max(1, l.ms)) * 1000) };
-        return x && x.roll && !x.roll.fetching && x.roll.aheadS > 250 && Object.keys(seen).length > 4;
+        const r = (await player(A)).roll;
+        return !r.fetching && !r.win.want.length && r.aheadS > 250 ? r : null;
       },
       60000,
       200
     );
-    const parts = Object.keys(seen).map(k => seen[k]),
-      paced = parts.filter(x => x.paced),
-      fast = parts.filter(x => !x.paced);
+    ck('3b the window there came in', !!filled, filled || (await player(A)));
+    const seen = await partsIn(A),
+      inCall = seen.slice(1), // (the call began once the first was here)
+      plenty = inCall.filter(x => x.ahead0 >= ROLL_URGENT_S),
+      nearlyOut = inCall.filter(x => x.ahead0 < ROLL_URGENT_S);
     ck(
       '3b in a call, with plenty here: paced (<= ~2 MB/s)',
-      paced.length > 0 && paced.every(x => x.rate < 2.4e6),
+      plenty.length > 0 && plenty.every(x => x.paced && x.rate < 2.4e6),
       seen
     );
     ck(
       '3b ... and at full speed while nearly out',
-      fast.length > 0 &&
-        Math.max.apply(
-          null,
-          fast.map(x => x.rate)
-        ) > 4e6,
+      nearlyOut.length > 0 && nearlyOut.every(x => !x.paced) && Math.max(...nearlyOut.map(x => x.rate)) > 4e6,
       seen
     );
     await A.evaluate(gb => {
@@ -400,7 +412,7 @@ const setPrefs = ctx =>
       window.__wpHost.setPref('wp_lc_budget_gb', String(gb));
     }, BUDGET_GB);
 
-    // 4. B joins: pieces from the server's cache; the panel says who holds what
+    // 4. B joins: pieces from the server's cache; Settings, Shows says who holds what
     await signIn(B, tb, WP + '/room/' + room);
     const p4 = await until(
       async () => {
@@ -426,10 +438,12 @@ const setPrefs = ctx =>
       500
     );
     ck(
-      '4 the Shows panel lists who holds how much',
+      '4 Settings, Shows lists who holds how much',
       !!holders,
       holders || (await A.evaluate(() => document.getElementById('wp-holders').textContent))
     );
+
+    await A.click('#wp-settings-close');
 
     // 5. the movie on the room's list: a third browser downloads its first window while quiet
     await A.fill('#wp-search', 'WP Test C');
@@ -442,6 +456,7 @@ const setPrefs = ctx =>
     ck('5 + Movie in the search', added);
     const listed = await until(() => A.evaluate(() => (window.__wpRoom._debug.shows() || []).some(x => x.movie)), 5000);
     ck('5 the room lists it', !!listed);
+    await A.click('#wp-settings-close'); // (+ Movie leads to Settings, Shows)
     await A.click('#wp-pp'); // paused: the third page is quiet
     await signIn(C, ta, WP + '/room/' + room + '?nothing=1');
     await C.evaluate(() => {
@@ -457,9 +472,7 @@ const setPrefs = ctx =>
       1000
     );
     ck('5 the third browser downloads parts of the listed movie ahead', !!pre, pre || (await partFiles(C)));
-    await C.evaluate(() => {
-      if (document.getElementById('wp-shows').hidden) document.getElementById('wp-showsbtn').click();
-    });
+    await C.click('#wp-showsbtn');
     const rows = await until(
       async () => {
         const t = await C.evaluate(() => document.getElementById('wp-showlist').textContent);
@@ -469,7 +482,7 @@ const setPrefs = ctx =>
       500
     );
     ck(
-      '5 its panel shows the movie and how much of it is here',
+      '5 its Settings, Shows has the movie and how much of it is here',
       !!rows,
       rows || (await C.evaluate(() => document.getElementById('wp-showlist').textContent))
     );
@@ -490,6 +503,12 @@ const setPrefs = ctx =>
 
     // 6. the link slows to ~600 kB/s, in a call (stubbed), a big budget: the parts the movie needs at
     // once come at the link's speed, and once plenty is here the pace is half of it
+    // (the parts at 100 s, 2 to 4, must come over the slow link: nothing else measures it)
+    const gone = await until(async () => {
+      const f = await partFiles(A);
+      return f.length && !f.some(i => i >= 2 && i <= 4) ? f : null;
+    }, 30000);
+    ck("6 the parts it will need aren't here before the link slows", !!gone, gone || (await partFiles(A)));
     const cdp = await A.context().newCDPSession(A);
     await cdp.send('Network.enable');
     await cdp.send('Network.emulateNetworkConditions', {
@@ -499,36 +518,15 @@ const setPrefs = ctx =>
       uploadThroughput: 600000
     });
     await A.evaluate(() => {
+      window.__parts = [];
       window.__wpHost.setPref('wp_lc_budget_gb', '0.06');
       window.__wpCall.inCall = () => true;
     });
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 100) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
-    const seen6 = {},
-      before6 = JSON.stringify((await player(A)).roll.last);
-    await until(
-      async () => {
-        const x = await player(A),
-          l = x && x.roll && x.roll.last;
-        if (l && JSON.stringify(l) !== before6)
-          seen6[l.i] = {
-            paced: l.paced,
-            rate: Math.round((l.bytes / Math.max(1, l.ms)) * 1000),
-            link: l.link,
-            lim: l.lim,
-            ms: l.ms
-          };
-        return Object.keys(seen6).filter(k => seen6[k].paced).length >= 2;
-      },
-      150000,
-      500
-    );
-    const p6 = Object.keys(seen6).map(k => seen6[k]),
-      slow = p6.filter(x => !x.paced && x.rate < 9e5),
-      paced6 = p6.filter(x => x.paced);
+    await seekTo(A, 100);
+    await until(async () => (await partsIn(A)).filter(x => x.paced).length >= 2, 150000, 500);
+    const seen6 = await partsIn(A),
+      slow = seen6.filter(x => !x.paced && x.rate < 9e5),
+      paced6 = seen6.filter(x => x.paced);
     ck('6 the link measured slow from the parts at full speed', slow.length > 0, seen6);
     ck(
       '6 ... and the pace followed: about half of it (its pace, give or take 10%), far under the 2 MB/s ceiling',
@@ -547,11 +545,7 @@ const setPrefs = ctx =>
     }, BUDGET_GB);
 
     // 7. D (Smaller: a re-encode) joins the playing room; then the room seeks past what its conversion has
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 40) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
+    await seekTo(A, 40);
     if (await A.evaluate(() => document.querySelector('#wp-video video').paused)) await A.click('#wp-pp');
     await signIn(D, ta, WP + '/room/' + room);
     const d7 = await until(
@@ -568,11 +562,7 @@ const setPrefs = ctx =>
       '7 D is ' +
         (d7 && d7.roll ? 'in pieces, its conversion ' + (conv7 ? 'at ' + d7.roll.frontS + ' s' : 'done') : 'streaming')
     );
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 570) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
+    await seekTo(A, 570);
     const d7b = await until(
       async () => {
         const x = await player(D);

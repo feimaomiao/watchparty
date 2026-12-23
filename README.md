@@ -20,7 +20,7 @@ installed into Jellyfin.
     <td width="50%" valign="top"><img src="docs/screenshots/lobby.jpg" alt="A room before it starts: the movie's title and description, who is here, and the room's movies and shows"><br><b>A room's lobby</b>: press play once everyone is here.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/downloads.jpg" alt="The Shows panel: which episodes and movies this browser has downloaded, and how much storage they use"><br><b>Downloads ahead</b>: what each browser already holds.</td>
+    <td width="50%" valign="top"><img src="docs/screenshots/downloads.jpg" alt="The room's Shows: which episodes and movies this browser has downloaded, and how much storage they use"><br><b>Downloads ahead</b>: what each browser already holds.</td>
     <td width="50%" valign="top"><img src="docs/screenshots/call.jpg" alt="A video call filling the screen, with the chat beside it"><br><b>Pure call</b>: the movie pauses and the call takes the screen.</td>
   </tr>
 </table>

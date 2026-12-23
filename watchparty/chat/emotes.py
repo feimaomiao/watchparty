@@ -121,7 +121,7 @@ class EmoteCache:
         self.last_error: str | None = None
         self.fail_streak = 0  # consecutive cycles with any failure; drives poll backoff
         self._lock: asyncio.Lock | None = None  # created lazily (see refresh)
-        # Party rooms with their own sets (Edit room): group -> {"merged", "hash", "rev"}. A room
+        # Party rooms with their own sets (Settings, This room): group -> {"merged", "hash", "rev"}. A room
         # with none, or not resolved yet, gets the default map above.
         self.rooms: dict[str, RoomEmotes] = {}
         self.room_per_set: dict[str, EmoteMap] = {}  # set_id -> last-known-good, for ids only rooms use
@@ -211,7 +211,7 @@ class EmoteCache:
         """Resolve each party room's own sets (`room_sets`: group -> [set ids]).
 
         Returns the groups whose map changed (new, different, or back to the default). `only`: fetch
-        just that group's ids now (its Edit room just changed them); the others keep what they have.
+        just that group's ids now (its settings just changed them); the others keep what they have.
 
         Ids the default list has come from `per_set` (refresh just fetched them). At most
         ROOM_SET_IDS_MAX other ids are fetched in all, so rooms can't make the server poll 7tv.io

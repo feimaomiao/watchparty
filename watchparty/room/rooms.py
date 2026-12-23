@@ -1,6 +1,6 @@
 """Party rooms (spec 2026-10-30): the PartyRooms service and its HTTP routes.
 
-The service is who gets in, create, Edit room, delete, the homepage's list. A room's own state is
+The service is who gets in, create, edit, delete, the homepage's list. A room's own state is
 party.PartyRoom. The homepage's other routes are here too: the signed-in viewer's own profile (GET / POST
 /profile) and account picture (POST / DELETE /profile/picture), and everyone's pictures (GET
 /pictures/<id>.jpg).
@@ -92,7 +92,7 @@ async def _rooms_admin(request: web.Request) -> bool:
 class PartyRooms:
     """Every party room's lifecycle, in one place (Hub.parties).
 
-    The hello's admission, create (the homepage), Edit room (room-meta), delete, and the homepage's list.
+    The hello's admission, create (the homepage), edit (room-meta), delete, and the homepage's list.
     Room.party holds each one's state.
     """
 
@@ -176,7 +176,7 @@ class PartyRooms:
         return rid, name
 
     async def edit(self, room: Room, user: str, m: RoomMetaIn) -> bool:
-        """room-meta (Edit room's Save, all at once).
+        """room-meta: a change in Settings, This room or Shows.
 
         Rename, settings; from its creator, who may join (anyone no longer allowed is let go); with
         `shows`, the whole list. False when nothing changed.

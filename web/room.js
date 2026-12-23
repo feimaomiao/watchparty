@@ -1006,7 +1006,7 @@
     if (Math.abs(acc) >= WHEEL_STEP_PX) return { steps: acc < 0 ? 1 : -1, acc: 0 };
     return { steps: 0, acc: acc };
   }
-  // Edit room's "7TV emote sets" box -> set ids (party.py clean_emote_sets keeps the same ones): ids or
+  // The room's "7TV emote sets" box -> set ids (party.py clean_emote_sets keeps the same ones): ids or
   // 7tv.app links, split on spaces and commas, no repeats, at most 5. [] = the server's own sets.
   function parseEmoteSets(text) {
     var out = [];
@@ -1548,7 +1548,7 @@
     });
     return out;
   }
-  // A listed movie's line in the Shows panel. o: {want (all of it), how (local-copy.js movieHow), roll
+  // A listed movie's line in Settings, Shows. o: {want (all of it), how (local-copy.js movieHow), roll
   // (rollStatus: what's here in pieces), copy (status: a whole copy), streamOnly}
   function movieLine(o) {
     var sz = function (n) {
@@ -1745,39 +1745,7 @@
     };
   }
 
-  // Edit room's Save: what this dialog changed from `opened`, applied to the room's list as it is now
-  // (it was moved on or added to while the dialog stood open, and Save writes the whole list).
-  function mergeShows(opened, mine, now) {
-    function key(x) {
-      return x.series || x.movie;
-    }
-    function byKey(l) {
-      var o = Object.create(null);
-      l.forEach(function (x) {
-        o[key(x)] = x;
-      });
-      return o;
-    }
-    var was = byKey(opened),
-      cur = byKey(now),
-      have = byKey(mine),
-      out = [];
-    mine.forEach(function (x) {
-      var b = was[key(x)],
-        c = cur[key(x)];
-      if (b && !c) return; // someone took it off
-      out.push(
-        x.series && b && c && (x.next || null) === (b.next || null) ? { series: x.series, next: c.next || null } : x
-      );
-    });
-    now.forEach(function (x) {
-      if (!was[key(x)] && !have[key(x)])
-        out.push(x.movie ? { movie: x.movie } : { series: x.series, next: x.next || null });
-    });
-    return out;
-  }
   var helpers = {
-    mergeShows: mergeShows,
     clockOffset: clockOffset,
     timelineNote: timelineNote,
     itemTitle: itemTitle,
@@ -2514,6 +2482,13 @@
     } catch (e) {}
     return false;
   }
+  // Something of the room's changed by this viewer, sent at once. False when the room can't be reached, which
+  // a pop-up says: the control goes back to what the room has.
+  R.sendChange = function (frame) {
+    if (R.send(frame)) return true;
+    R.notice("The room can't be reached right now: that wasn't saved", 'cloud_off');
+    return false;
+  };
   // Someone else moved the room's subtitle offset: one pop-up once they stop dragging, not one per step.
   var offNoteT = Object.create(null);
   function offsetNote(m) {
@@ -2756,9 +2731,10 @@
         });
         R.offline = false; // (closed on purpose: nothing reconnects)
         status('');
-      } else if (m.type === 'error' && m.reason === 'rooms-full')
+      } else if (m.type === 'error' && m.reason === 'rooms-full') {
         R.notice("This server keeps as many rooms as it can: the name wasn't saved. Delete a room first.");
-      else if (m.type === 'error' && m.reason === 'auth') {
+        R.renderRoomSet(); // (its field: no name again)
+      } else if (m.type === 'error' && m.reason === 'auth') {
         R.stopItem();
         R.dropFrame();
         setPref('wp_room_auth', null);
@@ -2900,14 +2876,11 @@
       avEmpty();
       wake();
     });
-    // A click elsewhere closes the popover, and the Shows panel. On the way DOWN (capture), before the
-    // clicked thing's own handler runs: one that opens the panel from outside it (the download chip
-    // in the bar, + Movie in the search results) then opens it after this, instead of being undone.
+    // A click elsewhere closes the popover, on the way DOWN (capture): before the clicked thing's own handler
     document.addEventListener(
       'click',
       function (e) {
         if (!$('wp-avpop').hidden && !$('wp-avwrap').contains(e.target)) $('wp-avpop').hidden = true;
-        if (!$('wp-shows').hidden && !$('wp-upwrap').contains(e.target)) R.toggleShows(false);
       },
       true
     );
@@ -2921,7 +2894,7 @@
       idleT = setTimeout(function () {
         var busy =
           !$('wp-avpop').hidden ||
-          !$('wp-shows').hidden ||
+          document.body.classList.contains('wp-settings-open') ||
           !$('wp-results').hidden ||
           /INPUT|SELECT|TEXTAREA/.test((document.activeElement && document.activeElement.tagName) || '');
         if (busy) wake();
@@ -3048,10 +3021,7 @@
         }
       );
     });
-    $('wp-showsbtn').addEventListener('click', function () {
-      R.toggleShows();
-    });
-    $('wp-editbtn').addEventListener('click', R.openEdit);
+    R.wireShows();
     // ← Room while an item is on: the room's home first (room-info.js goHome), the picture in a small window;
     // from there, or with nothing on, ← Home page: the homepage (a middle or modified click opens that as usual)
     $('wp-homelink').href = BASE + '/';
@@ -3062,41 +3032,9 @@
     $('wp-mini').addEventListener('click', function () {
       R.leaveHome();
     });
-    $('wp-copies').addEventListener('click', function () {
-      R.toggleShows(false); // (the dialog takes over: the panel would lie over it)
-      if (window.__wpLocalCopy) window.__wpLocalCopy.open();
-    });
-    // this browser's download settings: Settings, at its Downloads
-    $('wp-dlsetbtn').addEventListener('click', function () {
-      R.toggleShows(false);
-      R.openSettings('downloads');
-    });
-    setInterval(R.sendCopyState, 15000); // how much of what's on this browser holds (the room's Shows panel)
-    // Download now turns Streaming only off (local-copy.js downloadNow): with it on, a first click says so
-    // on the button, and a second within DLNOW_CONFIRM_MS goes ahead
-    var DLNOW_CONFIRM_MS = 4000;
-    R.dlConfirmUntil = 0;
-    $('wp-dlnow').addEventListener('click', function () {
-      var lc = window.__wpLocalCopy,
-        ns = lc && lc.nowState ? lc.nowState() : null;
-      if (ns && ns.why === 'streamonly' && Date.now() >= R.dlConfirmUntil) {
-        R.dlConfirmUntil = Date.now() + DLNOW_CONFIRM_MS;
-        setTimeout(R.renderShows, DLNOW_CONFIRM_MS + 100);
-        R.renderShows();
-        return;
-      }
-      R.dlConfirmUntil = 0;
-      if (lc && lc.downloadNow) lc.downloadNow().then(R.renderShows, R.renderShows);
-      R.renderShows();
-    });
-    setInterval(function () {
-      if (!$('wp-shows').hidden) R.renderShows();
-    }, 2000); // the badges move
+    setInterval(R.sendCopyState, 15000); // how much of what's on this browser holds (Settings, Shows)
     showSettings();
     var dl = $('wp-dl');
-    dl.addEventListener('click', function () {
-      R.toggleShows(true);
-    });
     setInterval(function () {
       // this browser's download under way, in the bar
       var lc = window.__wpLocalCopy,
@@ -3172,7 +3110,7 @@
                   q++;
                   results.hidden = true;
                   search.value = '';
-                  R.addMovie(it.Id);
+                  R.addToList(it.Id, true);
                 });
                 row.appendChild(addm);
               }
@@ -3190,7 +3128,7 @@
                   q++;
                   results.hidden = true;
                   search.value = '';
-                  R.addShow(it.Type === 'Series' ? it.Id : it.SeriesId, it.Type === 'Series' ? null : it.Id);
+                  R.addToList(it.Type === 'Series' ? it.Id : it.SeriesId, false, it.Type === 'Series' ? null : it.Id);
                 });
                 row.appendChild(add);
               }
@@ -3202,16 +3140,13 @@
       }, 250);
     });
     document.addEventListener('keydown', function (e) {
-      if (!$('wp-edit').hidden) return; // (Edit room is up: its keys are its own)
       if (document.body.classList.contains('wp-nav-open')) return; // (the menu or Settings: room-home.js's)
-      if (e.key === 'Escape' && !e.isComposing && (!$('wp-shows').hidden || !$('wp-avpop').hidden)) {
-        // Escape closes an open panel first, from a field inside it too, and focus that was in the
-        // panel goes back to the button that opens it (not lost to the page)
-        var at = document.activeElement,
-          back = $('wp-shows').contains(at) ? $('wp-showsbtn') : $('wp-avpop').contains(at) ? $('wp-avbtn') : null;
-        R.toggleShows(false);
+      if (e.key === 'Escape' && !e.isComposing && !$('wp-avpop').hidden) {
+        // Escape closes the open popover first, from a field inside it too, and focus that was in it goes
+        // back to the button that opens it (not lost to the page)
+        var had = $('wp-avpop').contains(document.activeElement);
         $('wp-avpop').hidden = true;
-        if (back) back.focus();
+        if (had) $('wp-avbtn').focus();
         return;
       }
       if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '')) return;
@@ -3677,7 +3612,6 @@
   R.setPrefOf = setPrefOf;
   R.freshRoom = freshRoom;
   R.showInfo = showInfo;
-  R.mergeShows = mergeShows;
   R.signOut = signOut;
   R.status = status;
   R.statusLine = statusLine;
