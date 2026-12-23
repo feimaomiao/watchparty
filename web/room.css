@@ -1,8 +1,9 @@
 /* The party room and the homepage.
    Design: the chat overlay's "screening room" (chat-overlay.css): layered near-black, hairline
-   rules, one projector-amber accent, a serif for titles, tabular numerals. Its tokens are copied
-   here (the homepage doesn't load the overlay); in a room chat-overlay.css loads after this and
-   sets the same values, so the page and the chat are one palette. No web fonts (a private
+   rules, one accent (projector amber, until a room picks its own), a serif for titles, tabular numerals.
+   Its tokens are copied here (the homepage doesn't load the overlay); in a room chat-overlay.css loads
+   after this and sets the same values, so the page and the chat are one palette (test-room-logic.js
+   holds the two together). room-colors.js sets the two base colors on <html>. No web fonts (a private
    tailnet); the icons are the vendored Material Icons (web/material-icons-NOTICE.txt). */
 @font-face { font-family: "Material Icons"; font-style: normal; font-weight: 400; font-display: block;
   src: url("material-icons.woff2") format("woff2"); }
@@ -21,11 +22,14 @@
   --wp-raised-hi: #2b2b36;
   --wp-deep: #0b0b0f;
   --wp-line: rgba(255, 255, 255, .085);
+  --wp-line-soft: rgba(255, 255, 255, .05);
   --wp-text: #e9e9ef;
   --wp-dim: rgba(233, 233, 239, .55);
   --wp-faint: rgba(233, 233, 239, .50);
   --wp-accent: rgb(var(--wp-accent-rgb));
   --wp-accent-soft: rgba(var(--wp-accent-rgb), .14);
+  --wp-accent-hi: #ffc373;
+  --wp-accent-text: #ffd7a1;
   --wp-on-accent: rgb(var(--wp-base-rgb));
   --wp-alert: #ff4d6d;
   --wp-live: #6ee7a8;
@@ -36,6 +40,28 @@
   --text: var(--wp-text); --dim: var(--wp-dim); --accent: var(--wp-accent);
   /* above the overlay's dock (2147483002) and panels, below Edit room (…100) and sign-in (…200) */
   --wp-z-pop: 2147483050;
+}
+/* Shades derived from the two base colours. Gated because a var()-bearing declaration an old
+   engine can't compute goes to `unset` rather than falling back to the plain values above. */
+@supports (color: color-mix(in srgb, red, blue)) {
+  :root {
+    --wp-bg-2: color-mix(in srgb, var(--wp-bg), #fff 3%);
+    --wp-elev: color-mix(in srgb, var(--wp-bg), #fff 6%);
+    --wp-elev-2: color-mix(in srgb, var(--wp-bg), #fff 9%);
+    --wp-raised: color-mix(in srgb, var(--wp-bg), #fff 8%);
+    --wp-raised-hi: color-mix(in srgb, var(--wp-bg), #fff 11%);
+    --wp-deep: color-mix(in srgb, var(--wp-bg), #000 30%);
+    --wp-accent-hi: color-mix(in srgb, var(--wp-accent), #fff 22%);
+    --wp-accent-text: color-mix(in srgb, var(--wp-accent), #fff 47%);
+  }
+}
+/* The homepage fades from one room's colors to the next one's (as the picture behind does). Only there: in a
+   room each step would restyle the page over a playing video. A browser without @property switches at once.
+   (an initial-value can't be a var(): these are the two defaults above) */
+@property --wp-accent { syntax: '<color>'; inherits: true; initial-value: rgb(255, 180, 84); }
+@property --wp-bg { syntax: '<color>'; inherits: true; initial-value: rgb(16, 16, 20); }
+@media (prefers-reduced-motion: no-preference) {
+  html:has(> body.wp-home-mode) { transition: --wp-accent .35s ease, --wp-bg .35s ease; }
 }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 var(--wp-sans); }
 button, select, input { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
@@ -132,7 +158,7 @@ body.wp-mini #wp-mini .material-icons { font-size: 32px; }
 /* what the page has to say (loading, a failure, invite-only): a small panel, its action a real button */
 #wp-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; padding: 0 10%; z-index: 6; }
 #wp-msg:empty { display: none; }
-.wp-msgbox { pointer-events: auto; max-width: 34em; padding: 14px 18px; border-radius: 10px; background: rgba(16, 16, 20, .88);
+.wp-msgbox { pointer-events: auto; max-width: 34em; padding: 14px 18px; border-radius: 10px; background: rgba(var(--wp-base-rgb), .88);
   border: 1px solid var(--line); color: var(--text); font-size: 15px; text-align: center; line-height: 1.45; }
 .wp-msgbox .wp-primary { display: inline-block; margin-top: 10px; text-decoration: none; padding: 5px 12px; border-radius: 6px; }
 /* someone dropped: who, and Keep watching. Above the middle, clear of a message there; over a title card too */
@@ -376,7 +402,7 @@ body.wp-callslot .wp-info-strip { --wp-tile-w: 136px; margin-top: 22px; }
 #wp-offv { min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--dim); }
 
 /* fullscreen (the whole page): the bars lie over the picture and go after 3 s without the mouse */
-body.wp-fs #wp-top, body.wp-fs #wp-bar { position: absolute; left: 0; right: 0; z-index: 7; transition: opacity .25s; background: rgba(16, 16, 20, .9); }
+body.wp-fs #wp-top, body.wp-fs #wp-bar { position: absolute; left: 0; right: 0; z-index: 7; transition: opacity .25s; background: rgba(var(--wp-base-rgb), .9); }
 body.wp-fs #wp-top { top: 0; }
 body.wp-fs #wp-bar { bottom: 0; }
 body.wp-fs.wp-idle #wp-top, body.wp-fs.wp-idle #wp-bar { opacity: 0; pointer-events: none; }
@@ -504,7 +530,7 @@ body.wp-home-mode #wp-room { display: none; }
 #wp-settings .wp-person:last-child { border-bottom: 0; }
 .wp-set-name { flex: 1 1 0; min-width: 0; line-height: 1.4; }
 .wp-set-name small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--dim); }
-.wp-set-name small.wp-lc-warn, #wp-settings .wp-set-warn { color: var(--wp-accent-text, #ffd7a1); }
+.wp-set-name small.wp-lc-warn, #wp-settings .wp-set-warn { color: var(--wp-accent-text); }
 label.wp-set-item { cursor: pointer; }
 label.wp-set-item:has(input:disabled) { cursor: default; }
 label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
@@ -585,7 +611,7 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 .wp-gifform-pic[data-wp-icon]::before { font-size: 24px; margin: 0; }
 .wp-gifform-pic img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .wp-gifform-name { min-width: 0; box-sizing: border-box; width: 100%; padding: 6px 8px; }
-.wp-gifform-note { font-size: 12.5px; line-height: 1.35; color: var(--wp-accent-text, #ffd7a1); }
+.wp-gifform-note { font-size: 12.5px; line-height: 1.35; color: var(--wp-accent-text); }
 .wp-gifform-row { display: flex; gap: 8px; }
 .wp-gifform button:disabled { opacity: .45; cursor: default; }
 
