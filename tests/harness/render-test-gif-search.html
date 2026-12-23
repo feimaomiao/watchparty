@@ -5,7 +5,9 @@
 <script src="room-host-stub.js"></script>
 <script>
   // GIFs from KLIPY, with the real chat overlay. A picked one as it is drawn: in a message, live and from
-  // history, quoted, in a pop-up and stuck on the movie.
+  // history, quoted, in a pop-up and stuck on the movie. And the search, in the picker and in the sticker tray,
+  // with a stand-in for the server and for KLIPY: what each is asked, every answer that isn't GIFs, one that
+  // comes too late, and what becomes of the key.
   function pick(name, more) {
     var g = { kind: 'klipy', id: name, url: 'https://static.klipy.com/ii/' + name + '.webp', w: 498, h: 280, title: name + ' title' };
     for (var k in more || {}) g[k] = more[k];
@@ -23,7 +25,32 @@
         '<svg xmlns="http://www.w3.org/2000/svg" width="249" height="140"><rect width="100%" height="100%" fill="#c5c"/></svg>'));
     }
   });
+  // The server's key, by its id, and KLIPY: asks are answered in the order they came, by the harness (reply)
+  var ID1 = '1111111111111111', ID2 = '2222222222222222', KEYS = {}, keyAsks = [], asks = [], keyAnswer = null;
+  KEYS[ID1] = 'MADEUPkey-one'; KEYS[ID2] = 'MADEUPkey-two';
+  function answer(status, body) {
+    return { ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(JSON.parse(JSON.stringify(body))); } };
+  }
+  window.fetch = function (url, opt) {
+    url = String(url); opt = opt || {};
+    if (/^https:\/\/api\.klipy\.com\//.test(url)) {
+      var ask = { url: new URL(url), opt: opt };
+      asks.push(ask);
+      return new Promise(function (yes, no) {
+        ask.reply = function (status, body) { yes(answer(status, body)); };
+        ask.fail = function (why) { no(new TypeError(why)); };
+        // (an answer already on its way can still come after this: the page must not count on it)
+        if (!ask.deaf) opt.signal.addEventListener('abort', function () { ask.aborted = true; });
+      });
+    }
+    if (/\/gif-search$/.test(url)) {
+      keyAsks.push({ url: url, opt: opt });
+      return keyAnswer ? keyAnswer() : Promise.resolve(answer(200, { key: KEYS[T.state.gifSearch], id: T.state.gifSearch }));
+    }
+    return Promise.resolve(answer(200, {}));
+  };
   fakeSocket();
+  window.__wpHost.token = function () { return 'tok-alice-0001'; };
   window.__wpHost.picture = function () { return document.getElementById('wp-stage'); };
 </script>
 <script src="../../web/chat-overlay.js"></script>
@@ -48,6 +75,38 @@
     for (var k in more || {}) m[k] = more[k];
     frame(m);
   }
+  function wp(name) { return one('.wp-panel [data-wp="' + name + '"]'); }
+  function sent(type) { return window.__wpSocket.sent.map(JSON.parse).filter(function (m) { return m.type === type; }); }
+  function key(el, k) { var e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e; }
+  function pointer(el, type, x) { el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 200, pointerId: 1, pointerType: 'mouse' })); }
+  function seen(e) { return !!e && e.getClientRects().length > 0; }
+  // the search, in the picker or the tray
+  function picker() { return wp('emotepicker'); }
+  function opener(where) { return all('.wp-gs-btn', where).filter(function (b) { return b.textContent === 'More GIFs'; })[0]; }
+  function view(where) { return one('.wp-gs', where); }
+  function box(v) { return one('input', v); }
+  function note(v) { return one('[role="status"]', v).textContent; }
+  function more(v) { return one('.wp-gs-more', v); }
+  function found(v) { return all('.wp-gif-pick', v); }
+  function titles(v) { return found(v).map(function (b) { return b.title; }).join('|'); }
+  function find(v, q) { box(v).value = q; one('[aria-label="Search"]', v).click(); }
+  // KLIPY's answer, as its docs have it
+  function item(name, more) {
+    var it = { id: 900, slug: name, title: name + ' title', type: 'gif', tags: [], blur_preview: '', file: {} };
+    [['hd', 498], ['md', 498], ['sm', 220], ['xs', 90]].forEach(function (s) {
+      it.file[s[0]] = {};
+      ['gif', 'webp', 'jpg', 'mp4', 'webm'].forEach(function (f) {
+        it.file[s[0]][f] = { url: 'https://static.klipy.com/ii/' + name + '-' + s[0] + '.' + f, width: s[1], height: Math.round(s[1] * 280 / 498), size: 9 };
+      });
+    });
+    for (var k in more || {}) it[k] = more[k];
+    return it;
+  }
+  function page(items, next) { return { result: true, data: { data: items, current_page: 1, per_page: 24, has_next: next, meta: {} } }; }
+  function each(list, f) { return list.reduce(function (p, x) { return p.then(function () { return f(x); }); }, Promise.resolve()); }
+  var unhandled = [], logged = [];
+  window.addEventListener('unhandledrejection', function (e) { unhandled.push(String(e.reason)); });
+  ['log', 'info', 'warn', 'error', 'debug'].forEach(function (k) { console[k] = function () { logged.push([].join.call(arguments, ' ')); }; });
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function large(img) { var r = img.getBoundingClientRect(); return r.height > 130 && r.height <= 160 && Math.abs(r.width / r.height - 498 / 280) < 0.02; }
   var EVIL = '<img src=x onerror=boom()> https://evil.example';
@@ -92,6 +151,266 @@
     var name = deadStuck(), r = name.getBoundingClientRect();
     ok('stuck too, a few short lines', /^A long sentence/.test(name.textContent) && r.width < 200 && r.height < 50, [r.width, r.height]);
     ok("and under an id of somebody's own, that one stays", !!one('.wp-text img', mine));
+    // -- the search: only where the server has it --
+    wp('emotebtn').click();
+    ok('no search on this server: no way in', !seen(opener(picker())));
+    frame({ type: 'gif-search', id: ID1 });
+    ok('there is one now', seen(opener(picker())));
+    wp('emotesearch').value = 'dance';
+    opener(picker()).click();
+    var v = view(picker());
+    ok('it takes the place of the rest', seen(v) && !seen(wp('emotesearch')) && !seen(wp('emotescroll')));
+    ok('its own box', box(v).placeholder === 'Search KLIPY' && document.activeElement === box(v) && box(v).value === 'dance');
+    ok('says who sees it, asks nothing yet', /KLIPY sees/.test(note(v)) && !asks.length && !keyAsks.length);
+    box(v).value = "party & cat's/50%?";
+    box(v).dispatchEvent(new Event('input', { bubbles: true }));
+    return wait(400);
+  }).then(function () {
+    ok('nothing is asked as one types', !asks.length && !keyAsks.length);
+    key(box(view(picker())), 'Enter');
+    ok('searching', note(view(picker())) === 'Searching…');
+    return wait(50);
+  }).then(function () {
+    var a = asks[0], v = view(picker());
+    ok('the key, from the server', keyAsks.length === 1 && /\/rooms\/harness1\/gif-search$/.test(keyAsks[0].url) && keyAsks[0].opt.method === 'POST' &&
+      keyAsks[0].opt.headers['X-Jellyfin-Token'] === 'tok-alice-0001' && keyAsks[0].opt.cache === 'no-store', keyAsks);
+    ok('one question', asks.length === 1 && a.url.pathname === '/api/v1/MADEUPkey-one/gifs/search');
+    var said = {};
+    a.url.searchParams.forEach(function (x, k) { said[k] = x; });
+    ok('what KLIPY is told: no more than this', JSON.stringify(said) === JSON.stringify({ q: "party & cat's/50%?", page: '1', per_page: '24', content_filter: 'medium', format_filter: 'webp,gif' }), said);
+    ok('and how', a.opt.credentials === 'omit' && a.opt.referrerPolicy === 'no-referrer' && a.opt.cache === 'no-store' && !a.opt.headers, a.opt);
+    loaded = [];
+    a.reply(200, page([item('one'), { type: 'ad', id: 5, file: item('ad').file }, { id: 6, title: 'nothing in it' }, null, item('two', { title: EVIL })], true));
+    return wait(50);
+  }).then(function () {
+    var v = view(picker()), cells = found(v);
+    ok('what fits is there', titles(v) === 'one title|' + EVIL && note(v) === '', [titles(v), note(v)]);
+    ok('small pictures, loaded as they are reached', loaded.length === 2 && loaded.every(function (l) { return /-sm\.webp$/.test(l.url) && l.loading === 'lazy' && l.referrer === 'no-referrer'; }), loaded);
+    ok('no video, no markup', !one('video', v) && !one('b, script', v) && one('img', cells[1]).alt === EVIL);
+    ok('More, as there is more', seen(more(v)));
+    cells[1].focus();
+    more(v).click();
+    return wait(50).then(function () { more(v).click(); return wait(50); });
+  }).then(function () {
+    var v = view(picker()), kept = found(v)[1];
+    ok('one more page, asked for once, with the same key', asks.length === 2 && asks[1].url.searchParams.get('page') === '2' && keyAsks.length === 1);
+    asks[1].reply(200, page([item('three')], false));
+    return wait(50).then(function () {
+      ok('after the rest, which stays', found(v).length === 3 && found(v)[1] === kept && document.activeElement === kept && !seen(more(v)));
+      key(box(v), 'Enter');
+      return wait(50);
+    });
+  }).then(function () {
+    var v = view(picker());
+    ok('the same again: from memory', asks.length === 2 && found(v).length === 2 && seen(more(v)), asks.length);
+    // a click posts it
+    wp('input').value = 'half a thought';
+    found(v)[0].click();
+    var m = sent('msg').pop();
+    ok('a click posts it', m && !('text' in m) && JSON.stringify(m.gif) === JSON.stringify({ kind: 'klipy', id: 'one', url: 'https://static.klipy.com/ii/one-md.webp', w: 498, h: 280, title: 'one title' }), m);
+    ok('the draft stays, the picker is as it was', wp('input').value === 'half a thought' && !seen(picker()) && document.activeElement === wp('input'));
+    wp('emotebtn').click();
+    ok('and opens on the emotes', seen(wp('emotescroll')) && !seen(view(picker())));
+    // -- a late answer to an older search --
+    opener(picker()).click();
+    ok('the last search is still there', box(v).value === "party & cat's/50%?" && found(v).length === 2);
+    find(v, 'slow');
+    return wait(50);
+  }).then(function () {
+    find(view(picker()), 'quick');
+    return wait(50);
+  }).then(function () {
+    var v = view(picker());
+    ok('the older one is given up', asks.length === 4 && asks[2].aborted && !asks[3].aborted);
+    asks[2].reply(200, page([item('slow')], true));
+    return wait(50).then(function () {
+      ok('its answer is dropped, and the newer one waited for', !found(v).length && note(v) === 'Searching…');
+      find(v, 'quicker');
+      return wait(50);
+    }).then(function () {
+      ok('which can still be given up', asks.length === 5 && asks[3].aborted);
+      asks[4].reply(200, page([item('quick')], false));
+      return wait(50);
+    }).then(function () {
+      asks[3].reply(200, page([item('slow')], true));
+      return wait(50);
+    });
+  }).then(function () {
+    ok('nor after the newer one', titles(view(picker())) === 'quick title' && !seen(more(view(picker()))), titles(view(picker())));
+    // -- the answers that are none --
+    return each([
+      ['nothing', function (a) { a.reply(200, page([], false)); }, /found nothing for “nothing”/],
+      ['<b>x</b>', function (a) { a.reply(200, page([], false)); }, /for “<b>x<\/b>”/],
+      ['many', function (a) { a.reply(429, {}); }, /used up its searches/],
+      ['broken', function (a) { a.reply(500, {}); }, /Can't reach KLIPY/],
+      ['odd', function (a) { a.reply(200, { result: true }); }, /Can't reach KLIPY/],
+      ['offline', function (a) { a.fail('Failed to fetch https://api.klipy.com/api/v1/MADEUPkey-one/gifs/search'); }, /Can't reach KLIPY/]
+    ], function (c) {
+      find(view(picker()), c[0]);
+      return wait(50).then(function () {
+        c[1](asks[asks.length - 1]);
+        return wait(50);
+      }).then(function () {
+        ok('said of ' + c[0], c[2].test(note(view(picker()))) && !found(view(picker())).length && !/MADEUP/.test(note(view(picker()))), note(view(picker())));
+      });
+    });
+  }).then(function () {
+    ok('one key for all of that', keyAsks.length === 1, keyAsks.length);
+    ok('an answer that is none is asked for again', (find(view(picker()), 'many'), true));
+    return wait(50);
+  }).then(function () {
+    var n = asks.length;
+    ok('...and is', asks[n - 1].url.searchParams.get('q') === 'many');
+    // KLIPY refuses the key: the server is asked whether it has another
+    asks[n - 1].reply(403, {});
+    return wait(50).then(function () {
+      ok('refused: the server has no other', keyAsks.length === 2 && asks.length === n && /refused this server's key/.test(note(view(picker()))), [keyAsks.length, asks.length - n]);
+      keyAnswer = function () { return Promise.resolve(answer(200, { key: KEYS[ID2], id: ID2 })); };
+      find(view(picker()), 'again');
+      return wait(50);
+    });
+  }).then(function () {
+    var a = asks[asks.length - 1];
+    ok('not kept: asked for once more', keyAsks.length === 3 && /MADEUPkey-two/.test(a.url.pathname));
+    a.reply(200, { result: false });
+    return wait(50);
+  }).then(function () {
+    keyAnswer = null;
+    ok('a refusal by any other name', /refused/.test(note(view(picker()))));
+    // -- the server's own refusals --
+    return each([[401, /signed out/], [403, /reach the server/], [503, /reach the server/], [404, /turned off/], [0, /reach the server/]], function (c) {
+      var n = asks.length;
+      keyAnswer = function () { return c[0] ? Promise.resolve(answer(c[0], 'no')) : Promise.reject(new TypeError('x')); };
+      find(view(picker()), 'server ' + c[0]);
+      return wait(50).then(function () { ok('the server: ' + c[0], c[1].test(note(view(picker()))) && asks.length === n, note(view(picker()))); });
+    });
+  }).then(function () {
+    // -- the key changes --
+    keyAnswer = null;
+    find(view(picker()), 'before');
+    return wait(50);
+  }).then(function () {
+    asks[asks.length - 1].reply(200, page([item('before')], false));
+    joined({ gifSearch: ID1 });                                    // (a reconnect: the same one)
+    find(view(picker()), 'same');
+    return wait(50);
+  }).then(function () {
+    var n = keyAsks.length;
+    window.keysThen = n;
+    asks[asks.length - 1].reply(200, page([item('same')], false));
+    frame({ type: 'gif-search', id: ID2 });
+    ok('a new key: asked for at the next search, not before', keyAsks.length === n && titles(view(picker())) !== '' || note(view(picker())) === 'Searching…');
+    find(view(picker()), 'after');
+    return wait(50);
+  }).then(function () {
+    var a = asks[asks.length - 1];
+    ok('the old one is gone', keyAsks.length === keysThen + 1 && /MADEUPkey-two/.test(a.url.pathname));
+    a.reply(200, page([item('after')], false));
+    joined({ gifSearch: ID1 });                                    // (it changed while this page was offline)
+    find(view(picker()), 'back');
+    return wait(50);
+  }).then(function () {
+    var a = asks[asks.length - 1];
+    ok('nor after being offline', keyAsks.length === keysThen + 2 && /MADEUPkey-one/.test(a.url.pathname));
+    a.reply(200, page([item('back')], false));
+    // it changes while the server is being asked
+    frame({ type: 'gif-search', id: ID2 });
+    var old = answer(200, { key: KEYS[ID2], id: ID2 });
+    keyAnswer = function () { keyAnswer = null; return wait(100).then(function () { return old; }); };
+    find(view(picker()), 'race');
+    return wait(20).then(function () { frame({ type: 'gif-search', id: ID1 }); return wait(200); });
+  }).then(function () {
+    var a = asks[asks.length - 1];
+    ok('an older key that comes late is not used', keyAsks.length === keysThen + 4 && /MADEUPkey-one/.test(a.url.pathname), [keyAsks.length - keysThen, a.url.pathname]);
+    a.reply(200, page([item('race')], false));
+    return wait(50);
+  }).then(function () {
+    // -- the room's filter --
+    ok('found', titles(view(picker())) === 'race title');
+    frame({ type: 'room-meta', meta: { name: 'x' }, user: 'bob' });
+    ok('another setting changes nothing here', titles(view(picker())) === 'race title');
+    frame({ type: 'room-meta', meta: { gifFilter: 'high' }, user: 'bob' });
+    ok('the filter: what was found goes', !found(view(picker())).length && /filter changed/.test(note(view(picker()))) && box(view(picker())).value === 'race', note(view(picker())));
+    key(box(view(picker())), 'Enter');
+    return wait(50);
+  }).then(function () {
+    var a = asks[asks.length - 1], n = asks.length;
+    ok('and is asked for again, with the new one', a.url.searchParams.get('q') === 'race' && a.url.searchParams.get('content_filter') === 'high');
+    frame({ type: 'room-meta', meta: { gifFilter: 'off' }, user: 'bob' });
+    a.reply(200, page([item('strict')], false));
+    return wait(50).then(function () {
+      ok('changed during a search: its answer is dropped', a.aborted && !found(view(picker())).length && /filter changed/.test(note(view(picker()))), titles(view(picker())));
+      frame({ type: 'room-meta', meta: {}, user: 'bob' });
+      key(box(view(picker())), 'Enter');
+      return wait(50);
+    }).then(function () {
+      ok('back to the default: from memory', asks.length === n && titles(view(picker())) === 'race title', asks.length - n);
+      joined({ gifSearch: ID1, meta: { gifFilter: 'low' } });
+      key(box(view(picker())), 'Enter');
+      return wait(50);
+    });
+  }).then(function () {
+    var a = asks[asks.length - 1];
+    ok('changed while offline', a.url.searchParams.get('content_filter') === 'low');
+    a.reply(200, page([item('low1'), item('low2')], false));
+    return wait(50);
+  }).then(function () {
+    // one step back at a time
+    var esc = key(box(view(picker())), 'Escape');
+    ok('Escape: the emotes', esc.defaultPrevented && seen(wp('emotescroll')) && !seen(view(picker())) && document.activeElement === wp('emotesearch'));
+    opener(picker()).click();
+    one('[aria-label="Back"]', view(picker())).click();
+    ok('and so does Back', seen(wp('emotescroll')));
+    wp('emotebtn').click();
+    // -- the sticker tray --
+    var O = window.__wpOverlayApp;
+    O.toggleTray(true);
+    var tray = one('.wp-stktray');
+    opener(tray).click();
+    var v = view(tray), s0 = sent('sticker').length;
+    ok('the same search in the tray', seen(v) && titles(v) === 'low1 title|low2 title' && !seen(one('[data-wp="stkscroll"]')) && box(v).placeholder === 'Search KLIPY');
+    key(found(v)[0], 'Enter');
+    var st = sent('sticker').pop();
+    ok('stuck with the keyboard', sent('sticker').length === s0 + 1 && !('e' in st) && st.gif.url === 'https://static.klipy.com/ii/low1-md.webp' && st.gif.title === 'low1 title', st);
+    pointer(found(v)[1], 'pointerdown', 100);
+    pointer(found(v)[1], 'pointermove', 250);
+    ok('a drag shows it', one('.wp-stk-ghost img').src === 'https://static.klipy.com/ii/low2-md.webp');
+    pointer(found(v)[1], 'pointerup', 250);
+    ok('and sticks it', sent('sticker').length === s0 + 2 && sent('sticker').pop().gif.id === 'low2');
+    // the results go in the middle of a drag
+    pointer(found(v)[1], 'pointerdown', 100);
+    pointer(found(v)[1], 'pointermove', 250);
+    frame({ type: 'room-meta', meta: {}, user: 'bob' });
+    ok('no drag is left behind', !one('.wp-stk-ghost') && !T.state.stkDrag && sent('sticker').length === s0 + 2);
+    key(box(v), 'Escape');
+    ok('Escape: the tray, still open', seen(tray) && !seen(v));
+    // -- turned off --
+    opener(tray).click();
+    find(v, 'last');
+    return wait(50);
+  }).then(function () {
+    var tray = one('.wp-stktray'), v = view(tray), a = asks[asks.length - 1];
+    frame({ type: 'gif-search', id: null });
+    a.reply(200, page([item('last')], false));
+    return wait(50).then(function () {
+      ok('turned off during a search: it says so', a.aborted && /turned off/.test(note(v)) && !found(v).length, note(v));
+      key(box(v), 'Escape');
+      ok('and there is no way back in', seen(tray) && !seen(opener(tray)));
+      frame({ type: 'gif-search', id: ID1 });
+      opener(tray).click();
+      window.__wpOverlayApp.toggleTray(false);
+      frame({ type: 'gif-search', id: null });
+      window.__wpOverlayApp.toggleTray(true);
+      ok('out of sight, it is just gone', !seen(v) && seen(one('[data-wp="stkscroll"]')));
+    });
+  }).then(function () {
+    // -- the key is nowhere to be found --
+    var kept = [document.documentElement.outerHTML.replace(/<script[\s\S]*?<\/script>/g, ''), JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.cookie, window.__wpSocket.sent.join(), logged.join()],
+      O = window.__wpOverlayApp;
+    [O, T.state, window.__wpHost].forEach(function (x) { for (var k in x) if (typeof x[k] === 'string') kept.push(x[k]); });
+    for (var k in window) { try { if (typeof window[k] === 'string') kept.push(window[k]); } catch (e) {} }
+    ok('the key is in no page, storage, frame or log', !/MADEUP/.test(kept.join()));
+    ok('nothing went unhandled', !unhandled.length, unhandled);
     ok('no errors', !uncaught.length, uncaught);
   }).catch(function (e) { bad.push('threw ' + e.stack); }).then(function () {
     document.title = bad.length ? 'GIF_SEARCH_FAIL: ' + bad.join('; ') : 'GIF_SEARCH_OK';

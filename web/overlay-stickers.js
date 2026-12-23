@@ -323,10 +323,11 @@
     t.className = 'wp-stktray';
     t.style.display = 'none';
     t.innerHTML =
-      '<input type="search" class="wp-emote-search" data-wp="stksearch" placeholder="Search GIFs and emotes" aria-label="Search GIFs and emotes">' +
+      '<div class="wp-emote-bar"><input type="search" class="wp-emote-search" data-wp="stksearch" placeholder="Search GIFs and emotes" aria-label="Search GIFs and emotes"></div>' +
       '<div class="wp-stk-hint">Drag onto the movie · scroll or +/− to resize</div>' +
       '<div class="wp-emote-scroll" data-wp="stkscroll"></div>';
-    contain(t, '[data-wp="stkscroll"]');
+    contain(t, '.wp-emote-scroll');
+    state.stk.gifView = O.gifSearchInto(t, trayButtons);
     t.querySelector('[data-wp="stksearch"]').addEventListener(
       'input',
       debounced(function (e) {
@@ -370,7 +371,7 @@
       q.value = '';
       renderTray('');
       placeTray();
-      q.focus();
+      if (!state.stk.gifView.focus()) q.focus();
     }
     renderDockLook();
   }

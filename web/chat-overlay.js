@@ -1117,8 +1117,8 @@
   var RECENT_CAP = 16; // emotes remembered for the picker's "Recent" row
 
   // ---- browser state ----
-  // Two parts of this file (window.__wpOverlayApp, O): overlay-call.js (the call's UI) and
-  // overlay-stickers.js, loaded beside it, in order, before start()'s second half. State a part
+  // Three parts of this file (window.__wpOverlayApp, O): overlay-call.js (the call's UI), overlay-stickers.js
+  // and overlay-gifsearch.js, loaded beside it, in order, before start()'s second half. State a part
   // changes lives on O; a part reads the core's helpers once (they're in place before it loads) and
   // the core calls the parts through O, which only happens after they're in.
   var O = (window.__wpOverlayApp = {});
@@ -1150,6 +1150,9 @@
     emotes7: dict(), // the server's 7TV map (/emotes.json)
     gifs: [], // the room's own GIFs, in the order they were added
     myGifs: [], // the viewer's own (asMine)
+    gifSearch: null, // which key the server's GIF search has now, or null: it has none (overlay-gifsearch.js)
+    gifFilter: '', // the room's filter on it
+    gifView: null, // the search, in the picker
     goneGifs: dict(), // attached GIFs with no picture (any more), by gifKey: their name is drawn
     emoteMap: dict(), // both in one, by name (emotesChanged)
     allGrids: {},
@@ -1691,6 +1694,7 @@
   function sendGif(p, g) {
     if (!sendMsg(g.kind ? { gif: gifAsk(g) } : { text: g.name })) addSystemLine(p, '— not connected; GIF not sent —');
     closePicker(p);
+    state.gifView.hide();
     p.querySelector('[data-wp="input"]').focus(); // (what was typed is still there)
   }
   // Adding one: the form takes the picker's place until it's saved or given up (a click elsewhere only hides
@@ -1797,8 +1801,8 @@
     var search = panel.querySelector('[data-wp="emotesearch"]');
     search.value = '';
     renderEmoteGrid(panel, '');
-    // (a GIF being added when it was closed is still there)
-    (panel.querySelector('[data-wp="gifform"] input') || search).focus();
+    // (a GIF being added when it was closed is still there, and so is a search for one)
+    if (!state.gifView.focus()) (panel.querySelector('[data-wp="gifform"] input') || search).focus();
   }
   function closePicker(panel) {
     panel.querySelector('[data-wp="emotepicker"]').style.display = 'none';
@@ -1930,7 +1934,7 @@
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
       '<form class="wp-form" data-wp="form">' +
       '<div class="wp-emote-picker" data-wp="emotepicker" style="display:none">' +
-      '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search GIFs and emotes" placeholder="Search GIFs and emotes…"/>' +
+      '<div class="wp-emote-bar"><input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search GIFs and emotes" placeholder="Search GIFs and emotes…"/></div>' +
       '<div class="wp-emote-scroll" data-wp="emotescroll"></div><div data-wp="gifform"></div></div>' +
       '<div class="wp-ac" data-wp="ac" id="wp-ac-list" role="listbox" aria-label="Emote suggestions" style="display:none"></div>' +
       '<div class="wp-replychip" data-wp="replychip" style="display:none"></div>' +
@@ -2059,8 +2063,7 @@
       'wheel',
       function (e) {
         e.stopPropagation();
-        var sc =
-          e.target && e.target.closest && e.target.closest('[data-wp="msgs"],[data-wp="ac"],[data-wp="emotescroll"]');
+        var sc = e.target && e.target.closest && e.target.closest('[data-wp="msgs"],[data-wp="ac"],.wp-emote-scroll');
         if (!sc) e.preventDefault();
       },
       { passive: false }
@@ -2116,6 +2119,12 @@
         var ta = p.querySelector('[data-wp="input"]');
         if (ta) ta.focus();
       }
+    });
+    state.gifView = O.gifSearchInto(p.querySelector('[data-wp="emotepicker"]'), function (grid) {
+      grid.addEventListener('click', function (e) {
+        var hit = pickedName(e, grid);
+        if (hit) sendGif(p, hit.el._wpGif);
+      });
     });
     p._wpDismissPicker = function (e) {
       var picker = p.querySelector('[data-wp="emotepicker"]');
@@ -3679,6 +3688,8 @@
       state.goneGifs[id] = true;
     });
     setGifs(m.gifs); // (before the history's rows)
+    O.gifFilterIs((m.meta || {}).gifFilter);
+    O.gifSearchIs(m.gifSearch);
     setMyGifs(m.myGifs);
     // forEach passes the index as the 2nd argument — wrap it, or every history message
     // but the first would be treated as a live arrival.
@@ -3733,6 +3744,12 @@
     },
     'gif-gone': function (m) {
       gifGone(m.id);
+    },
+    'gif-search': function (m) {
+      O.gifSearchIs(m.id);
+    },
+    'room-meta': function (m) {
+      O.gifFilterIs((m.meta || {}).gifFilter);
     },
     profile: function (m) {
       applyProfile(m, true);
@@ -4088,6 +4105,7 @@
   O.STICKER_BASE = STICKER_BASE;
   O.STICKER_BUDGET = STICKER_BUDGET;
   O.STICKER_S_STEP = STICKER_S_STEP;
+  O.accessToken = accessToken;
   O.addSystemLine = addSystemLine;
   O.notice = notice;
   O.setIcon = setIcon;
@@ -4170,7 +4188,7 @@
   O.wakeChat = wakeChat;
   O.wakeDock = wakeDock;
   // the parts, in order (async = false); a part that won't load is asked for again
-  var PARTS = ['call', 'stk'],
+  var PARTS = ['call', 'stk', 'gifsearch'],
     partsIn = {},
     partsDone = null;
   O.ready = function (part) {
@@ -4188,7 +4206,7 @@
   };
   function loadParts(done, tries) {
     partsDone = done;
-    ['overlay-call.js', 'overlay-stickers.js'].forEach(function (f, i) {
+    ['overlay-call.js', 'overlay-stickers.js', 'overlay-gifsearch.js'].forEach(function (f, i) {
       if (partsIn[PARTS[i]]) return;
       var s = document.createElement('script');
       s.src = BASE + '/' + f;
@@ -4214,7 +4232,7 @@
     watchErrors();
     loadParts(startRest);
   }
-  // the rest of start, once the parts (overlay-call.js, overlay-stickers.js) are in
+  // the rest of start, once the parts are in
   // A burst of events (a drag-resize, a fullscreen change) runs fn at once for the first, then at most
   // once more, on the next animation frame, for any that came in between: one layout pass a frame,
   // not one an event. (The leading call keeps a single event's effect synchronous.)
