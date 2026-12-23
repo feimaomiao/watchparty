@@ -29,9 +29,6 @@
   // real time, Smaller ~7x)
   var ROLL_FRONT_S = 30,
     ROLL_FRONT_WAIT_MS = 15000;
-  // the slowest a burst is paced to in a call: with the movie well ahead here it can trickle (whole
-  // downloads ahead keep their 250 kB/s floor: they have no lead to live on)
-  var ROLL_PACE_FLOOR = 65536;
 
   // ---- pure helpers (node-tested in test-localcopy-roll-logic.js) ----
 
@@ -261,17 +258,6 @@
   function rollBudget(budget, others, part) {
     return Math.max(3 * part, budget - others);
   }
-  // What the link brings, bytes/s, from each part as it came: one at full speed says so; a paced one
-  // only when it came slower than its pace (the link, not the pace, held it: a bad spell) -- one at its
-  // pace says nothing. Down at once (a bad spell: the call needs the room now), up halfway.
-  function rollLink(prev, rate, paced, lim) {
-    if (!(rate > 0) || (paced && !(rate < lim * 0.8))) return prev || 0;
-    return prev > 0 && rate > prev ? (prev + rate) / 2 : rate;
-  }
-  // the pace in a call: a share of what the link brings (o: {share, floor, max}); fallback while unknown
-  function rollRate(link, fallback, o) {
-    return link > 0 ? Math.max(o.floor, Math.min(o.max, link * o.share)) : fallback;
-  }
   // why open() gave the player no session: the `reason` of the room's play row, from what stopped it
   var ROLL_WHY = {
     asis: 'as-is',
@@ -374,8 +360,6 @@
     rollGo: rollGo,
     rollPace: rollPace,
     rollBudget: rollBudget,
-    rollLink: rollLink,
-    rollRate: rollRate,
     ROLL_BACK_S: ROLL_BACK_S,
     ROLL_URGENT_S: ROLL_URGENT_S,
     ROLL_FRONT_S: ROLL_FRONT_S
@@ -931,8 +915,6 @@
         i: i,
         ctrl: ctrl,
         got: 0,
-        at: Date.now(),
-        bytes: 0,
         t0: Date.now(),
         paced: false,
         ahead0: s.last ? s.last.aheadS : 0
@@ -942,7 +924,7 @@
     // Nothing of it for ROLL_PART_QUIET_MS (the answer, then each read): stopped, and tried again later
     // (failed). Without it one part that went quiet stood for the session's life: no part after it, and
     // rollBusy() true, so no episode downloaded ahead either. Long, as the server may be waiting for
-    // the conversion to reach this part; never counted while the call's pace holds the reading back.
+    // the conversion to reach this part.
     var quietT = null,
       late = false;
     function arm() {
@@ -958,16 +940,6 @@
     freeHere()
       .then(function (free) {
         if (free != null && free < 2 * PART) throw err('space');
-        arm();
-        return fetch(
-          ticketUrl(s, '/copies/file') + '&from=' + a + '&to=' + b + '&ver=' + encodeURIComponent(s.rec.ver),
-          { signal: ctrl.signal, cache: 'no-store' }
-        );
-      })
-      .then(function (r) {
-        calm();
-        if (r.status === 409 || r.status === 403 || r.status === 404) throw err('gone');
-        if (r.status !== 206 || !r.body) throw err('http' + r.status);
         return s.dir
           .getFileHandle('p' + i, { create: true })
           .then(function (h) {
@@ -975,7 +947,30 @@
           })
           .then(function (wr) {
             w = wr;
-            var reader = r.body.getReader(),
+            var reader = LC.feed(job, {
+                from: a,
+                to: b,
+                // a burst in a call is held to the call's pace, unless the movie was nearly out of parts
+                // when this one started
+                limit: function () {
+                  var lim = rollPace(job.ahead0, callOn(), paceRate());
+                  if (lim) {
+                    job.lim = lim;
+                    job.paced = true;
+                  }
+                  return lim;
+                },
+                ask: function (x, y) {
+                  return fetch(
+                    ticketUrl(s, '/copies/file') + '&from=' + x + '&to=' + y + '&ver=' + encodeURIComponent(s.rec.ver),
+                    { signal: ctrl.signal, cache: 'no-store' }
+                  ).then(function (r) {
+                    if (r.status === 409 || r.status === 403 || r.status === 404) throw err('gone');
+                    if (r.status !== 206 || !r.body) throw err('http' + r.status);
+                    return r;
+                  });
+                }
+              }),
               buf = [],
               bufN = 0;
             function flush() {
@@ -994,11 +989,7 @@
                 bufN += x.value.length;
                 job.got += x.value.length;
                 speed(s, x.value.length);
-                return (bufN >= 4194304 ? flush() : resolved())
-                  .then(function () {
-                    return pace(s, job, x.value.length);
-                  })
-                  .then(step);
+                return (bufN >= 4194304 ? flush() : resolved()).then(step);
               });
             }
             return step();
@@ -1011,7 +1002,6 @@
           s.rec.parts[i] = job.got;
           delete s.files[i];
           var rate = (job.got / Math.max(1, Date.now() - job.t0)) * 1000;
-          s.link = rollLink(s.link, rate, job.paced, job.lim || 0);
           // a part at full speed, already converted when asked for: the connection (room.js linkSample)
           if (!job.paced && rate > 0 && Date.now() - (s.linkAt || 0) >= 30000) {
             s.linkAt = Date.now();
@@ -1023,7 +1013,7 @@
             ms: Date.now() - job.t0,
             paced: job.paced,
             lim: job.lim || 0,
-            link: Math.round(s.link),
+            link: Math.round(LC.linkNow()),
             ahead0: Math.floor(job.ahead0)
           };
           s.fails = 0;
@@ -1093,40 +1083,6 @@
     });
     s.speed = now > s.samples[0][0] + 500 ? t / ((now - s.samples[0][0]) / 1000) : s.speed;
   }
-  // a burst in a call is held to the call's pace (half what the link brings: rollLink), unless the
-  // movie was nearly out of parts when this one started
-  function pace(s, job, n) {
-    var lim = rollPace(
-      job.ahead0,
-      callOn(),
-      rollRate(s.link, paceRate(), { floor: ROLL_PACE_FLOOR, max: LC.CALL_PACE.max, share: LC.CALL_PACE.share })
-    );
-    if (!lim) {
-      job.at = Date.now();
-      job.bytes = 0;
-      return resolved();
-    }
-    if (job.lim !== lim) {
-      job.lim = lim;
-      job.at = Date.now();
-      job.bytes = 0;
-    } // (a new pace: its budget starts over)
-    job.paced = true;
-    job.bytes += n;
-    return paceWait(s, job);
-  }
-  // the budget waited out in steps of at most 2 s, so a stop, a seek or the call ending takes effect
-  // within one (one capped wait per chunk ran far over the pace: on a slow link chunks are over a MB)
-  function paceWait(s, job) {
-    var wait = job.at + (job.bytes / job.lim) * 1000 - Date.now();
-    if (wait <= 20 || job.ctrl.signal.aborted || s.closed || !callOn()) return resolved();
-    return new Promise(function (r) {
-      setTimeout(r, Math.min(wait, 2000));
-    }).then(function () {
-      return paceWait(s, job);
-    });
-  }
-
   // -- reading for the player --
   function partFile(s, i) {
     var name = i === 'init' ? 'init' : 'p' + i;
@@ -1269,7 +1225,7 @@
     return {
       item: s.itemId,
       aheadS: p ? Math.round(p.aheadS) : 0,
-      link: Math.round(s.link || 0),
+      link: Math.round(LC.linkNow()),
       held: s.rec ? heldBytes(s.rec) : 0,
       budget: LC.budget(),
       frontS: s.ix ? s.ix.frontS : 0,

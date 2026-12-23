@@ -14,7 +14,7 @@
       var MB = 1e6,
         // the link: what it carries (bytes/s), what it has carried, and what the browser takes in of a response
         // that the page isn't reading (Chrome: ~60 MB, measured 2026-12-23)
-        link = { bps: 4 * MB, sent: 0, room: 60 * MB, flows: [] },
+        link = { bps: 4 * MB, sent: 0, room: 60 * MB, flows: [], downloads: 0 },
         ASK_MS = 60, // from a request to its answer
         CHUNK = 131072,
         TICK = 20;
@@ -46,9 +46,12 @@
           if (!n) over();
           w.res(n ? { done: false, value: some.subarray(0, n) } : { done: true });
         };
-        signal.addEventListener('abort', function () {
+        f.cut = function (e) {
           over();
-          if (f.want) f.want.rej(new DOMException('stopped', 'AbortError'));
+          if (f.want) f.want.rej(e);
+        };
+        signal.addEventListener('abort', function () {
+          f.cut(new DOMException('stopped', 'AbortError'));
         });
         link.flows.push(f);
         return {
@@ -178,7 +181,8 @@
             done: true
           });
         if (/copies\/file/.test(url)) return bytes(q.get('to') - q.get('from'), 206, o.signal);
-        if (/Download/.test(url)) {
+        if (/Download$/.test(url)) link.downloads++;
+        if (/(Download|File)$/.test(url)) {
           var r = /bytes=(\d+)-(\d*)/.exec(o.headers.Range || '');
           return bytes(r ? (r[2] ? +r[2] + 1 : SIZE) - r[1] : SIZE, r ? 206 : 200, o.signal);
         }
@@ -294,6 +298,14 @@
         for (var n = 0; n < 60 && !copies.job(); n++) await wait(1);
         if (!copies.job()) throw new Error('the episode did not start');
         await story('an episode ahead');
+        // each /Download is a row in Jellyfin's activity log: not one for every small request
+        if (link.downloads > 5) fails.push('asked Jellyfin for /Download ' + link.downloads + ' times');
+        // a small request that breaks off (it went past the end of a conversion just finished): no "Connection lost"
+        for (n = 0; n < 500 && !link.flows.length; n++) await wait(0.01);
+        link.flows[0].cut(new TypeError('network error'));
+        await wait(0.2);
+        var line = (copies.job() || { text: 'stopped' }).text;
+        if (!/^\d/.test(line)) fails.push('a request that broke off: ' + line);
         copies.setRoomList([]);
         window.__wpLocalCopyApp.stop('test');
         await wait(5);

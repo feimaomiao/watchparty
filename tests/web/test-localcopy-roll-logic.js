@@ -254,24 +254,6 @@ eq('rollPace: a call, nearly out: full speed', h.rollPace(30, true, 1e6), 0);
 eq('rollBudget: what the other copies leave', h.rollBudget(10 * P, 4 * P, P), 6 * P);
 eq('rollBudget: never under three parts', h.rollBudget(2 * P, 4 * P, P), 3 * P);
 
-// ---- rollLink + rollRate: the pace in a call follows what the link brings ----
-{
-  const C = { share: 0.5, floor: 2.5e5, max: 2e6 };
-  eq('rollLink: the first part at full speed is the link', h.rollLink(0, 6e5, false, 0), 6e5);
-  eq('rollLink: a faster one: up halfway', h.rollLink(6e5, 1e6, false, 0), 8e5);
-  eq('rollLink: a slower one: down at once', h.rollLink(8e5, 3e5, false, 0), 3e5);
-  eq('rollLink: paced and at its pace: says nothing', h.rollLink(3e5, 1.5e5, true, 1.5e5), 3e5);
-  eq('rollLink: paced and short of it (a bad spell): down to it', h.rollLink(3e5, 9e4, true, 1.5e5), 9e4);
-  eq('rollLink: nothing measured', h.rollLink(5e5, 0, false, 0), 5e5);
-  eq('rollRate: half the link', h.rollRate(1.2e6, 2e6, C), 6e5);
-  eq(
-    'rollRate: never under the floor nor over the max',
-    [h.rollRate(1e5, 2e6, C), h.rollRate(1e8, 2e6, C)],
-    [2.5e5, 2e6]
-  );
-  eq("rollRate: unknown yet: the fallback (downloading ahead's pace)", h.rollRate(0, 1.7e6, C), 1.7e6);
-}
-
 // ---- quietRead: a range for the player comes whole or fails, and never just goes quiet ----
 // (a response like fetch's: its body's reader hands out `chunks`, then ends, or hangs until stopped)
 function fakeFetch(status, chunks, hang) {
