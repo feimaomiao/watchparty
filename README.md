@@ -198,7 +198,8 @@ Nothing is sent to this project's authors. On your own server, beside `config.js
 There is no switch for it yet: tell your viewers. [docs/telemetry.md](docs/telemetry.md) describes the rows.
 
 With the default settings, viewers' browsers also contact Cloudflare's STUN server (in a call) and
-7TV's image server (for emotes), which see their IP addresses; this server asks 7TV for the emote sets.
+7TV's image server (for emotes, as a room opens), which see their IP addresses; this server asks 7TV for the
+emote sets.
 
 With a KLIPY key set, browsers contact KLIPY too, and this server never does. KLIPY sees the words and the IP
 address of whoever searches, and the IP address of everyone who is shown a GIF picked there, in the chat, its history

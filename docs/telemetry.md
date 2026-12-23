@@ -191,9 +191,12 @@ The admin page's **Refresh emotes** button polls immediately instead of waiting 
 timer, and reports whether anything changed. Saving any change to the 7TV set list — adding,
 reordering, removing a set, or toggling the feature on/off — also refetches at once. The
 admin page shows an emote status line (count, age, last error) — useful for confirming the
-server can reach 7tv.io. Browsers no longer contact 7TV or cache emote maps themselves; if
-one set fails to fetch, the server keeps serving that set's last known-good contents rather
-than blanking it.
+server can reach 7tv.io. If one set fails to fetch, the server keeps serving that set's last
+known-good contents rather than blanking it.
+
+Browsers get only the pictures from 7TV (`cdn.7tv.app`). Each fetches them once the page has loaded,
+three at a time and at most 300, the viewer's recent ones first (`warmEmotes` in `chat-overlay.js`). 7TV lets
+a browser keep a picture for a year, so later visits download nothing.
 
 ## Party copies: the server side
 
