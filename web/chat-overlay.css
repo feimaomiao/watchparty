@@ -828,7 +828,7 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   box-shadow: 0 14px 40px rgba(0, 0, 0, .6); color: var(--wp-text); font: 12px var(--wp-sans);
 }
 .wp-stktray .wp-emote-pick { touch-action: none; cursor: grab; }
-.wp-stktray .wp-emote-bar { margin-bottom: 0; }
+.wp-stktray > .wp-emote-bar { margin-bottom: 0; }
 .wp-stk-hint { color: var(--wp-dim); font-size: 11px; }
 .wp-dk-stk.wp-stk-cool { position: relative; opacity: .55; }
 .wp-dk-stk.wp-stk-cool::after {
