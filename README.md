@@ -159,7 +159,7 @@ scratch is a new server: save its address again, or empty `"jellyfinId"`.
 
 - Every chat socket and request that reads or changes anything private is checked with Jellyfin: the
   page's token decides who someone is. This server never logs or stores a token. The browser keeps its
-  own, and some stream addresses it asks **Jellyfin** for carry it (`api_key=`), as in Jellyfin's own web
+  own, and some stream addresses it asks **Jellyfin** for carry it (`ApiKey=`), as in Jellyfin's own web
   player: if a proxy in front of Jellyfin logs whole addresses, leave the query out.
 - `/admin` is for Jellyfin's administrators only: a session cookie from the browser's own Jellyfin
   sign-in, or a name and password checked with Jellyfin (scripts: HTTP Basic). Wrong tries lock out

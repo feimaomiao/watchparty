@@ -69,6 +69,11 @@ type AskInfo = Callable[[str], Awaitable[JellyfinInfo | None]]  # an address -> 
 type AdminVerdicts = dict[str, tuple[bool, float]]  # a token's hash -> (administrator, until when)
 
 
+def jellyfin_auth(token: str) -> str:
+    """The Authorization header a Jellyfin access token goes in: the one form every version takes."""
+    return 'MediaBrowser Token="%s"' % token
+
+
 @contextlib.asynccontextmanager
 async def _client() -> AsyncGenerator[aiohttp.ClientSession]:
     """The shared session when there is one, else a session for this question alone."""
@@ -95,7 +100,7 @@ async def jellyfin_whoami(token: str) -> str | None:
     timeout = aiohttp.ClientTimeout(total=5)
     try:
         async with _client() as s:
-            hdr = {"X-Emby-Token": token}
+            hdr = {"Authorization": jellyfin_auth(token)}
             async with s.get(JELLYFIN_URL + "/Users/Me", headers=hdr, timeout=timeout) as r:
                 if r.status in (400, 401, 403):
                     _seen_admin(False)  # (jellyfin_is_admin's no for the same answer)
@@ -121,7 +126,7 @@ async def jellyfin_is_admin(token: str) -> bool | None:
     timeout = aiohttp.ClientTimeout(total=5)
     try:
         async with _client() as s:
-            hdr = {"X-Emby-Token": token}
+            hdr = {"Authorization": jellyfin_auth(token)}
             async with s.get(JELLYFIN_URL + "/Users/Me", headers=hdr, timeout=timeout) as r:
                 if r.status in (400, 401, 403):  # 401 bad token, 400 API key (no user) -> not admin
                     return False

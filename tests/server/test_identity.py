@@ -227,7 +227,7 @@ def test_the_room_list_asks_jellyfin_once_per_token_for_name_and_admin(monkeypat
         }
 
         async def me(request: web.Request) -> web.Response:
-            tok = request.headers.get("X-Emby-Token", "")
+            tok = request.headers.get("Authorization", "").removeprefix('MediaBrowser Token="').rstrip('"')
             hits.append(tok)
             status, body = answers.get(tok, (401, None))
             return web.json_response(body, status=status) if body is not None else web.Response(status=status)

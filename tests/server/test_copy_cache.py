@@ -75,7 +75,7 @@ class FakeJellyfin:
 
     async def stream(self, request: web.Request) -> web.StreamResponse:
         self.hits += 1
-        self.tokens.append(request.headers.get("X-Emby-Token"))
+        self.tokens.append(request.headers.get("Authorization"))
         assert "api_key" not in request.query
         resp = web.StreamResponse(headers={"Content-Type": "video/mp4"})
         await resp.prepare(request)
@@ -214,7 +214,7 @@ def test_one_fetch_from_jellyfin_serves_everyone(monkeypatch: pytest.MonkeyPatch
         async with aiohttp.ClientSession() as s:
             st, a = await _post(s, base, _take("tokenAlice-1234"))
             assert st == 200 and a["lease"] and a["file"] and a["source"] == "jellyfin"
-            assert jf.tokens == [] or jf.tokens == ["tokenAlice-1234"]
+            assert jf.tokens == [] or jf.tokens == ['MediaBrowser Token="tokenAlice-1234"']
             # Bob asks for the same conversion while it's fetched: he reads along, no slot, no 2nd encode
             st, b = await _post(
                 s,
@@ -232,7 +232,7 @@ def test_one_fetch_from_jellyfin_serves_everyone(monkeypatch: pytest.MonkeyPatch
             assert not ra.done() and not rb.done()
             jf.gate.set()
             assert await ra == body and await rb == body
-            assert jf.hits == 1 and jf.tokens == ["tokenAlice-1234"]
+            assert jf.hits == 1 and jf.tokens == ['MediaBrowser Token="tokenAlice-1234"']
             # all here: Jellyfin's encoding stopped, the slot free for the next one, Alice's booking alive
             await _until(lambda: cleaned)
             assert cleaned == [("tokenAlice-1234", DL["device"], DL["session"])]

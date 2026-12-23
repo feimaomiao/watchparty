@@ -2894,8 +2894,8 @@ eq(
 {
   const JF = 'https://jf.example';
   [
-    ["a path is Jellyfin's", '/Videos/i/Subtitles/2/Stream.vtt', JF + '/Videos/i/Subtitles/2/Stream.vtt?api_key=tok'],
-    ["Jellyfin's own URL, with a query", JF + '/Videos/i/x.vtt?a=1', JF + '/Videos/i/x.vtt?a=1&api_key=tok'],
+    ["a path is Jellyfin's", '/Videos/i/Subtitles/2/Stream.vtt', JF + '/Videos/i/Subtitles/2/Stream.vtt?ApiKey=tok'],
+    ["Jellyfin's own URL, with a query", JF + '/Videos/i/x.vtt?a=1', JF + '/Videos/i/x.vtt?a=1&ApiKey=tok'],
     ['a key already on it', JF + '/x?api_key=old', JF + '/x?api_key=old'],
     ['another host gets no key', 'https://subs.example/x.vtt', 'https://subs.example/x.vtt'],
     ['a look-alike host gets no key', 'https://jf.example.evil/x.vtt', 'https://jf.example.evil/x.vtt']

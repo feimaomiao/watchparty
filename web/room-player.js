@@ -358,7 +358,7 @@
       encodeURIComponent(ms.Id) +
       '&deviceId=' +
       encodeURIComponent(deviceId()) +
-      '&api_key=' +
+      '&ApiKey=' +
       R.A.token +
       '&PlaySessionId=' +
       encodeURIComponent(psid) +

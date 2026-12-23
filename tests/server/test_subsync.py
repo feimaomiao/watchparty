@@ -133,7 +133,7 @@ def test_the_commands_read_the_picked_track_of_the_original_with_the_viewers_tok
 ) -> None:
     monkeypatch.setattr(identity, "JELLYFIN_URL", "http://jf:8096")
     cmd = subsync.decode_cmd("/usr/local/bin/ffmpeg", "tok-123456789", ITEM, 1, "/t/sound.wav")
-    assert cmd[:3] == ["nice", "-n", "10"] and "X-Emby-Token: tok-123456789\r\n" in cmd
+    assert cmd[:3] == ["nice", "-n", "10"] and 'Authorization: MediaBrowser Token="tok-123456789"\r\n' in cmd
     assert cmd[cmd.index("-i") + 1] == "http://jf:8096/Items/%s/Download" % ITEM
     assert cmd[cmd.index("-map") + 1] == "0:a:1" and cmd[-1] == "/t/sound.wav" and "pcm_s16le" in cmd
     tools: Tools = {"ffmpeg": "/usr/local/bin/ffmpeg", "ffsubsync": "/usr/local/bin/ffsubsync"}
@@ -366,8 +366,8 @@ def test_a_subtitle_track_comes_gzipped_from_jellyfin_with_the_viewers_token(mon
     seen: list[tuple[str, str | None]] = []
 
     async def stream(request: web.Request) -> web.Response:
-        seen.append((request.match_info["sub"], request.headers.get("X-Emby-Token")))
-        if request.headers.get("X-Emby-Token") != "tokenAlice-1234":
+        seen.append((request.match_info["sub"], request.headers.get("Authorization")))
+        if request.headers.get("Authorization") != 'MediaBrowser Token="tokenAlice-1234"':
             return web.Response(status=401)
         if request.match_info["sub"] == "9":
             return web.Response(status=404)
@@ -405,7 +405,7 @@ def test_a_subtitle_track_comes_gzipped_from_jellyfin_with_the_viewers_token(mon
             assert (
                 await s.get(base + "/subs/notanid/%s/4.ass" % MS, headers={"X-WP-Token": "tokenAlice-1234"})
             ).status == 404
-        assert seen[0] == ("4", "tokenAlice-1234") and len(seen) == 5
+        assert seen[0] == ("4", 'MediaBrowser Token="tokenAlice-1234"') and len(seen) == 5
         await runner.cleanup()
         await jf_runner.cleanup()
 

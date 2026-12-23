@@ -1911,7 +1911,7 @@
   function keyedUrl(u, jf, token) {
     u = /^https?:/.test(u) ? u : jf + u;
     if (u.indexOf(jf + '/') !== 0 || /[?&](api_key|ApiKey)=/i.test(u)) return u;
-    return u + (u.indexOf('?') < 0 ? '?' : '&') + 'api_key=' + token;
+    return u + (u.indexOf('?') < 0 ? '?' : '&') + 'ApiKey=' + token;
   }
   helpers.keyedUrl = keyedUrl;
   // -- a viewer's settings for a room: this browser's, and that room's only --

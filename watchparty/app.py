@@ -88,9 +88,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
 
 # aiohttp's access log prints every request line, and a copy ticket (/copies/file?t=) is a key,
-# good for hours. (access_token / api_key: Jellyfin's names, should one
+# good for hours. (access_token / ApiKey / api_key: Jellyfin's names, should one
 # ever ride a URL here.)
-_SECRET_QS = re.compile(r"((?:access_token|api_key|(?<=[?&])t)=)[^&\s\"']+", re.I)
+_SECRET_QS = re.compile(r"((?:access_token|api_?key|(?<=[?&])t)=)[^&\s\"']+", re.I)
 
 
 class _RedactSecrets(logging.Filter):
