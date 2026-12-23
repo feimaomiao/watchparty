@@ -2341,7 +2341,7 @@
     var gen = ++S.vi.gen;
     if (!ac) ac = viContext();
     if (!ac) {
-      viFailed(null, new Error('AudioWorklet unsupported'));
+      viFailed(new Error('AudioWorklet unsupported'));
       return;
     }
     S.vi.state = 'starting';
@@ -2385,7 +2385,7 @@
         });
       })
       .then(null, function (e) {
-        if (gen === S.vi.gen) viFailed(gen, e);
+        if (gen === S.vi.gen) viFailed(e);
       });
   }
   // The mic was swapped under a running voice isolation: same context/worklet/processed track
@@ -2402,7 +2402,7 @@
     v.src = v.ac.createMediaStreamSource(new MediaStream([raw]));
     v.src.connect(v.node);
   }
-  function viFailed(gen, e) {
+  function viFailed(e) {
     log('voice isolation', e);
     stopVoiceIso(true);
     S.vi.state = 'failed';

@@ -309,42 +309,23 @@
 
   // The page (window.__wpHost, see chat-overlay.js), read at call time.
   function userName() {
-    try {
-      var h = window.__wpHost;
-      return String((h && h.user()) || '');
-    } catch (e) {
-      return '';
-    }
+    return window.__wpHost.user() || '';
   }
 
   function deviceId() {
-    try {
-      return String(window.__wpHost.apiClient().deviceId() || '').slice(0, 256);
-    } catch (e) {}
-    return '';
+    return window.__wpHost.deviceId();
   }
 
   // Jellyfin as this browser reaches it: everything a room plays comes from there, or from this server.
   function jellyfinUrl() {
-    try {
-      return String(window.__wpHost.apiClient().getUrl('') || '');
-    } catch (e) {}
-    return '';
+    return window.__wpHost.jellyfinUrl('');
   }
 
   // Item name: what the page says is on (its nowItem), as "Series S01E02 Title". (The room's media
   // session carries the bare Name.)
   var itemCache = { name: '' };
-  function hostNowItem() {
-    try {
-      var h = window.__wpHost;
-      return h ? h.nowItem() : null;
-    } catch (e) {
-      return null;
-    }
-  }
   function refreshItem() {
-    var it = hostNowItem();
+    var it = window.__wpHost.nowItem();
     if (it) itemCache.name = itemLabel(it);
   }
 
@@ -446,12 +427,7 @@
   // What the page says this <video> is when its src can't ({kind, hereS, end}, for a movie in pieces:
   // hls.js on a blob, whose buffer and duration say nothing of the disk behind them), else null.
   function hostSource(v) {
-    try {
-      var h = window.__wpHost;
-      return v && h ? h.source(v) : null;
-    } catch (e) {
-      return null;
-    }
+    return v ? window.__wpHost.source(v) : null;
   }
   function kindOf(v) {
     var s = hostSource(v);

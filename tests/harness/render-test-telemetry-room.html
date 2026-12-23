@@ -23,9 +23,9 @@
   window.__wpHost = {
     group: function () { return 'room:abc'; },
     user: function () { return 'alice'; },
-    apiClient: function () {                // (Jellyfin's address as an admin may type it: Chrome's entries say http://jf/)
-      return { deviceId: function () { return 'wproom-dev'; }, getUrl: function (path) { return 'http://JF:80/' + path; } };
-    },
+    deviceId: function () { return 'wproom-dev'; },
+    // (Jellyfin's address as an admin may type it: Chrome's entries say http://jf/)
+    jellyfinUrl: function (path) { return 'http://JF:80/' + path; },
     nowItem: function () { return { Id: ID, Name: 'Pilot', SeriesName: 'The Show', ParentIndexNumber: 1, IndexNumber: 2 }; },
     source: function (v) { return v && pieces; }
   };

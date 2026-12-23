@@ -14,7 +14,7 @@
     for (var k in more || {}) g[k] = more[k];
     return g;
   }
-  // nothing leaves this page: an address of KLIPY's loads a drawing (one with "dead" in it: nothing), and
+  // nothing leaves this page: an address of KLIPY's loads a drawing (a file called "dead...": nothing), and
   // still reads back as the address. What a picture asked for, and how: loaded
   var loaded = [], src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
@@ -22,7 +22,7 @@
     set: function (u) {
       this._asked = /^https?:|\/profile-gifs\//.test(u) ? u : null;
       if (this._asked) loaded.push({ url: u, referrer: this.referrerPolicy, loading: this.loading });
-      src.set.call(this, !this._asked ? u : /dead/.test(u) ? 'data:image/webp,no' : 'data:image/svg+xml;utf8,' + encodeURIComponent(
+      src.set.call(this, !this._asked ? u : /\/dead[^/]*$/.test(u) ? 'data:image/webp,no' : 'data:image/svg+xml;utf8,' + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" width="249" height="140"><rect width="100%" height="100%" fill="#c5c"/></svg>'));
     }
   });

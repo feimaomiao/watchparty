@@ -347,10 +347,11 @@ function finish() {
   // Fine where the page is always dark (what lies over the picture), in a mask, and in a shadow or the shade
   // behind a dialog that light mode makes fainter.
   const ALWAYS_DARK =
-    /^(?:body[.\w-]* )?(?:#wp-(?:stage|video|mini|subbox|status)\b|\.wp-(?:info|btn|tile|call-leave|dock|camcol|vbox|callmenu|stk|stktray|toast|fly|pop|stage|shot)(?![a-z]))|^body\.wp-chat-?float\b/;
+    /^(?:body[.\w-]* )?(?:#wp-(?:stage|video|mini|subbox|status)\b|\.wp-(?:info|btn|tile|call-leave|dock|camcol|vbox|callmenu|stk|stktray|toast|fly|pop|stage|shot|lc-toast)(?![a-z]))|^body\.wp-chat-?float\b/;
   const FIXED = {
     '.wp-badge': 'color: #fff', // on red
     '.wp-newbar': 'color: #fff',
+    '.wp-lc-b.wp-lc-danger': '', // white on a red that is the same on both
     '.wp-swatch': 'box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25)', // the edge of a color to pick
     '.wp-swatch-own': 'background: conic-gradient(' // any color
   };
@@ -372,7 +373,8 @@ function finish() {
       if (!/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(\s*\d|[:\s,(](?:white|black)\b(?!-)/i.test(bit)) continue;
       if (/^(?:-webkit-)?mask-image:|var\(--wp-(?:shadow|scrim)\)/.test(bit)) continue;
       if (/^--wp-/.test(bit) ? /^:root/.test(rule) : /^@property/.test(rule)) continue;
-      if (rule.split(/, ?/).every(sel => ALWAYS_DARK.test(sel) || (FIXED[sel] && bit.startsWith(FIXED[sel])))) continue;
+      if (rule.split(/, ?/).every(sel => ALWAYS_DARK.test(sel) || (sel in FIXED && bit.startsWith(FIXED[sel]))))
+        continue;
       out.push(`${rule} { ${bit} }`);
     }
     return out;
@@ -4236,7 +4238,11 @@ const noCopyHere = (why, extra) =>
 {
   const ov = require('../../web/chat-overlay.js');
   const grin = String.fromCodePoint(0x1f600);
-  eq("you: the colors offered are the overlay's, in its order", r.colorSwatches(), ov.colorSwatches());
+  eq(
+    "you: each color offered is a name the chat's /color takes, once",
+    [r.colorSwatches().filter(c => ov.parseColor(c.name) !== c.hex), new Set(r.colorSwatches().map(c => c.hex)).size],
+    [[], 15]
+  );
   const names = [
     'Ally',
     '  spaced  ',

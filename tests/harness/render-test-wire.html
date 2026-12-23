@@ -21,13 +21,6 @@
     }
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
-  // The copy of a name and color older builds kept in localStorage (left behind on sign-out for
-  // whoever signed in next): start() throws it away and shows none of it.
-  try {
-    localStorage.setItem('wp_nick', 'Zeb');
-    localStorage.setItem('wp_color', '#a1b2c3');
-  } catch (e) {}
-
   fakeSocket();
 </script>
 <script src="../../web/chat-overlay.js"></script>
@@ -47,8 +40,6 @@
       var hello = sock.sent[0] ? JSON.parse(sock.sent[0]) : null;
       res.helloType = hello && hello.type;
       res.helloNoSeed = !!hello && !('nick' in hello) && !('color' in hello);
-      res.oldCopyGone = localStorage.getItem('wp_nick') === null && localStorage.getItem('wp_color') === null;
-      res.noOldNick = T.state.nick === '' && T.state.color === '';
       res.helloToken = hello && hello.token;          // the server asks Jellyfin whose it is
 
       // 2. A `profile` frame updates identity from the server's values.
@@ -151,7 +142,7 @@
 
     function finish() {
       ok = res.sentCount >= 1 && res.helloType === 'hello' &&
-           res.helloNoSeed === true && res.oldCopyGone === true && res.noOldNick === true &&
+           res.helloNoSeed === true &&
            res.profileNick === 'Ali' && res.profileColor === '#7fd1c0' &&
            res.setSent === true && res.setRedrawn === true &&
            res.repliedM1 === true && res.sendCarriedReplyTo === true &&

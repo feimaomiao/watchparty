@@ -16,7 +16,7 @@ PLAIN = re.compile(r"([\w$]+)\s*[=:]\s*\{\}")
 LEFT = {
     "call-relayprobe.js": 1,
     "call.js": 6,
-    "chat-overlay.js": 14,
+    "chat-overlay.js": 13,
     "local-copy-roll.js": 8,
     "local-copy.js": 20,
     "overlay-call.js": 8,

@@ -261,8 +261,9 @@ can stub it cleanly:
 
 | Member | Purpose |
 | --- | --- |
+| `config()` | The server's `/config.json`, already asked for (a promise) |
 | `group()`, `user()`, `token()` | Active `room:<id>`, signed-in Jellyfin username, and access token |
-| `apiClient()` | Minimal Jellyfin `ApiClient` shim (`accessToken`, `getUrl`, `getCurrentUserId`, `deviceId`, `getItem`, `_currentUser`) |
+| `userId()`, `deviceId()`, `jellyfinUrl(path)`, `item(id)` | Jellyfin for the downloads and the telemetry: the viewer's ID in it, this browser's device ID, a path's whole address, and an item |
 | `socket()` | WebSocket-shaped channel multiplexed over the room's own `/ws` connection |
 | `nowItem()`, `source(v)`, `stream()`, `pause()` | Current Jellyfin item metadata, rolling-pieces source info, stream bitrate stats (`pipeBps`/`contentBps`), and timeline pause |
 | `roomSetting`, `pref`, `setPref`, `streamOnly()`, `setStreamOnly(on)` | Per-room browser prefs and server-backed streaming-only flag |
