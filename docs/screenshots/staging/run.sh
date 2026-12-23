@@ -2,7 +2,7 @@
 # Retakes the five README screenshots (docs/screenshots/*.jpg) in the real app. See README.md here.
 #   ./run.sh          prepare.sh, a throwaway Jellyfin, a local watchparty, take.js, then copy the
 #                     JPGs into docs/screenshots/ and stop the watchparty (Jellyfin stays up for a retake)
-#   ./run.sh down     remove the Jellyfin container and its config (the downloads stay)
+#   ./run.sh down     remove the Jellyfin container with all it holds (the downloads stay)
 # Nothing outside $WP_SHOTS_DIR (default ~/wp-shots) and the container "wp-shots" is touched. Jellyfin
 # listens on 127.0.0.1:18097 and watchparty on 127.0.0.1:8799, so neither clashes with the e2e tests'
 # Jellyfin (18096) or a watchparty on 8770.
@@ -17,8 +17,7 @@ WP=http://127.0.0.1:8799
 AUTH='MediaBrowser Client="wp-shots", Device="setup", DeviceId="wp-shots-setup", Version="1.0"'
 
 if [ "${1:-}" = down ]; then
-  docker rm -f wp-shots >/dev/null 2>&1 || true
-  rm -rf "$W/jf/config" "$W/jf/cache"
+  docker rm -fv wp-shots >/dev/null 2>&1 || true
   echo "removed wp-shots"
   exit 0
 fi
@@ -26,14 +25,14 @@ fi
 "$HERE/prepare.sh"
 
 # Jellyfin: our library only (no metadata or image fetchers), and one account per person
-mkdir -p "$W/jf/config" "$W/jf/cache"
 if ! docker ps --format '{{.Names}}' | grep -qx wp-shots; then
-  docker rm -f wp-shots >/dev/null 2>&1 || true
+  docker rm -fv wp-shots >/dev/null 2>&1 || true
   PLATFORM=${WP_SHOTS_PLATFORM:-$(WP_SPTEST_IMAGE=$IMAGE bash "$REPO/tests/e2e_jellyfin/throwaway_jellyfin.sh" platform)}
-  docker run -d --name wp-shots --platform "$PLATFORM" -p 127.0.0.1:18097:8096 -e DOTNET_EnableHWIntrinsic=0 \
-    -v "$W/jf/config:/config" -v "$W/jf/cache:/cache" -v "$W/jf/media:/media:ro" -v "$W/jf/tv:/tv:ro" \
-    "$IMAGE" >/dev/null </dev/null
+  docker create --name wp-shots --platform "$PLATFORM" -p 127.0.0.1:18097:8096 -e DOTNET_EnableHWIntrinsic=0 "$IMAGE" >/dev/null
 fi
+# copied in, not mounted: Docker Desktop on Windows asks about every host folder a container mounts
+for d in media tv; do (cd "$W/jf" && MSYS_NO_PATHCONV=1 docker cp -q "$d" wp-shots:/); done
+docker start wp-shots >/dev/null
 info=
 for _ in $(seq 1 180); do
   info=$(curl -s "$JF/System/Info/Public" || true)
