@@ -226,8 +226,8 @@
       var d = q('setpiccanvas').getContext('2d').getImageData(Math.round(x * 255), Math.round(y * 255), 1, 1).data;
       return d[0] > 200 && d[2] < 60 ? 'red' : d[2] > 200 && d[0] < 60 ? 'blue' : [d[0], d[1], d[2]].join();
     }
-    // the room's colors: what the page is drawn in (--wp-accent-rgb | --wp-base-rgb), and a Colors block
-    var drawn = function () { var s = document.documentElement.style; return s.getPropertyValue('--wp-accent-rgb') + ' | ' + s.getPropertyValue('--wp-base-rgb'); };
+    // the room's colors: what the page is drawn in (--wp-dark-accent-rgb | --wp-dark-base-rgb), and a Colors block
+    var drawn = function () { var s = document.documentElement.style; return s.getPropertyValue('--wp-dark-accent-rgb') + ' | ' + s.getPropertyValue('--wp-dark-base-rgb'); };
     var inTheme = function (t) { var c = H.themeColors(t); return drawn() === c.accent + ' | ' + c.base; };
     var colors = function () { return el(shown(el('wp-edit')) ? 'wp-editor' : 'wp-roomcolors').querySelector('.wp-colors'); };
     var hue = function (name) { return colors().querySelector('.wp-swatch[title="' + name + '"]'); };

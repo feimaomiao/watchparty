@@ -1265,7 +1265,7 @@
     var box = document.querySelector('.wp-notices');
     if (!box) {
       box = document.createElement('div');
-      box.className = 'wp-notices';
+      box.className = 'wp-notices wp-dark';
       document.body.appendChild(box);
     }
     if (!box.hasAttribute('role')) {
@@ -1924,7 +1924,7 @@
       '<span class="wp-status" data-wp="status"></span>' +
       '<button class="wp-close" data-wp="close" aria-label="Close chat" title="Close chat" data-wp-icon="close"></button></div>' +
       // Sidebar video: one section per camera. The call controls and settings live in the dock.
-      '<div class="wp-call" data-wp="call"><div class="wp-call-grid" data-wp="callgrid"></div></div>' +
+      '<div class="wp-call wp-dark" data-wp="call"><div class="wp-call-grid" data-wp="callgrid"></div></div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
       '<form class="wp-form" data-wp="form">' +
@@ -2836,6 +2836,7 @@
     }
     b.classList.toggle('wp-chat-off', !eff.chat);
     b.classList.toggle('wp-chatfloat', eff.chatFloat);
+    p.classList.toggle('wp-dark', eff.chatFloat); // (over the video: dark on a light page too)
     b.classList.toggle('wp-video-float', inCall && eff.videoMode === 'float' && !eff.pure);
     // pure call: the stage covers the area over the movie (shown/hidden by this class, never
     // removed: a picture-in-picture tile inside it must not be detached)
@@ -3124,7 +3125,7 @@
   function ensureDock() {
     if (state.dock && document.body.contains(state.dock)) return state.dock;
     var d = document.createElement('div');
-    d.className = 'wp-dock';
+    d.className = 'wp-dock wp-dark';
     d.setAttribute('role', 'toolbar');
     d.setAttribute('aria-label', 'Watch Party controls');
     d.innerHTML =

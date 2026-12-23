@@ -60,7 +60,7 @@
   function ensureCamCol() {
     if (state.camcol && document.body.contains(state.camcol)) return state.camcol;
     var c = document.createElement('div');
-    c.className = 'wp-float wp-camcol';
+    c.className = 'wp-float wp-camcol wp-dark';
     c.setAttribute('data-wp', 'camcol');
     contain(c);
     document.body.appendChild(c);
@@ -74,7 +74,7 @@
   function ensureStage() {
     if (state.call.stage && document.body.contains(state.call.stage)) return state.call.stage;
     var s = document.createElement('div');
-    s.className = 'wp-float wp-stage';
+    s.className = 'wp-float wp-stage wp-dark';
     s.setAttribute('data-wp', 'stage');
     s.innerHTML =
       '<div class="wp-stage-people" data-wp="stagepeople"></div>' +
@@ -360,12 +360,12 @@
     relayout();
     reportPop('open');
   }
-  // The room's colors, in that tab too: it has the chat's stylesheet, and none of what this page sets on <html>
+  // The room's colors, in that tab too (the dark ones: it is all pictures): it has the chat's stylesheet, and none of what this page sets on <html>
   // (room-colors.js; 'wp-theme' as they change)
   function popTheme() {
     var w = popWin();
     if (!w) return;
-    ['--wp-accent-rgb', '--wp-base-rgb'].forEach(function (name) {
+    ['--wp-dark-accent-rgb', '--wp-dark-base-rgb'].forEach(function (name) {
       w.document.documentElement.style.setProperty(name, document.documentElement.style.getPropertyValue(name));
     });
   }
@@ -454,7 +454,7 @@
   // by fractions of the area over the movie. o.defaultAt(w, h, view) places a first-timer.
   function makeBox(key, o) {
     var el = document.createElement('div');
-    el.className = 'wp-float wp-vbox'; // .wp-float: movieVideo() skips videos inside
+    el.className = 'wp-float wp-vbox wp-dark'; // .wp-float: movieVideo() skips videos inside
     el.setAttribute('data-box', key);
     var grip = document.createElement('div');
     grip.className = 'wp-box-size';
@@ -1483,7 +1483,7 @@
     var box = state.call.shotBox;
     if (!box || !document.body.contains(box)) {
       box = state.call.shotBox = document.createElement('div');
-      box.className = 'wp-shots';
+      box.className = 'wp-shots wp-dark';
       box.setAttribute('aria-live', 'polite');
       document.body.appendChild(box);
     }

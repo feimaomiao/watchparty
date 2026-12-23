@@ -976,6 +976,12 @@
     BG_L_MIN = 0.15, // one that was picked: dark, but not black (raised shades and hairlines are lighter),
     BG_L_MAX = 0.24, // nor so light that text on it fades
     BG_C_MAX = 0.07,
+    LIGHT_L = 0.965, // light mode's background, always this light: with this much of the accent's color,
+    LIGHT_C_SHARE = 0.12,
+    LIGHT_C_MAX = 0.016, // and no more than this;
+    LIGHT_BG_C_MAX = 0.035, // or of a picked background's
+    LIGHT_CONTRAST = 6, // the accent as text, darkened until it has this much on it
+    LIGHT_ACCENT_L_MIN = 0.2,
     GAMUT_C_STEP = 0.004,
     GAMUT_SLACK = 0.0005; // (rounding: a color a screen has may come back this far outside 0..1)
   function hexRgb(hex) {
@@ -1039,16 +1045,22 @@
       c = Math.max(0, c - GAMUT_C_STEP);
     }
   }
-  // The two colors every shade of the page comes from (--wp-accent-rgb and --wp-base-rgb, "r, g, b"): the
-  // picks, made readable. The background is held dark, or takes a little of the accent's color when nobody
-  // picked one; then the accent is made lighter until it stands out on it.
+  // The colors every shade of the page comes from, as "r, g, b": the picks, made readable, once for a dark page
+  // and once for a light one (`light`). Dark: the background is held dark, or takes a little of the accent's
+  // color when nobody picked one; then the accent is made lighter until it stands out on it.
   function themeColors(theme) {
     var pick = validColor(theme && theme.accent) || ACCENTS[0][1],
-      bg = validColor(theme && theme.bg);
-    if (!bg && pick === ACCENTS[0][1]) return { accent: THEME_DEFAULT.accent, base: THEME_DEFAULT.base };
-    var a = toLch(hexRgb(pick)),
+      bg = validColor(theme && theme.bg),
+      a = toLch(hexRgb(pick)),
       b = bg ? toLch(hexRgb(bg)) : null,
-      base = b
+      plain = !bg && pick === ACCENTS[0][1],
+      out = plain ? { accent: THEME_DEFAULT.accent, base: THEME_DEFAULT.base } : darkColors(a, b);
+    // (a neutral page for the default colors, as in the dark)
+    out.light = lightColors(a, b, plain ? 0 : LIGHT_C_SHARE);
+    return out;
+  }
+  function darkColors(a, b) {
+    var base = b
         ? fromLch(clamp(b.l, BG_L_MIN, BG_L_MAX), Math.min(b.c, BG_C_MAX), b.h)
         : fromLch(AUTO_L, Math.min(a.c * AUTO_C_SHARE, AUTO_C_MAX), a.h),
       L = Math.min(ACCENT_L_MAX, a.l),
@@ -1058,6 +1070,30 @@
       accent = fromLch(L, a.c, a.h);
     }
     return { accent: accent.join(', '), base: base.join(', ') };
+  }
+  // Light: the background a tint of the same hue; the accent in two: `accent`, darkened until it reads as text,
+  // and `fill`, the bright one of the dark page, for what is solid (its text is dark)
+  function lightColors(a, b, share) {
+    var base = fromLch(LIGHT_L, b ? Math.min(b.c, LIGHT_BG_C_MAX) : Math.min(a.c * share, LIGHT_C_MAX), (b || a).h),
+      L = a.l,
+      accent = fromLch(L, a.c, a.h);
+    while (contrast(accent, base) < LIGHT_CONTRAST && L > LIGHT_ACCENT_L_MIN) {
+      L -= ACCENT_L_STEP;
+      accent = fromLch(L, a.c, a.h);
+    }
+    return { accent: accent.join(', '), base: base.join(', '), fill: darkColors(a, null).accent };
+  }
+  // ...as the properties set on <html>: both sets, always. The stylesheets pick one (room.css: the dark one, and
+  // in light mode the light one, but for the areas that stay dark).
+  function themeVars(theme) {
+    var c = themeColors(theme);
+    return {
+      '--wp-dark-accent-rgb': c.accent,
+      '--wp-dark-base-rgb': c.base,
+      '--wp-light-accent-rgb': c.light.accent,
+      '--wp-light-base-rgb': c.light.base,
+      '--wp-light-fill-rgb': c.light.fill
+    };
   }
   // `theme` with one of its colors picked ('': none, the default), as party.py clean_theme keeps it: only what
   // differs from the default, and null when nothing does
@@ -1069,9 +1105,9 @@
     if (bg) out.bg = bg;
     return out.accent || out.bg ? out : null;
   }
-  // What wp_room_theme holds for a theme: the two colors above (null: the default ones, nothing kept)
+  // What wp_room_theme holds for a theme: those properties (null: the default colors, nothing kept)
   function keptColors(theme) {
-    return theme ? JSON.stringify(themeColors(theme)) : null;
+    return theme ? JSON.stringify(themeVars(theme)) : null;
   }
   // A new room's accent: the suggestion the fewest of these rooms (cards of /rooms.json) have, the first in
   // the list on a tie
@@ -1969,6 +2005,7 @@
     subStyleVars: subStyleVars,
     ACCENTS: ACCENTS,
     themeColors: themeColors,
+    themeVars: themeVars,
     themeWith: themeWith,
     leastUsedAccent: leastUsedAccent,
     keptColors: keptColors,
@@ -3040,6 +3077,8 @@
     document.addEventListener('fullscreenchange', function () {
       var fs = !!document.fullscreenElement;
       document.body.classList.toggle('wp-fs', fs);
+      $('wp-top').classList.toggle('wp-dark', fs); // (over the picture then: dark on a light page too)
+      $('wp-bar').classList.toggle('wp-dark', fs);
       $('wp-fs').firstChild.textContent = fs ? 'fullscreen_exit' : 'fullscreen';
       wake();
     });
@@ -3811,6 +3850,7 @@
   R.subStyleVars = subStyleVars;
   R.ACCENTS = ACCENTS;
   R.themeColors = themeColors;
+  R.themeVars = themeVars;
   R.themeWith = themeWith;
   R.leastUsedAccent = leastUsedAccent;
   R.keptColors = keptColors;

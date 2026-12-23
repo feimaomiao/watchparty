@@ -18,10 +18,8 @@
   var now = null,
     preview;
   function paint() {
-    var c = R.themeColors(preview === undefined ? now : preview),
-      s = document.documentElement.style;
-    s.setProperty('--wp-accent-rgb', c.accent);
-    s.setProperty('--wp-base-rgb', c.base);
+    var vars = R.themeVars(preview === undefined ? now : preview);
+    for (var k in vars) document.documentElement.style.setProperty(k, vars[k]);
     window.dispatchEvent(new CustomEvent('wp-theme'));
   }
   function previewTheme(theme) {
@@ -117,8 +115,10 @@
       });
       accent.el.classList.toggle('wp-swatch--on', !listed);
       accent.el.style.background = listed ? '' : hue;
-      var back = R.themeColors(t).base;
-      bg.el.style.background = 'rgb(' + back + ')';
+      // (as this page shows it; the picker starts from the dark one, which is what a pick is held to)
+      var c = R.themeColors(t),
+        back = c.base;
+      bg.el.style.background = 'rgb(' + (lightPage() ? c.light.base : back) + ')';
       bg.el.classList.toggle('wp-swatch--on', !!(t && t.bg));
       put(accent, hue, force);
       put(bg, (t && t.bg) || rgbHex(back), force);
@@ -168,6 +168,32 @@
         .join('')
     );
   }
+
+  // ---- Settings, Appearance: light or dark ----
+  // This viewer's, in this browser only (wp_mode; none: dark). room.html's first script shows it, on 'wp-mode'.
+  function lightPage() {
+    return document.documentElement.getAttribute('data-wp-mode') === 'light';
+  }
+  function modeButtons() {
+    return $('wp-mode') ? [].slice.call($('wp-mode').querySelectorAll('[data-mode]')) : [];
+  }
+  function markMode() {
+    var mode = R.pref('wp_mode', 'dark');
+    modeButtons().forEach(function (b) {
+      b.setAttribute('aria-checked', b.getAttribute('data-mode') === mode ? 'true' : 'false');
+    });
+  }
+  modeButtons().forEach(function (b) {
+    b.addEventListener('click', function () {
+      var mode = b.getAttribute('data-mode');
+      R.setPref('wp_mode', mode === 'dark' ? null : mode);
+      window.dispatchEvent(new CustomEvent('wp-mode'));
+      markMode();
+      block.set(now); // (its background swatch is the page's own color)
+    });
+  });
+  window.addEventListener('storage', markMode);
+  markMode();
 
   // Settings, This room: one block for the page's life, following what the room has. A color picked shows at
   // once, and stays while the server answers (it says nothing to one that changes nothing).

@@ -859,8 +859,8 @@ const ck = (n, c, info) => {
     const colors = (accent, base) =>
       A.evaluate(
         c => {
-          document.documentElement.style.setProperty('--wp-accent-rgb', c[0]);
-          document.documentElement.style.setProperty('--wp-base-rgb', c[1]);
+          document.documentElement.style.setProperty('--wp-dark-accent-rgb', c[0]);
+          document.documentElement.style.setProperty('--wp-dark-base-rgb', c[1]);
           window.dispatchEvent(new CustomEvent('wp-theme'));
         },
         [accent, base]

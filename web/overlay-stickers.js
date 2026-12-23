@@ -55,7 +55,7 @@
   function ensureFx() {
     if (state.fx && document.body.contains(state.fx)) return state.fx;
     var f = document.createElement('div');
-    f.className = 'wp-fx';
+    f.className = 'wp-fx wp-dark';
     f.setAttribute('aria-hidden', 'true');
     f.innerHTML = '<div class="wp-stickers"></div><div class="wp-toasts"></div>';
     document.body.appendChild(f);
@@ -319,7 +319,7 @@
   function ensureTray() {
     if (state.tray && document.body.contains(state.tray)) return state.tray;
     var t = document.createElement('div');
-    t.className = 'wp-stktray';
+    t.className = 'wp-stktray wp-dark';
     t.style.display = 'none';
     t.innerHTML =
       '<div class="wp-emote-bar"><input type="search" class="wp-emote-search" data-wp="stksearch" placeholder="Search GIFs and emotes" aria-label="Search GIFs and emotes"></div>' +
@@ -589,7 +589,7 @@
       if (!ghost) {
         if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 4) return;
         ghost = document.createElement('div');
-        ghost.className = 'wp-stk-ghost';
+        ghost.className = 'wp-stk-ghost wp-dark';
         ghost.appendChild(stickerFace(what));
         var c = document.createElement('span');
         c.className = 'wp-stk-cost';
@@ -669,7 +669,7 @@
   }
   function stickNote(text, at) {
     var n = document.createElement('div');
-    n.className = 'wp-stk-note';
+    n.className = 'wp-stk-note wp-dark';
     n.textContent = text;
     document.body.appendChild(n);
     var r = pictureRect(),

@@ -81,7 +81,11 @@ function finish() {
   };
   const mix = (top, under, share) => under.map((v, i) => Math.round(v + (top[i] - v) * share));
 
-  const amber = { accent: '255, 180, 84', base: '16, 16, 20' };
+  const amber = {
+    accent: '255, 180, 84',
+    base: '16, 16, 20',
+    light: { accent: '127, 80, 4', base: '243, 243, 243', fill: '255, 180, 84' }
+  };
   eq(
     'themeColors: nothing picked, or amber: exactly the default',
     [null, undefined, {}, { accent: '#ffb454' }, { accent: 'red', bg: 7 }].map(r.themeColors),
@@ -123,6 +127,48 @@ function finish() {
   for (const [k, min] of Object.entries({ accent: 7, accentRaised: 5, text: 9, dim: 4.5 }))
     eq(`themeColors: any picks stay readable: ${k} at least ${min}:1 (${least[k].toFixed(2)})`, least[k] >= min, true);
 
+  // ...and in light mode. The page as room.css mixes it: raised shades are 5% black, dim and faint text
+  // --wp-text at 72% and 66%; a chosen row, and a line that mentions you, 18% of the bright accent (your name
+  // there: 13% more).
+  const DARK_TEXT = [28, 28, 34],
+    [LIVE, ALERT] = [
+      [8, 107, 60],
+      [181, 18, 47]
+    ];
+  // [at least, the lowest seen]
+  const lit = {
+    'accent on the page': [6, 99],
+    'accent on its soft tint': [4.5, 99],
+    'your name on a line that mentions you': [4.5, 99],
+    'accent on raised': [4.5, 99],
+    'words on a solid button': [6, 99],
+    'dim on raised': [4.5, 99],
+    'faint on the page': [4.5, 99],
+    'faint on raised': [4.5, 99],
+    'live on raised': [4.5, 99],
+    'alert on raised': [4.5, 99]
+  };
+  const saw = (k, a, b) => (lit[k][1] = Math.min(lit[k][1], contrast(a, b)));
+  for (const accent of grid)
+    for (const bg of [undefined, ...grid]) {
+      const c = r.themeColors({ accent, bg }).light,
+        [a, b, fill] = [c.accent, c.base, c.fill].map(nums),
+        raised = mix([0, 0, 0], b, 0.05),
+        soft = mix(fill, b, 0.18);
+      saw('accent on the page', a, b);
+      saw('accent on its soft tint', a, soft);
+      saw('your name on a line that mentions you', a, mix(fill, soft, 0.13));
+      saw('accent on raised', a, raised);
+      saw('words on a solid button', [20, 20, 26], fill);
+      saw('dim on raised', mix(DARK_TEXT, raised, 0.72), raised);
+      saw('faint on the page', mix(DARK_TEXT, b, 0.66), b);
+      saw('faint on raised', mix(DARK_TEXT, raised, 0.66), raised);
+      saw('live on raised', LIVE, raised);
+      saw('alert on raised', ALERT, raised);
+    }
+  for (const [k, [min, got]] of Object.entries(lit))
+    eq(`light mode: any picks stay readable: ${k} at least ${min}:1 (${got.toFixed(2)})`, got >= min, true);
+
   eq(
     'themeWith: only what differs from the default is kept, the other color as it was',
     [
@@ -161,8 +207,9 @@ function finish() {
     ],
     [
       [
-        ['--wp-accent-rgb', '147, 181, 255'],
-        ['--wp-base-rgb', r.themeColors({ accent: '#93b5ff' }).base]
+        ['--wp-dark-accent-rgb', '147, 181, 255'],
+        ['--wp-dark-base-rgb', r.themeColors({ accent: '#93b5ff' }).base],
+        ...['accent', 'base', 'fill'].map(k => [`--wp-light-${k}-rgb`, r.themeColors({ accent: '#93b5ff' }).light[k]])
       ],
       [],
       [],
@@ -191,7 +238,10 @@ function finish() {
   const css = ['web/room.css', 'web/chat-overlay.css'].map(read);
   const tokens = text =>
     Object.fromEntries([...text.matchAll(/^\s*(--wp-[\w-]+):\s*([^;]+);/gm)].map(m => [m[1], m[2]]));
-  const roots = css.map(text => tokens(/^:root \{([^}]*)\}/m.exec(text)[1]));
+  // (the room's two colors, and what is made of them: the latter on whatever stays dark on a light page too)
+  const roots = css.map(text =>
+    tokens([...text.matchAll(/^:root(?:, \.wp-dark)? \{([^}]*)\}/gm)].map(m => m[1]).join(''))
+  );
   const shared = Object.keys(roots[0]).filter(k => k in roots[1]);
   const only = (own, keys) => Object.fromEntries(keys.map(k => [k, own[k]]));
   eq('palette: the same :root colors in both files', only(roots[0], shared), only(roots[1], shared));
@@ -200,19 +250,28 @@ function finish() {
     Object.keys(roots[1]).filter(k => !(k in roots[0])),
     []
   );
-  const shades = css.map(text => tokens(/^@supports \(color: color-mix[^{]*\{\s*:root \{([^}]*)\}/m.exec(text)[1]));
+  const shades = css.map(text =>
+    tokens(/^@supports \(color: color-mix[^{]*\{\s*:root, \.wp-dark \{([^}]*)\}/m.exec(text)[1])
+  );
   eq('palette: the same shades made from them', shades[0], shades[1]);
   eq('palette: ...eight of them', Object.keys(shades[0]).length, 8);
   eq(
     'palette: no colors picked = the two in the files, and where the homepage fade starts',
     [
-      [roots[0]['--wp-accent-rgb'], roots[0]['--wp-base-rgb']],
+      ['dark-accent', 'dark-base', 'light-accent', 'light-base', 'light-fill'].map(k => roots[0][`--wp-${k}-rgb`]),
       ['accent', 'bg'].map(
         k => new RegExp(`@property --wp-${k} \\{[^}]*initial-value: rgb\\(([^)]*)\\)`).exec(css[0])[1]
       )
     ],
-    [Object.values(amber), Object.values(amber)]
+    [
+      [amber.accent, amber.base, ...Object.values(amber.light)],
+      [amber.accent, amber.base]
+    ]
   );
+  const modeScript = ['web/room.html', 'web/help.html'].map(
+    p => /\/\/ Light or dark: [\s\S]*?\}\)\(\);/.exec(read(p))[0]
+  );
+  eq('light or dark: one script, the same in both pages', modeScript[0], modeScript[1]);
   eq(
     "palette: the default accent is the server's",
     /^ACCENT = "(#[0-9a-f]{6})"/m.exec(read('watchparty/room/party.py'))[1],
