@@ -16,6 +16,7 @@ from test_settings import _basic
 from watchparty import config as cfgmod
 from watchparty import wire
 from watchparty.app import AccessLog, create_app
+from watchparty.chat.gifs import clean_attached
 
 KEY, KEY2 = "MADEUPkey-one_111", "MADEUPkey-two_222"
 TOKENS = {"tok-alice-0001": "alice", "tok-bob-00002": "bob", "tok-carol-0003": "carol"}
@@ -296,6 +297,7 @@ BAD_PICKS = [
             URL.replace("https:", ""),
             URL.replace("static.klipy.com", "api.klipy.com"),
             URL.replace("static.klipy.com", "klipy.com"),
+            URL.replace("static.klipy.com", "static3.klipy.com"),
             URL.replace("static.klipy.com", "static.klipy.com.evil.example"),
             URL.replace("static.klipy.com", "evil.example/static.klipy.com"),
             URL.replace("static.klipy.com", "static.klipy.com@evil.example"),
@@ -412,6 +414,12 @@ def test_a_restart_keeps_it_with_or_without_the_search():
 
     run(posted, **kw)
     run(still_there, "", **kw)
+
+
+def test_klipys_other_picture_hosts():
+    for host in ("static1.klipy.com", "static2.klipy.com"):
+        pick = dict(PICK, url=URL.replace("static.klipy.com", host))
+        assert clean_attached(pick) == pick
 
 
 def test_a_saved_one_goes_through_the_same_check():

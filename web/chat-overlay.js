@@ -167,13 +167,31 @@
   // The room's own (`gifs` on the chat socket: [{name, id, ext, w, h, size, by}]) are drawn by name, as emotes
   // are. A person's own (`myGifs`: the same without `by`, theirs alone) are not: two people may have one of
   // the same name, and so may the room. A message or a sticker of one carries it: `gif`, {kind: 'mine', name,
-  // id, ext, w, h}.
+  // id, ext, w, h}. So does one of a GIF picked on KLIPY: {kind: 'klipy', id, url, w, h, title}.
   // One's address on this server (roomgifs.py gif_get, mygifs.py my_gif_get); '' for anything else.
   function gifPath(g) {
     var id = String((g && g.id) || ''),
       ext = String((g && g.ext) || ''),
       at = !g || !g.kind ? '/gifs/' : g.kind === 'mine' ? '/profile-gifs/' : '';
     return at && /^[0-9a-f]{32}$/.test(id) && /^(gif|webp)$/.test(ext) ? at + id + '.' + ext : '';
+  }
+  // A picture's address on KLIPY, or '' when it isn't one (the server has checked too: gifs.py _klipy).
+  function klipyUrl(url) {
+    var on = /^https:\/\/static[12]?\.klipy\.com\/[A-Za-z0-9._~:\/?=&%+@-]{1,500}$/;
+    return typeof url === 'string' && on.test(url) ? url : '';
+  }
+  // Where an attached GIF's picture is, or ''; what it is called; and what it is known by when it is gone (one
+  // from KLIPY by its address: the id is its sender's word, and could be somebody else's GIF's).
+  function gifUrl(g, base) {
+    if (g.kind === 'klipy') return klipyUrl(g.url);
+    var path = gifPath(g);
+    return path && (base || '') + path;
+  }
+  function gifName(g) {
+    return String(g.title || g.name || 'GIF');
+  }
+  function gifKey(g) {
+    return g.kind === 'klipy' ? g.url : g.id;
   }
   // The viewer's own list, each as a message would carry it.
   function asMine(gifs) {
@@ -183,9 +201,9 @@
   }
   // What an attached GIF is drawn as: its picture, or its name when there is none (`gone`: not any more).
   function gifTokens(g, base, gone) {
-    var path = gone ? '' : gifPath(g);
-    if (!path) return [{ type: 'text', value: String(g.name || 'GIF') }];
-    return [asGif({ type: 'emote', name: g.name, url: (base || '') + path, zw: false }, g)];
+    var url = gone ? '' : gifUrl(g, base);
+    if (!url) return [{ type: 'text', value: gifName(g) }];
+    return [asGif({ type: 'emote', name: gifName(g), url: url, zw: false }, g)];
   }
   // What a word can be drawn as: the server's 7TV map and the room's GIFs in one, a GIF winning a name
   // both have. A GIF's entry is marked, and has its size: {url, gif: true, w, h}.
@@ -1039,6 +1057,8 @@
       tokenizeEmotes: tokenizeEmotes,
       filterEmotes: filterEmotes,
       gifPath: gifPath,
+      klipyUrl: klipyUrl,
+      gifKey: gifKey,
       asMine: asMine,
       gifTokens: gifTokens,
       mergeEmotes: mergeEmotes,
@@ -1130,7 +1150,7 @@
     emotes7: dict(), // the server's 7TV map (/emotes.json)
     gifs: [], // the room's own GIFs, in the order they were added
     myGifs: [], // the viewer's own (asMine)
-    goneGifs: dict(), // ids of attached GIFs with no picture (any more): their name is drawn
+    goneGifs: dict(), // attached GIFs with no picture (any more), by gifKey: their name is drawn
     emoteMap: dict(), // both in one, by name (emotesChanged)
     allGrids: {},
     gifGrids: dict(),
@@ -1664,9 +1684,9 @@
     add.textContent = 'Add a GIF';
     grid.appendChild(add);
   }
-  // What asks the server to attach one: it knows the rest, or refuses.
+  // What asks the server to attach one: of your own it knows the rest, or refuses.
   function gifAsk(g) {
-    return { kind: g.kind, id: g.id };
+    return g.kind === 'klipy' ? g : { kind: g.kind, id: g.id };
   }
   function sendGif(p, g) {
     if (!sendMsg(g.kind ? { gif: gifAsk(g) } : { text: g.name })) addSystemLine(p, '— not connected; GIF not sent —');
@@ -2331,6 +2351,7 @@
   function mkEmoteImg(e) {
     var img = document.createElement('img');
     img.className = 'wp-emote';
+    if (klipyUrl(e.url)) img.referrerPolicy = 'no-referrer';
     img.src = e.url;
     img.alt = ':' + e.name + ':';
     img.title = e.name;
@@ -2403,13 +2424,13 @@
     });
   }
   function attachedTokens(g) {
-    return gifTokens(g, BASE, own(state.goneGifs, g.id));
+    return gifTokens(g, BASE, own(state.goneGifs, gifKey(g)));
   }
   // An attached GIF's picture is gone (its owner removed it: the server says so, or it doesn't load): its name
-  // is drawn, here and on the movie. Until the next `joined`, in case only the connection was.
-  function gifGone(id) {
-    if (own(state.goneGifs, id)) return;
-    state.goneGifs[id] = true;
+  // is drawn, here and on the movie. Until the next `joined`, in case only the connection was. key: gifKey's.
+  function gifGone(key) {
+    if (own(state.goneGifs, key)) return;
+    state.goneGifs[key] = true;
     redrawEmotes();
   }
   // What a message says, in its row, first or again. Nothing but emotes: larger; one GIF alone: large.
@@ -2425,7 +2446,7 @@
     img.style.width = gifWidth(gif.w, gif.h) + 'px';
     if (m.gif)
       img.onerror = function () {
-        gifGone(m.gif.id);
+        gifGone(gifKey(m.gif));
       };
   }
   function appendEmoteRun(parent, text, map, names) {
@@ -2531,7 +2552,7 @@
     var names = myNames();
     var mine = !!(m.user && state.user && m.user === state.user);
     var repliedToMe = !!(m.replyTo && state.user && m.replyTo.user === state.user);
-    var mention = !mine && (repliedToMe || mentionsMe(m.text, names));
+    var mention = !mine && (repliedToMe || (!m.gif && mentionsMe(m.text, names))); // (a GIF's name calls nobody)
     // First unread while the panel is closed gets a "New messages" rule above it. Never
     // during history replay — that would put the marker at the top of the whole backlog.
     if (!replay && !state.open && !state.dividerShown) {
@@ -4097,6 +4118,9 @@
   O.gifSets = gifSets;
   O.gifAsk = gifAsk;
   O.gifGone = gifGone;
+  O.gifKey = gifKey;
+  O.gifName = gifName;
+  O.klipyUrl = klipyUrl;
   O.attachedTokens = attachedTokens;
   O.plainEmote = plainEmote;
   O.floatFrac = floatFrac;

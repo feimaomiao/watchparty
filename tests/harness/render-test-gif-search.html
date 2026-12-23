@@ -1,0 +1,100 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<body>
+<main id="wp-stage" style="position:fixed;left:0;top:0;width:600px;height:400px"></main>
+<script src="room-host-stub.js"></script>
+<script>
+  // GIFs from KLIPY, with the real chat overlay. A picked one as it is drawn: in a message, live and from
+  // history, quoted, in a pop-up and stuck on the movie.
+  function pick(name, more) {
+    var g = { kind: 'klipy', id: name, url: 'https://static.klipy.com/ii/' + name + '.webp', w: 498, h: 280, title: name + ' title' };
+    for (var k in more || {}) g[k] = more[k];
+    return g;
+  }
+  // nothing leaves this page: an address of KLIPY's loads a drawing (one with "dead" in it: nothing), and
+  // still reads back as the address. What a picture asked for, and how: loaded
+  var loaded = [], src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  Object.defineProperty(HTMLImageElement.prototype, 'src', {
+    get: function () { return this._asked || src.get.call(this); },
+    set: function (u) {
+      this._asked = /^https?:|\/profile-gifs\//.test(u) ? u : null;
+      if (this._asked) loaded.push({ url: u, referrer: this.referrerPolicy, loading: this.loading });
+      src.set.call(this, !this._asked ? u : /dead/.test(u) ? 'data:image/webp,no' : 'data:image/svg+xml;utf8,' + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="249" height="140"><rect width="100%" height="100%" fill="#c5c"/></svg>'));
+    }
+  });
+  fakeSocket();
+  window.__wpHost.picture = function () { return document.getElementById('wp-stage'); };
+</script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+  var T = window.__WATCHPARTY_TEST__, bad = [], n = 10;
+  function ok(what, good, got) { if (!good) bad.push(what + (got === undefined ? '' : ' ' + JSON.stringify(got))); }
+  function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function one(sel, root) { return (root || document).querySelector(sel); }
+  function frame(m) { window.__wpSocket.onmessage({ data: JSON.stringify(m) }); }
+  function say(gif, more) {
+    var m = { type: 'msg', id: n++, user: 'bob', nick: 'Bob', text: gif ? gif.title : '', gif: gif, ts: 1770000000 };
+    for (var k in more || {}) m[k] = more[k];
+    frame(m);
+    return all('.wp-msg').pop();
+  }
+  function stick(id, gif) {
+    frame({ type: 'sticker', id: id, user: 'bob', nick: 'Bob', e: 'GIF', gif: gif, x: 0.5, y: 0.5, s: 1, ttl_ms: 60000 });
+    return function () { return T.state.stickers[id].el.firstChild; };
+  }
+  function joined(more) {
+    var m = { type: 'joined', you: 'Alice', room: 'room:harness1', present: ['Alice', 'bob'], emoteRev: 0, reactionSet: ['🎉'], stickers: [], gifs: [], history: [], meta: {} };
+    for (var k in more || {}) m[k] = more[k];
+    frame(m);
+  }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function large(img) { var r = img.getBoundingClientRect(); return r.height > 130 && r.height <= 160 && Math.abs(r.width / r.height - 498 / 280) < 0.02; }
+  var EVIL = '<img src=x onerror=boom()> https://evil.example';
+
+  wait(400).then(function () {
+    document.body.classList.add('wp-open');
+    T.state.open = true;
+    joined({
+      history: [{ id: 1, user: 'bob', nick: 'Bob', text: 'old title', gif: pick('old'), ts: 1770000000 }],
+      stickers: [{ type: 'sticker', id: 's0', user: 'bob', nick: 'Bob', e: 'GIF', gif: pick('stuck'), x: 0.2, y: 0.5, s: 1, ttl_ms: 60000 }]
+    });
+    return wait(200);
+  }).then(function () {
+    // -- as it is drawn --
+    var old = one('.wp-msg--gif img.wp-gif');
+    ok("the history's", old && old.src === pick('old').url && old.title === 'old title' && large(old), old && old.outerHTML);
+    var row = say(pick('party')), img = one('.wp-text img', row);
+    ok('a live one, large', img.src === pick('party').url && row.classList.contains('wp-msg--gif') && large(img));
+    ok('KLIPY is told no page', loaded.length === 3 && loaded.every(function (l) { return l.referrer === 'no-referrer'; }), loaded);
+    var q = say(null, { text: 'ha', gif: undefined, replyTo: { id: 1, user: 'bob', nick: 'Bob', text: EVIL, gif: true } });
+    ok('quoted by its title, as words', one('.wp-quote-text', q).textContent === EVIL && !one('.wp-quote img, .wp-quote a', q));
+    ok('stuck', T.state.stickers.s0.el.firstChild.src === pick('stuck').url);
+    // somebody else's address, whatever the server let through
+    var no = say(pick('x', { url: 'https://evil.example/a.webp', title: EVIL })), st = stick('s1', pick('x', { url: 'https://evil.example/a.webp', title: EVIL }));
+    ok('no picture from anywhere else', !one('.wp-text img', no) && one('.wp-text', no).textContent === EVIL && st().textContent === EVIL &&
+      !loaded.some(function (l) { return /evil/.test(l.url); }));
+    var call = say(pick('hey', { title: 'Alice waves' }));
+    ok('a title calls nobody', !call.classList.contains('wp-msg--mention'));
+    T.state.open = false;
+    say(pick('pop', { title: EVIL }));
+    var t = all('.wp-toast').pop();
+    ok('the pop-up says its title', t && one('.wp-toast-body', t).textContent === 'Bob: ' + EVIL && !one('.wp-emote', t), t && t.textContent);
+    T.state.open = true;
+    // one that doesn't load
+    window.dead = say(pick('dead', { title: 'A long sentence about a cat that is not there any more, and how it was' }));
+    window.deadStuck = stick('s2', pick('dead', { title: 'A long sentence about a cat that is not there any more, and how it was' }));
+    window.mine = say({ kind: 'mine', name: 'cat', id: new Array(33).join('a'), ext: 'gif', w: 10, h: 10 }, { text: 'cat' });
+    say(pick('dead2', { id: new Array(33).join('a') }));
+    return wait(300);
+  }).then(function () {
+    ok('no picture: its title', !one('.wp-text img', dead) && /^A long sentence/.test(one('.wp-text', dead).textContent) && !dead.classList.contains('wp-msg--gif'));
+    var name = deadStuck(), r = name.getBoundingClientRect();
+    ok('stuck too, a few short lines', /^A long sentence/.test(name.textContent) && r.width < 200 && r.height < 50, [r.width, r.height]);
+    ok("and under an id of somebody's own, that one stays", !!one('.wp-text img', mine));
+    ok('no errors', !uncaught.length, uncaught);
+  }).catch(function (e) { bad.push('threw ' + e.stack); }).then(function () {
+    document.title = bad.length ? 'GIF_SEARCH_FAIL: ' + bad.join('; ') : 'GIF_SEARCH_OK';
+  });
+</script>
+</body></html>

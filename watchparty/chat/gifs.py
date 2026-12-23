@@ -150,7 +150,7 @@ def clean_gifs(kind, v):
 # {"kind": "mine", name, id, ext, w, h}: one of the sender's own (GET /profile-gifs/<id>.<ext>).
 # {"kind": "klipy", id, url, w, h, title}: one picked in the GIF search (room/gifsearch.py). Every page loads
 # `url` from KLIPY itself: its rules forbid this server to fetch or keep the picture.
-KLIPY_HOST = "static.klipy.com"
+KLIPY_HOSTS = {"static.klipy.com", "static1.klipy.com", "static2.klipy.com"}  # (docs.klipy.com/network-requirements)
 KLIPY_TITLE_MAX = 100  # characters
 _KLIPY_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,200}")
 _PLAIN_URL_RE = re.compile(r"https://[A-Za-z0-9._~:/?=&%+@-]{1,500}")  # (nothing two URL parsers read differently)
@@ -161,7 +161,7 @@ def _klipy(v):
     gid, url, title = (v.get(k) for k in ("id", "url", "title"))
     if not (isinstance(gid, str) and _KLIPY_ID_RE.fullmatch(gid) and isinstance(title, str)):
         return None
-    if not (isinstance(url, str) and _PLAIN_URL_RE.fullmatch(url) and urlsplit(url).netloc == KLIPY_HOST):
+    if not (isinstance(url, str) and _PLAIN_URL_RE.fullmatch(url) and urlsplit(url).netloc in KLIPY_HOSTS):
         return None  # (the netloc has any user name and port in it: with either it is another one)
     if not (_whole(v.get("w"), GIF_SIDE_MAX) and _whole(v.get("h"), GIF_SIDE_MAX)):
         return None

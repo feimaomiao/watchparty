@@ -1066,5 +1066,40 @@ console.log('review 2026-10-10 overlay helpers ok');
   // its name when there is no picture: a word, never the room's GIF of that name
   for (const t of [o.gifTokens(att, '', true), o.gifTokens(later[0], '')])
     assert.deepStrictEqual(t, [{ type: 'text', value: 'cat' }]);
+
+  // one from KLIPY: its picture is only ever KLIPY's, whatever the message says
+  const at = 'https://static.klipy.com/ii/0f/party-cat.webp?x=1&y=%20';
+  const pick = { kind: 'klipy', id: 'party-cat', url: at, w: 498, h: 280, title: 'Party Cat' };
+  const big = o.onlyGif(o.gifTokens(pick, 'https://x.test/wp'));
+  assert.deepStrictEqual([big.url, big.name, big.w, big.h], [at, 'Party Cat', 498, 280]);
+  for (const host of ['static1', 'static2']) {
+    const url = at.replace('static', host);
+    assert.strictEqual(o.klipyUrl(url), url);
+  }
+  const elsewhere = [
+    at.replace('https', 'http'),
+    at.replace('https:', ''),
+    at.replace('static', 'api'),
+    at.replace('static', 'static3'),
+    at.replace('.com', '.com.evil.example'),
+    at.replace('.com', '.com:8443'),
+    at.replace('static', 'evil.example/static'),
+    at.replace('static', 'evil@static'),
+    at.replace('.com', '.com@evil.example'),
+    at.replace('.com/', '.com\\'),
+    at + '"',
+    at + '\n',
+    at + 'a'.repeat(500),
+    'javascript:alert(1)//static.klipy.com/',
+    '',
+    undefined,
+    [at],
+    { toString: () => at }
+  ];
+  for (const url of elsewhere)
+    assert.deepStrictEqual(o.gifTokens({ ...pick, url }, ''), [{ type: 'text', value: 'Party Cat' }], String(url));
+  // gone by its address: the id is the sender's word, and could be that of somebody's own GIF
+  assert.strictEqual(o.gifKey({ ...pick, id: id(3) }), at);
+  assert.strictEqual(o.gifKey(att), id(3));
   console.log("room and people's GIFs ok");
 }

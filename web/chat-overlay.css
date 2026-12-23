@@ -775,6 +775,12 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
 .wp-stk--fade { opacity: 0; }
 .wp-stk-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .wp-stk-glyph { font-size: inherit; line-height: 1; }
+/* a GIF whose picture is gone: what it was called, which can be a sentence */
+.wp-stk-name {
+  flex: none; width: max-content; max-width: 14em; font-size: clamp(11px, .4em, 20px); font-weight: 600; line-height: 1.2;
+  text-align: center; overflow-wrap: anywhere;
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+}
 .wp-stk-who {
   position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px;
   font-size: 12px; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 3px #000;
