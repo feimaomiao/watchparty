@@ -87,7 +87,7 @@ Source of truth: route registration in `watchparty/app.py`.
 | Auth level | Routes | Notes |
 | --- | --- | --- |
 | **Public (no sign-in)** | `GET /healthz`, `GET /`, `GET /room`, `GET /room/{rid}`, `GET /config.json`, `GET /emotes.json`, `GET /<web asset>`, `GET /pictures/{pid}.jpg`, `GET /gifs/{gid}.{ext}`, `GET /profile-gifs/{gid}.{ext}`, `POST /telemetry` | `/config.json` serves only `config.public_subset` (no secrets). `/pictures/{pid}.jpg`, `/gifs/{gid}.{ext}` and `/profile-gifs/{gid}.{ext}` use unguessable random IDs (an `<img>` can't send a sign-in). Static assets are served strictly from `WEB_ASSETS` in `watchparty/assets.py`. |
-| **Jellyfin token** (`X-Jellyfin-Token`, or `X-Watchparty-User` when `jellyfinAuth: false`) | `GET /rooms.json`, `POST /rooms`, `DELETE /rooms/{rid}`, `POST /rooms/{rid}/gifs?name=`, `DELETE /rooms/{rid}/gifs/{gid}`, `GET/POST /profile`, `POST/DELETE /profile/picture`, `POST /profile/gifs?name=`, `DELETE /profile/gifs/{gid}`, `POST /copies/slot`, `POST /copies/rooms`, `POST /subsync` | Token is verified via `Hub.ident` against Jellyfin. The GIF routes take the file itself as the body and answer a refusal with a sentence the page shows; the rooms' also need an existing room that lets the user in (`PartyRoom.lets_in`), and `/profile/gifs` only ever acts on the caller's own set. `GET /profile` alone answers with that set (`gifs`). |
+| **Jellyfin token** (`X-Jellyfin-Token`, or `X-Watchparty-User` when `jellyfinAuth: false`) | `GET /rooms.json`, `POST /rooms`, `DELETE /rooms/{rid}`, `POST /rooms/{rid}/gifs?name=`, `DELETE /rooms/{rid}/gifs/{gid}`, `POST /rooms/{rid}/gif-search`, `GET/POST /profile`, `POST/DELETE /profile/picture`, `POST /profile/gifs?name=`, `DELETE /profile/gifs/{gid}`, `POST /copies/slot`, `POST /copies/rooms`, `POST /subsync` | Token is verified via `Hub.ident` against Jellyfin. The GIF routes take the file itself as the body and answer a refusal with a sentence the page shows; the rooms' also need an existing room that lets the user in (`PartyRoom.lets_in`), and `/profile/gifs` only ever acts on the caller's own set. `GET /profile` alone answers with that set (`gifs`). `gif-search` answers `{key, id}` (`no-store`), the host's KLIPY key, to someone who is in that room now; Jellyfin is asked each time, never from the cache, and with `jellyfinAuth: false` there is no search (404). |
 | **Short-lived ticket / opaque key** | `GET /copies/file`, `GET /copies/index`, `GET /subsync/file/{name}`, `GET /subs/{item}/{msid}/{sub}.{fmt}`, `GET /probe/ws` | Tickets are minted after Jellyfin-authenticated requests (or `call-ok` for `/probe/ws`); query-string secrets (`t=`, `access_token=`, `api_key=`) are redacted from logs by `_RedactSecrets` in `app.py`. |
 | **Jellyfin administrator** (session cookie from `/admin/session`, or HTTP Basic) | `GET/POST /admin`, `POST /admin/refresh-emotes`, `GET /admin/calls.json`, `GET/POST/DELETE /admin/session` | When `jellyfinAuth: true`, requires a Jellyfin admin token or admin credentials verified with Jellyfin. `adminPassword` (scrypt hash; plain text in `config.json` is hashed on next start) applies **only** when `jellyfinAuth: false`. Failed attempts lock out per `wire.client_ip()`. |
 
@@ -104,7 +104,7 @@ Source of truth: `Hub.handle()` and `Hub._frames` in `watchparty/chat/hub.py`.
    determines the user identity.
 3. The server replies with `{"type": "joined", ...}` containing the room's chat history, present
    users, active stickers, subtitle offsets/synced files, `timeline`, `meta`, `shows`, `gifs`,
-   `myGifs`, `goneGifs`, `streamOnly`,
+   `myGifs`, `goneGifs`, `gifSearch`, `streamOnly`,
    server clock `now`, and `build` (`assets.web_build()`, so stale tabs offer a reload).
 4. Each socket writes through its own bounded `Outbox` queue so one slow reader never stalls a
    room broadcast.
@@ -135,6 +135,18 @@ Every post-hello client frame dispatches through `Hub._frames` (`{type: handler}
   another kind needs a case in `chat/gifs.py` (`attach`, `clean_attached`) and in `gifPath`. When one is
   removed, the rooms whose chat or board show it get `gif-gone` (`id`), and later joiners `goneGifs`: pages draw
   its name, which browsers that hold the picture for good would otherwise never do.
+- **GIF search (KLIPY)**: KLIPY's rules want searches and pictures asked for by the viewer's own browser, so the
+  server never contacts it and keeps no picture: `room/gifsearch.py` only hands out the host's key (`klipyKey`).
+  `joined.gifSearch` and the `gif-search` frame (`id`) carry a random id that stands for the key, or null for
+  no search; a page drops its key when the id is another. `web/overlay-gifsearch.js` asks for the key at the first
+  search and keeps it in a closure variable: never on `window`, in the page, in storage or in an error's text.
+  A picked GIF is sent and broadcast whole: `gif: {kind: "klipy", id, url, w, h, title}`. The server checks its
+  shape and that `url` is on one of KLIPY's media hosts (`KLIPY_HOSTS`), and the page checks the host again
+  (`klipyUrl`); neither can tell what the picture is.
+- **How strict the search is**: `gifFilter` in the room's `meta`, one of KLIPY's `content_filter` values (`high`,
+  `medium`, `low`, `off`; `party.py GIF_FILTERS`, `room.js` has the same). `medium` is the default and isn't stored.
+  Each page sends it with its searches. It is only a filter on searches: a GIF already posted stays, and the
+  server can't check the rating of one that is picked, so a changed page can post any.
 - **Subtitles**: `suboffset`, `subfile` → room-wide offset and synced subtitle file pointers.
 - **Room metadata, shows, copies**: `room-meta`, `shows`, `copy-pref`, `copy-state` → broadcasts
   `room-meta`, `shows`, `copy-states`, `room-deleted`, or sends `copy-pref`.
@@ -190,8 +202,8 @@ themselves) and is listed in `WEB_ASSETS` (`watchparty/assets.py`).
 2. After Jellyfin sign-in (`afterSignIn()` in `web/room.js`), `room.js` populates
    `window.__wpHost`, opens the room WebSocket, and loads siblings via `loadScriptOnce`:
    - `stall-telemetry.js` (exposes `window.__wpPlayHealth`)
-   - `chat-overlay.js` → loads `overlay-call.js` and `overlay-stickers.js` (shared
-     `window.__wpOverlayApp`), and lazy-loads `call.js` (`window.__wpCall`) when entering a call,
+   - `chat-overlay.js` → loads `overlay-call.js`, `overlay-stickers.js` and `overlay-gifsearch.js` (shared
+     `window.__wpOverlayApp`; it starts once all three are in), and lazy-loads `call.js` (`window.__wpCall`) when entering a call,
      which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
    - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` and
      `local-copy-roll.js` (`window.__wpLocalCopyApp`) when first needed.

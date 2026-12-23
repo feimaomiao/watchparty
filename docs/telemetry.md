@@ -105,7 +105,7 @@ web build it started on, the copies store, and the User-Agent, which the server 
 request. A tab still open after a deploy sends one more (`reason: stale`) when it first sees the
 server's new build, and the log marks it `STALE(server …)`: a tab that needs a reload. An uncaught
 error in one of this server's scripts posts a `jserror` row (the file, line, message and first stack
-lines, with query strings taken out), the first time and again at its 10th and 100th, at most 12 per
+lines, with query strings taken out and other sites' addresses cut to the site), the first time and again at its 10th and 100th, at most 12 per
 page. A `play` row also says the sound asked for (`audioPick`), the one heard (`sound`,
 `soundLang`) and the subtitle on (`sub`).
 
@@ -114,7 +114,8 @@ load, play, pause, seek, stall and end (where the room left an item: `from=<item
 pause came from: `via=button`, `picture` (a click on it), `refocus` (a click that also brought the window
 to the front), `key` or `media` (a media key or headset)), `shows …` for
 an edit of the room's shows (`+`/`-` a show, `next=<old>><new>`), and `stream-only` when a viewer
-turns Streaming only on or off. `player … user=… ok -> stalled eta=6` is a viewer's own player going into
+turns Streaming only on or off. `gif search key given user=… key-id=…` says who got the host's KLIPY key, once
+per person and key (`key-id` is a random name for it, never the key). `player … user=… ok -> stalled eta=6` is a viewer's own player going into
 or out of trouble (`stalled`, `failed`; `low`, coming in slower than it plays, only as what came before),
 with the seconds it gave until that's over. Each page says this in its `copy-state` frame, and
 the others' status line shows it.
