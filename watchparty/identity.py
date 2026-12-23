@@ -24,8 +24,9 @@ if TYPE_CHECKING:
 # Where this server reaches Jellyfin now: set by JellyfinFinder (below) from the settings, and read at
 # call time (tests set it). Who each chat socket is, and who is an administrator, are asked of it.
 JELLYFIN_URL: str = "http://127.0.0.1:8096"
-# The oldest Jellyfin rooms work with: before it, Quick Connect starts with a GET, not a POST (405).
-JELLYFIN_MIN = "10.9"
+# The oldest Jellyfin rooms work with. 10.9 signs people in, but a jump to near the end of a converted video
+# never starts there (10.9.0 and 10.9.11, 2026-12-23). 10.8 can't start Quick Connect: its POST is a 405.
+JELLYFIN_MIN = "10.10"
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{8,256}$")  # a Jellyfin access token's shape
 IDENTITY_CACHE_OK_S = 60  # a verified token's account name is reused this long
 IDENTITY_CACHE_BAD_S = 15

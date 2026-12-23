@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Image: ghcr.io/feimaomiao/watchparty](https://img.shields.io/badge/image-ghcr.io%2Ffeimaomiao%2Fwatchparty-2496ED?logo=docker&logoColor=white)](https://github.com/feimaomiao/watchparty/pkgs/container/watchparty)
 [![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)](.python-version)
-[![Tested with Jellyfin 10.11](https://img.shields.io/badge/tested%20with-Jellyfin%2010.11-00A4DC?logo=jellyfin&logoColor=white)](https://jellyfin.org)
+[![Jellyfin 10.10 or newer](https://img.shields.io/badge/Jellyfin-10.10%20or%20newer-00A4DC?logo=jellyfin&logoColor=white)](https://jellyfin.org)
 
 Watch Jellyfin together. Jellyfin is the library, the streams and the sign-in; watchparty is a small
 server beside it (Python, one port, JSON state, no database) with its own party rooms. Nothing is
@@ -83,6 +83,8 @@ Then open <http://127.0.0.1:8770/admin>, sign in with a Jellyfin administrator's
 and set the **Jellyfin address**: the one viewers open Jellyfin at from their own devices (Jellyfin
 needs Quick Connect on). Rooms are off until it is set.
 
+- Jellyfin must be 10.10 or newer (12 included). With 10.9 a room can get stuck after a jump to near
+  the end of a video, and with 10.8 or older nobody can sign in.
 - On a first start the server looks for Jellyfin only at `:8096` on its own host. If yours is
   elsewhere, before `docker compose up` put `WATCHPARTY_DATA=./data` in `.env` and
   `{"jellyfinServerUrl": "http://<jellyfin>:8096"}` in `data/config.json`.

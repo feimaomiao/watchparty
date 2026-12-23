@@ -1914,7 +1914,7 @@
     return u + (u.indexOf('?') < 0 ? '?' : '&') + 'ApiKey=' + token;
   }
   helpers.keyedUrl = keyedUrl;
-  // Is a Jellyfin version ("10.8.13") below `min` ("10.9")? Not known: no.
+  // Is a Jellyfin version ("10.8.13") below `min` ("10.10")? Not known: no.
   function tooOld(version, min) {
     var v = /^(\d+)\.(\d+)/.exec(version || ''),
       m = /^(\d+)\.(\d+)/.exec(min || '');
