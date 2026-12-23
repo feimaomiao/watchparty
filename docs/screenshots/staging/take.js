@@ -286,11 +286,11 @@ const copyState = (x, id) => x.page.evaluate(i => (window.__wpLocalCopy.status(i
   await sleep(400);
   await shot(sam, 'watching');
 
-  // downloads: the Shows panel
+  // downloads: Settings at Shows
   await clickIn(sam, '#wp-showsbtn');
   await sleep(4500);
   await shot(sam, 'downloads');
-  await clickIn(sam, '#wp-showsbtn');
+  await clickIn(sam, '#wp-settings-close');
   await sleep(500);
 
   // the call: pure call fills the screen; the mouse rests where no tile shows its controls

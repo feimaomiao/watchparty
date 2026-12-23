@@ -129,10 +129,8 @@ const joined = page =>
     { timeout: 20000 }
   );
 const set = (page, k, v) => page.evaluate(([a, b]) => window.__wpHost.setPref(a, b), [k, v]);
-const openPanel = page =>
-  page.evaluate(() => {
-    if (document.getElementById('wp-shows').hidden) document.getElementById('wp-showsbtn').click();
-  });
+// Settings at Shows, over the page (Play in it closes it)
+const openPanel = page => page.evaluate(() => window.__wpHost.openSettings('shows'));
 const line = (page, i) =>
   page.evaluate(n => {
     const x = document.querySelectorAll('#wp-showlist .wp-show')[n];
@@ -161,14 +159,14 @@ const disk = p =>
   });
 // this browser's download settings: Settings at its Downloads (room-home.js; local-copy-dialog.js draws
 // them), opened, read or changed, and closed again (the sheet would lie over the room)
-// (Settings closes the Shows panel, as a click anywhere else does: open again after, if it was)
+// (or left up at Shows, if it was)
 const withDownloads = async (p, fn, arg) => {
-  const shows = await p.evaluate(() => !document.getElementById('wp-shows').hidden);
+  const shows = await p.evaluate(() => !!document.querySelector('.wp-settings-open #wp-set-shows.wp-set-on'));
   await p.evaluate(() => window.__wpHost.openSettings('downloads'));
   await p.waitForSelector('#wp-dlsettings [name="wp-lc-ahead"]', { timeout: 15000 });
   const r = await p.evaluate(fn, arg);
-  await p.evaluate(() => document.getElementById('wp-settings-close').click());
   if (shows) await openPanel(p);
+  else await p.evaluate(() => document.getElementById('wp-settings-close').click());
   return r;
 };
 const controls = p =>
