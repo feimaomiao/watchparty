@@ -147,6 +147,11 @@ Every post-hello client frame dispatches through `Hub._frames` (`{type: handler}
   `medium`, `low`, `off`; `party.py GIF_FILTERS`, `room.js` has the same). `medium` is the default and isn't stored.
   Each page sends it with its searches. It is only a filter on searches: a GIF already posted stays, and the
   server can't check the rating of one that is picked, so a changed page can post any.
+- **The room's colors**: `theme` in the room's `meta`, `{accent?, bg?}` as lowercase `#rrggbb` (`party.py
+  clean_theme`); what is the default (amber, a background that follows the accent) isn't stored, and a room with
+  neither has no `theme`. A `room-meta` frame's `theme` replaces the whole object, so a page changes one color in
+  the room's latest. `POST /rooms` takes it, and a card of `/rooms.json` has it (null: the default). The server
+  keeps the picks as they are; `room.js themeColors` turns them into the two colors the page is drawn in.
 - **Subtitles**: `suboffset`, `subfile` → room-wide offset and synced subtitle file pointers.
 - **Room metadata, shows, copies**: `room-meta`, `shows`, `copy-pref`, `copy-state` → broadcasts
   `room-meta`, `shows`, `copy-states`, `room-deleted`, or sends `copy-pref`.
@@ -197,7 +202,7 @@ themselves) and is listed in `WEB_ASSETS` (`watchparty/assets.py`).
 
 1. `web/room.html` computes `window.__WATCHPARTY_BASE`, prefetches `/emotes.json?room=<id>` on
    room URLs (`window.__wpEmotesPrefetch`), and loads the room scripts in order (`async = false`):
-   `room.js` → `room-sync.js` → `room-shows.js` → `room-home.js` → `room-gifs.js` →
+   `room.js` → `room-sync.js` → `room-shows.js` → `room-home.js` → `room-gifs.js` → `room-colors.js` →
    `room-player.js` → `room-info.js`. They share `window.__wpRoomApp` (`R`).
 2. After Jellyfin sign-in (`afterSignIn()` in `web/room.js`), `room.js` populates
    `window.__wpHost`, opens the room WebSocket, and loads siblings via `loadScriptOnce`:
@@ -207,6 +212,16 @@ themselves) and is listed in `WEB_ASSETS` (`watchparty/assets.py`).
      (`window.__wpCall`) when entering a call, which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
    - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` and
      `local-copy-roll.js` (`window.__wpLocalCopyApp`) when first needed.
+
+### A room's colors and the `wp-theme` event
+
+Every shade of the page comes from `--wp-accent-rgb` and `--wp-base-rgb`. `room-colors.js` alone sets them, on
+`<html>`: from the room's `theme`, on the homepage from the featured room's, or from a color being picked, which
+only this page shows (`R.previewTheme`) until it is sent. Each time it fires `wp-theme` on `window` (no `detail`).
+The chat follows by itself, in the same document; the call's video tab is another one, so `overlay-call.js` copies
+the two values there when it opens and at each `wp-theme`. A page keeps the two values with its settings
+for the room (`wp_room_theme`), and `room.html`'s first script sets them before anything is painted, if there is a
+saved sign-in; the sign-in itself is always in the default colors.
 
 ### The `window.__wpHost` contract
 
