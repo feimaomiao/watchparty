@@ -132,6 +132,21 @@ eq(
 );
 eq('normPath: dashed uuid', t.normPath('/Sessions/0a35041b-7f09-286e-a6d0-f899d7c1c713/x'), '/Sessions/:id/x');
 eq('normPath: never carries a query', t.normPath('/a?b=c').indexOf('?'), -1);
+
+// isFrom: only this server's and Jellyfin's requests are listed (a GIF search has a key in its path)
+const FROM = ['https://wp.example/party', 'https://JF.example:443/jellyfin/'];
+[
+  ['https://wp.example/party/rooms/a/gif-search', true],
+  ['https://jf.example/jellyfin/videos/x/hls1/main/0.mp4', true],
+  ['https://api.klipy.com/api/v1/KEY/gifs/search?q=cat', false],
+  ['https://jf.example.evil.example/x', false],
+  ['https://jf.example@evil.example/x', false],
+  ['https://evil.example/?https://jf.example/', false],
+  ['http://jf.example/x', false],
+  ['https://jf.example:8096/x', false],
+  ['', false]
+].forEach(([url, want]) => eq(`isFrom ${url}`, t.isFrom(url, FROM), want));
+eq('isFrom: Jellyfin not known yet', t.isFrom('https://api.klipy.com/x', ['https://wp.example', '']), false);
 [
   [`/Items/:id/PlaybackInfo`, 'pbinfo'],
   ['/Sessions/Playing/Stopped', 'stopped'],
