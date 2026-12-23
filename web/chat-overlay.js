@@ -4293,6 +4293,9 @@
     window.addEventListener('wp-callslot', function () {
       O.relayout();
     }); // the room's place for the call came or went
+    window.addEventListener('wp-theme', function () {
+      O.popTheme();
+    }); // the room's colors changed: the video tab's too
     window.addEventListener('wp-infoview', function () {
       renderDockLook();
       O.placeFx();

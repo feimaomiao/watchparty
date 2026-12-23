@@ -197,7 +197,8 @@ blue into the rest.
 **Key Characteristics:**
 
 - Near-black, layered tonally, never pure black except behind video.
-- One accent, projector amber, for the next action, the current place and your own mentions.
+- One accent per room, projector amber until someone picks another, for the next action, the current
+  place and your own mentions.
 - Two signal colors with fixed meanings: on-air green = live, in a call, speaking; tally red =
   unread, alerts, destructive.
 - A serif for titles and names of things, a system sans for everything you operate.
@@ -208,11 +209,11 @@ blue into the rest.
 ## Colors
 
 A house-lights-down palette: cool near-blacks stepping up in small tonal increments, warm
-off-white text, and one projector-amber light.
+off-white text, and one light: projector amber, or the color a room has picked.
 
 ### Primary
 
-- **Projector Amber** (#ffb454, `--wp-accent`): the one accent. It fills the primary action (Join,
+- **Projector Amber** (#ffb454, `--wp-accent`): the one accent, and the default of a room's own. It fills the primary action (Join,
   Play, Sign in), marks the current place (the open nav item, the active settings jump chip, the
   chosen option of a Settings switch, the featured room's line in the homepage listing), lights the focus rings at 60% alpha, highlights your own mentions
   and colors links and the Quick Connect code. A call someone else has started turns the chat's
@@ -258,15 +259,17 @@ Chat names carry each viewer's own chosen color. That is user content, not part 
 **The Two Bases Rule.** Every neutral and amber shade comes from two `r, g, b` values:
 `--wp-base-rgb` (16, 16, 20) and `--wp-accent-rgb` (255, 180, 84). On-Air Green and Tally Red are
 standalone values. `chat-overlay.css` derives the shades with `color-mix()` inside `@supports`,
-over hex fallbacks. `room.css` carries the same tokens as plain hex, because the homepage doesn't
-load the overlay. The call's video tab loads only `chat-overlay.css`. A token change updates both
-files; a new color is derived from the two bases, not picked by eye. `--wp-line-soft`,
-`--wp-accent-hi` and `--wp-accent-text` exist only in `chat-overlay.css`, so they are undefined on
-the homepage: use them only inside the overlay, or add them to `room.css` first.
+over hex fallbacks. `room.css` carries the same tokens and derives the same shades, because the
+homepage doesn't load the overlay. The call's video tab loads only `chat-overlay.css`. A token change
+updates both files (`test-room-logic.js` compares them); a new color is derived from the two bases,
+not picked by eye. A room's own colors are these two values set on `<html>` (`room-colors.js`), so a
+literal copy of either one is a part of the page that stays amber.
 
-**The One Light Rule.** Projector Amber is the only hue in the chrome. Green and red are signals
-with fixed meanings, never decoration. If something is amber, it is the next action or where you
-are.
+**The One Light Rule.** One accent per room, amber by default, and it is the only hue in the chrome.
+People in a room pick its accent and background; `themeColors` in `room-colors.js` keeps any pick readable
+(the accent at least 7:1 on the background). The sign-in and the guide stay amber. Green and red are
+signals with fixed meanings, never decoration. If something has the accent, it is the next action or
+where you are.
 
 ## Typography
 
@@ -500,8 +503,8 @@ gets an inset On-Air Green ring (2px, 3px on the main stage).
 
 ### Do:
 
-- **Do** use Projector Amber (#ffb454) for the single next action in a view and for "you are
-  here"; everything else stays neutral.
+- **Do** use the accent (`--wp-accent`; Projector Amber, #ffb454, by default) for the single next
+  action in a view and for "you are here"; everything else stays neutral.
 - **Do** keep On-Air Green (#6ee7a8) for live / in the call / speaking and Tally Red (#ff4d6d)
   for unread, alerts and destructive actions, and nothing else.
 - **Do** derive new shades from `--wp-base-rgb` and `--wp-accent-rgb`, and update both
@@ -526,7 +529,8 @@ gets an inset On-Air Green ring (2px, 3px on the main stage).
 - **Don't** put an emoji or a symbol character in the chrome; chat emoticons are user content.
 - **Don't** use pure white text (except on Tally Red) or a pure black surface outside a video
   tile; use Marquee White (#e9e9ef) and House Black (#0b0b0f).
-- **Don't** add a second accent hue, or use amber for decoration.
+- **Don't** ever put two accents on screen, or use the accent for decoration. (The swatches a color is
+  picked from are the one exception.)
 - **Don't** restyle `/admin` into the screening room or bring Jellyfin blue (#00a4dc) into the
   rest; `/admin` copies Jellyfin on purpose.
 - **Don't** use thicker borders for emphasis; use a 2–3px ring or the 2px left bar.

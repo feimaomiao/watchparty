@@ -89,6 +89,7 @@
         v.duck = set.duck;
         v.emoteSets = set.emoteSets;
       }
+      if (opt.colors) v.theme = opt.colors.get();
       if (access) {
         var a = access.get();
         v.access = a.access;
@@ -106,7 +107,9 @@
     });
     save.className = 'wp-primary';
     foot.appendChild(save);
-    var extras = (settings ? [settings.el] : []).concat(access ? [access.el] : []);
+    var extras = (opt.colors ? [opt.colors.el] : [])
+      .concat(settings ? [settings.el] : [])
+      .concat(access ? [access.el] : []);
     if (opt.fold) {
       // (the homepage: a first room needs a name and a show; the rest has good defaults)
       var more = document.createElement('details'),
@@ -114,7 +117,9 @@
       more.className = 'wp-ed-more';
       sum.innerHTML = '<b>More options</b><span></span>';
       sum.lastChild.textContent =
-        'Pausing when someone drops, the sound while you talk, emotes' + (access ? ', who can join' : '');
+        (opt.colors ? 'Colors, pausing' : 'Pausing') +
+        ' when someone drops, the sound while you talk, emotes' +
+        (access ? ', who can join' : '');
       more.appendChild(sum);
       extras.forEach(function (el) {
         more.appendChild(el);
@@ -1021,10 +1026,20 @@
     if (on) lc.settingsInto($('wp-dlsettings'));
   }
 
-  // New room: the room editor in its dialog. While it is up the page behind takes no clicks or keys.
+  // New room: the room editor in its dialog. While it is up the page behind takes no clicks or keys, and is
+  // drawn in the new room's colors.
+  var newColors = null; // its Colors block
   function openCreate() {
     if (!$('wp-edit').hidden) return;
     toggleNav(false);
+    var colors = (newColors = R.colorsBlock(
+      R.themeWith(null, 'accent', R.leastUsedAccent(roomsNow)),
+      function (theme) {
+        R.previewTheme(theme === undefined ? colors.get() : theme);
+      },
+      R.previewTheme
+    ));
+    R.previewTheme(colors.get());
     showEdit(
       'New room',
       "Add what you'll watch: everyone's browser downloads it ahead, so it plays without stalling. A named room stays until someone deletes it; an unnamed one goes once it's been empty a while.",
@@ -1036,11 +1051,13 @@
       {
         action: 'Create room',
         access: true,
+        colors: colors,
         fold: true,
         onCancel: closeCreate,
         onSave: function (v, whole) {
           return roomsApi('POST', '/rooms', v).then(function (r) {
             R.freshRoom(r.id);
+            R.setPrefOf(r.id, 'wp_room_theme', R.keptColors(v.theme)); // (it opens in them)
             Object.keys(whole).forEach(function (id) {
               if (whole[id]) R.setPrefOf(r.id, 'wp_lc_whole:' + id, 'on');
             });
@@ -1053,7 +1070,9 @@
     $('wp-editor').querySelector('.wp-ed-name').focus();
   }
   function closeCreate() {
+    newColors.end();
     closeEdit();
+    R.previewTheme(undefined);
     $('wp-home').inert = false;
     $('wp-newroom').focus();
   }
@@ -1116,7 +1135,8 @@
   // picture would flicker, the opening fade replay and keyboard focus drop); "used 3 min ago" is brought
   // up to date where it stands (ticking). The fade is the first drawing's only. The page, the featured
   // room, the listing's scroll and the focused line or card outlive a redraw (lobby: what is drawn now).
-  var drawnSig = null,
+  var roomsNow = [], // (the latest answer's)
+    drawnSig = null,
     drawnOnce = false,
     itemsGen = 0, // (goes up as Jellyfin's items come in: their names and pictures are shown)
     ticking = [],
@@ -1150,10 +1170,11 @@
   function renderRooms(rooms) {
     var box = $('wp-roomlist'),
       now = Date.now() / 1000;
+    roomsNow = rooms;
     var sig = JSON.stringify([
       itemsGen,
       rooms.map(function (c) {
-        return [c.id, c.name, c.by, c.access, c.allowed, c.people, c.who, c.item, c.phase, c.shows, c.active];
+        return [c.id, c.name, c.by, c.access, c.allowed, c.people, c.who, c.item, c.phase, c.shows, c.active, c.theme];
       }),
       rooms.length ? 0 : suggest.items
     ]);
@@ -1245,6 +1266,7 @@
       var c = byId[id] || rooms[0];
       if (L.featured === c.id) return;
       L.featured = keep.featured = c.id;
+      R.showTheme(c.theme);
       featureRoom(L, c, Date.now() / 1000);
       L.cards.forEach(function (k) {
         var on = k.getAttribute('data-id') === c.id;
@@ -1576,6 +1598,7 @@
   function inviteLobby() {
     var its = suggest.items || [],
       L = lobbyFrame();
+    R.showTheme(null);
     L.el.classList.add('wp-hero-invite');
     setArt(L, its.length ? R.infoArt(its[0]).backdrop : null);
     L.body.appendChild(el('h2', 'wp-hero-title', 'Start a room'));

@@ -954,6 +954,12 @@
   function gifFilter(meta) {
     return (meta && meta.gifFilter) || GIF_FILTER;
   }
+  // #rrggbb as [r, g, b]
+  function hexRgb(hex) {
+    return [1, 3, 5].map(function (i) {
+      return parseInt(hex.slice(i, i + 2), 16);
+    });
+  }
   // How text subtitles look in the room (party.py clean_sub_style: the same names, limits and defaults,
   // and only what differs from them is stored). A font is [its name here, font-family, font-weight]:
   // ones a Mac and a PC already have.
@@ -975,12 +981,7 @@
   // That style as room.css's --wp-sub-* ('' = the look without one). The text's edge is dark round light
   // text and light round dark text, so it reads on any picture.
   function subStyleVars(s) {
-    var rgb = function (c) {
-        return [1, 3, 5].map(function (i) {
-          return parseInt(c.slice(i, i + 2), 16);
-        });
-      },
-      t = rgb(s.color),
+    var t = hexRgb(s.color),
       f = SUB_FONTS[s.font];
     return {
       font: f[1],
@@ -989,7 +990,7 @@
       pos: s.pos + '%',
       color: s.color,
       edge: 0.299 * t[0] + 0.587 * t[1] + 0.114 * t[2] < 110 ? '#fff' : '#000',
-      bg: 'rgba(' + rgb(s.bg).join(', ') + ', ' + s.opacity / 100 + ')'
+      bg: 'rgba(' + hexRgb(s.bg).join(', ') + ', ' + s.opacity / 100 + ')'
     };
   }
   // The mouse wheel over a volume slider -> {steps, acc}: +1 louder (wheel up), -1 quieter, 0 not yet.
@@ -1843,6 +1844,8 @@
     gifFilter: gifFilter,
     subStyle: subStyle,
     subStyleVars: subStyleVars,
+    clamp: clamp,
+    hexRgb: hexRgb,
     parseEmoteSets: parseEmoteSets,
     wheelSteps: wheelSteps,
     dropHeld: dropHeld,
@@ -1921,7 +1924,7 @@
   var SET_KEY = 'wp_room_set:',
     SET_ROOMS_MAX = 60;
   var ROOM_SETTING =
-    /^(?:wp_lc_(?:ahead|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|audio_|sub_))/;
+    /^(?:wp_lc_(?:ahead|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|theme$|audio_|sub_))/;
   function roomSetting(k) {
     return ROOM_SETTING.test(k);
   }
@@ -2152,7 +2155,7 @@
   R.bitrate = null; // measured once per page (or the quality picker's choice)
   R.noteWaiting = null; // a load's chat line waiting for its title
   var showInfo = {}; // series id -> item
-  R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle} (named: kept until deleted)
+  R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle, theme} (named: kept until deleted)
   R.joined = false; // the room has answered (joined) at least once
   R.present = []; // who's in the room (present frames), and this viewer's name among them
   R.who = []; // the same people as [{user, name, pic}] (whoOf)
@@ -2413,6 +2416,7 @@
     return true;
   }
   function signIn() {
+    R.resetTheme(); // (no room's colors here)
     $('wp-signin').hidden = false;
     var note = $('wp-signin-note');
     note.textContent = '';
@@ -2504,14 +2508,22 @@
         );
     }, 1500);
   }
-  // Someone else changed how the subtitles look: one pop-up once they're done trying things
-  var styleNoteT = null;
-  function styleNote(user) {
+  // Someone else changed `what`: one pop-up once they're done trying things
+  var changeNoteT = Object.create(null);
+  function changeNote(user, what, icon) {
     if (!user || user === R.me) return;
-    clearTimeout(styleNoteT);
-    styleNoteT = setTimeout(function () {
-      R.notice(user + ' changed how the subtitles look', 'subtitles');
+    clearTimeout(changeNoteT[what]);
+    changeNoteT[what] = setTimeout(function () {
+      R.notice(user + ' changed ' + what, icon);
     }, 1500);
+  }
+  // The room's colors, from its meta; kept in this browser's settings for the room too, as they are drawn, so
+  // that a reload starts in them (room.html's first script)
+  function roomTheme() {
+    var theme = R.roomMeta.theme || null,
+      kept = R.keptColors(theme);
+    R.showTheme(theme);
+    if (pref('wp_room_theme', null) !== kept) setPref('wp_room_theme', kept);
   }
   // One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
   // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
@@ -2635,6 +2647,7 @@
           took = seedRoomSettings(localStorage, R.roomId, R.roomMeta.created, +pref('wp_room_sets_at', 0), Date.now());
         } catch (x) {}
         if (took || !R.joined) showSettings();
+        roomTheme(); // (after the seeding: a room with a setting of its own takes nothing over)
         copyPref(m.streamOnly === true);
         R.renderRoomName();
         R.renderGifs(m.gifs || []);
@@ -2664,13 +2677,16 @@
         R.renderInfo();
       } else if (m.type === 'room-meta') {
         var oldName = R.roomMeta.name || '',
-          oldStyle = JSON.stringify(subStyle(R.roomMeta));
+          oldStyle = JSON.stringify(subStyle(R.roomMeta)),
+          oldTheme = JSON.stringify(R.roomMeta.theme);
         R.roomMeta = m.meta || {};
+        roomTheme();
+        if (JSON.stringify(R.roomMeta.theme) !== oldTheme) changeNote(m.user, "the room's colors", 'palette');
         R.renderRoomName();
         R.renderGifs();
         if (JSON.stringify(subStyle(R.roomMeta)) !== oldStyle) {
           R.renderSubStyle();
-          styleNote(m.user);
+          changeNote(m.user, 'how the subtitles look', 'subtitles');
         }
         var who = m.user === R.me ? 'You' : m.user;
         if ((R.roomMeta.name || '') !== oldName)
@@ -3666,6 +3682,7 @@
   R.gifFilter = gifFilter;
   R.subStyle = subStyle;
   R.subStyleVars = subStyleVars;
+  R.hexRgb = hexRgb;
   R.parseEmoteSets = parseEmoteSets;
   R.colorSwatches = colorSwatches;
   R.validColor = validColor;
@@ -3694,7 +3711,7 @@
   R.hlsRecovery = hlsRecovery;
   R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;
   // the page starts once every part is in
-  var PARTS = ['sync', 'shows', 'home', 'gifs', 'player', 'info'],
+  var PARTS = ['sync', 'shows', 'home', 'gifs', 'colors', 'player', 'info'],
     have = {};
   R.ready = function (part) {
     have[part] = true;

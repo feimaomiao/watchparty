@@ -126,6 +126,9 @@ More manual checks, for what no harness can fake:
   media: one added from the chat's picker, posted with a click, stuck on the picture and removed, with 7TV
   off; who may add and remove; one of the same name added on the homepage, never mixed up with the room's;
   and a server killed and started again. About a minute.
+- `node tests/e2e_room/room_colors.js`: a room's colors, on the same two accounts and no media: New room's own
+  pick, a change seen live by the other person, two people changing one each, and a reload that keeps them,
+  with amber never drawn on the way. Under a minute.
 - `node tests/e2e_room/gif_search.js`: the KLIPY search, on the same two accounts and no media. The script
   answers for KLIPY and fails on any address of KLIPY's it doesn't know; the keys are made up. A key saved in
   `/admin`, a GIF posted and one stuck, the room's filter changed by the other person, the key changed while a
@@ -332,7 +335,7 @@ web/                            # what the browser loads; nothing else lives her
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   admin.css                     # /admin and its sign-in page (watchparty/admin.py writes their HTML)
   room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
-  room-sync.js, room-shows.js, room-home.js, room-gifs.js, room-player.js, room-info.js   # room.js's parts, loaded in order
+  room-sync.js, room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-player.js, room-info.js   # room.js's parts, loaded in order
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)

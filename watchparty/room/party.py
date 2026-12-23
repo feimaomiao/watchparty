@@ -45,6 +45,13 @@ SUB_NUMBERS: dict[Literal["size", "opacity", "pos"], tuple[int, int, int]] = {
     "pos": (6, 0, 85),
 }
 _COLOR_RE = re.compile(r"#[0-9a-f]{6}")
+ACCENT = "#ffb454"  # a room's accent color until someone picks one (room-colors.js ACCENTS: the first)
+
+
+def _color(v: object) -> str:
+    """A color as #rrggbb in lowercase, or "" for anything else."""
+    c = v.lower() if isinstance(v, str) else ""
+    return c if _COLOR_RE.fullmatch(c) else ""
 
 
 class Duck(TypedDict):
@@ -61,6 +68,13 @@ class SubStyle(TypedDict, total=False):
     pos: int
 
 
+class Theme(TypedDict, total=False):
+    """A room's colors, each only when picked (clean_theme)."""
+
+    accent: str
+    bg: str
+
+
 class RoomMeta(TypedDict, total=False):
     """A room's settings, each only when set (room_meta)."""
 
@@ -74,6 +88,7 @@ class RoomMeta(TypedDict, total=False):
     emoteSets: list[str]
     gifFilter: Literal["high", "low", "off"]
     subStyle: SubStyle
+    theme: Theme
 
 
 class Listed(TypedDict):
@@ -160,9 +175,8 @@ def clean_sub_style(v: object) -> SubStyle | None:
     if v.get("font") in SUB_FONTS[1:]:
         out["font"] = v["font"]
     for k, default in SUB_COLORS.items():
-        c = v.get(k)
-        c = c.lower() if isinstance(c, str) else ""
-        if _COLOR_RE.fullmatch(c) and c != default:
+        c = _color(v.get(k))
+        if c and c != default:
             out[k] = c
     for k, (default, least, most) in SUB_NUMBERS.items():
         n = v.get(k)
@@ -174,14 +188,31 @@ def clean_sub_style(v: object) -> SubStyle | None:
     return out or None
 
 
+def clean_theme(v: object) -> Theme | None:
+    """The room's colors as people picked them; None when both are the default.
+
+    The pages adjust them to be readable (room-colors.js themeColors). No accent: ACCENT; no bg: one that
+    follows the accent.
+    """
+    if not isinstance(v, dict):
+        return None
+    accent, bg = _color(v.get("accent")), _color(v.get("bg"))
+    out: Theme = {}
+    if accent and accent != ACCENT:
+        out["accent"] = accent
+    if bg:
+        out["bg"] = bg
+    return out or None
+
+
 def room_meta(d: object) -> RoomMeta:
-    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle}.
+    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle, theme}.
 
     Each only when set. A name keeps the room until it's deleted; `by` (its creator) and who may join don't depend on it (review
     R1: clearing the name once dropped the creator and the guest list, so any guest could take an
     invite-only room). access "list": only `by` and the names in `allowed` may join (10-31); else anyone
-    signed in. dropPause is stored only as False, duck, gifFilter and subStyle only when they aren't the default (spec
-    2026-11-06), emoteSets only when the room has its own (else it uses the server's).
+    signed in. dropPause is stored only as False, duck, gifFilter, subStyle and theme only when they aren't the
+    default (spec 2026-11-06), emoteSets only when the room has its own (else it uses the server's).
     """
     if not isinstance(d, dict):
         return {}
@@ -207,14 +238,17 @@ def room_meta(d: object) -> RoomMeta:
     style = clean_sub_style(d.get("subStyle"))
     if style is not None:
         m["subStyle"] = style
+    theme = clean_theme(d.get("theme"))
+    if theme is not None:
+        m["theme"] = theme
     return m
 
 
 def edit_meta(meta: RoomMeta, user: str, m: RoomMetaIn) -> RoomMeta:
     """Edit room's room-meta frame applied to `meta`: the new meta.
 
-    Anyone renames it and changes its settings (dropPause, duck, emoteSets, gifFilter, subStyle); only its creator
-    takes the name away (no name makes it a passing room again: wiped once empty, so a guest could get round
+    Anyone renames it and changes its settings (dropPause, duck, emoteSets, gifFilter, subStyle, theme); only its
+    creator takes the name away (no name makes it a passing room again: wiped once empty, so a guest could get round
     creator-only delete) or changes who may join. Its creator (`by`) is set before anyone can edit it: by
     create, or by the hello that made it.
     """
@@ -222,7 +256,7 @@ def edit_meta(meta: RoomMeta, user: str, m: RoomMetaIn) -> RoomMeta:
     creator = meta.get("by", "")
     if "name" in m and (room_name(m["name"]) or user == creator):
         new["name"] = m["name"]
-    for k in ("dropPause", "duck", "emoteSets", "gifFilter", "subStyle"):
+    for k in ("dropPause", "duck", "emoteSets", "gifFilter", "subStyle", "theme"):
         if k in m:
             new[k] = m[k]
     if "access" in m and user == creator:

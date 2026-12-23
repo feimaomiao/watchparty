@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from watchparty.chat.hub import Hub, Present, Room
     from watchparty.messages import RoomMetaIn
     from watchparty.profiles import Profile
-    from watchparty.room.party import Listed, PartyRoom
+    from watchparty.room.party import Listed, PartyRoom, Theme
     from watchparty.room.timeline import Phase
 
 log = logging.getLogger("watchparty")
@@ -58,6 +58,7 @@ class RoomCard(TypedDict):
     item: str | None
     phase: Phase
     shows: list[Listed]
+    theme: Theme | None
     active: int
 
 
@@ -140,6 +141,7 @@ class PartyRooms:
         drop_pause: object = None,
         duck: object = None,
         emote_sets: object = None,
+        theme: object = None,
     ) -> tuple[str, str]:
         """A named party room (so kept until deleted): its id. ValueError when the server has ROOMS_MAX."""
         hub = self.hub
@@ -161,6 +163,7 @@ class PartyRooms:
                 "dropPause": drop_pause,
                 "duck": duck,
                 "emoteSets": emote_sets,
+                "theme": theme,
             }
         )
         room.party.shows_edit("set", who=user, shows=shows if isinstance(shows, list) else [])
@@ -257,6 +260,7 @@ class PartyRooms:
             "item": tl.item,
             "phase": tl.phase,
             "shows": [x.copy() for x in p.shows],
+            "theme": p.meta.get("theme"),
             "active": int(room.active_at),
         }
 
@@ -282,7 +286,7 @@ async def rooms_json(request: web.Request) -> web.Response:
 async def rooms_create(request: web.Request) -> web.Response:
     """Create a named party room (the homepage) -> {id, name}.
 
-    The body: {name, shows: [{series, next} | {movie}], access, allowed, dropPause, duck, emoteSets}.
+    The body: {name, shows: [{series, next} | {movie}], access, allowed, dropPause, duck, emoteSets, theme}.
     """
     user = await _rooms_user(request)
     body, why = await wire.read_json_body(request, ROOMS_BODY_MAX)
@@ -300,6 +304,7 @@ async def rooms_create(request: web.Request) -> web.Response:
             body.get("dropPause"),
             body.get("duck"),
             body.get("emoteSets"),
+            body.get("theme"),
         )
     except ValueError as e:
         raise web.HTTPConflict(text=str(e)) from None

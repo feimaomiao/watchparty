@@ -124,6 +124,7 @@ class RoomMetaIn(TypedDict, total=False):
     emoteSets: Unchecked[list[str]]
     gifFilter: Unchecked[str]
     subStyle: Unchecked[dict[str, object] | None]
+    theme: Unchecked[dict[str, object] | None]
     shows: Unchecked[list[object]]
 
 

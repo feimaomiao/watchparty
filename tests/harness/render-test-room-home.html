@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <!-- two parts: the room's home (room-info.js, against a stubbed page), then the homepage (the real room.js,
      room-shows.js and room-home.js against a stubbed server), whose polls of the rooms are 15 s apart -->
-<meta name="virtual-time-budget" content="74000">
+<meta name="virtual-time-budget" content="108000">
 <link rel="stylesheet" href="../../web/room.css">
 <link rel="stylesheet" href="render-test-room-home.css"></head>
 <body>
@@ -36,7 +36,7 @@
   </div>
   <div id="wp-set-body">
     <section id="wp-set-you" class="wp-set-part" data-jump="You" data-icon="person"><h3>You</h3><div id="wp-you"></div></section>
-    <section id="wp-set-room" class="wp-set-part" data-jump="This room" data-icon="group" data-group="Everyone here" hidden><h3>This room</h3><div id="wp-roomset"></div></section>
+    <section id="wp-set-room" class="wp-set-part" data-jump="This room" data-icon="group" data-group="Everyone here" hidden><h3>This room</h3><div id="wp-roomcolors"></div><div id="wp-roomset"></div></section>
     <section id="wp-set-downloads" class="wp-set-part" data-jump="Downloads" data-icon="download" data-group="This browser" hidden><h3>Downloads</h3><div id="wp-dlsettings"></div></section>
     <div id="wp-set-overlay"></div>
   </div>
@@ -145,10 +145,12 @@
 <script>
   // what the page sends its room (there is no socket here)
   var toRoom = [];
-  window.__wpRoomApp.send = function (m) { toRoom.push(JSON.stringify(m)); };
+  var linkDown = false, said = [];                                  // (send: whether the socket took it)
+  window.__wpRoomApp.send = function (m) { if (linkDown) return false; toRoom.push(JSON.stringify(m)); return true; };
 </script>
 <script src="../../web/room-shows.js"></script>
 <script src="../../web/room-home.js"></script>
+<script src="../../web/room-colors.js"></script>
 <script>
   // room-home.js's homepage: the side panel (the menu button; the viewer's name in its color at its top,
   // Rooms, Settings, Sign out, and Server settings for a Jellyfin administrator: /rooms.json's `admin`),
@@ -225,6 +227,16 @@
       var d = q('setpiccanvas').getContext('2d').getImageData(Math.round(x * 255), Math.round(y * 255), 1, 1).data;
       return d[0] > 200 && d[2] < 60 ? 'red' : d[2] > 200 && d[0] < 60 ? 'blue' : [d[0], d[1], d[2]].join();
     }
+    // the room's colors: what the page is drawn in (--wp-accent-rgb | --wp-base-rgb), and a Colors block
+    var drawn = function () { var s = document.documentElement.style; return s.getPropertyValue('--wp-accent-rgb') + ' | ' + s.getPropertyValue('--wp-base-rgb'); };
+    var inTheme = function (t) { var c = H.themeColors(t); return drawn() === c.accent + ' | ' + c.base; };
+    var colors = function () { return el(shown(el('wp-edit')) ? 'wp-editor' : 'wp-roomcolors').querySelector('.wp-colors'); };
+    var hue = function (name) { return colors().querySelector('.wp-swatch[title="' + name + '"]'); };
+    var auto = function () { return colors().querySelector('.wp-set-btn'); };
+    var ownBg = function () { return colors().querySelector('.wp-swatch-bg input'); };
+    var themesSent = function () { return toRoom.splice(0).map(function (m) { return JSON.stringify(JSON.parse(m).theme); }).join(); };
+    function drag(inp, v) { inp.focus(); inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+    var BLUE = '#93b5ff', ROSE = '#f7a1cf', LEMON = '#eedb6c', VIOLET = '#b9a0ff', NAVY = '#102040';
     var got = {}, evil = '<img src=x onerror="window.__xss=1"><b>bold</b>', asked0 = 0;
     var steps = [
       function () {
@@ -422,8 +434,66 @@
         window.removeEventListener('wp-settings', hear);
         more.remove(); H.settingsChanged();
         ck('parts: one left: no list', el('wp-set-jump').hidden && on() === 'you', on());
-        el('wp-settings-close').click();
       },
+      function () {
+        // (Settings still up) This room > Colors: a pick shows at once and is sent; one being dragged shows on this page only
+        toRoom.length = 0;
+        el('wp-set-room').hidden = false; H.openSettings('room');
+        ck('colors: the default: amber marked, the background automatic', inTheme(null) && hue('Amber').getAttribute('aria-pressed') === 'true' && auto().disabled &&
+          colors().querySelectorAll('.wp-swatch[data-hex]').length === 6, drawn());
+        H.showTheme({ accent: BLUE });
+        ck('colors: the block follows the room', inTheme({ accent: BLUE }) && hue('Blue').getAttribute('aria-pressed') === 'true' && hue('Amber').getAttribute('aria-pressed') === 'false', drawn());
+        hue('Rose').click();
+        ck('colors: a suggestion: at once, and sent', inTheme({ accent: ROSE }) && themesSent() === '{"accent":"' + ROSE + '"}', drawn());
+        hue('Rose').click();
+        ck('colors: the one it already is asks nothing', !toRoom.length);
+        got.bg = ownBg();
+        drag(got.bg, NAVY);
+        ck('colors: a drag shows on this page only', inTheme({ accent: ROSE, bg: NAVY }) && !toRoom.length, drawn());
+        got.bg.dispatchEvent(new FocusEvent('blur'));                // (the browser's picker window took the focus)
+        H.showTheme({ accent: LEMON });                            // somebody else picks an accent meanwhile
+        ck('colors: ...which leaves an open picker, its color and the focus alone', ownBg() === got.bg && document.activeElement === got.bg && got.bg.value === NAVY &&
+          inTheme({ accent: LEMON, bg: NAVY }) && hue('Lemon').getAttribute('aria-pressed') === 'true', [got.bg.value, drawn()]);
+      },
+      { wait: 400, fn: function () {
+        ck('colors: the picker\'s own window having the focus ends nothing', inTheme({ accent: LEMON, bg: NAVY }), drawn());
+        change(got.bg);
+        ck('colors: closing it sends both colors, theirs and this one', inTheme({ accent: LEMON, bg: NAVY }) && themesSent() === '{"accent":"' + LEMON + '","bg":"' + NAVY + '"}', drawn());
+        auto().focus(); auto().click();
+        ck('colors: Auto: the background follows the accent again', inTheme({ accent: LEMON }) && themesSent() === '{"accent":"' + LEMON + '"}' && auto().disabled && document.activeElement === got.bg, drawn());
+        drag(got.bg, NAVY);
+        got.bg.blur();                                             // the field left, nothing picked
+      } },
+      { wait: 400, fn: function () {
+        ck('colors: left without a pick: the room\'s again, nothing sent', inTheme({ accent: LEMON }) && !toRoom.length && got.bg.value !== NAVY, [drawn(), got.bg.value]);
+        hue('Rose').focus();
+        H.showTheme({ accent: VIOLET });
+        ck('colors: someone else\'s change leaves the focus where it is', document.activeElement === hue('Rose') && inTheme({ accent: VIOLET }), document.activeElement.className);
+        drag(got.bg, NAVY);
+        H.resetTheme();                                            // (the sign-in comes up)
+        ck('colors: the sign-in ends a drag: the default colors', inTheme(null) && !toRoom.length, drawn());
+        got.bg.blur();
+        H.showTheme({ accent: VIOLET });
+        // the room can't be reached: a pick is taken back, and said so; the same one works once it can
+        var notice = H.notice;
+        H.notice = function (t) { said.push(t); };
+        linkDown = true;
+        hue('Rose').click();
+        ck('colors: a pick that can\'t be sent is taken back, and said', inTheme({ accent: VIOLET }) && hue('Violet').getAttribute('aria-pressed') === 'true' &&
+          said.length === 1 && !toRoom.length, [drawn(), said]);
+        drag(got.bg, NAVY); change(got.bg);
+        ck('colors: ...from the picker too', inTheme({ accent: VIOLET }) && got.bg.value !== NAVY && said.length === 2 && !toRoom.length, [drawn(), got.bg.value, said]);
+        linkDown = false;
+        drag(got.bg, NAVY); change(got.bg);
+        ck('colors: ...and picked again once it can be', inTheme({ accent: VIOLET, bg: NAVY }) && said.length === 2 && themesSent() === '{"accent":"' + VIOLET + '","bg":"' + NAVY + '"}', [drawn(), said]);
+        H.notice = notice;
+        H.showTheme({ accent: VIOLET });
+        drag(got.bg, NAVY);
+        el('wp-settings-close').click();
+        ck('colors: closing Settings ends a drag too', inTheme({ accent: VIOLET }) && !toRoom.length, drawn());
+        H.showTheme(null);
+        el('wp-set-room').hidden = true; H.settingsChanged();
+      } },
       function () {
         srv.slowGet = 60;                                          // the answer to opening comes late...
         el('wp-navbtn').click();
@@ -480,12 +550,14 @@
         ck('New room: from the invitation', shown(el('wp-edit')) && el('wp-edit-title').textContent === 'New room');
         var cancel = el('wp-editor').querySelector('.wp-ed-foot button:not(.wp-primary)');
         ck('New room: Cancel', !!cancel && cancel.textContent === 'Cancel');
+        ck('New room: no rooms: the default colors', inTheme(null) && hue('Amber').getAttribute('aria-pressed') === 'true', drawn());
         if (cancel) cancel.click();
         ck('New room: Cancel closes it', !shown(el('wp-edit')) && el('wp-home').inert === false);
         // rooms come: the rooms view is one screen, the featured room's title card and every room in a listing
         for (var i = 0; i < 9; i++)
           srv.rooms.push({ id: 'room' + i, name: 'Room ' + i, by: 'alice', access: 'any', allowed: [], people: i === 0 ? ['Bob'] : [],
-                           item: null, phase: '', shows: [], active: Date.now() / 1000 - i * 600 });
+                           item: null, phase: '', shows: [], active: Date.now() / 1000 - i * 600,
+                           theme: i === 3 ? { accent: BLUE } : i === 4 ? { accent: ROSE, bg: NAVY } : null });
       } },
       { wait: 15500, fn: function () {                             // the next poll
         var box = el('wp-roomlist'), rows = box.querySelectorAll('.wp-prog-row'), d = document.documentElement;
@@ -516,11 +588,18 @@
         ti.removeChild(base);
         ck('rooms: the title\'s last line shows whole, the tails of its letters too', hang > 0 && room >= hang, [room, hang]);
         ck('rooms: ...and no part of a line cut after it', room <= above, [room, above]);
+        ck('rooms: the page in the featured room\'s colors', inTheme(null), drawn());
         rows[0].focus();
         for (var k = 0; k < 3; k++) key(document.activeElement, 'ArrowDown');
         ck('rooms: ↓ moves down the listing', document.activeElement === rows[3], document.activeElement.textContent);
         ck('rooms: the line with the keyboard is featured', box.querySelector('.wp-hero-title').textContent === 'Room 3' && rows[3].getAttribute('aria-current') === 'true' &&
           rows[0].getAttribute('aria-current') === null);
+        ck('rooms: ...and the page in its colors', inTheme({ accent: BLUE }), drawn());
+        var fades = function () { return /--wp-accent.*--wp-bg/.test(getComputedStyle(document.documentElement).transitionProperty); };
+        ck('rooms: from one room\'s colors to the next with a fade', fades(), getComputedStyle(document.documentElement).transitionProperty);
+        document.body.classList.remove('wp-home-mode');
+        ck('...never in a room', !fades());
+        document.body.classList.add('wp-home-mode');
         key(document.activeElement, 'End');
         ck('rooms: End goes to the last', document.activeElement === rows[8]);
         key(document.activeElement, 'Home');
@@ -542,6 +621,34 @@
         var box = el('wp-roomlist'), rows = box.querySelectorAll('.wp-prog-row'), lr = box.querySelector('.wp-prog-list').getBoundingClientRect();
         ck('rooms: drawn while Settings was up, in sight on the way back', /Dan here/.test(box.innerText) && rows.length === 9 && lr.height > 0 &&
           box.querySelector('.wp-hero-title').textContent === 'Room 4', [rows.length, lr.height]);
+        // New room takes the suggestion used least, and the page shows it while the dialog is up
+        el('wp-newroom').click();
+        ck('New room: Colors first among the extras', el('wp-editor').querySelector('.wp-ed-more > summary').nextElementSibling === colors());
+        ck('New room: a color no room has yet, on the page', inTheme({ accent: LEMON }) && hue('Lemon').getAttribute('aria-pressed') === 'true', drawn());
+        hue('Rose').click();
+        ck('New room: another one picked: shown, nothing sent', inTheme({ accent: ROSE }) && !toRoom.length, drawn());
+        srv.rooms[4].theme = { accent: VIOLET };                   // (only its colors change)
+      } },
+      { wait: 15500, fn: function () {
+        ck('New room: a poll of the rooms leaves its colors on the page', shown(el('wp-edit')) && inTheme({ accent: ROSE }), drawn());
+        var bg = ownBg();
+        el('wp-editor').querySelector('.wp-ed-more').open = true;
+        drag(bg, NAVY);
+        ck('New room: a drag shows too', inTheme({ accent: ROSE, bg: NAVY }), drawn());
+        el('wp-editor').querySelector('.wp-ed-foot button:not(.wp-primary)').click();
+        ck('New room: Cancel: the featured room\'s colors, as the poll brought them', !shown(el('wp-edit')) && inTheme({ accent: VIOLET }), drawn());
+        el('wp-newroom').click();
+        ck('New room: the least used again, by the latest answer', inTheme({ accent: ROSE }), drawn());
+        drag(ownBg(), NAVY);
+        key(ownBg(), 'Escape');
+        ck('New room: Escape: the same', !shown(el('wp-edit')) && inTheme({ accent: VIOLET }), drawn());
+      } },
+      { wait: 400, fn: function () {
+        ck('New room: ...and it stays so', inTheme({ accent: VIOLET }), drawn());
+        srv.rooms = [];
+      } },
+      { wait: 15500, fn: function () {
+        ck('rooms: the last one gone: the default colors', inTheme(null), drawn());
       } }
     ];
     var i = 0;

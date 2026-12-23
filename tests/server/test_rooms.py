@@ -117,6 +117,30 @@ def test_create_list_rename_and_delete_a_room(caplog: pytest.LogCaptureFixture) 
     asyncio.run(scenario())
 
 
+def test_a_room_is_made_with_its_colors_and_the_list_says_them() -> None:
+    async def scenario() -> None:
+        runner, base, _ = await _start()
+        H = {"X-Watchparty-User": "alice"}
+        async with aiohttp.ClientSession() as s:
+            for name, theme in (
+                ("Blue", {"accent": "#93B5FF", "bg": "#102030"}),
+                ("Amber", {"accent": "#ffb454"}),
+                ("Junk", "blue"),
+                ("None", None),
+            ):
+                assert (await s.post(base + "/rooms", json={"name": name, "theme": theme}, headers=H)).status == 200
+            listed = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
+            assert {c["name"]: c["theme"] for c in listed} == {
+                "Blue": {"accent": "#93b5ff", "bg": "#102030"},
+                "Amber": None,
+                "Junk": None,
+                "None": None,
+            }
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_the_room_list_needs_a_jellyfin_sign_in() -> None:
     async def scenario() -> None:
         async def identify(token: str) -> str:

@@ -120,6 +120,10 @@
       ck('2 you: an inset at the stage\'s top-right', !!self && vis(self) && sr.right - R(self).right >= 8 && sr.right - R(self).right <= 24 &&
          R(self).top <= sr.top + 24 && R(self).width <= 300 && R(self).width < sr.width * 0.4,
          self && JSON.stringify(R(self)));
+      emit({ peers: { p0: peer(0, true, { stream: STREAMS.p0, level: 0.5 }), p1: peer(1, true, { stream: STREAMS.p1, remoteMic: false }), p2: peer(2, true, { stream: STREAMS.p2 }) } });
+      ck('2 on the stage: a ring over who is talking, a crossed mic by who is muted', JSON.stringify(st.map(tileSigns)) ===
+         '[{"ring":"3px","icon":""},{"ring":"","icon":"mic_off"},{"ring":"","icon":""}]', JSON.stringify(st.map(tileSigns)));
+      call(true);
       ck('2 call.js told the 1080p ceiling', calls.setPure[calls.setPure.length - 1] === true, calls.setPure.join());
       ck('2 dock button pressed', pureBtn.getAttribute('aria-pressed') === 'true' && pureBtn.classList.contains('wp-cb--on'));
       var hs = calls.heights[calls.heights.length - 1] || {};

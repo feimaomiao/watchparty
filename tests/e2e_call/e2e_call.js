@@ -853,8 +853,19 @@ const ck = (n, c, info) => {
   }
   // ---- video in a new tab (the dock's ↗): A's pictures move into a tab of their own and keep
   // playing there (real streams across documents), none left on A's page; the call stays up;
-  // closing that tab brings them home, live ----
+  // closing that tab brings them home, live; and it is drawn in the room's colors, following a change ----
   {
+    // (this page has no room.js: what room-colors.js does with the room's colors)
+    const colors = (accent, base) =>
+      A.evaluate(
+        c => {
+          document.documentElement.style.setProperty('--wp-accent-rgb', c[0]);
+          document.documentElement.style.setProperty('--wp-base-rgb', c[1]);
+          window.dispatchEvent(new CustomEvent('wp-theme'));
+        },
+        [accent, base]
+      );
+    await colors('147, 181, 255', '13, 17, 24');
     const healsPop = (await calls()).events.filter(e => e.ev === 'tile-heal').length;
     const [pop] = await Promise.all([A.waitForEvent('popup'), A.click('[data-wp="callpop"]')]);
     const popTiles = () =>
@@ -881,6 +892,17 @@ const ck = (n, c, info) => {
       (await peers(A)).every(s => s === 'connected+v'),
       await peers(A)
     );
+    const popColors = () =>
+      pop.evaluate(() => {
+        const s = getComputedStyle(document.documentElement);
+        return [s.getPropertyValue('--wp-accent'), s.getPropertyValue('--wp-bg')].join(' ');
+      });
+    const first = await popColors();
+    ck("pop-out: the tab is in the room's colors", first === 'rgb(147, 181, 255) rgb(13, 17, 24)', first);
+    await colors('247, 161, 207', '14, 30, 61');
+    const then = await popColors();
+    ck('pop-out: ...and follows a change', then === 'rgb(247, 161, 207) rgb(14, 30, 61)', then);
+    await colors('', '');
     ck('pop-out: the tab is titled', (await pop.title()) === 'Watch party: call video', await pop.title());
     await pop.close();
     let home = [];
