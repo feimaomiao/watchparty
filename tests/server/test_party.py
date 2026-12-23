@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from watchparty.room.party import PartyRoom, clean_duck, clean_shows, clean_sub_style, clean_theme, edit_meta, room_meta
+from watchparty.room.party import (
+    SHOWS_MAX,
+    PartyRoom,
+    clean_duck,
+    clean_shows,
+    clean_sub_style,
+    clean_theme,
+    edit_meta,
+    room_meta,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -317,3 +327,9 @@ def test_rooms_settings_are_their_own() -> None:
     b.meta = saved(b.meta, "bob", {"name": "B", "dropPause": True})
     assert back.meta == a.meta and a.meta["dropPause"] is False and "dropPause" not in b.meta
     assert back.stream_only == {"bob"} and "duck" not in b.meta and "emoteSets" not in b.meta
+
+
+def test_the_page_knows_how_long_the_list_can_get() -> None:
+    """room-shows.js says the list is full: the server takes no more and answers nothing."""
+    page = (Path(__file__).parents[2] / "web/room-shows.js").read_text(encoding="utf-8")
+    assert f"var SHOWS_MAX = {SHOWS_MAX};" in page

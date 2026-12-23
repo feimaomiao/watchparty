@@ -23,9 +23,25 @@
   function roomShows() {
     return R.SHOWS;
   }
+  // This viewer's changes hold here at once, over the list the room last sent, until it sends one that has them:
+  // the next click builds on them, not on what the room had before its answer came (quick ones would undo each
+  // other). One the room never took (someone else's went the other way) is let go after HOLD_MS.
+  var given = [], // the room's list as it last sent it
+    pending = [], // {op(list): the list with the change, or the same one when it has it; at}
+    HOLD_MS = 5000;
   function onShows(list) {
-    R.SHOWS = list || [];
-    var sig = JSON.stringify(R.SHOWS);
+    given = list || [];
+    settle();
+  }
+  function settle() {
+    var list = given;
+    pending = pending.filter(function (p) {
+      var was = list;
+      if (Date.now() - p.at < HOLD_MS) list = p.op(list);
+      return list !== was;
+    });
+    R.SHOWS = list;
+    var sig = JSON.stringify(list);
     if (sig !== showsSig) {
       showsSig = sig;
       renderShows(); // (at once: what a new one's rows need is still to be asked for)
@@ -33,17 +49,32 @@
       R.renderInfo();
     }
   }
+  // op: a change to the list; frame: how to say it (none: the whole list as it leaves it, for a removal and a new
+  // order, which have no frame of their own). -> whether it was sent, or needn't be
+  function change(op, frame) {
+    var list = op(roomShows());
+    if (list === roomShows()) return true;
+    var whole = {
+      type: 'room-meta',
+      shows: list.map(function (x) {
+        return x.movie ? { movie: x.movie } : { series: x.series, next: x.next || null };
+      })
+    };
+    if (!R.sendChange(frame || whole)) return false;
+    pending.push({ op: op, at: Date.now() });
+    setTimeout(settle, HOLD_MS);
+    settle();
+    return true;
+  }
   function keyOf(x) {
     return x.series || x.movie;
   }
-  function showOf(series) {
-    var l = roomShows();
-    for (var i = 0; i < l.length; i++) if (keyOf(l[i]) === series) return l[i];
+  function find(list, key) {
+    for (var i = 0; i < list.length; i++) if (keyOf(list[i]) === key) return list[i];
     return null;
   }
-  // (adding: false when it couldn't be done, which was said)
-  function addMovie(id) {
-    return !!showOf(id) || R.sendChange({ type: 'shows', op: 'add', movie: id });
+  function showOf(key) {
+    return find(roomShows(), key);
   }
   // episodes of each show kept ahead: local-copy.js ahead(); before it has loaded, the same setting read
   // here
@@ -64,12 +95,24 @@
           });
     });
   }
-  // (next: the episode it starts at; none: the viewer's own Next Up)
-  function addShow(series, next) {
-    if (showOf(series)) return Promise.resolve(true);
-    return (next ? Promise.resolve(next) : myNextUp(series)).then(
+  // A show or a movie on the list; next: the episode a show starts at (none: the viewer's own Next Up).
+  // -> whether it is on it; what went wrong was said
+  var SHOWS_MAX = 30; // (party.py's, which takes no more and says nothing)
+  function add(id, movie, next) {
+    if (showOf(id)) return Promise.resolve(true);
+    return Promise.resolve(movie ? null : next || myNextUp(id)).then(
       function (n) {
-        return R.sendChange({ type: 'shows', op: 'add', series: series, next: n || null });
+        if (!showOf(id) && roomShows().length >= SHOWS_MAX) {
+          R.notice('The list is full (' + SHOWS_MAX + '): take something off it first.');
+          return false;
+        }
+        var x = movie ? { movie: id } : { series: id, next: n || null, nextAt: R.sNow() };
+        return change(
+          function (list) {
+            return find(list, id) ? list : list.concat(x);
+          },
+          movie ? { type: 'shows', op: 'add', movie: id } : { type: 'shows', op: 'add', series: id, next: x.next }
+        );
       },
       function () {
         R.notice("Couldn't look that show up.");
@@ -77,30 +120,47 @@
       }
     );
   }
-  // The whole list, as it is at this click but for one show moved or gone: a removal and a new order have no
-  // frame of their own. -> whether it was sent
-  function saveList(list) {
-    return R.sendChange({
-      type: 'room-meta',
-      shows: list.map(function (x) {
-        return x.movie ? { movie: x.movie } : { series: x.series, next: x.next || null };
-      })
-    });
-  }
   function takeOff(key) {
-    var ok = saveList(
-      roomShows().filter(function (x) {
-        return keyOf(x) !== key;
-      })
-    );
+    var ok = change(function (list) {
+      return !find(list, key)
+        ? list
+        : list.filter(function (x) {
+            return keyOf(x) !== key;
+          });
+    });
     if (ok) said(nameOf(key) + ' is off the list');
   }
   function moveUp(key) {
-    var list = roomShows().slice(),
+    var list = roomShows(),
       i = list.indexOf(showOf(key));
     if (i < 1) return;
-    list.splice(i - 1, 0, list.splice(i, 1)[0]);
-    if (saveList(list)) said(nameOf(key) + ' is number ' + i + ' of ' + list.length);
+    var over = keyOf(list[i - 1]);
+    var ok = change(function (list) {
+      var x = find(list, key),
+        to = list.indexOf(find(list, over));
+      if (!x || to < 0 || list.indexOf(x) < to) return list;
+      var out = list.filter(function (y) {
+        return y !== x;
+      });
+      out.splice(to, 0, x);
+      return out;
+    });
+    if (ok) said(nameOf(key) + ' is number ' + i + ' of ' + list.length);
+  }
+  // the episode a show is at, picked in its row -> whether it was sent
+  function pickNext(series, id) {
+    var at = R.sNow();
+    return change(
+      function (list) {
+        var x = find(list, series);
+        return !x || x.next === id
+          ? list
+          : list.map(function (y) {
+              return y === x ? Object.assign({}, x, { next: id, nextAt: at }) : y;
+            });
+      },
+      { type: 'shows', op: 'next', series: series, next: id }
+    );
   }
   // (for a screen reader: what a click did to the list, which the eye sees)
   function said(text) {
@@ -322,17 +382,14 @@
   // -- Settings, Shows. Each listed show or movie has one row for as long as it is listed, brought up to date
   // where it stands: a redraw (every 2 s while it's on show: the badges move) leaves an open list, the
   // keyboard's place and a button being pressed alone --
-  var rows = Object.create(null), // series or movie id -> {el, up, update(x, first)}
+  var rows = Object.create(null), // series or movie id -> {el, update(x, first)}
     onShow = false, // Settings is up at Shows
     again = false; // it has just come up: the episode lists' words (watched, where it was left) may be old
   function mkRow(x) {
     var key = keyOf(x),
       el = document.createElement('div'),
       name = document.createElement('b'),
-      line = document.createElement('div'), // a show's badges; a movie's one line
-      whole = null, // (a movie's)
-      at = null, // (a show's)
-      drawn = '';
+      parts = x.movie ? movieParts(key) : showParts(key);
     var play = mkIconBtn(
         'play_arrow',
         x.movie ? 'Play it for the room' : 'Play this episode for the room',
@@ -353,54 +410,13 @@
     el.className = 'wp-ed-row wp-show' + (x.movie ? ' wp-ed-movie' : '');
     el.setAttribute('role', 'group');
     el.tabIndex = -1; // (the keyboard's place when one of its buttons goes: keepFocus)
-    [name, play, up, off].forEach(function (n) {
+    [name, play, up, off].concat(parts.els).forEach(function (n) {
       el.appendChild(n);
     });
-    if (x.movie) {
-      whole = wholeSelect(function (on) {
-        var lc = window.__wpLocalCopy;
-        if (lc && lc.setWhole) lc.setWhole(key, on);
-        else R.setPref('wp_lc_whole:' + key, on ? 'on' : 'off');
-        renderShows();
-      });
-      el.appendChild(whole.el);
-      line.className = 'wp-show-n';
-    } else {
-      at = episodePicker(key, function (id) {
-        return R.sendChange({ type: 'shows', op: 'next', series: key, next: id });
-      });
-      el.appendChild(at.season);
-      el.appendChild(at.ep);
-      line.className = 'wp-eps';
-    }
-    el.appendChild(line);
-    function badges(eps, lc) {
-      var sig = [];
-      eps.forEach(function (ep) {
-        var st = lc.status(ep.Id);
-        sig.push([
-          'E' + (ep.IndexNumber || '?') + ' ' + copyBadge(st),
-          epLabel(ep) + ': ' + (BADGE_SAYS[st.state] || 'not downloaded yet'),
-          st.state === 'done'
-        ]);
-      });
-      if (JSON.stringify(sig) === drawn) return;
-      drawn = JSON.stringify(sig);
-      line.innerHTML = '';
-      sig.forEach(function (b) {
-        var e = document.createElement('span');
-        e.className = 'wp-badge-dl' + (b[2] ? ' wp-done' : '');
-        e.textContent = b[0];
-        e.title = b[1];
-        line.appendChild(e);
-      });
-    }
     return {
       el: el,
-      up: up,
       update: function (now, first) {
-        var lc = window.__wpLocalCopy,
-          called = nameOf(key);
+        var called = nameOf(key);
         if (name.textContent !== called) {
           name.textContent = name.title = called;
           el.setAttribute('aria-label', called);
@@ -408,17 +424,63 @@
             b.setAttribute('aria-label', b.title + ': ' + called);
           });
         }
-        up.disabled = first;
-        if (now.movie) {
-          // (one that plays as it is has no parts: it comes whole, nothing to pick)
-          whole.el.hidden = !!(lc && lc.movieHow && lc.movieHow(key) === 'original');
-          whole.set(R.pref('wp_lc_whole:' + key, '') === 'on', showInfo[key]);
-          put(line, movieState(key, lc));
-        } else {
-          play.hidden = !now.next;
-          at.follow(now.next, again);
-          badges(lc && lc.status ? showList(now) : [], lc);
-        }
+        // (not `disabled`, which would take the keyboard off it as it gets to the top)
+        up.setAttribute('aria-disabled', first ? 'true' : 'false');
+        play.hidden = !now.movie && !now.next;
+        parts.update(now, window.__wpLocalCopy);
+      }
+    };
+  }
+  // a movie's row: how much of it comes here, and what is here
+  function movieParts(id) {
+    var line = document.createElement('div'),
+      whole = wholeSelect(function (on) {
+        var lc = window.__wpLocalCopy;
+        if (lc && lc.setWhole) lc.setWhole(id, on);
+        else R.setPref('wp_lc_whole:' + id, on ? 'on' : 'off');
+        renderShows();
+      });
+    line.className = 'wp-show-n';
+    return {
+      els: [whole.el, line],
+      update: function (now, lc) {
+        // (one that plays as it is has no parts: it comes whole, nothing to pick)
+        whole.el.hidden = !!(lc && lc.movieHow && lc.movieHow(id) === 'original');
+        whole.set(R.pref('wp_lc_whole:' + id, '') === 'on', showInfo[id]);
+        put(line, movieState(id, lc));
+      }
+    };
+  }
+  // a show's: the episode it is at, and a badge for each one kept ahead
+  function showParts(series) {
+    var line = document.createElement('div'),
+      drawn = '',
+      at = episodePicker(series, function (id) {
+        return !!id && pickNext(series, id); // (a season with no episodes: back to the room's)
+      });
+    line.className = 'wp-eps';
+    return {
+      els: [at.season, at.ep, line],
+      update: function (now, lc) {
+        at.follow(now.next, again);
+        var badges = (lc && lc.status ? showList(now) : []).map(function (ep) {
+          var st = lc.status(ep.Id);
+          return [
+            'E' + (ep.IndexNumber || '?') + ' ' + copyBadge(st),
+            epLabel(ep) + ': ' + (BADGE_SAYS[st.state] || 'not downloaded yet'),
+            st.state === 'done'
+          ];
+        });
+        if (JSON.stringify(badges) === drawn) return;
+        drawn = JSON.stringify(badges);
+        line.innerHTML = '';
+        badges.forEach(function (b) {
+          var e = document.createElement('span');
+          e.className = 'wp-badge-dl' + (b[2] ? ' wp-done' : '');
+          e.textContent = b[0];
+          e.title = b[1];
+          line.appendChild(e);
+        });
       }
     };
   }
@@ -474,10 +536,7 @@
     $('wp-upempty').hidden = list.length > 0;
     placeRows(list);
     list.forEach(function (x, i) {
-      var r = rows[keyOf(x)],
-        had = document.activeElement === r.up;
-      r.update(x, i === 0);
-      if (had && r.up.disabled) r.el.focus(); // (at the top now)
+      rows[keyOf(x)].update(x, i === 0);
     });
     again = false;
     if (lost >= 0) keepFocus(lost, list);
@@ -564,7 +623,7 @@
     $('wp-dl').addEventListener('click', open);
     $('wp-showadd').appendChild(
       showSearch(function (it) {
-        Promise.resolve(it.Type === 'Movie' ? addMovie(it.Id) : addShow(it.Id)).then(function (ok) {
+        add(it.Id, it.Type === 'Movie').then(function (ok) {
           if (ok) said(it.Name + ' is on the list');
         });
       }, 'Nothing in Jellyfin by that name')
@@ -655,15 +714,16 @@
     return box;
   }
   // The episode a show is at, in two lists: its season, and that season's episodes. onPick(id): the viewer
-  // chose one (a season: its first one not watched yet); its false: that couldn't be done, and the lists go
-  // back. follow(next): the episode the show has now; lists in use catch up once they are left. `first`: a
-  // show with no episode takes its first one not watched yet, else it says to choose one.
+  // chose one (a season: its first one not watched yet, null: it has none); its false: that couldn't be done,
+  // and the lists go back. follow(next): the episode the show has now; lists in use catch up once they are
+  // left. `first`: a show with no episode takes its first one not watched yet, else it says to choose one.
   function episodePicker(series, onPick, first) {
     var season = document.createElement('select'),
       ep = document.createElement('select'),
       next, // the episode the show has,
       shown, // and the one the lists are at
-      late = true, // the lists are behind
+      late = true, // the lists are behind,
+      wait = 0, // and are not asked for before then: Jellyfin has just failed to say
       seasons = null,
       asked = 0; // (a slower older answer never paints over a newer one)
     season.setAttribute('aria-label', 'Season');
@@ -701,6 +761,10 @@
       none.disabled = true;
       ep.insertBefore(none, ep.firstChild);
       ep.value = '';
+    }
+    function failed() {
+      late = true;
+      wait = Date.now() + 30000;
     }
     function pick(id) {
       shown = id;
@@ -747,7 +811,7 @@
           });
         })
         .then(null, function () {
-          if (my === asked) late = true;
+          if (my === asked) failed();
         });
     }
     season.addEventListener('change', function () {
@@ -758,10 +822,10 @@
           if (my !== asked) return;
           var at = unwatched(eps);
           draw(eps, at);
-          if (at) pick(at);
+          pick(at);
         },
         function () {
-          if (my === asked) late = true;
+          if (my === asked) failed();
         }
       );
     });
@@ -781,9 +845,13 @@
         if (now !== next) {
           next = now;
           late = next !== shown;
+          wait = 0;
         }
-        if (again) late = true;
-        if (late && !inUse()) load();
+        if (again) {
+          late = true;
+          wait = 0;
+        }
+        if (late && Date.now() >= wait && !inUse()) load();
       }
     };
   }
@@ -813,15 +881,12 @@
   }
 
   // from elsewhere on the page (its search): added, and seen in the list
-  R.addMovie = function (id) {
-    if (addMovie(id)) R.openSettings('shows');
-  };
-  R.sendCopyState = sendCopyState;
-  R.addShow = function (series, next) {
-    addShow(series, next).then(function (ok) {
+  R.addToList = function (id, movie, next) {
+    add(id, movie, next).then(function (ok) {
       if (ok) R.openSettings('shows');
     });
   };
+  R.sendCopyState = sendCopyState;
   R.advanceShow = advanceShow;
   R.showOf = showOf;
   R.feedCopies = feedCopies;

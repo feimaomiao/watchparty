@@ -678,7 +678,7 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 .wp-show button:nth-of-type(1) { grid-column: 3; }
 .wp-show button:nth-of-type(2) { grid-column: 4; }
 .wp-show button:nth-of-type(3) { grid-column: 5; }
-.wp-show button:disabled { opacity: .35; cursor: default; border-color: var(--line); }
+.wp-show button[aria-disabled="true"] { opacity: .35; cursor: default; border-color: var(--line); }
 .wp-show .wp-play { color: var(--accent); }
 .wp-show select { height: 32px; box-sizing: border-box; font-size: 13px; }
 .wp-show-n, .wp-eps { grid-column: 1 / -1; color: var(--dim); font-size: 13px; }

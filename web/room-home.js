@@ -40,10 +40,10 @@
       if (it.Type === 'Movie') return addMovieRow(it.Id, it);
       R.myNextUp(it.Id).then(
         function (n) {
-          addRow(it.Id, n, it);
+          addShowRow(it.Id, n, it);
         },
         function () {
-          addRow(it.Id, null, it);
+          addShowRow(it.Id, null, it);
         }
       );
     });
@@ -57,7 +57,7 @@
         return r.movie;
       });
     }
-    var access = accessPicker({}),
+    var access = accessPicker(),
       settings = roomSettings(null);
     var foot = document.createElement('div');
     foot.className = 'wp-ed-foot';
@@ -109,80 +109,63 @@
     });
     // a movie: its name, how much of it this browser downloads, up, off (no season or episode to pick)
     function addMovieRow(movie, info) {
-      if (
-        rows.some(function (r) {
-          return r.movie === movie;
-        })
-      )
-        return;
       var r = { movie: movie, whole: false },
-        el = document.createElement('div'),
-        nm = document.createElement('b'),
         pick = R.wholeSelect(function (on) {
           r.whole = on;
         });
-      el.className = 'wp-ed-row wp-ed-movie';
-      nm.textContent = info.Name;
       pick.set(false, info);
-      var up = R.mkIconBtn('arrow_upward', 'Earlier in the list (it downloads first)', function () {
-        var k = rows.indexOf(r);
-        if (k > 0) {
-          rows.splice(k, 1);
-          rows.splice(k - 1, 0, r);
-          list.insertBefore(el, rows[k].el);
-        }
-      });
-      var rm = R.mkIconBtn('close', 'Take it off', function () {
-        rows.splice(rows.indexOf(r), 1);
-        list.removeChild(el);
-        noted();
-      });
-      [nm, up, rm, pick.el].forEach(function (x) {
+      addRow(r, info, [], [pick.el]);
+    }
+    function addShowRow(series, next, info) {
+      var r = { series: series, next: next },
+        at = R.episodePicker(
+          series,
+          function (id) {
+            r.next = id;
+            at.follow(id); // (as the room's answer does in Settings: what the lists go back to)
+          },
+          true
+        );
+      if (addRow(r, info, [at.season, at.ep], [])) at.follow(next);
+    }
+    // r: {series, next} or {movie, whole}; its controls go before and after the two every row has
+    function addRow(r, info, before, after) {
+      var id = r.series || r.movie,
+        el = document.createElement('div'),
+        nm = document.createElement('b');
+      if (
+        rows.some(function (x) {
+          return (x.series || x.movie) === id;
+        })
+      )
+        return false;
+      el.className = 'wp-ed-row' + (r.movie ? ' wp-ed-movie' : '');
+      nm.textContent = info.Name;
+      var up = R.mkIconBtn(
+          'arrow_upward',
+          'Earlier in the list (' + (r.movie ? 'it downloads' : 'its episodes download') + ' first)',
+          function () {
+            var k = rows.indexOf(r);
+            if (k > 0) {
+              rows.splice(k, 1);
+              rows.splice(k - 1, 0, r);
+              list.insertBefore(el, rows[k].el);
+            }
+          }
+        ),
+        rm = R.mkIconBtn('close', 'Take it off', function () {
+          rows.splice(rows.indexOf(r), 1);
+          list.removeChild(el);
+          noted();
+        });
+      [nm].concat(before, up, rm, after).forEach(function (x) {
         el.appendChild(x);
       });
       r.el = el;
       rows.push(r);
       list.appendChild(el);
       noted();
-    }
-    function addRow(series, next, info) {
-      if (
-        rows.some(function (r) {
-          return r.series === series;
-        })
-      )
-        return;
-      var r = { series: series, next: next },
-        el = document.createElement('div');
-      el.className = 'wp-ed-row';
-      var nm = document.createElement('b'),
-        at = R.episodePicker(
-          series,
-          function (id) {
-            r.next = id;
-          },
-          true
-        );
-      nm.textContent = info.Name;
-      var up = R.mkIconBtn('arrow_upward', 'Earlier in the list (its episodes download first)', function () {
-        var k = rows.indexOf(r);
-        if (k > 0) {
-          rows.splice(k, 1);
-          rows.splice(k - 1, 0, r);
-          list.insertBefore(el, rows[k].el);
-        }
-      });
-      var rm = R.mkIconBtn('close', 'Take it off', function () {
-        rows.splice(rows.indexOf(r), 1);
-        list.removeChild(el);
-      });
-      [nm, at.season, at.ep, up, rm].forEach(function (x) {
-        el.appendChild(x);
-      });
-      r.el = el;
-      rows.push(r);
-      list.appendChild(el);
-      at.follow(next);
+      return true;
     }
   }
   // The room's settings (anyone in the room changes them, like its name): party.py's dropPause, duck,
@@ -285,13 +268,14 @@
   }
   // Who can join (the room's creator only, 10-31): anyone signed in, or only the people ticked.
   // The names are Jellyfin's accounts (its full list needs an admin's sign-in; else the users shown on
-  // Jellyfin's sign-in screen), plus any typed in. room: {access, allowed}; changed(): something was picked.
-  function accessPicker(room, changed) {
+  // Jellyfin's sign-in screen), plus any typed in. changed(): something was picked. set({access, allowed}) shows
+  // what the room has, in the same fields (-> whether that is new); dirty(): something else is picked;
+  // look(): Jellyfin's accounts, asked again.
+  function accessPicker(changed) {
     var el = document.createElement('div'),
-      ticked = Object.create(null); // name -> on (who is on the list counts before Jellyfin has named them)
-    (room.allowed || []).forEach(function (n) {
-      ticked[n] = true;
-    });
+      ticked = Object.create(null), // name -> on (who is on the list counts before Jellyfin has named them)
+      looked = false, // it has
+      had = ''; // what set() showed
     el.className = 'wp-ed-access';
     el.innerHTML = '<b>Who can join</b>';
     var group = 'wp-acc-' + Math.random().toString(36).slice(2, 7);
@@ -301,14 +285,13 @@
       r.type = 'radio';
       r.name = group;
       r.value = val;
-      r.checked = (val === 'list') === (room.access === 'list');
       l.appendChild(r);
       l.appendChild(document.createTextNode(' ' + text));
       el.appendChild(l);
       return r;
     };
-    mk('anyone', 'Anyone signed in');
-    var only = mk('list', 'Only these people:');
+    var any = mk('anyone', 'Anyone signed in'),
+      only = mk('list', 'Only these people:');
     var people = document.createElement('div');
     people.className = 'wp-ed-people';
     var add = document.createElement('input');
@@ -323,17 +306,23 @@
       el.appendChild(x);
     });
     function person(n) {
-      if (n === R.A.name || people.querySelector('input[value="' + n.replace(/"/g, '') + '"]')) return;
+      var there = [].some.call(people.querySelectorAll('input'), function (c) {
+        return c.value === n;
+      });
+      if (there || n === R.A.name) return;
       var l = document.createElement('label'),
         c = document.createElement('input');
       c.type = 'checkbox';
       c.value = n;
-      c.checked = !!ticked[n];
       l.appendChild(c);
       l.appendChild(document.createTextNode(' ' + n));
       people.appendChild(l);
     }
     function shown() {
+      if (looked) Object.keys(ticked).forEach(person); // (those not in Jellyfin's list)
+      [].forEach.call(people.querySelectorAll('input'), function (c) {
+        c.checked = !!ticked[c.value];
+      });
       people.hidden = add.hidden = !only.checked;
     }
     el.addEventListener('change', function (e) {
@@ -349,41 +338,60 @@
       add.value = '';
       if (!n) return;
       ticked[n] = true;
-      person(n);
-      [].forEach.call(people.querySelectorAll('input'), function (c) {
-        c.checked = !!ticked[c.value];
-      });
+      shown();
       if (changed) changed();
     });
-    var typedIn = function () {
-      Object.keys(ticked).forEach(person); // (not in Jellyfin's list)
-    };
-    jf('/Users')
-      .then(null, function () {
-        return jf('/Users/Public');
-      })
-      .then(function (users) {
+    function look() {
+      var named = function (users) {
+        looked = true;
         (users || [])
           .map(function (u) {
             return u.Name;
           })
           .sort()
           .forEach(person);
-      })
-      .then(typedIn, typedIn);
-    shown();
+        shown();
+      };
+      jf('/Users')
+        .then(null, function () {
+          return jf('/Users/Public');
+        })
+        .then(named, function () {
+          named([]);
+        });
+    }
+    function get() {
+      if (!only.checked) return { access: 'anyone', allowed: [] };
+      return {
+        access: 'list',
+        allowed: Object.keys(ticked)
+          .filter(function (n) {
+            return ticked[n] && n !== R.A.name;
+          })
+          .sort()
+      };
+    }
+    function set(room) {
+      var was = had;
+      ticked = Object.create(null);
+      (room.allowed || []).forEach(function (n) {
+        ticked[n] = true;
+      });
+      only.checked = room.access === 'list';
+      any.checked = !only.checked;
+      shown();
+      had = JSON.stringify(get());
+      return had !== was;
+    }
+    set({});
+    look();
     return {
       el: el,
-      get: function () {
-        if (!only.checked) return { access: 'anyone', allowed: [] };
-        return {
-          access: 'list',
-          allowed: Object.keys(ticked)
-            .filter(function (n) {
-              return ticked[n] && n !== R.A.name;
-            })
-            .sort()
-        };
+      get: get,
+      set: set,
+      look: look,
+      dirty: function () {
+        return JSON.stringify(get()) !== had;
       }
     };
   }
@@ -501,6 +509,9 @@
     window.addEventListener('popstate', function () {
       if (stepping) {
         stepping = false; // (go's own step back over the entry Settings added: the page is as it should be)
+        // (opened again before the step was done, which has just left it: its entry once more)
+        if (settingsUp())
+          history.pushState({ wpSettings: true }, '', location.pathname + location.search + '#settings');
         showView();
         return;
       }
@@ -779,38 +790,25 @@
   }
   // Who can join: the one setting with a Save, because "Only these people" with nobody ticked yet would put
   // out whoever is here. What isn't saved yet stays, whatever else changes, Settings closed and opened too.
-  var guests = null; // {pick, had: what it showed before anything was picked}
-  function guestsKey(x) {
-    return JSON.stringify(x.access === 'list' ? (x.allowed || []).slice().sort() : 'anyone');
-  }
-  function guestsPicked() {
-    return !!guests && guestsKey(guests.pick.get()) !== guests.had;
-  }
+  var guests = null; // its accessPicker, once this viewer turns out to be the room's creator
   function renderGuests(fresh) {
-    // its creator (or nobody's: an unnamed room)
-    var mine = !R.roomMeta.by || R.roomMeta.by === R.me;
+    var mine = !!R.roomMeta.by && R.roomMeta.by === R.me; // (no creator: the room hasn't answered)
     $('wp-roomowner').hidden = !mine;
-    if (!mine) guests = null;
-    if (!mine || guestsPicked()) return;
-    // (one in use is left alone too, until it is left)
-    var used = guests && guests.pick.el.contains(document.activeElement);
-    if (guests && !fresh && (used || guests.had === guestsKey(R.roomMeta))) return;
-    guests = { pick: accessPicker(R.roomMeta, guestsSaid) };
-    guests.had = guestsKey(guests.pick.get());
-    $('wp-roomguests').innerHTML = '';
-    $('wp-roomguests').appendChild(guests.pick.el);
-    guestsSaid();
+    if (!mine) return;
+    if (!guests) $('wp-roomguests').appendChild((guests = accessPicker(guestsSaid)).el);
+    else if (fresh) guests.look();
+    if (!guests.dirty() && (guests.set(R.roomMeta) || fresh)) guestsSaid();
   }
   function guestsSaid(text) {
-    var picked = guestsPicked();
+    var picked = guests.dirty();
     $('wp-guests-save').disabled = !picked;
     $('wp-guests-note').textContent = picked ? 'Not saved yet' : text || '';
   }
   function saveGuests() {
-    var now = guests.pick.get();
+    var now = guests.get();
     if (!R.sendChange({ type: 'room-meta', access: now.access, allowed: now.allowed })) return;
-    guests.had = guestsKey(now);
-    guests.pick.el.querySelector('input:checked').focus(); // (Save is off now, and would lose the keyboard)
+    guests.set(now);
+    guests.el.querySelector('input:checked').focus(); // (Save is off now, and would lose the keyboard)
     guestsSaid('Saved');
   }
   function deleteRoom() {
@@ -831,9 +829,6 @@
     });
     name.addEventListener('blur', function () {
       if (nameLate) followName();
-    });
-    $('wp-roomguests').addEventListener('focusout', function () {
-      renderGuests();
     });
     $('wp-guests-save').addEventListener('click', saveGuests);
     $('wp-delroom').addEventListener('click', deleteRoom);

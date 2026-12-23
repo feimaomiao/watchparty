@@ -3089,7 +3089,7 @@
                   q++;
                   results.hidden = true;
                   search.value = '';
-                  R.addMovie(it.Id);
+                  R.addToList(it.Id, true);
                 });
                 row.appendChild(addm);
               }
@@ -3107,7 +3107,7 @@
                   q++;
                   results.hidden = true;
                   search.value = '';
-                  R.addShow(it.Type === 'Series' ? it.Id : it.SeriesId, it.Type === 'Series' ? null : it.Id);
+                  R.addToList(it.Type === 'Series' ? it.Id : it.SeriesId, false, it.Type === 'Series' ? null : it.Id);
                 });
                 row.appendChild(add);
               }
