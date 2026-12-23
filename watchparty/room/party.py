@@ -95,9 +95,10 @@ def clean_sub_style(v):
 
 
 def room_meta(d):
-    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle}, each only when set. A name keeps the room
-    until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
-    name once dropped the creator and the guest list, so any guest could take an invite-only room).
+    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle},
+    each only when set. A name keeps the room until it's deleted; `by` (its creator) and who may join don't
+    depend on it (review R1: clearing the name once dropped the creator and the guest list, so any guest
+    could take an invite-only room).
     access "list": only `by` and the names in `allowed` may join (10-31); else anyone signed in.
     dropPause is stored only as False, duck, gifFilter and subStyle only when they aren't the default (spec
     2026-11-06), emoteSets only when the room has its own (else it uses the server's)."""
@@ -129,8 +130,9 @@ def room_meta(d):
 
 def edit_meta(meta, user, m):
     """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it and changes its
-    settings (dropPause, duck, emoteSets, gifFilter, subStyle); only its creator takes the name away (no name makes it a passing room
-    again: wiped once empty, so a guest could get round creator-only delete) or changes who may join.
+    settings (dropPause, duck, emoteSets, gifFilter, subStyle); only its creator takes the name away (no
+    name makes it a passing room again: wiped once empty, so a guest could get round creator-only delete)
+    or changes who may join.
     Its creator (`by`) is set before anyone can edit it: by create, or by the hello that made it."""
     meta = dict(meta)
     creator = meta.get("by", "")

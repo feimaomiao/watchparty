@@ -1003,16 +1003,12 @@
     box.appendChild(made.el);
     made.el.addEventListener('change', function () {
       var now = made.get(),
-        set = R.settingsEdit(R.roomMeta, now),
-        frame = { type: 'room-meta' },
-        some = false;
-      for (var k in set)
-        if (JSON.stringify(now[k]) !== JSON.stringify(shown[k])) {
-          frame[k] = set[k];
-          some = true;
-        }
+        set = R.settingsEdit(shown, now),
+        frame = { type: 'room-meta' };
       shown = now;
-      if (some) send(frame);
+      if (!Object.keys(set).length) return;
+      for (var k in set) frame[k] = set[k];
+      send(frame);
     });
     made.el.addEventListener('focusout', function () {
       if (late) roomSet.follow();

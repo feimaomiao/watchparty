@@ -203,8 +203,8 @@ themselves) and is listed in `WEB_ASSETS` (`watchparty/assets.py`).
    `window.__wpHost`, opens the room WebSocket, and loads siblings via `loadScriptOnce`:
    - `stall-telemetry.js` (exposes `window.__wpPlayHealth`)
    - `chat-overlay.js` → loads `overlay-call.js`, `overlay-stickers.js` and `overlay-gifsearch.js` (shared
-     `window.__wpOverlayApp`; it starts once all three are in), and lazy-loads `call.js` (`window.__wpCall`) when entering a call,
-     which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
+     `window.__wpOverlayApp`; it starts once all three are in), and lazy-loads `call.js`
+     (`window.__wpCall`) when entering a call, which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
    - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` and
      `local-copy-roll.js` (`window.__wpLocalCopyApp`) when first needed.
 
