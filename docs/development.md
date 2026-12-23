@@ -121,6 +121,9 @@ More manual checks, for what no harness can fake:
   against the real server and a real Jellyfin sign-in (the throwaway's two accounts; no media
   needed): saved by the server and drawn from its answer, heard at once by a room open in another
   tab, and the link there for the administrator only. Under a minute.
+- `node tests/e2e_room/room_gifs.js`: a room's own GIFs, on the same two accounts and no media: one added
+  from the chat's picker, posted with a click, stuck on the picture and removed, with 7TV off; who may
+  add and remove; and a server killed and started again. Under a minute.
 - `tests/e2e_jellyfin/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
   checks run against.
 - `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 20 minutes):
