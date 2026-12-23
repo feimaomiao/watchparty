@@ -47,7 +47,7 @@ if [ "${1:-up}" = platform ]; then
   exit 0
 fi
 
-make() {
+make() { # (--init and TINI_...: as the container's first process bash ignores Ctrl-C, and so would its ffmpeg)
   docker rm -fv wp-sptest-make >/dev/null 2>&1 || true # an interrupted run's goes on by itself
   { cat <<'FILM'; cat; } |
 film() { # <file> <ffmpeg's arguments>: the file is there whole or not at all (a run may be interrupted)
@@ -58,8 +58,8 @@ film() { # <file> <ffmpeg's arguments>: the file is there whole or not at all (a
   mv "$f.part" "$f"
 }
 FILM
-    docker run --rm -i --name wp-sptest-make --platform "$NATIVE" -v wp-sptest-media:/media -v wp-sptest-tv:/tv \
-      --entrypoint bash "$IMAGE" -eu -s
+    docker run --rm -i --name wp-sptest-make --init -e TINI_KILL_PROCESS_GROUP=1 --platform "$NATIVE" \
+      -v wp-sptest-media:/media -v wp-sptest-tv:/tv --entrypoint bash "$IMAGE" -eu -s
 }
 if [ "${1:-up}" = make ]; then
   make
