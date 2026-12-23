@@ -169,11 +169,17 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 /* Emote-only message: nothing but emotes, so show them big. */
 .wp-msg--jumbo .wp-emote { height: 3em; }
 .wp-msg--jumbo .wp-emoji { font-size: 2.4em; }
+.wp-msg--jumbo .wp-gif { max-width: 9em; }
+/* One of the room's GIFs and nothing else: on a line of its own, as wide as drawText says (up to 160px
+   high) or as the chat is. */
+.wp-msg--gif .wp-text { display: block; margin-top: 3px; }
+.wp-msg--gif .wp-gif { height: auto; max-width: 100%; border-radius: 6px; }
 
 .wp-link { color: var(--wp-accent); text-decoration: none; border-bottom: 1px solid rgba(var(--wp-accent-rgb), .35); }
 .wp-link:hover { border-bottom-color: var(--wp-accent); }
 
 .wp-emote { height: 1.6em; width: auto; max-width: 100%; vertical-align: middle; object-fit: contain; }
+.wp-gif { max-width: 6em; }   /* (among words: a wide one mustn't push them about) */
 /* Emoticons (:) <3 :D) render as a glyph, not an image. Pinned to the emoji font so the
    panel's serif/UI stack can't substitute a mono-outline glyph for a color one. */
 .wp-emoji {
@@ -288,6 +294,14 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   height: auto; width: auto; max-height: 30px; max-width: 100%;
 }
 .wp-emote-pick .wp-emoji { font-size: 22px; }
+/* the room's GIFs, above the emotes: larger, and a last tile that adds one */
+.wp-emote-grid.wp-gif-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); margin-bottom: 8px; }
+.wp-gif-pick { width: auto; height: 64px; background: rgba(255, 255, 255, .04); }
+.wp-gif-pick .wp-emote { max-height: 60px; border-radius: 4px; }
+.wp-gif-add { flex-direction: column; gap: 2px; font: 11px var(--wp-sans); color: var(--wp-dim); }
+.wp-gif-add::before { font-size: 20px; }
+[data-wp-icon].wp-gif-add::before { margin-right: 0; }
+.wp-emote-picker--form > .wp-emote-search, .wp-emote-picker--form > .wp-emote-scroll { display: none; }
 .wp-emote-empty { color: var(--wp-faint); font-size: 12px; padding: 8px 2px; }
 
 /* ---- autocomplete ---- */
