@@ -145,7 +145,8 @@
 <script>
   // what the page sends its room (there is no socket here)
   var toRoom = [];
-  window.__wpRoomApp.send = function (m) { toRoom.push(JSON.stringify(m)); };
+  var linkDown = false, said = [];                                  // (send: whether the socket took it)
+  window.__wpRoomApp.send = function (m) { if (linkDown) return false; toRoom.push(JSON.stringify(m)); return true; };
 </script>
 <script src="../../web/room-shows.js"></script>
 <script src="../../web/room-home.js"></script>
@@ -468,6 +469,25 @@
         hue('Rose').focus();
         H.showTheme({ accent: VIOLET });
         ck('colors: someone else\'s change leaves the focus where it is', document.activeElement === hue('Rose') && inTheme({ accent: VIOLET }), document.activeElement.className);
+        drag(got.bg, NAVY);
+        H.resetTheme();                                            // (the sign-in comes up)
+        ck('colors: the sign-in ends a drag: the default colors', inTheme(null) && !toRoom.length, drawn());
+        got.bg.blur();
+        H.showTheme({ accent: VIOLET });
+        // the room can't be reached: a pick is taken back, and said so; the same one works once it can
+        var notice = H.notice;
+        H.notice = function (t) { said.push(t); };
+        linkDown = true;
+        hue('Rose').click();
+        ck('colors: a pick that can\'t be sent is taken back, and said', inTheme({ accent: VIOLET }) && hue('Violet').getAttribute('aria-pressed') === 'true' &&
+          said.length === 1 && !toRoom.length, [drawn(), said]);
+        drag(got.bg, NAVY); change(got.bg);
+        ck('colors: ...from the picker too', inTheme({ accent: VIOLET }) && got.bg.value !== NAVY && said.length === 2 && !toRoom.length, [drawn(), got.bg.value, said]);
+        linkDown = false;
+        drag(got.bg, NAVY); change(got.bg);
+        ck('colors: ...and picked again once it can be', inTheme({ accent: VIOLET, bg: NAVY }) && said.length === 2 && themesSent() === '{"accent":"' + VIOLET + '","bg":"' + NAVY + '"}', [drawn(), said]);
+        H.notice = notice;
+        H.showTheme({ accent: VIOLET });
         drag(got.bg, NAVY);
         el('wp-settings-close').click();
         ck('colors: closing Settings ends a drag too', inTheme({ accent: VIOLET }) && !toRoom.length, drawn());

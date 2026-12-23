@@ -28,7 +28,7 @@ SUB_FONTS = ("sans", "bold", "wide", "serif", "mono")
 SUB_COLORS = {"color": "#ffffff", "bg": "#000000"}
 SUB_NUMBERS = {"size": (100, 50, 250), "opacity": (0, 0, 100), "pos": (6, 0, 85)}
 _COLOR_RE = re.compile(r"#[0-9a-f]{6}")
-ACCENT = "#ffb454"  # a room's accent color until someone picks one (room.js ACCENTS: the first)
+ACCENT = "#ffb454"  # a room's accent color until someone picks one (room-colors.js ACCENTS: the first)
 
 
 def _color(v):
@@ -103,7 +103,7 @@ def clean_sub_style(v):
 
 def clean_theme(v):
     """The room's colors, {accent, bg}, as people picked them: the pages adjust them to be readable
-    (room.js themeColors). No accent: ACCENT; no bg: one that follows the accent. None when both are so."""
+    (room-colors.js themeColors). No accent: ACCENT; no bg: one that follows the accent. None when both are so."""
     if not isinstance(v, dict):
         return None
     accent, bg = _color(v.get("accent")), _color(v.get("bg"))

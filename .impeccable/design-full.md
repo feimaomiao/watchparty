@@ -266,7 +266,7 @@ not picked by eye. A room's own colors are these two values set on `<html>` (`ro
 literal copy of either one is a part of the page that stays amber.
 
 **The One Light Rule.** One accent per room, amber by default, and it is the only hue in the chrome.
-People in a room pick its accent and background; `themeColors` in `room.js` keeps any pick readable
+People in a room pick its accent and background; `themeColors` in `room-colors.js` keeps any pick readable
 (the accent at least 7:1 on the background). The sign-in and the guide stay amber. Green and red are
 signals with fixed meanings, never decoration. If something has the accent, it is the next action or
 where you are.

@@ -151,7 +151,7 @@ Every post-hello client frame dispatches through `Hub._frames` (`{type: handler}
   clean_theme`); what is the default (amber, a background that follows the accent) isn't stored, and a room with
   neither has no `theme`. A `room-meta` frame's `theme` replaces the whole object, so a page changes one color in
   the room's latest. `POST /rooms` takes it, and a card of `/rooms.json` has it (null: the default). The server
-  keeps the picks as they are; `room.js themeColors` turns them into the two colors the page is drawn in.
+  keeps the picks as they are; `room-colors.js themeColors` turns them into the two colors the page is drawn in.
 - **Subtitles**: `suboffset`, `subfile` → room-wide offset and synced subtitle file pointers.
 - **Room metadata, shows, copies**: `room-meta`, `shows`, `copy-pref`, `copy-state` → broadcasts
   `room-meta`, `shows`, `copy-states`, `room-deleted`, or sends `copy-pref`.
@@ -215,13 +215,14 @@ themselves) and is listed in `WEB_ASSETS` (`watchparty/assets.py`).
 
 ### A room's colors and the `wp-theme` event
 
-Every shade of the page comes from `--wp-accent-rgb` and `--wp-base-rgb`. `room-colors.js` alone sets them, on
-`<html>`: from the room's `theme`, on the homepage from the featured room's, or from a color being picked, which
-only this page shows (`R.previewTheme`) until it is sent. Each time it fires `wp-theme` on `window` (no `detail`).
-The chat follows by itself, in the same document; the call's video tab is another one, so `overlay-call.js` copies
-the two values there when it opens and at each `wp-theme`. A page keeps the two values with its settings
-for the room (`wp_room_theme`), and `room.html`'s first script sets them before anything is painted, if there is a
-saved sign-in; the sign-in itself is always in the default colors.
+Every shade of the page comes from `--wp-accent-rgb` and `--wp-base-rgb`, set on `<html>`. Before anything is
+painted, `room.html`'s first script sets the two this browser kept with its settings for the room
+(`wp_room_theme`), if there is a saved sign-in. From then on `room-colors.js` alone sets them: from the room's
+`theme`, on the homepage from the featured room's, or from a color being picked, which only this page shows
+(`R.previewTheme`) until it is sent. One that can't be sent is taken back, with a pop-up. The sign-in is always in
+the default colors (`R.resetTheme`, which also ends a pick). Each time it fires `wp-theme` on `window` (no
+`detail`). The chat follows by itself, in the same document; the call's video tab is another one, so
+`overlay-call.js` copies the two values there when it opens and at each `wp-theme`.
 
 ### The `window.__wpHost` contract
 
