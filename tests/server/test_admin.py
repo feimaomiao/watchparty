@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from aiohttp import web
-from helpers import checked_cfg, default_cfg, emote_entry, http, scratch_path
+from helpers import checked_cfg, default_cfg, emote_entry, http, scratch_path, web_file
 from helpers import start as _start
 
 from watchparty import admin, keys
@@ -313,7 +313,7 @@ def test_every_setting_has_its_field_and_goes_out_with_save() -> None:
     from watchparty.chat import emotes
 
     page = admin.render_admin(default_cfg(), emotes.EmoteCache())
-    fields = dict(re.findall(r"\n   (\w+):\{page:'\w+',el:'(\w+)'", page))
+    fields = dict(re.findall(r"(\w+): \{\s+page: '\w+',\s+el: '(\w+)'", web_file("admin.js")))
     assert set(fields) == set(cfgmod.DEFAULTS) - {"emoteRev", "jellyfinId", *cfgmod.FILE_ONLY}
     for key, el in fields.items():
         assert 'id="%s"' % el in page, key
@@ -344,12 +344,9 @@ def test_the_page_shows_each_setting_as_it_is_saved() -> None:
 
 
 def test_the_admin_page_sends_json_on_refresh() -> None:
-    from watchparty import admin
-    from watchparty.chat import emotes
-
-    page = admin.render_admin(default_cfg(), emotes.EmoteCache())
-    i = page.index("/refresh-emotes'")
-    assert "application/json" in page[i : i + 200]
+    script = web_file("admin.js")
+    i = script.index("/refresh-emotes'")
+    assert "application/json" in script[i : i + 200]
 
 
 def test_the_admin_page_links_to_the_homepage_and_the_viewers_guide() -> None:
@@ -492,6 +489,6 @@ def test_admin_pages_never_ask_another_host() -> None:
     A link to //other.host/…/admin that a proxy tidied on its way here: the scripts build their addresses
     from location.pathname, which still starts with the two slashes the browser has.
     """
-    for js in (admin._ADMIN_CALLS, admin._ADMIN_JS, admin._ADMIN_NET, admin._SIGNIN_JS):
-        uses = js.split("location.pathname")[1:]
-        assert uses and all(u.startswith(r".replace(/^\/+/,'/')") for u in uses)
+    for name in ("admin.js", "admin-signin.js"):
+        uses = web_file(name).split("location.pathname")[1:]
+        assert uses and all(u.startswith(r".replace(/^\/+/, '/')") for u in uses)

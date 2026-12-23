@@ -1,4 +1,4 @@
-/* The /admin page and its sign-in page (watchparty/admin.py writes their HTML).
+/* The /admin page and its sign-in page (watchparty/pages/).
    Laid out and dressed as Jellyfin's own dashboard (measured on 10.11's: its dark theme's colors, the
    drawer with its group titles, a page per group of settings, a label over each field and its
    description under it, one wide Save), so an administrator coming from there reads it the same way. */

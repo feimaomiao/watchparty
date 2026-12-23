@@ -76,7 +76,7 @@ another process is editing.
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |
 | A Python docstring is one summary line that ends in a period, then an empty line and the details | `ruff` (D) |
-| The end-to-end scripts still match the UI they drive | `e2e.yml` for the five that need no Jellyfin; you for `e2e_room/`, `e2e_sim/` and `voicegate_check.js` |
+| The end-to-end scripts still match the UI they drive | `e2e.yml` for the six that need no Jellyfin; you for `e2e_room/`, `e2e_sim/` and `voicegate_check.js` |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
 | A workflow job after a skipped one says when it runs | `test_workflows.py` |
@@ -143,6 +143,7 @@ scripts in `tests/e2e_sim/`.
 | Anything under `web/` | Full `./run-tests.sh` (browser harnesses included) |
 | Call logic, signaling, or call UI | `node tests/e2e_call/e2e_call.js` (and `relayprobe_check.js` / `devices_check.js` if touched) |
 | Stream timing/seeking (`trueTimeLoader`, `farSeek`, `atHole`) or `hls.js` | `node tests/e2e_hls/stream_restart.js` |
+| `/admin`'s page or its sign-in page | `node tests/e2e_call/admin_check.js` |
 | Admin sign-in (`identity.jellyfin_admin_login`, `admin.py`) | `.venv/bin/python tests/e2e_jellyfin/admin_login.py` |
 | Party room, profiles, downloads ahead, or movies in pieces | Relevant `tests/e2e_room/*.js` against `tests/e2e_jellyfin/throwaway_jellyfin.sh` |
 | Background-tab, reconnect, autoplay, or flaky-link handling | Relevant `tests/e2e_sim/*.js` (or `bash tests/e2e_sim/run.sh`) |

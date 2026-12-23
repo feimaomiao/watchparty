@@ -37,6 +37,7 @@ jobs:
           - tests/e2e_call/relayprobe_check.js
           - tests/e2e_call/devices_check.js
           - tests/e2e_call/weak_link.js
+          - tests/e2e_call/admin_check.js
           - tests/e2e_hls/stream_restart.js
     steps:
       - uses: actions/checkout@v4
