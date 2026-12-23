@@ -943,6 +943,7 @@ _ADMIN_JS = r"""
    jellyfinAuth:{page:'jellyfin',el:'jellyfinAuth',label:'Sign in with Jellyfin',get:function(){return $('jellyfinAuth').checked;}},
    adminPassword:{page:'jellyfin',el:'adminPassword',label:'Admin password',secret:true},
    emotePollMin:{page:'chat',el:'emotePollMin',label:'Check 7TV every',get:function(){return parseInt($('emotePollMin').value,10);}},
+   klipyKey:{page:'chat',el:'klipyKey',label:'KLIPY app key',secret:true},
    turnKeyId:{page:'calls',el:'turnKeyId',label:'Cloudflare TURN key ID',get:text('turnKeyId')},
    turnKeyToken:{page:'calls',el:'turnKeyToken',label:'Cloudflare TURN API token',secret:true},
    turnUrls:{page:'calls',el:'turnUrls',label:'Your own TURN server',get:function(){return lines('turnUrls');}},
@@ -1376,6 +1377,9 @@ _ADMIN_HTML = (
   <div class="desc" id="sevenSetIdsDesc">One set ID per line, up to 20. The top line wins when two sets share an emote's name; <code>global</code> is 7TV's built-in set. Every party room that hasn't picked its own in Edit room uses these.</div><div class="err" id="sevenSetIdsErr" role="alert"></div></div>
  <div class="field"><label for="emotePollMin">Check 7TV every (minutes)</label><input id="emotePollMin" type="number" min="1" max="1440" value="{poll_min}" aria-describedby="emotePollMinDesc emotePollMinErr">
   <div class="desc" id="emotePollMinDesc">How often the sets are asked again for emotes added or removed (Refresh emotes below asks now).</div><div class="err" id="emotePollMinErr" role="alert"></div></div>
+ <h2>GIF search</h2>
+ <div class="field"><label for="klipyKey">KLIPY app key</label><div class="secret"><input id="klipyKey" type="password" autocomplete="off" data-kept="{klipy_key_kept}" aria-describedby="klipyKeyDesc klipyKeyErr"><button class="btn plain clr" type="button" data-for="klipyKey">Clear</button></div>
+  <div class="desc" id="klipyKeyDesc">Everyone who can join a room can read this key. Use one made only for this server. With it, the people in a room can search <a href="https://klipy.com" target="_blank" rel="noopener">KLIPY</a> for GIFs: their own browsers ask KLIPY and load the GIFs from it, never this server. Empty, or with Jellyfin sign-in off: no search.</div><div class="err" id="klipyKeyErr" role="alert"></div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
  <h2>Emotes loaded now</h2>
  <p class="desc" id="emoteStatus" style="margin:0 0 .8em">{status}</p>
@@ -1452,6 +1456,7 @@ def render_admin(cfg, cache, ice_status="", jellyfin_status=""):
         cache_gb=_esc(_num(cfg.get("copyCacheGb", 40))),
         cache_days=_esc(_num(cfg.get("copyCacheDays", 30))),
         poll_min=int(cfg.get("emotePollMin", 20)),
+        klipy_key_kept="1" if cfg.get("klipyKey") else "",
         turn_key_id=_esc(cfg.get("turnKeyId", "")),
         turn_token_kept="1" if cfg.get("turnKeyToken") else "",
         turn_urls=_esc("\n".join(cfg.get("turnUrls", []))),

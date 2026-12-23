@@ -51,6 +51,8 @@ DEFAULTS: dict[str, Any] = {
     "turnSecret": "",  # ... and its shared secret (coturn static-auth-secret)
     "turnTtlS": 86400,  # what a TURN credential lasts
     "turnForce": False,  # every call through the relay (when one is handed out), never direct
+    # ---- GIF search ----
+    "klipyKey": "",  # a KLIPY app key; "" = no search. Pages ask KLIPY with it themselves (room/gifsearch.py)
     # ---- the server ----
     "clientIpHeader": "X-Forwarded-For",  # the header with a viewer's address (CF-Connecting-IP behind Cloudflare)
     "emotePollMin": 20,  # minutes between 7TV refreshes
@@ -61,7 +63,7 @@ DEFAULTS: dict[str, Any] = {
 FILE_ONLY = ("ffmpeg",)
 
 # Never shown back by /admin, never in /config.json: a form that leaves one out keeps it.
-SECRET_KEYS = ("adminPassword", "ntfyToken", "turnKeyToken", "turnSecret")
+SECRET_KEYS = ("adminPassword", "ntfyToken", "turnKeyToken", "turnSecret", "klipyKey")
 
 _PUBLIC_URL_RE = re.compile(r"^https?://[^\s/?#]+(/[^\s?#]*)?$")
 _STUN_URL_RE = re.compile(r"^stun:[^\s,]{1,200}$")
@@ -69,6 +71,7 @@ _ICE_URL_RE = re.compile(r"^(stun|turns?):[^\s,]{1,200}$")
 _JELLYFIN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _TOKENISH_RE = re.compile(r"^[\x21-\x7e]{1,512}$")  # one printable word: an API token or a secret
 _KEY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")  # a Cloudflare key's id (it goes into an API path)
+_KLIPY_KEY_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")  # (pages put it into a URL's path)
 _HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -165,6 +168,9 @@ def validate_config(data):
         v = cfg[k]
         if not isinstance(v, str) or (v and not _TOKENISH_RE.match(v)):
             return None, k + " must be empty or one word of printable characters, up to 512"
+    kk = cfg["klipyKey"]
+    if not isinstance(kk, str) or (kk and not _KLIPY_KEY_RE.fullmatch(kk)):
+        return None, "klipyKey must be empty or a key: up to 128 letters, digits, - and _"
     pw = cfg["adminPassword"]
     if not isinstance(pw, str) or len(pw) > 1024 or re.search(r"[\x00-\x1f\x7f]", pw):
         return None, "adminPassword must be text, up to 1024 chars"

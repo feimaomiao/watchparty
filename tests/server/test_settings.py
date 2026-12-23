@@ -50,6 +50,11 @@ def test_the_new_settings_are_checked():
         {"ntfyUrl": "ftp://x"},
         {"ntfyTopic": "a topic"},
         {"ntfyToken": "two words"},
+        {"klipyKey": "MADEUPkey000\n"},
+        {"klipyKey": "https://api.klipy.com/api/v1/MADEUPkey000/gifs/search"},
+        {"klipyKey": ".."},
+        {"klipyKey": "a" * 129},
+        {"klipyKey": None},
         {"turnUrls": ["http://x"]},
         {"turnTtlS": 60},
         {"copyCacheGb": -1},
@@ -66,6 +71,7 @@ def test_the_new_settings_are_checked():
             "jellyfinId": "01234567-89AB-CDEF-0123-456789ABCDEF",
             "turnUrls": "turn:a:3478, stun:b:3478",
             "copyCacheGb": 2.5,
+            "klipyKey": "MADE-up_" + "k" * 120,
         }
     )
     assert err is None and cfg["jellyfinId"] == JF_ID
@@ -136,6 +142,7 @@ def test_admin_never_shows_a_secret_and_a_save_keeps_the_ones_it_leaves_out():
                 "ntfyToken": True,
                 "turnKeyToken": False,
                 "turnSecret": True,
+                "klipyKey": False,
             }
             page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
             assert "s3cret" not in page and 'id="ntfyToken"' in page and 'data-kept="1"' in page
