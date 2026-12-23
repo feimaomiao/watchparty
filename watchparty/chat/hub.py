@@ -544,8 +544,9 @@ class Hub:
         names = self.emotes.view(room.group)[0] if self.emotes is not None else {}
         gifs = [g["name"] for g in room.party.gifs]
         asked = m.get("gif")
-        gif = attach(asked, self.profiles.gifs(user))
-        e = m.get("e") if asked is None else gif and gif["name"]  # (the name: what a tab from before `gif` shows)
+        gif = attach(asked, self.profiles.gifs(user), self.gif_search.on)
+        # e: what a tab from before `gif` shows. Its name; not a KLIPY title, which is free text (sticker_ok)
+        e = m.get("e") if asked is None else gif and gif.get("name", "GIF")
         scale = snap_scale(m.get("s"))
 
         async def no(reason, retry_ms=0):
@@ -966,12 +967,12 @@ class Hub:
     # ---- the frames a joined socket sends (self._frames) ----
     async def _msg_frame(self, c, m, raw):
         room, user = c.room, c.user
-        # an attached GIF is one of the sender's own, whatever else the frame says; its name is the text
+        # an attached GIF is all there is, whatever else the frame says; its name or title is the text
         asked = m.get("gif")
-        gif = attach(asked, self.profiles.gifs(user))
+        gif = attach(asked, self.profiles.gifs(user), self.gif_search.on)
         if asked is not None and gif is None:
             return
-        text = gif["name"] if gif else _clean_text(m.get("text", "")).strip()[:2000]
+        text = (gif.get("name") or gif["title"]) if gif else _clean_text(m.get("text", "")).strip()[:2000]
         if not text:
             return
         # item is display-only and sanitized. user, nick and color

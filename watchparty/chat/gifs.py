@@ -5,6 +5,7 @@ the same without `by` a person's (ProfileStore.gifs; room/mygifs.py)."""
 
 import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 from watchparty.filestore import FILE_ID_RE
 
 GIF_TYPES = {"gif": "image/gif", "webp": "image/webp"}  # ext -> what it is served as
@@ -144,20 +145,47 @@ def clean_gifs(kind, v):
 
 
 # ---- a GIF attached to a message or a sticker ----
-# {"kind": "mine", name, id, ext, w, h}: one of the sender's own (GET /profile-gifs/<id>.<ext>). `kind` says
-# whose it is and so where its picture comes from. A room's GIF needs none of this: its name draws it.
+# `kind` says whose it is and so where its picture comes from. A room's GIF needs none of this: its name
+# draws it.
+# {"kind": "mine", name, id, ext, w, h}: one of the sender's own (GET /profile-gifs/<id>.<ext>).
+# {"kind": "klipy", id, url, w, h, title}: one picked in the GIF search (room/gifsearch.py). Every page loads
+# `url` from KLIPY itself: its rules forbid this server to fetch or keep the picture.
+KLIPY_HOST = "static.klipy.com"
+KLIPY_TITLE_MAX = 100  # characters
+_KLIPY_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,200}")
+_PLAIN_URL_RE = re.compile(r"https://[A-Za-z0-9._~:/?=&%+@-]{1,500}")  # (nothing two URL parsers read differently)
 
 
-def attach(asked, mine):
-    """What a client asks to attach -> what the room gets, or None. Only its kind and id are read: the rest
-    is what the sender's own set (`mine`) says."""
-    if not isinstance(asked, dict) or asked.get("kind") != "mine":
+def _klipy(v):
+    """{kind, id, url, w, h, title} of a GIF on KLIPY, or None for what its search can't have given."""
+    gid, url, title = (v.get(k) for k in ("id", "url", "title"))
+    if not (isinstance(gid, str) and _KLIPY_ID_RE.fullmatch(gid) and isinstance(title, str)):
+        return None
+    if not (isinstance(url, str) and _PLAIN_URL_RE.fullmatch(url) and urlsplit(url).netloc == KLIPY_HOST):
+        return None  # (the netloc has any user name and port in it: with either it is another one)
+    if not (_whole(v.get("w"), GIF_SIDE_MAX) and _whole(v.get("h"), GIF_SIDE_MAX)):
+        return None
+    words = "".join(c if c.isprintable() else " " for c in title).split()
+    title = " ".join(words)[:KLIPY_TITLE_MAX].strip() or "GIF"
+    return {"kind": "klipy", "id": gid, "url": url, "w": v["w"], "h": v["h"], "title": title}
+
+
+def attach(asked, mine, search_on):
+    """What a client asks to attach -> what the room gets, or None. Of the sender's own only the id is read:
+    the rest is what their set (`mine`) says. One from KLIPY is the sender's word, checked, and only taken
+    while this server has the search."""
+    kind = asked.get("kind") if isinstance(asked, dict) else None
+    if kind == "klipy":
+        return _klipy(asked) if search_on else None
+    if kind != "mine":
         return None
     gif = next((g for g in mine if g["id"] == asked.get("id")), None)
     return None if gif is None else {"kind": "mine", **{k: gif[k] for k in ("name", "id", "ext", "w", "h")}}
 
 
 def clean_attached(v):
-    """A saved message's `gif`, or None."""
+    """A saved message's `gif`, or None. One from KLIPY stays when the search has gone since."""
+    if isinstance(v, dict) and v.get("kind") == "klipy":
+        return _klipy(v)
     gif = _picture(v)
     return None if gif is None or v.get("kind") != "mine" else {"kind": "mine", **gif}

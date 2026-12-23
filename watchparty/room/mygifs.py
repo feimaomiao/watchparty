@@ -51,7 +51,8 @@ class MyGifs:
     @staticmethod
     def _shown(room):
         """{id: whose} of the personal GIFs in a room's chat and on its board."""
-        return {e["gif"]["id"]: e["user"] for e in [*room.history, *room.stickers] if e.get("gif")}
+        shown = [e for e in [*room.history, *room.stickers] if e.get("gif")]
+        return {e["gif"]["id"]: e["user"] for e in shown if e["gif"]["kind"] == "mine"}
 
     def gone(self, room):
         """The ids of those that are in nobody's set any more. Their pages draw the name instead: a browser

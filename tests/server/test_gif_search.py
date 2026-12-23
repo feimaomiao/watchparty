@@ -1,6 +1,6 @@
 """GIF search on KLIPY (room/gifsearch.py): who is handed the host's key and who isn't, what the rooms
-hear when it changes, and that it is written nowhere but config.json. Every key here is made up, and
-KLIPY is never called."""
+hear when it changes, that it is written nowhere but config.json, and which picked GIFs a message or a
+sticker may carry (chat/gifs.py). Every key here is made up, and KLIPY is never called."""
 
 import asyncio
 import contextlib
@@ -14,6 +14,7 @@ from aiohttp import web
 from helpers import chat_ws, default_cfg, recv_type, scratch_path, start, until_mark
 from test_settings import _basic
 from watchparty import config as cfgmod
+from watchparty import wire
 from watchparty.app import AccessLog, create_app
 
 KEY, KEY2 = "MADEUPkey-one_111", "MADEUPkey-two_222"
@@ -281,3 +282,145 @@ def test_the_key_is_written_nowhere_but_the_settings_file(caplog):
     assert "/gif-search" in caplog.text and "klipyKey" in caplog.text  # (the access log and the bad edit)
     said.append(caplog.text)
     assert [s for s in said if "MADEUPkey" in s] == []
+
+
+# ---- a picked GIF ----
+
+URL = "https://static.klipy.com/ii/0f1e/ab/cd/party-cat.gif"
+PICK = {"kind": "klipy", "id": "party-cat-4xY_1", "url": URL, "w": 498, "h": 280, "title": "Party Cat"}
+BAD_PICKS = [
+    *(
+        dict(PICK, url=url)
+        for url in (
+            URL.replace("https", "http"),
+            URL.replace("https:", ""),
+            URL.replace("static.klipy.com", "api.klipy.com"),
+            URL.replace("static.klipy.com", "klipy.com"),
+            URL.replace("static.klipy.com", "static.klipy.com.evil.example"),
+            URL.replace("static.klipy.com", "evil.example/static.klipy.com"),
+            URL.replace("static.klipy.com", "static.klipy.com@evil.example"),
+            URL.replace("static.klipy.com", "evil.example@static.klipy.com"),
+            URL.replace("static.klipy.com", "static.klipy.com:8443"),
+            URL.replace("static.klipy.com", "static.klipy.com:443"),
+            URL.replace("static.klipy.com", "evil.example\\@static.klipy.com"),
+            URL.replace("static.klipy.com", "evil.example#static.klipy.com"),
+            URL.replace("static.klipy.com", "static.klipy\u3002com"),
+            URL.replace("static", "sta\ttic"),
+            " " + URL,
+            URL + "\n",
+            URL + '"onerror="x',
+            URL + "a" * 500,
+            "javascript:alert(1)",
+            "",
+            None,
+            [URL],
+        )
+    ),
+    *(dict(PICK, w=w) for w in (0, -1, 2049, True, 498.5, "498", None)),
+    dict(PICK, h=0),
+    *(dict(PICK, id=gid) for gid in ("", "a b", "../x", "a\n", "a" * 201, 7, None)),
+    *(dict(PICK, title=title) for title in (None, 7, ["x"])),
+    {k: v for k, v in PICK.items() if k != "title"},
+    dict(PICK, kind="KLIPY"),
+    dict(PICK, kind=["klipy"]),
+]
+
+
+async def say(ws, gif, **more):
+    await ws.send(json.dumps({"type": "msg", "gif": gif, **more}))
+
+
+async def stick(ws, gif, **more):
+    await ws.send(json.dumps({"type": "sticker", "gif": gif, "x": 0.5, "y": 0.5, "s": 1, **more}))
+
+
+def test_a_picked_gif_in_a_message_and_a_sticker():
+    async def scenario(srv):
+        async with srv.page(ALICE) as (a, _), srv.page(BOB) as (b, _):
+            await say(a, dict(PICK, by="mallory", ext="exe"), text="something else", item="S1E1")
+            m = await recv_type(b, "msg")
+            assert m["gif"] == PICK and m["text"] == "Party Cat" and m["user"] == "alice" and m["item"] == "S1E1"
+            await b.send(json.dumps({"type": "msg", "text": "ha", "replyTo": m["id"]}))
+            quote = (await recv_type(b, "msg"))["replyTo"]
+            assert quote["text"] == "Party Cat" and quote["gif"] is True
+            # its title is anybody's words: never what a sticker says over the movie on an older tab
+            await stick(a, PICK, e="🙂")
+            st = await recv_type(b, "sticker")
+            assert st["gif"] == PICK and st["e"] == "GIF" and st["user"] == "alice"
+            async with srv.page(CAROL) as (_, j):
+                assert [e.get("gif") for e in j["history"]] == [PICK, None] and j["stickers"][0]["gif"] == PICK
+                assert j["goneGifs"] == []  # (not one of hers that she removed)
+
+    run(scenario)
+
+
+@pytest.mark.parametrize(
+    "title, shown",
+    [
+        ("  Party\n\x00 Cat\u202e\ud83d ", "Party Cat"),
+        ("", "GIF"),
+        ("\n", "GIF"),
+        ("x" * 300, "x" * 100),
+        ("Fête 🎉", "Fête 🎉"),
+    ],
+)
+def test_its_title_is_cleaned(title, shown):
+    async def scenario(srv):
+        async with srv.page(ALICE) as (a, _):
+            await say(a, dict(PICK, title=title))
+            m = await recv_type(a, "msg")
+            assert m["text"] == m["gif"]["title"] == shown
+
+    run(scenario)
+
+
+def test_what_the_search_cannot_have_given_is_refused():
+    async def scenario(srv):
+        async with srv.page(ALICE) as (a, _):
+            for bad in BAD_PICKS:
+                await say(a, bad, text="cat")
+                await stick(a, bad, e="🙂")
+                assert (await recv_type(a, "sticker-no"))["reason"] == "bad", bad
+            assert not [f for f in await until_mark(a) if f["type"] in ("msg", "sticker")]
+
+    run(scenario)
+
+
+@pytest.mark.parametrize("key, signed_in", [("", True), (KEY, False)])
+def test_without_the_search_a_picked_gif_is_refused(key, signed_in):
+    async def scenario(srv):
+        async with srv.page(ALICE) as (a, _):
+            await say(a, PICK)
+            await stick(a, PICK)
+            assert (await recv_type(a, "sticker-no"))["reason"] == "bad"
+            assert not [f for f in await until_mark(a) if f["type"] in ("msg", "sticker")]
+
+    run(scenario, key, signed_in)
+
+
+def test_a_restart_keeps_it_with_or_without_the_search():
+    kw = {"config": scratch_path(), "history_path": scratch_path("history.json")}
+
+    async def posted(srv):
+        async with srv.page(ALICE) as (a, _):
+            await say(a, PICK)
+            await recv_type(a, "msg")
+
+    async def still_there(srv):
+        async with srv.page(ALICE) as (_, j):
+            assert j["history"][0]["gif"] == PICK and j["goneGifs"] == []
+
+    run(posted, **kw)
+    run(still_there, "", **kw)
+
+
+def test_a_saved_one_goes_through_the_same_check():
+    def back(gif):
+        saved = {"id": "1", "user": "alice", "text": "Party Cat", "ts": 1, "reactions": {}, "gif": gif}
+        return wire.hist_wire(wire._restore_entry(json.loads(json.dumps(saved))))
+
+    assert back(dict(PICK, size=9))["gif"] == PICK
+    assert back(dict(PICK, title="a\nb"))["gif"]["title"] == "a b"
+    for bad in BAD_PICKS:
+        got = back(bad)
+        assert "gif" not in got and got["text"] == "Party Cat", bad
