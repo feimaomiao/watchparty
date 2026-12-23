@@ -174,6 +174,19 @@ def test_anyone_styles_the_subtitles_and_it_outlives_a_rename_and_a_restart():
     assert "subStyle" not in edit_meta(p.meta, "alice", {"subStyle": None})  # Reset
 
 
+def test_the_gif_filter_is_one_of_klipys_and_the_default_is_not_stored():
+    for v in ("off", "low", "high"):
+        p = PartyRoom()
+        p.meta = edit_meta(room_meta({"name": "x", "by": "alice"}), "bob", {"gifFilter": v})
+        p.meta = edit_meta(p.meta, "bob", {"name": "y"})
+        assert p.meta["gifFilter"] == v
+        assert PartyRoom.from_json(p.to_json(0, 0)).meta == p.meta
+        assert "gifFilter" not in edit_meta(p.meta, "alice", {"gifFilter": "medium"})
+        for junk in ("OFF", "none", "", None, True, 0, ["off"], {"off": 1}):
+            assert "gifFilter" not in edit_meta(p.meta, "alice", {"gifFilter": junk}), junk
+            assert PartyRoom.from_json({"meta": {"name": "x", "gifFilter": junk}}).meta == {"name": "x"}, junk
+
+
 def test_anyone_changes_the_settings_and_they_outlive_a_rename():
     meta = room_meta({"name": "x", "by": "alice", "created": 5})
     m = edit_meta(meta, "bob", {"dropPause": False, "duck": {"on": False, "db": 20}})

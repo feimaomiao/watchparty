@@ -2471,6 +2471,14 @@ eq(
       .split(', ')
       .map(x => x.replace(/"/g, ''))
   );
+  eq(
+    "gifFilter: party.py's, and its default",
+    [r.GIF_FILTERS.map(f => f[0]), [{}, null, { gifFilter: 'off' }].map(m => r.gifFilter(m))],
+    [
+      /GIF_FILTERS, GIF_FILTER = \(("[a-z", ]+)\), "medium"/.exec(py)[1].split(', ').map(JSON.parse),
+      ['medium', 'medium', 'off']
+    ]
+  );
   eq('subStyle: no meta', r.subStyle(null), r.SUB_STYLE);
   eq(
     'subStyle: what is stored over the defaults, junk and unknown fonts left out',
@@ -2500,7 +2508,9 @@ eq(
     ['emote sets unchanged (none either side) send nothing', {}, dlg({ emoteSets: [] }), {}],
     ['emote sets unchanged', { emoteSets: ['a', 'b'] }, dlg({ emoteSets: ['a', 'b'] }), {}],
     ['emote sets reordered', { emoteSets: ['a', 'b'] }, dlg({ emoteSets: ['b', 'a'] }), { emoteSets: ['b', 'a'] }],
-    ['emote sets cleared', { emoteSets: ['a'] }, dlg({ emoteSets: [] }), { emoteSets: [] }]
+    ['emote sets cleared', { emoteSets: ['a'] }, dlg({ emoteSets: [] }), { emoteSets: [] }],
+    ['the GIF filter as it was: absent is medium', {}, dlg({ gifFilter: 'medium' }), {}],
+    ['the GIF filter', { gifFilter: 'off' }, dlg({ gifFilter: 'medium' }), { gifFilter: 'medium' }]
   ].forEach(([name, saved, d, want]) => eq('settingsEdit: ' + name, r.settingsEdit(saved, d), want));
   eq(
     'parseEmoteSets: ids and 7tv links, spaces or commas, no repeats',

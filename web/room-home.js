@@ -344,25 +344,25 @@
       }, 250);
     });
   }
-  // The room's settings (anyone in the room changes them, like its name): party.py's dropPause, duck and
-  // emoteSets (the room's own 7TV sets; empty: the server's, from /admin).
+  // The room's settings (anyone in the room changes them, like its name): party.py's dropPause, duck,
+  // emoteSets (the room's own 7TV sets; empty: the server's, from /admin) and gifFilter (while the server has
+  // GIF search). set(meta) shows other values in the same fields, but for one in use: typed in, dragged, or a
+  // list that may be open.
   function roomSettings(meta) {
-    var el = document.createElement('div'),
-      duck = R.duckSetting(meta);
+    var el = document.createElement('div');
     el.className = 'wp-ed-set';
     el.innerHTML = '<b>While you watch</b>';
-    var tick = function (text, on) {
+    var tick = function (text) {
       var l = document.createElement('label'),
         c = document.createElement('input');
       c.type = 'checkbox';
-      c.checked = on;
       l.appendChild(c);
       l.appendChild(document.createTextNode(' ' + text));
       el.appendChild(l);
       return c;
     };
-    var pause = tick('Pause when someone drops', R.dropPauseOn(meta)),
-      lower = tick('Lower the movie while your partner talks', duck.on);
+    var pause = tick('Pause when someone drops'),
+      lower = tick('Lower the movie while your partner talks');
     var row = document.createElement('div'),
       amount = document.createElement('input'),
       shown = document.createElement('span'),
@@ -372,7 +372,6 @@
     amount.min = 3;
     amount.max = 30;
     amount.step = 1;
-    amount.value = duck.db;
     by.textContent = 'Lower it by';
     by.htmlFor = amount.id = 'wp-ed-duck';
     row.appendChild(by);
@@ -385,7 +384,6 @@
     }
     amount.addEventListener('input', show);
     lower.addEventListener('change', show);
-    show();
     var eh = document.createElement('b'),
       sets = document.createElement('input'),
       en = document.createElement('div');
@@ -395,7 +393,6 @@
     sets.className = 'wp-ed-sets';
     sets.autocomplete = 'off';
     sets.spellcheck = false;
-    sets.value = ((meta && meta.emoteSets) || []).join(' ');
     sets.placeholder = "The server's 7TV emotes";
     sets.setAttribute('aria-label', '7TV emote sets for this room');
     en.className = 'wp-ed-note';
@@ -403,13 +400,41 @@
     [eh, sets, en].forEach(function (x) {
       el.appendChild(x);
     });
+    var gifs = document.createElement('div'),
+      filter = document.createElement('select');
+    gifs.innerHTML =
+      '<b class="wp-ed-sub">GIF search</b>' +
+      '<div class="wp-ed-note">For everyone’s GIF searches in this room. KLIPY rates its GIFs itself, and one already posted stays.</div>';
+    filter.className = 'wp-ed-filter';
+    filter.setAttribute('aria-label', 'What GIF search finds in this room');
+    R.GIF_FILTERS.forEach(function (f) {
+      filter.appendChild(new Option(f[1], f[0]));
+    });
+    gifs.insertBefore(filter, gifs.lastChild);
+    el.appendChild(gifs);
+    function set(meta) {
+      var duck = R.duckSetting(meta),
+        put = function (field, v) {
+          if (field !== document.activeElement) field.value = v;
+        };
+      pause.checked = R.dropPauseOn(meta);
+      lower.checked = duck.on;
+      put(amount, duck.db);
+      show();
+      put(sets, ((meta && meta.emoteSets) || []).join(' '));
+      put(filter, R.gifFilter(meta));
+      gifs.hidden = !R.gifSearch;
+    }
+    set(meta);
     return {
       el: el,
+      set: set,
       get: function () {
         return {
           dropPause: pause.checked,
           duck: { on: lower.checked, db: +amount.value },
-          emoteSets: R.parseEmoteSets(sets.value)
+          emoteSets: R.parseEmoteSets(sets.value),
+          gifFilter: filter.value
         };
       }
     };
@@ -953,22 +978,44 @@
   }
 
   // This room's own settings (the room editor's block: pausing when someone drops, the sound while you
-  // talk, emotes), each change sent at once as a room-meta frame with just what changed. Drawn again when
-  // the room's meta changes (renderRoomName), unless a field in it is being typed in.
-  function renderRoomSet(force) {
-    var box = $('wp-roomset');
-    if (!R.roomId || !R.roomMeta || (!force && !settingsUp())) return;
-    var f = document.activeElement;
-    if (!force && box.contains(f) && f.type === 'text') return;
-    var made = roomSettings(R.roomMeta);
+  // talk, emotes, what GIF search finds), each change sent at once as a room-meta frame with just what this
+  // viewer changed: a field in use may still show what somebody else has changed since. New as Settings opens
+  // (`fresh`); then its fields follow the room's meta (renderRoomName) and the server's GIF search.
+  var roomSet = null;
+  function renderRoomSet(fresh) {
+    if (!R.roomId || !R.roomMeta || (!fresh && !settingsUp())) return;
+    if (roomSet && !fresh) {
+      roomSet.follow();
+      return;
+    }
+    var box = $('wp-roomset'),
+      made = roomSettings(R.roomMeta),
+      shown = made.get(),
+      late = false; // one in use was left as it is
+    roomSet = {
+      follow: function () {
+        late = made.el.contains(document.activeElement);
+        made.set(R.roomMeta);
+        shown = made.get();
+      }
+    };
     box.innerHTML = '';
     box.appendChild(made.el);
     made.el.addEventListener('change', function () {
-      var set = R.settingsEdit(R.roomMeta, made.get()),
-        frame = { type: 'room-meta' };
-      if (!Object.keys(set).length) return;
-      for (var k in set) frame[k] = set[k];
-      send(frame);
+      var now = made.get(),
+        set = R.settingsEdit(R.roomMeta, now),
+        frame = { type: 'room-meta' },
+        some = false;
+      for (var k in set)
+        if (JSON.stringify(now[k]) !== JSON.stringify(shown[k])) {
+          frame[k] = set[k];
+          some = true;
+        }
+      shown = now;
+      if (some) send(frame);
+    });
+    made.el.addEventListener('focusout', function () {
+      if (late) roomSet.follow();
     });
   }
   // This browser's downloads (party copies: local-copy-dialog.js draws them), when this room has them
@@ -1929,6 +1976,7 @@
   R.openEdit = openEdit;
   R.roomsApi = roomsApi;
   R.renderRoomName = renderRoomName;
+  R.renderRoomSet = renderRoomSet;
   R.startHome = startHome;
   R.startRoomNav = function () {
     startNav(true);
