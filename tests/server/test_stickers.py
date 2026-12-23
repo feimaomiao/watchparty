@@ -40,6 +40,7 @@ def st(sid: str, user: str, cost: float, t: float = 0.0) -> Sticker:
     return {
         "id": sid,
         "e": "KEKW",
+        "gif": None,
         "x": 0.5,
         "y": 0.5,
         "s": 1.0,

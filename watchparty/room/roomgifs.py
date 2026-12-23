@@ -8,6 +8,7 @@ rules are chat/gifs.py's; the list is PartyRoom.gifs, which travels on the signe
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from typing import TYPE_CHECKING, Literal
 
@@ -15,16 +16,41 @@ from aiohttp import web
 
 from watchparty import keys, wire
 from watchparty.chat import gifs as rules
-from watchparty.chat.gifs import GifRefused
+from watchparty.chat.gifs import Gif, GifRefused
 from watchparty.filestore import FileStore
 from watchparty.room import timeline as tlmod
 from watchparty.room.rooms import PICTURE_HEADERS, _rooms_user
 
 if TYPE_CHECKING:
-    from watchparty.chat.gifs import Gif
+    from collections.abc import Awaitable, Callable
+
+    from watchparty.chat.gifs import OwnGif
     from watchparty.chat.hub import Hub, Room
 
 log = logging.getLogger("watchparty")
+
+
+async def keep_file(files: FileStore, name: str, data: bytes, check: Callable[[], None]) -> OwnGif:
+    """Write a GIF's bytes to `files`: its entry for the list, which the caller puts there at once.
+
+    At once: with nothing awaited in between. check() raises GifRefused when the set can't take it: asked
+    again once the file is written, because meanwhile the set may have filled up, or gone, or the name been
+    taken.
+    """
+    check()
+    ext, w, h = rules.check_file(data)
+    try:
+        # (off the event loop: a slow disk must not hold up everyone's playback)
+        fid = await asyncio.to_thread(files.add, data, ext)
+    except OSError as e:
+        log.warning("cannot keep a GIF (%s)", e)
+        raise GifRefused(500, "The GIF could not be saved.") from None
+    try:
+        check()
+    except GifRefused:
+        files.drop(fid, ext)
+        raise
+    return {"name": name, "id": fid, "ext": ext, "w": w, "h": h, "size": len(data)}
 
 
 class RoomGifs:
@@ -50,24 +76,13 @@ class RoomGifs:
     async def add(self, rid: str, user: str, name: str, data: bytes) -> Gif:
         """Put a GIF's bytes in a room under `name`, for whoever `user` is: its entry, or GifRefused."""
         room = self.room_for(rid, user)
-        rules.check_room(room.party.gifs, name, len(data))
-        ext, w, h = rules.check_file(data)
-        try:
-            # (off the event loop: a slow disk must not hold up everyone's playback)
-            fid = await asyncio.to_thread(self.files.add, data, ext)
-        except OSError as e:
-            log.warning("cannot keep a GIF (%s)", e)
-            raise GifRefused(500, "The GIF could not be saved.") from None
-        try:
-            # meanwhile the room may have gone, filled up or closed its door, or the name been taken:
-            # asked again, with nothing awaited before the list has it
+
+        def check() -> None:
             if self.room_for(rid, user) is not room:
                 raise GifRefused(404, "This room is gone.")
-            rules.check_room(room.party.gifs, name, len(data))
-        except GifRefused:
-            self.files.drop(fid, ext)
-            raise
-        gif: Gif = {"name": name, "id": fid, "ext": ext, "w": w, "h": h, "size": len(data), "by": user}
+            rules.check_set(rules.ROOM, room.party.gifs, name, len(data))
+
+        gif = Gif(**await keep_file(self.files, name, data, check), by=user)
         room.party.gifs.append(gif)
         self.hub.save_history()
         log.info("gif added id=%s by=%s name=%s bytes=%d", rid, user, name, len(data))
@@ -107,39 +122,56 @@ class RoomGifs:
         )
 
 
-def _refused(e: GifRefused) -> web.Response:
-    return web.Response(status=e.status, text=e.text)
+type Handler = Callable[[web.Request], Awaitable[web.Response]]
 
 
+def says_why(handler: Handler) -> Handler:
+    """A GifRefused out of a route is its answer: the page shows the sentence."""
+
+    @functools.wraps(handler)
+    async def route(request: web.Request) -> web.Response:
+        try:
+            return await handler(request)
+        except GifRefused as e:
+            return web.Response(status=e.status, text=e.text)
+
+    return route
+
+
+async def gif_body(request: web.Request) -> bytes:
+    """The file itself, as the request's body."""
+    data, why = await wire.read_body(request, rules.GIF_MAX)
+    if why == "size":
+        raise rules.too_big()
+    if data is None:
+        raise GifRefused(400, "The file didn't arrive whole. Try again.")
+    return data
+
+
+async def gif_file(request: web.Request, files: FileStore) -> web.Response:
+    """One of `files`. No sign-in is asked (an <img> can't send one): its random id is the key."""
+    ext = request.match_info["ext"]
+    data = await asyncio.to_thread(files.get, request.match_info["gid"], ext)
+    if data is None:
+        raise web.HTTPNotFound()
+    return web.Response(body=data, content_type=rules.GIF_TYPES[ext], headers=PICTURE_HEADERS)
+
+
+@says_why
 async def gif_post(request: web.Request) -> web.Response:
     """?name=<name>, and the file itself as the body -> its entry in the room's list."""
     user = await _rooms_user(request)
     gifs, rid, name = request.app[keys.HUB].gifs, request.match_info["rid"], request.query.get("name", "")
-    try:
-        rules.check_room(gifs.room_for(rid, user).party.gifs, name)  # (before taking in 8 MB for nothing)
-        data, why = await wire.read_body(request, rules.GIF_MAX)
-        if why == "size":
-            raise rules.too_big()
-        if data is None:
-            raise GifRefused(400, "The file didn't arrive whole. Try again.")
-        return web.json_response(await gifs.add(rid, user, name, data))
-    except GifRefused as e:
-        return _refused(e)
+    rules.check_set(rules.ROOM, gifs.room_for(rid, user).party.gifs, name)  # (before taking in 8 MB for nothing)
+    return web.json_response(await gifs.add(rid, user, name, await gif_body(request)))
 
 
+@says_why
 async def gif_delete(request: web.Request) -> web.Response:
     user = await _rooms_user(request)
-    try:
-        await request.app[keys.HUB].gifs.remove(request.match_info["rid"], user, request.match_info["gid"])
-    except GifRefused as e:
-        return _refused(e)
+    await request.app[keys.HUB].gifs.remove(request.match_info["rid"], user, request.match_info["gid"])
     return web.Response(status=204)
 
 
 async def gif_get(request: web.Request) -> web.Response:
-    """The file. No sign-in is asked (an <img> can't send one): its random id is the key."""
-    ext = request.match_info["ext"]
-    data = await asyncio.to_thread(request.app[keys.HUB].gifs.files.get, request.match_info["gid"], ext)
-    if data is None:
-        raise web.HTTPNotFound()
-    return web.Response(body=data, content_type=rules.GIF_TYPES[ext], headers=PICTURE_HEADERS)
+    return await gif_file(request, request.app[keys.HUB].gifs.files)

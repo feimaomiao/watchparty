@@ -60,6 +60,8 @@ from watchparty.media.copies import (
     jellyfin_stop_encoding,
 )
 from watchparty.room import timeline as tlmod
+from watchparty.room.gifsearch import gif_search_post
+from watchparty.room.mygifs import my_gif_delete, my_gif_get, my_gif_post
 from watchparty.room.roomgifs import gif_delete, gif_get, gif_post
 from watchparty.room.rooms import (
     picture_get,
@@ -211,6 +213,7 @@ def create_app(
     config_on_disk_ok: bool = True,
     profiles_path: str | None = None,
     pictures_dir: str | None = None,
+    profile_gifs_dir: str | None = None,
     gifs_dir: str | None = None,
     telemetry_path: str | None = None,
     admin_check: AdminCheck | None = None,
@@ -282,7 +285,7 @@ def create_app(
     app[keys.COPY_ACCESS] = copy_access or jellyfin_can_see
     # the party room's subtitle sync (subsync_run None: ffmpeg + ffsubsync when installed, else off)
     subsync.setup(app, subsync_run, subsync_dir, ffmpeg=cfg.get("ffmpeg", "ffmpeg"))
-    store = profilesmod.ProfileStore(profiles_path, pictures_dir).load()
+    store = profilesmod.ProfileStore(profiles_path, pictures_dir, profile_gifs_dir).load()
     if store.recovered:
         log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
     if store.dropped:
@@ -351,11 +354,15 @@ def create_app(
             web.post("/rooms/{rid}/gifs", gif_post),
             web.delete("/rooms/{rid}/gifs/{gid}", gif_delete),
             web.get("/gifs/{gid}.{ext}", gif_get),
+            web.post("/rooms/{rid}/gif-search", gif_search_post),
             web.get("/profile", profile_get),
             web.post("/profile", profile_post),
             web.post("/profile/picture", profile_picture_post),
             web.delete("/profile/picture", profile_picture_delete),
+            web.post("/profile/gifs", my_gif_post),
+            web.delete("/profile/gifs/{gid}", my_gif_delete),
             web.get("/pictures/{pid}.jpg", picture_get),
+            web.get("/profile-gifs/{gid}.{ext}", my_gif_get),
             web.get("/room", room_page),
             web.get("/room/{rid}", room_page),
             web.get("/config.json", config_json),
@@ -421,6 +428,7 @@ def make_app() -> web.Application:
         config_on_disk_ok=config_on_disk_ok,
         profiles_path=settings.PROFILES_PATH,
         pictures_dir=settings.PICTURES_DIR,
+        profile_gifs_dir=settings.PROFILE_GIFS_DIR,
         gifs_dir=settings.GIFS_DIR,
         history_path=settings.HISTORY_PATH,
         telemetry_path=settings.TELEMETRY_PATH,
@@ -458,6 +466,8 @@ def main(argv: list[str] | None = None) -> None:
     auth = cfg["jellyfinAuth"]
     if not auth and cfg["turnKeyId"] + cfg["turnSecret"]:
         log.warning("TURN is set up but Jellyfin sign-in is off: TURN credentials are NOT handed out")
+    if not auth and cfg["klipyKey"]:
+        log.warning("a KLIPY key is set but Jellyfin sign-in is off: there is no GIF search")
     log.info(
         "watchparty server on %s:%d (config=%s, admin=%s, jellyfin=%s)",
         settings.HOST,

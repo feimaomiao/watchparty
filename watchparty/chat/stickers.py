@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Container
-from typing import TypedDict, TypeGuard
+from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard
+
+if TYPE_CHECKING:
+    from watchparty.chat.gifs import Attached
 
 # Stickers: emotes dropped onto the movie by drag and drop (web/chat-overlay.js "stickers").
 # Ephemeral -- in Room.stickers only, never in history.json. Sizes are relative to the movie
@@ -28,6 +31,7 @@ class Sticker(TypedDict):
 
     id: str
     e: str
+    gif: Attached | None
     x: float
     y: float
     s: float
@@ -55,6 +59,7 @@ class StickerWire(TypedDict):
     nick: str
     color: str
     ttl_ms: int
+    gif: NotRequired[Attached]
 
 
 def sticker_ok(
@@ -160,7 +165,7 @@ def sticker_note(rate: StickerRate, now: float) -> None:
 
 
 def sticker_wire(st: Sticker, now: float, ttl: float = STICKER_TTL_S) -> StickerWire:
-    return {
+    out: StickerWire = {
         "id": st["id"],
         "e": st["e"],
         "x": st["x"],
@@ -171,3 +176,7 @@ def sticker_wire(st: Sticker, now: float, ttl: float = STICKER_TTL_S) -> Sticker
         "color": st["color"],
         "ttl_ms": max(0, int((ttl - (now - st["t"])) * 1000)),
     }
+    gif = st.get("gif")
+    if gif:
+        out["gif"] = gif
+    return out

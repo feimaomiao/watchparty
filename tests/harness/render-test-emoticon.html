@@ -99,7 +99,7 @@
     if (btn) btn.click();
     var emptyHeads = Array.prototype.map.call(document.querySelectorAll('.wp-emote-head'),
       function (h) { return h.textContent; });
-    c.emptyMapHeads = emptyHeads;                                        // want ['GIFs', 'Emoticons']
+    c.emptyMapHeads = emptyHeads;                                        // want both GIF sections, then 'Emoticons'
     c.emptyMapCells = document.querySelectorAll('.wp-emote-pick .wp-emoji').length;  // want 28
     c.emptyMapEmptyMsg = document.querySelectorAll('.wp-emote-empty').length;        // want 0
     if (btn) btn.click();
@@ -141,7 +141,7 @@
       c.stack === true &&
       c.btnVisible === true && c.pickerHeads.indexOf('Emoticons') !== -1 &&
       c.pickerCells >= 20 && c.pickerSpill === 0 && c.pickerUnsized === 0 &&
-      JSON.stringify(c.emptyMapHeads) === JSON.stringify(['GIFs', 'Emoticons']) &&
+      JSON.stringify(c.emptyMapHeads) === JSON.stringify(["This room's GIFs", 'Your GIFs', 'Emoticons']) &&
       c.emptyMapCells === c.pickerCells && c.emptyMapEmptyMsg === 0 &&
       c.acOpen === true && c.acRows > 0 && c.acGlyph === '🙂' &&
       c.acGlyphW > 8 && c.acGlyphW < c.acRowW / 2 &&

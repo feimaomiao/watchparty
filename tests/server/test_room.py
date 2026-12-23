@@ -510,10 +510,12 @@ def test_a_room_and_everything_it_holds_survive_a_restart() -> None:
         async with websockets.connect(chat_ws(base)) as a, websockets.connect(chat_ws(base)) as b:
             await _join(a, "alice", group)
             await _join(b, "bob", group)
-            await _send(b, type="room-meta", dropPause=False, duck={"on": True, "db": 99})  # anyone can
+            await _send(
+                b, type="room-meta", dropPause=False, duck={"on": True, "db": 99}, gifFilter="high"
+            )  # anyone can
             m = await _recv_type(a, RoomMetaOut)
             assert m["meta"]["dropPause"] is False and m["meta"]["duck"] == {"on": True, "db": 30}
-            assert m["user"] == "bob"
+            assert m["user"] == "bob" and m["meta"]["gifFilter"] == "high"
             await _send(a, type="room-meta", emoteSets=["abc123"])
             await _recv_type(a, EmotesOut)
             await _send(b, type="shows", op="next", series=S1, next=E2)
@@ -538,7 +540,7 @@ def test_a_room_and_everything_it_holds_survive_a_restart() -> None:
         async with websockets.connect(chat_ws(base)) as b:
             j = await _join(b, "bob", group)
             assert j["meta"]["dropPause"] is False and j["meta"]["duck"] == {"on": True, "db": 30}
-            assert j["meta"]["emoteSets"] == ["abc123"]
+            assert j["meta"]["emoteSets"] == ["abc123"] and j["meta"]["gifFilter"] == "high"
             assert j["shows"] == [{"series": S1, "next": E2, "by": "alice", "nextAt": at}]
             t = j["timeline"]
             assert (t["item"], t["pos"], t["phase"], t["audio"]) == (A, 30, "paused", 2) and "shows" not in t

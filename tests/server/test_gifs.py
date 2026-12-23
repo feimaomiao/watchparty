@@ -7,6 +7,7 @@ room lists it.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import time
@@ -97,8 +98,11 @@ def test_a_file_cut_off_in_its_headers_is_none(whole: bytes) -> None:
     assert [n for n in range(head) if g.parse_gif(whole[:n])] == []
 
 
-def entry(name: str = "cat", n: int = 1, ext: str = "gif") -> Gif:
-    return {"name": name, "id": "%032x" % n, "ext": ext, "w": 4, "h": 3, "size": 9, "by": "alice"}
+def entry(
+    name: str = "cat", n: int = 1, ext: str = "gif", *, id: str | None = None, size: int = 9, by: str = "alice"
+) -> Gif:
+    fid = "%032x" % n if id is None else id
+    return {"name": name, "id": fid, "ext": ext, "w": 4, "h": 3, "size": size, "by": by}
 
 
 def spoiled(name: str, n: int, /, **kw: Json) -> object:
@@ -124,9 +128,9 @@ def test_a_bad_saved_entry_costs_only_itself() -> None:
         spoiled("yes", 13, size=True),
         {"name": "bare"},
     ]
-    assert g.clean_gifs([good[0], *bad, spoiled("__proto__", 2, ext="webp", junk=1)]) == good
-    assert g.clean_gifs({"cat": 1}) == [] and g.clean_gifs(None) == []
-    assert len(g.clean_gifs([entry("g%d" % n, n) for n in range(80)])) == g.ROOM_GIFS_MAX
+    assert g.clean_gifs(g.ROOM, [good[0], *bad, spoiled("__proto__", 2, ext="webp", junk=1)]) == good
+    assert g.clean_gifs(g.ROOM, {"cat": 1}) == [] and g.clean_gifs(g.ROOM, None) == []
+    assert len(g.clean_gifs(g.ROOM, [entry("g%d" % n, n) for n in range(80)])) == g.ROOM.most
 
 
 # ---- over the wire ----
@@ -263,10 +267,10 @@ def test_a_room_keeps_so_many_and_so_much(monkeypatch: pytest.MonkeyPatch) -> No
         runner, base, app = await _start()
         party = app[keys.HUB].rooms["room:" + RID].party
         async with aiohttp.ClientSession() as s:
-            monkeypatch.setattr(g, "ROOM_GIFS_BYTES_MAX", 2 * len(gif()))
+            monkeypatch.setattr(g, "ROOM", dataclasses.replace(g.ROOM, bytes_max=2 * len(gif())))
             assert [(await post(s, base, n))[0] for n in ("g1", "g2", "g3")] == [200, 200, 409]
             monkeypatch.undo()
-            party.gifs = [entry("g%d" % n, n) for n in range(g.ROOM_GIFS_MAX)]
+            party.gifs = [entry("g%d" % n, n) for n in range(g.ROOM.most)]
             status, says = await post(s, base, "more")
             assert status == 409 and "50 GIFs already" in says
         await runner.cleanup()

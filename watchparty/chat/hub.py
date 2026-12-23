@@ -19,6 +19,7 @@ from watchparty import config as cfgmod
 from watchparty import keys, wire
 from watchparty import profiles as profilesmod
 from watchparty.call import calls, calltel
+from watchparty.chat.gifs import attach
 from watchparty.chat.stickers import (
     clamp01,
     plan_sticker,
@@ -45,7 +46,7 @@ from watchparty.messages import (
     read_hello,
     read_message,
 )
-from watchparty.room import roomgifs, rooms
+from watchparty.room import gifsearch, mygifs, roomgifs, rooms
 from watchparty.room import timeline as tlmod
 from watchparty.room.party import PartyRoom, room_meta, room_name
 from watchparty.telemetry import Lat, rtt_new, rtt_next_ping, rtt_note_pong, rtt_summary
@@ -67,6 +68,7 @@ if TYPE_CHECKING:
     from watchparty.call.calltel import CallLog
     from watchparty.call.relayprobe import RelayProbe
     from watchparty.chat.emotes import EmoteCache
+    from watchparty.chat.gifs import Attached
     from watchparty.chat.stickers import Sticker, StickerRate
     from watchparty.config import Config
     from watchparty.identity import Whoami
@@ -465,6 +467,8 @@ class Hub:
         self.sticker_rate: dict[str, StickerRate] = {}  # user -> sticker_gate state; per USER so extra tabs don't help
         self.parties = rooms.PartyRooms(self)  # party rooms' lifecycle (rooms.py)
         self.gifs = roomgifs.RoomGifs(self, gifs_dir)  # the rooms' own GIFs (gifs_dir None: in memory, for tests)
+        self.my_gifs = mygifs.MyGifs(self)  # people's own, kept with their profiles
+        self.gif_search = gifsearch.GifSearch(self)  # who gets the host's KLIPY key
         self._bg: set[asyncio.Task[None]] = set()  # background tasks (let_go), held so they aren't collected
 
     def _note_profile_persist(self) -> None:
@@ -650,15 +654,23 @@ class Hub:
                 room.stickers.remove(st)
                 await self._broadcast(room, {"type": "unsticker", "id": sid})
             return
-        names = self.emotes.view(room.group)[0] if self.emotes is not None else {}
-        gifs = [g["name"] for g in room.party.gifs]
-        e = m.get("e")
+        asked = m.get("gif")
+        gif = self._attach(user, asked)
+        e: str | None = None  # what is stuck, by name: None for nothing that may be
+        if asked is None:
+            names = self.emotes.view(room.group)[0] if self.emotes is not None else {}
+            word, gifs = m.get("e"), [g["name"] for g in room.party.gifs]
+            if sticker_ok(word, names, self.config.get("reactionSet", []), gifs):
+                e = word
+        elif gif is not None:
+            # what a tab from before `gif` writes over the movie. KLIPY's name for one is free text: not that
+            e = gif["name"] if gif["kind"] == "mine" else "GIF"
         scale = snap_scale(m.get("s"))
 
         async def no(reason: Literal["bad", "cooldown", "full"], retry_ms: int = 0) -> None:
             await self._send(ws, dump({"type": "sticker-no", "reason": reason, "retry_ms": retry_ms}))
 
-        if scale is None or not sticker_ok(e, names, self.config.get("reactionSet", []), gifs):
+        if scale is None or e is None:
             return await no("bad")
         rate = self.sticker_rate.setdefault(user, {"times": [], "until": 0.0})
         wait = sticker_gate(rate, now)
@@ -674,6 +686,7 @@ class Hub:
         st: Sticker = {
             "id": "s%d" % room._sticker_seq,
             "e": e,
+            "gif": gif,
             "x": clamp01(m.get("x")),
             "y": clamp01(m.get("y")),
             "s": scale,
@@ -1093,6 +1106,10 @@ class Hub:
             lat["unanswered"] += 1
             await asyncio.sleep(PLAYER_PING_S if player else WS_RTT_PING_S)
 
+    def _attach(self, user: str, asked: object) -> Attached | None:
+        """The GIF a message or a sticker of `user` carries, or None: none asked for, or refused."""
+        return attach(asked, self.profiles.gifs(user), self.gif_search.on)
+
     # ---- the frames a joined socket sends ----
     async def _handle_message(self, c: Conn, m: PageMessage, raw: str) -> None:
         match m["type"]:
@@ -1137,7 +1154,12 @@ class Hub:
 
     async def _msg_frame(self, c: Conn, m: MsgIn) -> None:
         room, user = c.room, c.user
-        text = _clean_text(m.get("text", "")).strip()[:2000]
+        # an attached GIF is all there is, whatever else the frame says; its name is the text
+        asked = m.get("gif")
+        gif = self._attach(user, asked)
+        if asked is not None and gif is None:
+            return
+        text = gif["name"] if gif else _clean_text(m.get("text", "")).strip()[:2000]
         if not text:
             return
         # item is display-only and sanitized. user, nick and color
@@ -1148,6 +1170,7 @@ class Hub:
             "id": room.next_id(),
             "user": user,
             "text": text,
+            "gif": gif,
             "nick": rec["nick"] if rec else "",
             "item": item,
             "color": rec["color"] if rec else "",
@@ -1202,18 +1225,23 @@ class Hub:
         """The rooms `user` has a socket in."""
         return [r for r in self.rooms.values() if any(rec["user"] == user for rec in r.clients.values())]
 
+    async def send_to(self, user: str, obj: ServerMessage) -> None:
+        """To every chat socket of `user`, in every room."""
+        data = dump(obj)
+        for room in self._rooms_of(user):
+            for ws, rec in list(room.clients.items()):
+                if rec["user"] == user:
+                    await self._send(ws, data)
+
     async def edit_picture(self, user: str, data: bytes | None) -> Profile:
         """Set their account picture, saved at once, and return their profile now.
 
-        `data`: a JPEG that is profiles.picture_ok; None: none again. Saved at once: the picture it
-        replaces is deleted, and must not be one profiles.json still names after a crash. Every room
-        they are in hears it: who's here (with pictures) is sent again. OSError: it can't be written,
+        `data`: a JPEG that is profiles.picture_ok; None: none again. The one it replaces is deleted. Every
+        room they are in hears it: who's here (with pictures) is sent again. OSError: it can't be written,
         and nothing changed.
         """
-        old = self.profiles.set_picture(user, data)
+        self.profiles.set_picture(user, data)
         self.flush_profiles()
-        if not self.profiles.last_error:
-            self.profiles.pictures.drop(old)
         for room in self._rooms_of(user):
             await self._broadcast(room, self._present_frame(room))
         return self.profiles.get(user)
@@ -1368,6 +1396,9 @@ class Hub:
                         "meta": room.party.meta.copy(),
                         "shows": room.party.shows_wire(),
                         "gifs": room.party.gifs,
+                        "myGifs": self.profiles.gifs(user),
+                        "goneGifs": self.my_gifs.gone(room),
+                        "gifSearch": self.gif_search.id,
                         "streamOnly": user in room.party.stream_only,
                         "now": wire.now_ms(),
                     }

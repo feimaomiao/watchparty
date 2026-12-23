@@ -7,14 +7,15 @@ from typing import TYPE_CHECKING, cast
 from watchparty.room.party import PartyRoom, clean_duck, clean_shows, clean_sub_style, edit_meta, room_meta
 
 if TYPE_CHECKING:
-    from watchparty.jsonfile import Json
+    from collections.abc import Mapping
+
     from watchparty.messages import RoomMetaIn
     from watchparty.room.party import RoomMeta
 
 S1, S2, E1, E2 = "1" * 32, "2" * 32, "e" * 32, "f" * 32
 
 
-def saved(meta: RoomMeta, user: str, changes: dict[str, Json]) -> RoomMeta:
+def saved(meta: RoomMeta, user: str, changes: Mapping[str, object]) -> RoomMeta:
     """The meta after `user` saves these changes in Edit room (a room-meta message without its type)."""
     return edit_meta(meta, user, cast("RoomMetaIn", changes))
 
@@ -186,6 +187,19 @@ def test_anyone_styles_the_subtitles_and_it_outlives_a_rename_and_a_restart() ->
     assert p.meta["subStyle"] == {"pos": 20, "opacity": 75}
     assert PartyRoom.from_json(p.to_json(0, 0)).meta == p.meta
     assert "subStyle" not in saved(p.meta, "alice", {"subStyle": None})  # Reset
+
+
+def test_the_gif_filter_is_one_of_klipys_and_the_default_is_not_stored() -> None:
+    for v in ("off", "low", "high"):
+        p = PartyRoom()
+        p.meta = saved(room_meta({"name": "x", "by": "alice"}), "bob", {"gifFilter": v})
+        p.meta = saved(p.meta, "bob", {"name": "y"})
+        assert p.meta["gifFilter"] == v
+        assert PartyRoom.from_json(p.to_json(0, 0)).meta == p.meta
+        assert "gifFilter" not in saved(p.meta, "alice", {"gifFilter": "medium"})
+        for junk in ("OFF", "none", "", None, True, 0, ["off"], {"off": 1}):
+            assert "gifFilter" not in saved(p.meta, "alice", {"gifFilter": junk}), junk
+            assert PartyRoom.from_json({"meta": {"name": "x", "gifFilter": junk}}).meta == {"name": "x"}, junk
 
 
 def test_anyone_changes_the_settings_and_they_outlive_a_rename() -> None:

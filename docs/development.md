@@ -122,9 +122,15 @@ More manual checks, for what no harness can fake:
   against the real server and a real Jellyfin sign-in (the throwaway's two accounts; no media
   needed): saved by the server and drawn from its answer, heard at once by a room open in another
   tab, and the link there for the administrator only. Under a minute.
-- `node tests/e2e_room/room_gifs.js`: a room's own GIFs, on the same two accounts and no media: one added
-  from the chat's picker, posted with a click, stuck on the picture and removed, with 7TV off; who may
-  add and remove; and a server killed and started again. Under a minute.
+- `node tests/e2e_room/room_gifs.js`: a room's GIFs and a person's own, on the same two accounts and no
+  media: one added from the chat's picker, posted with a click, stuck on the picture and removed, with 7TV
+  off; who may add and remove; one of the same name added on the homepage, never mixed up with the room's;
+  and a server killed and started again. About a minute.
+- `node tests/e2e_room/gif_search.js`: the KLIPY search, on the same two accounts and no media. The script
+  answers for KLIPY and fails on any address of KLIPY's it doesn't know; the keys are made up. A key saved in
+  `/admin`, a GIF posted and one stuck, the room's filter changed by the other person, the key changed while a
+  page is offline, then cleared; and the key looked for in the pages, their storage, what they send, and the
+  server's files. Under a minute.
 - `tests/e2e_jellyfin/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
   checks run against.
 - `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 20 minutes):
@@ -284,19 +290,19 @@ watchparty/                     # the server (aiohttp)
   assets.py                     # the served web files: the list (WEB_ASSETS), their build hash, their headers
   settings.py                   # command line: port, web folder, the state files beside config.json
   config.py                     # config.json: defaults, validation, load/save
-  profiles.py                   # per-user nickname/color/picture store, persisted beside config.json
+  profiles.py                   # per-user nickname/color/picture/GIFs store, persisted beside config.json
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   jsonfile.py                   # the atomic write every JSON state file uses
   keys.py                       # the shared state: one typed key for each part of `app[...]`
   messages.py                   # the messages on /ws: a type for each one a page or the server sends
-  filestore.py                  # uploaded pictures as files under random ids: account pictures, rooms' GIFs
+  filestore.py                  # uploaded pictures as files under random ids: account pictures, GIFs
   admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page
   telemetry.py                  # telemetry sink, the chat socket's RTT
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
     stickers.py                 # sticker rules (the server owns the board)
     emotes.py, emotepoll.py     # 7TV set fetch/merge/hash + EmoteCache; the poll
-    gifs.py                     # a room's own GIFs, the rules: reading a file's headers, names, limits
+    gifs.py                     # GIFs people add, the rules: a file's headers, names, limits, what a message carries
   call/
     calls.py                    # call signaling relay (CallRelay)
     relayprobe.py               # the relay probe: test packets through this server, timed by callers' pages
@@ -305,6 +311,8 @@ watchparty/                     # the server (aiohttp)
     rooms.py                    # party rooms' lifecycle + HTTP (PartyRooms, /rooms, the room page)
     party.py                    # one room's own state (PartyRoom: timeline, meta, shows, gifs)
     roomgifs.py                 # the rooms' GIFs: adding and removing them, their files, /gifs
+    mygifs.py                   # a person's own GIFs, for every room: /profile/gifs, /profile-gifs
+    gifsearch.py                # the KLIPY search: who gets the host's key (/rooms/<id>/gif-search)
     timeline.py                 # server-owned play/pause/seek, start gate, buffering waits
   media/
     copies.py                   # party copies: the conversion slot, the copy cache, /copies/*
@@ -313,6 +321,7 @@ watchparty/                     # the server (aiohttp)
 web/                            # what the browser loads; nothing else lives here
   chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
+  overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
   chat-overlay.css              # panel + button styles
   stall-telemetry.js            # player telemetry: stalls, errors, periodic samples -> /telemetry
   call.js                       # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)

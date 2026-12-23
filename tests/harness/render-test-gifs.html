@@ -4,18 +4,23 @@
 <link rel="stylesheet" href="render-test-gifs.css"></head>
 <body>
 <main id="wp-stage"></main>
-<aside id="wp-settings"><div id="wp-set-body"><div id="wp-roomgifs"></div></div></aside>
+<aside id="wp-settings"><div id="wp-set-body"><div id="wp-roomgifs"></div><div id="wp-mygifs"></div></div></aside>
 <script src="room-host-stub.js"></script>
 <script>
   // The room's own GIFs, with the real chat overlay and the real room-gifs.js: large on their own and small
   // among words, a section of the picker (one click sends) and of the sticker tray, the form that adds one,
-  // and the list in Settings. What is in use when the list changes stays as it is.
+  // and the list in Settings. What is in use when the list changes stays as it is. Then people's own: never
+  // taken for the room's of the same name, or for one another's.
   var ids = { cat: '1', wide: '2', party_dog: '3', KEKW: '4', dance: '5' };
+  function rep(c) { return new Array(33).join(c); }
   function gif(name, w, h, by) {
-    return { name: name, id: new Array(33).join(ids[name]), ext: 'gif', w: w, h: h, size: 9, by: by };
+    return { name: name, id: rep(ids[name]), ext: 'gif', w: w, h: h, size: 9, by: by };
   }
+  function own(name, id, w, h) { return { name: name, id: rep(id), ext: 'gif', w: w, h: h, size: 9 }; }
   var CAT = gif('cat', 320, 240, 'bob'), WIDE = gif('wide', 1000, 100, 'Alice'), DOG = gif('party_dog', 200, 200, 'bob'),
     CLASH = gif('KEKW', 100, 100, 'bob'), DANCE = gif('dance', 90, 90, 'Alice');
+  var MYCAT = own('cat', 'a', 100, 130), SNAIL = own('snail', 'b', 60, 60), BOBCAT = own('cat', 'c', 90, 150); // (Alice's two, bob's)
+  var DRAWN = [CAT, WIDE, DOG, CLASH, DANCE, MYCAT, SNAIL, BOBCAT];
   function svg(w, h, fill) {
     return 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + w +
       '" height="' + h + '"><rect width="100%" height="100%" fill="' + fill + '"/></svg>');
@@ -25,7 +30,9 @@
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
     get: function () { return this._asked || src.get.call(this); },
     set: function (u) {
-      var m = /\/gifs\/(.)\1{31}\.gif$/.exec(u), g = m && [CAT, WIDE, DOG, CLASH, DANCE][m[1] - 1];
+      var m = /\/((?:profile-)?gifs)\/(\w{32})\.gif$/.exec(u), g = m && DRAWN.filter(function (d) {
+        return d.id === m[2] && (m[1] === 'gifs') === !!d.by; // (each at its own address only)
+      })[0];
       this._asked = g ? u : null;
       src.set.call(this, g ? svg(g.w, g.h, 'rgb(200,80,' + (loads++ % 250) + ')') : u); // (each its own: none is in the cache)
     }
@@ -45,7 +52,7 @@
       return new Promise(function (yes, no) { asked.push({ method: method, path: path, body: body, yes: yes, no: no }); });
     }
   };
-  window.__wpHost.gifForm = function (box, done) { window.__wpRoomApp.gifForm(box, done); };
+  window.__wpHost.gifForm = function (box, mine, done) { window.__wpRoomApp.gifForm(box, mine, done); };
   window.__wpHost.picture = function () { return document.getElementById('wp-stage'); };
   window.confirm = function () { return true; };
 </script>
@@ -72,6 +79,11 @@
     return window.__wpSocket.sent.map(JSON.parse).filter(function (m) { return m.type === type; });
   }
   function names(root) { return all('.wp-gif-pick[data-name]', root).map(function (b) { return b.title; }); }
+  function heads(root) { return all(root + ' .wp-emote-head').filter(function (h) { return h.offsetWidth; }).map(function (h) { return h.textContent; }); }
+  function mineIn(root) { return all('.wp-gifs', root)[1]; }
+  function myList(gifs) { frame({ type: 'my-gifs', gifs: gifs }); R.renderMyGifs(gifs); }
+  function attached(g) { return { kind: 'mine', name: g.name, id: g.id, ext: g.ext, w: g.w, h: g.h }; }
+  function at(row) { var i = one('.wp-text img.wp-gif', row); return i ? (/[^/]*\/\w{32}/.exec(i.src) || [i.src])[0] : ''; }
   function key(el, k) { var e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e; }
   var PIXEL = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), function (c) { return c.charCodeAt(0); });
   function pickFile(form, name, size) {
@@ -114,7 +126,7 @@
     one('.wp-reply-add', all('.wp-msg')[0]).click();
     wp('emotebtn').click();
     var scroll = wp('emotescroll');
-    ok('GIFs come first', one('.wp-emote-head', scroll).textContent === 'GIFs' && names(scroll).join() === 'cat,wide', names(scroll));
+    ok('GIFs come first', one('.wp-emote-head', scroll).textContent === "This room's GIFs" && names(scroll).join() === 'cat,wide', names(scroll));
     ok('the last tile adds one', all('.wp-gif-pick', scroll).pop().textContent === 'Add a GIF');
     ok('not among all the emotes', all('.wp-emote-pick:not(.wp-gif-pick)[data-name]', scroll).map(function (b) { return b.title; }).join() === 'KEKW,catJAM');
     // the list changes with a cell in use
@@ -166,7 +178,8 @@
     // -- stickers --
     var O = window.__wpOverlayApp;
     O.toggleTray(true);
-    ok('first in the tray', one('.wp-stktray .wp-emote-head').textContent === 'GIFs' && names(one('.wp-stktray')).join() === 'cat,wide,party_dog,KEKW');
+    ok('first in the tray', one('.wp-stktray .wp-emote-head').textContent === "This room's GIFs" && names(one('.wp-stktray')).join() === 'cat,wide,party_dog,KEKW');
+    ok('no section for your own while there are none', heads('.wp-stktray').indexOf('Your GIFs') < 0, heads('.wp-stktray'));
     ok('which adds none', !one('.wp-stktray .wp-gif-add'));
     key(one('.wp-stktray [data-name="cat"]'), 'Enter');
     ok('stuck with the keyboard', sent('sticker').length === 1 && sent('sticker')[0].e === 'cat');
@@ -245,6 +258,116 @@
       document.activeElement === name && name.value === 'half-typed');
     var esc = key(name, 'Escape');
     ok('Escape gives it up, not Settings', esc.defaultPrevented && !one('.wp-gifform', box));
+    // -- your own --
+    list([WIDE, CAT], 'add', 'cat', 'bob');
+    myList([MYCAT, SNAIL]);
+    function typed(text) {
+      wp('input').value = text;
+      wp('input').setSelectionRange(text.length, text.length);
+      wp('input').dispatchEvent(new Event('input'));
+      return all('.wp-ac-item').filter(function (x) { return x.offsetWidth; }).length;
+    }
+    ok("typing finds the room's, not yours", typed(':cat') === 2 && typed(':snail') === 0); // (cat, catJAM)
+    ok('its name in a message is a word', one('.wp-text', say('snail')).textContent === 'snail' && one('.wp-text', say('so snail')).textContent === 'so snail');
+    typed('half');
+    one('.wp-reply-add', all('.wp-msg')[0]).click();
+    if (wp('emotepicker').style.display === 'none') wp('emotebtn').click();
+    var scroll = wp('emotescroll');
+    ok('two sections, yours second', heads('.wp-emote-scroll').slice(0, 2).join() === "This room's GIFs,Your GIFs" &&
+      names(scroll).join() === 'wide,cat,cat,snail' && names(mineIn(scroll)).join() === 'cat,snail', [heads('.wp-emote-scroll'), names(scroll)]);
+    var n0 = sent('msg').length;
+    one('[data-name="cat"]', mineIn(scroll)).click();
+    var m = sent('msg').pop();
+    ok('a click sends which one it is, and nothing else of it', sent('msg').length === n0 + 1 && !('text' in m) && m.replyTo == 1 &&
+      JSON.stringify(m.gif) === JSON.stringify({ kind: 'mine', id: MYCAT.id }), m);
+    ok('the draft is kept here too', wp('input').value === 'half' && wp('emotepicker').style.display === 'none');
+    // three by one name: each message draws its own
+    var hers = say('cat', { gif: attached(MYCAT) }), his = say('cat', { gif: attached(BOBCAT) }), rooms = say('cat');
+    function three() { return [at(hers), at(his), at(rooms)].join() === ['profile-gifs/' + MYCAT.id, 'profile-gifs/' + BOBCAT.id, 'gifs/' + CAT.id].join(); }
+    ok('each its own', three(), [at(hers), at(his), at(rooms)]);
+    ok('large', hers.classList.contains('wp-msg--gif') && Math.round(one('img', hers).getBoundingClientRect().height) === 130);
+    var q = say('ha', { replyTo: { id: 9, user: 'bob', nick: 'Bob', text: 'cat', gif: true } });
+    ok('quoted by name', one('.wp-quote-text', q).textContent === 'cat' && !one('.wp-quote img', q));
+    list([WIDE], 'remove', 'cat', 'bob');
+    ok("the room's gone, theirs stay", at(hers) && at(his) && !at(rooms));
+    list([WIDE, CAT], 'add', 'cat', 'bob');
+    ok('and back', three() && !one('.wp-quote img', q));
+    T.state.open = false;
+    say('cat', { gif: attached(BOBCAT) });
+    ok('the pop-up says its name', /: cat$/.test(all('.wp-toast').pop().textContent) && !one('.wp-toast:last-child .wp-toast-body .wp-emote'));
+    T.state.open = true;
+    ok('a kind from a later version: its name', one('.wp-text', say('later', { gif: { kind: 'search', name: 'later', id: rep('d'), ext: 'gif', w: 9, h: 9 } })).textContent === 'later');
+    // as stickers
+    var O = window.__wpOverlayApp, s0 = sent('sticker').length;
+    O.toggleTray(true);
+    ok('yours are in the tray', heads('.wp-stktray').slice(0, 2).join() === "This room's GIFs,Your GIFs" && names(mineIn(one('.wp-stktray'))).join() === 'cat,snail');
+    key(one('[data-name="cat"]', mineIn(one('.wp-stktray'))), 'Enter');
+    var st = sent('sticker').pop();
+    ok('stuck by id', sent('sticker').length === s0 + 1 && !('e' in st) && st.gif.id === MYCAT.id && st.gif.kind === 'mine', st);
+    ok('not among the recent ones', T.state.recentEmotes.indexOf('cat') < 0);
+    frame({ type: 'sticker', id: 's7', user: 'bob', nick: 'Bob', e: 'cat', gif: attached(BOBCAT), x: 0.5, y: 0.5, s: 1, ttl_ms: 60000 });
+    frame({ type: 'sticker', id: 's8', user: 'bob', nick: 'Bob', e: 'cat', x: 0.2, y: 0.5, s: 1, ttl_ms: 60000 });
+    function stuck(id) { var f = T.state.stickers[id].el.firstChild; return f.src ? /[^/]*\/\w{32}/.exec(f.src)[0] : f.textContent; }
+    ok('each sticker its own', stuck('s7') === 'profile-gifs/' + BOBCAT.id && stuck('s8') === 'gifs/' + CAT.id, [stuck('s7'), stuck('s8')]);
+    // he removes it: its name, everywhere it was, and in what still comes
+    frame({ type: 'gif-gone', id: BOBCAT.id });
+    ok('gone: its name, in the chat and stuck', !at(his) && one('.wp-text', his).textContent === 'cat' && !his.classList.contains('wp-msg--gif') && stuck('s7') === 'cat');
+    ok('nobody else’s', at(hers) && at(rooms) && stuck('s8') === 'gifs/' + CAT.id);
+    // one whose picture doesn't load says so itself
+    window.lost = say('lost', { gif: attached(own('lost', 'e', 50, 50)) });
+    frame({ type: 'sticker', id: 's9', user: 'bob', nick: 'Bob', e: 'lost', gif: attached(own('lost', 'f', 50, 50)), x: 0.8, y: 0.5, s: 1, ttl_ms: 60000 });
+    window.lostStuck = function () { return stuck('s9'); };
+    O.toggleTray(false);
+    // a search finds both sets
+    wp('emotebtn').click();
+    wp('emotesearch').value = 'snai';
+    wp('emotesearch').dispatchEvent(new Event('input'));
+    return wait(300);
+  }).then(function () {
+    ok('no picture: its name, not a broken one', one('.wp-text', window.lost).textContent === 'lost' && !one('.wp-text img', window.lost) && window.lostStuck() === 'lost');
+    ok('the search leaves only yours', heads('.wp-emote-scroll').join() === 'Your GIFs', heads('.wp-emote-scroll'));
+    key(wp('emotesearch'), 'Enter');
+    ok('Enter sends it', sent('msg').pop().gif.id === SNAIL.id);
+    // adding one, from your section
+    wp('emotebtn').click();
+    one('.wp-gif-add', mineIn(wp('emotescroll'))).click();
+    var f = one('.wp-gifform', wp('gifform')), n = asked.length;
+    pickFile(f, 'mine too.gif');
+    one('.wp-gifform-name', f).value = 'half-typed';
+    myList([SNAIL]);
+    ok('the form survives the list changing', one('.wp-gifform', wp('gifform')) === f && one('.wp-gifform-name', f).value === 'half-typed');
+    key(one('.wp-gifform-name', f), 'Enter');
+    ok('to your own set', asked.length === n + 1 && asked[n].path === '/profile/gifs?name=half-typed', asked[n]);
+    key(one('.wp-gifform-name', f), 'Escape');
+    asked[n].no(refusal(409, 'text/plain; charset=utf-8', 'You have 30 GIFs already. Remove one first.'));
+    return wait(50);
+  }).then(function () {
+    var f = one('.wp-gifform', wp('gifform'));
+    ok('or why not', /You have 30 GIFs/.test(f.textContent));
+    key(one('.wp-gifform-name', f), 'Escape');
+    wp('emotebtn').click();
+    // -- Settings, You: with no socket (the homepage) the answers are the list --
+    var box = one('#wp-mygifs');
+    function shown() { return all('.wp-gif-row .wp-set-name', box).map(function (x) { return x.textContent; }).join(); }
+    R.renderMyGifs([MYCAT, SNAIL]);
+    ok('yours, all yours to remove', shown() === 'cat,snail' && all('.wp-gif-row button', box).every(function (b) { return b.offsetWidth; }));
+    ok('from their own address', one('.wp-gif-row img', box).src === window.__WATCHPARTY_BASE + '/profile-gifs/' + MYCAT.id + '.gif');
+    all('button', box).pop().click();
+    var f2 = one('.wp-gifform', box), n = asked.length;
+    pickFile(f2, 'new one.gif');
+    all('.wp-gif-row button', box)[0].click();
+    ok('asked for by its id', asked[n].method === 'DELETE' && asked[n].path === '/profile/gifs/' + MYCAT.id);
+    asked[n].yes(null);
+    key(one('.wp-gifform-name', f2), 'Enter');
+    asked[n + 1].yes(own('new_one', '9', 5, 5));
+    ok('not before the answer', shown() === 'cat,snail');
+    return wait(50).then(function () {
+      ok('removed and added, as answered', shown() === 'snail,new_one' && !one('.wp-gifform', box), shown());
+      R.renderMyGifs([SNAIL, own('new_one', '9', 5, 5)]);
+      ok('the socket says the same: nothing twice', shown() === 'snail,new_one');
+      ok("the room's list is as it was", all('#wp-roomgifs .wp-gif-row').length === 2);
+    });
+  }).then(function () {
     ok('no errors', !uncaught.length, uncaught);
   }).catch(function (e) { bad.push('threw ' + e.stack); }).then(function () {
     document.title = bad.length ? 'GIFS_FAIL: ' + bad.join('; ') : 'GIFS_OK';

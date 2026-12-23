@@ -23,6 +23,9 @@ from watchparty.room import timeline as tlmod
 from watchparty.room.party import edit_meta, room_meta, room_name
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from watchparty.chat.gifs import OwnGif
     from watchparty.chat.hub import Hub, Present, Room
     from watchparty.messages import RoomMetaIn
     from watchparty.profiles import Profile
@@ -58,13 +61,14 @@ class RoomCard(TypedDict):
     active: int
 
 
-async def _rooms_user(request: web.Request) -> str:
+async def _rooms_user(request: web.Request, fresh: bool = False) -> str:
     """Who's asking (X-Jellyfin-Token, the room page's own sign-in): their name, or an HTTP error.
 
+    fresh: Jellyfin is asked now, not taken at its word of up to a minute ago.
     With Jellyfin sign-in checks off (tests), X-Watchparty-User is believed.
     """
     user, why = await request.app[keys.HUB].ident.user(
-        request.headers.get("X-Jellyfin-Token", ""), request.headers.get("X-Watchparty-User"), "guest"
+        request.headers.get("X-Jellyfin-Token", ""), request.headers.get("X-Watchparty-User"), "guest", fresh
     )
     if why == "jellyfin":
         raise web.HTTPServiceUnavailable(text="can't reach Jellyfin to check the sign-in")
@@ -313,20 +317,22 @@ async def rooms_delete(request: web.Request) -> web.Response:
     return web.Response(status=204)
 
 
-def _profile_json(user: str, prof: Profile) -> web.Response:
+def _profile_json(user: str, prof: Profile, **more: Sequence[OwnGif]) -> web.Response:
     return web.json_response(
-        {"user": user, "nick": prof["nick"], "color": prof["color"], "pic": prof["pic"]},
+        {"user": user, "nick": prof["nick"], "color": prof["color"], "pic": prof["pic"], **more},
         headers={"Cache-Control": "no-store"},
     )
 
 
 async def profile_get(request: web.Request) -> web.Response:
-    """The caller's own profile, for a page with no chat socket (the homepage): {user, nick, color, pic}.
+    """The caller's own profile, for a page with no chat socket (the homepage): {user, nick, color, pic, gifs}.
 
-    user: the account the server takes them for; nick, color, pic (picture_get's id): "" when not set.
+    user: the account the server takes them for; nick, color, pic (picture_get's id): "" when not set; gifs:
+    their own (mygifs.py), which no other answer has.
     """
     user = await _rooms_user(request)
-    return _profile_json(user, request.app[keys.HUB].profiles.get(user))
+    profiles = request.app[keys.HUB].profiles
+    return _profile_json(user, profiles.get(user), gifs=profiles.gifs(user))
 
 
 async def profile_post(request: web.Request) -> web.Response:

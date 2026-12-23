@@ -88,6 +88,11 @@ def test_the_new_settings_are_checked() -> None:
         {"ntfyUrl": "ftp://x"},
         {"ntfyTopic": "a topic"},
         {"ntfyToken": "two words"},
+        {"klipyKey": "MADEUPkey000\n"},
+        {"klipyKey": "https://api.klipy.com/api/v1/MADEUPkey000/gifs/search"},
+        {"klipyKey": ".."},
+        {"klipyKey": "a" * 129},
+        {"klipyKey": None},
         {"turnUrls": ["http://x"]},
         {"turnTtlS": 60},
         {"copyCacheGb": -1},
@@ -103,6 +108,7 @@ def test_the_new_settings_are_checked() -> None:
             "jellyfinId": "01234567-89AB-CDEF-0123-456789ABCDEF",
             "turnUrls": "turn:a:3478, stun:b:3478",
             "copyCacheGb": 2.5,
+            "klipyKey": "MADE-up_" + "k" * 120,
         }
     )
     assert err is None and cfg is not None and cfg["jellyfinId"] == JF_ID
@@ -133,6 +139,7 @@ def test_the_command_line_says_where_the_state_is_and_where_to_listen() -> None:
         beside = os.path.abspath("/data/x")  # (on Windows with its drive and backslashes)
         assert settings.PROFILES_PATH == os.path.join(beside, "profiles.json")
         assert settings.PICTURES_DIR == os.path.join(beside, "pictures")
+        assert settings.PROFILE_GIFS_DIR == os.path.join(beside, "profile-gifs")
         assert settings.HISTORY_PATH == os.path.join(beside, "history.json")
         assert settings.LOG_PATH == os.path.join(beside, "watchparty.log")
     finally:
@@ -170,6 +177,7 @@ def test_admin_never_shows_a_secret_and_a_save_keeps_the_ones_it_leaves_out() ->
                 "ntfyToken": True,
                 "turnKeyToken": False,
                 "turnSecret": True,
+                "klipyKey": False,
             }
             page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
             assert "s3cret" not in page and 'id="ntfyToken"' in page and 'data-kept="1"' in page

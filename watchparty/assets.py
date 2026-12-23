@@ -22,6 +22,7 @@ WEB_ASSETS = (
     "chat-overlay.js",
     "overlay-call.js",
     "overlay-stickers.js",
+    "overlay-gifsearch.js",
     "chat-overlay.css",
     "stall-telemetry.js",
     "call.js",

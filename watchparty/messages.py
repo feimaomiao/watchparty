@@ -19,7 +19,7 @@ from typing import (
     get_type_hints,
 )
 
-from watchparty.chat.gifs import Gif
+from watchparty.chat.gifs import Attached, Gif, OwnGif
 from watchparty.chat.stickers import StickerWire
 from watchparty.jsonfile import Json
 from watchparty.room.party import RoomMeta, ShowWire
@@ -47,8 +47,11 @@ class HelloIn(TypedDict, total=False):
 
 
 class MsgIn(TypedDict, total=False):
+    """gif: the one it carries (chat/gifs.py attach), which is then all there is."""
+
     type: Required[Literal["msg"]]
     text: Unchecked[str]
+    gif: Unchecked[Attached]
     item: Unchecked[str]
     replyTo: Unchecked[str]
 
@@ -77,6 +80,7 @@ class TypingIn(TypedDict, total=False):
 class StickerIn(TypedDict, total=False):
     type: Required[Literal["sticker"]]
     e: Unchecked[str]
+    gif: Unchecked[Attached]
     x: Unchecked[float]
     y: Unchecked[float]
     s: Unchecked[float]
@@ -118,6 +122,7 @@ class RoomMetaIn(TypedDict, total=False):
     dropPause: Unchecked[bool]
     duck: Unchecked[dict[str, object]]
     emoteSets: Unchecked[list[str]]
+    gifFilter: Unchecked[str]
     subStyle: Unchecked[dict[str, object] | None]
     shows: Unchecked[list[object]]
 
@@ -393,7 +398,8 @@ class JoinedOut(TypedDict):
     """The answer to a hello: the room as it is.
 
     present: the names of `who`, for a page from before it. pics: {user: picture id} of the history's
-    writers. now: the server's clock, in ms.
+    writers. goneGifs: the ids of personal GIFs shown here that are in nobody's set any more. gifSearch: the
+    search key's id, None without a search. now: the server's clock, in ms.
     """
 
     type: Literal["joined"]
@@ -416,6 +422,9 @@ class JoinedOut(TypedDict):
     meta: RoomMeta
     shows: list[ShowWire]
     gifs: list[Gif]
+    myGifs: list[OwnGif]
+    goneGifs: list[str]
+    gifSearch: str | None
     streamOnly: bool
     now: int
 
@@ -489,6 +498,27 @@ class GifsOut(TypedDict):
     name: str
     user: str
     nick: str
+
+
+class MyGifsOut(TypedDict):
+    """A person's own GIFs, to that person alone."""
+
+    type: Literal["my-gifs"]
+    gifs: list[OwnGif]
+
+
+class GifGoneOut(TypedDict):
+    """A personal GIF shown in the room was removed: pages draw its name instead."""
+
+    type: Literal["gif-gone"]
+    id: str
+
+
+class GifSearchOut(TypedDict):
+    """The search key changed. id: the new one's, None without a search (room/gifsearch.py)."""
+
+    type: Literal["gif-search"]
+    id: str | None
 
 
 class SuboffsetOut(TypedDict):
@@ -637,6 +667,9 @@ type ServerMessage = (
     | UnstickerOut
     | StickerNoOut
     | GifsOut
+    | MyGifsOut
+    | GifGoneOut
+    | GifSearchOut
     | SuboffsetOut
     | SubfileOut
     | ClockOut

@@ -19,6 +19,7 @@ LOG_KEEP = 5
 # the runtime state files, set by _paths() (again after --config moves config.json)
 PROFILES_PATH: str
 PICTURES_DIR: str
+PROFILE_GIFS_DIR: str
 GIFS_DIR: str
 TELEMETRY_PATH: str
 LOG_PATH: str
@@ -35,9 +36,10 @@ def beside_config(name: str) -> str:
 
 
 def _paths() -> None:
-    global PROFILES_PATH, PICTURES_DIR, GIFS_DIR, TELEMETRY_PATH, LOG_PATH, HISTORY_PATH
-    PROFILES_PATH = beside_config("profiles.json")  # per-user nick + color + picture id
+    global PROFILES_PATH, PICTURES_DIR, PROFILE_GIFS_DIR, GIFS_DIR, TELEMETRY_PATH, LOG_PATH, HISTORY_PATH
+    PROFILES_PATH = beside_config("profiles.json")  # per-user nick + color + picture id + own GIFs
     PICTURES_DIR = beside_config("pictures")  # the account pictures themselves
+    PROFILE_GIFS_DIR = beside_config("profile-gifs")  # people's own GIFs (profiles.json lists them)
     GIFS_DIR = beside_config("gifs")  # the rooms' own GIFs (history.json lists them)
     TELEMETRY_PATH = beside_config("telemetry.jsonl")  # playback telemetry rows
     # The server's own log, so a deploy (which recreates the container and with it `docker logs`) keeps

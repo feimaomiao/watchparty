@@ -163,12 +163,44 @@
     }
     return out.length ? out : [{ type: 'text', value: '' }];
   }
-  // ---- the room's own GIFs (`gifs` on the chat socket: [{name, id, ext, w, h, size, by}]) ----
-  // One's address on this server (room/roomgifs.py gif_get); '' for anything else.
+  // ---- GIFs people add ----
+  // The room's own (`gifs` on the chat socket: [{name, id, ext, w, h, size, by}]) are drawn by name, as emotes
+  // are. A person's own (`myGifs`: the same without `by`, theirs alone) are not: two people may have one of
+  // the same name, and so may the room. A message or a sticker of one carries it: `gif`, {kind: 'mine', name,
+  // id, ext, w, h}. So does one of a GIF picked on KLIPY: {kind: 'klipy', id, url, w, h, name}.
+  // One's address on this server (roomgifs.py gif_get, mygifs.py my_gif_get); '' for anything else.
   function gifPath(g) {
     var id = String((g && g.id) || ''),
-      ext = String((g && g.ext) || '');
-    return /^[0-9a-f]{32}$/.test(id) && /^(gif|webp)$/.test(ext) ? '/gifs/' + id + '.' + ext : '';
+      ext = String((g && g.ext) || ''),
+      at = !g || !g.kind ? '/gifs/' : g.kind === 'mine' ? '/profile-gifs/' : '';
+    return at && /^[0-9a-f]{32}$/.test(id) && /^(gif|webp)$/.test(ext) ? at + id + '.' + ext : '';
+  }
+  // A picture's address on KLIPY, or '' when it isn't one (the server has checked too: gifs.py _klipy).
+  function klipyUrl(url) {
+    var on = /^https:\/\/static[12]?\.klipy\.com\/[A-Za-z0-9._~:\/?=&%+@-]{1,500}$/;
+    return typeof url === 'string' && on.test(url) ? url : '';
+  }
+  // Where an attached GIF's picture is, or ''; and what it is known by when it is gone (one from KLIPY by its
+  // address: the id is its sender's word, and could be somebody else's GIF's).
+  function gifUrl(g, base) {
+    if (g.kind === 'klipy') return klipyUrl(g.url);
+    var path = gifPath(g);
+    return path && (base || '') + path;
+  }
+  function gifKey(g) {
+    return g.kind === 'klipy' ? g.url : g.id;
+  }
+  // The viewer's own list, each as a message would carry it.
+  function asMine(gifs) {
+    return (Array.isArray(gifs) ? gifs : []).map(function (g) {
+      return { kind: 'mine', name: g.name, id: g.id, ext: g.ext, w: g.w, h: g.h };
+    });
+  }
+  // What an attached GIF is drawn as: its picture, or its name when there is none (`gone`: not any more).
+  function gifTokens(g, base, gone) {
+    var url = gone ? '' : gifUrl(g, base);
+    if (!url) return [{ type: 'text', value: String(g.name || 'GIF') }];
+    return [asGif({ type: 'emote', name: g.name, url: url, zw: false }, g)];
   }
   // What a word can be drawn as: the server's 7TV map and the room's GIFs in one, a GIF winning a name
   // both have. A GIF's entry is marked, and has its size: {url, gif: true, w, h}.
@@ -958,11 +990,17 @@
     if (b && f.indexOf(b + '/') === 0) return f.slice(b.length + 1).slice(0, 40);
     return null;
   }
-  // a message or stack with no URL query strings (stream URLs carry api_key, copies ?t= tickets) and
-  // blob: URLs shortened, at most max chars
-  function cleanErrText(text, max) {
+  // a message or stack with no URL query strings (stream URLs carry api_key, copies ?t= tickets), blob: URLs
+  // shortened, and of another site's URL only which site (KLIPY's have the host's key in the path); at most
+  // max chars. base: this server, whose own keep their path
+  function cleanErrText(text, max, base) {
+    var b = String(base || '').replace(/\/+$/, '');
     return String(text == null ? '' : text)
       .replace(/(blob:[^\s)'"]*)/g, 'blob:')
+      .replace(/([a-z][a-z0-9+.-]*:\/\/)([^\s\/?#)'"]*)[^\s"]*/gi, function (url, scheme, site) {
+        if (b && url.indexOf(b + '/') === 0) return url;
+        return scheme + site.split('@').pop() + /[)'\].,;:]*$/.exec(url.slice(scheme.length + site.length))[0];
+      })
       .replace(/\?[^\s)'"#]*/g, '')
       .replace(/[\u0000-\u001f]+/g, ' ')
       .slice(0, max || 200);
@@ -983,7 +1021,7 @@
               .join('')
           );
       });
-    return cleanErrText(out.join(' | '), 600);
+    return cleanErrText(out.join(' | '), 600, base);
   }
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -1016,6 +1054,10 @@
       tokenizeEmotes: tokenizeEmotes,
       filterEmotes: filterEmotes,
       gifPath: gifPath,
+      klipyUrl: klipyUrl,
+      gifKey: gifKey,
+      asMine: asMine,
+      gifTokens: gifTokens,
       mergeEmotes: mergeEmotes,
       onlyGif: onlyGif,
       gifWidth: gifWidth,
@@ -1072,8 +1114,8 @@
   var RECENT_CAP = 16; // emotes remembered for the picker's "Recent" row
 
   // ---- browser state ----
-  // Two parts of this file (window.__wpOverlayApp, O): overlay-call.js (the call's UI) and
-  // overlay-stickers.js, loaded beside it, in order, before start()'s second half. State a part
+  // Three parts of this file (window.__wpOverlayApp, O): overlay-call.js (the call's UI), overlay-stickers.js
+  // and overlay-gifsearch.js, loaded beside it, in order, before start()'s second half. State a part
   // changes lives on O; a part reads the core's helpers once (they're in place before it loads) and
   // the core calls the parts through O, which only happens after they're in.
   var O = (window.__wpOverlayApp = {});
@@ -1104,9 +1146,13 @@
     btn: null,
     emotes7: dict(), // the server's 7TV map (/emotes.json)
     gifs: [], // the room's own GIFs, in the order they were added
+    myGifs: [], // the viewer's own (asMine)
+    gifView: null, // the search, in the picker
+    goneGifs: dict(), // attached GIFs with no picture (any more), by gifKey: their name is drawn
     emoteMap: dict(), // both in one, by name (emotesChanged)
     allGrids: {},
     gifGrids: dict(),
+    gifSets: dict(),
     acItems: [],
     acIndex: -1,
     recentEmotes: [],
@@ -1361,16 +1407,13 @@
       state.msgRowCount--;
     }
   }
-  // One message, as the reply that's pending if one is. false: not connected.
-  function sendText(text) {
+  // One message, {text} or {gif}, as the reply that's pending if one is. false: not connected.
+  function sendMsg(m) {
     if (!(state.ws && state.ws.readyState === 1)) return false;
-    var payload = {
-      type: 'msg',
-      text: text,
-      item: formatEpisode(state.nowPlaying)
-    };
-    if (state.replyTo) payload.replyTo = state.replyTo.id;
-    state.ws.send(JSON.stringify(payload));
+    m.type = 'msg';
+    m.item = formatEpisode(state.nowPlaying);
+    if (state.replyTo) m.replyTo = state.replyTo.id;
+    state.ws.send(JSON.stringify(m));
     cancelReply();
     clearDivider(); // you're back in the conversation
     return true;
@@ -1417,7 +1460,7 @@
       hideAc(p);
       return;
     }
-    if (sendText(text)) {
+    if (sendMsg({ text: text })) {
       inp.value = '';
       autoGrow(inp);
       hideAc(p);
@@ -1552,26 +1595,28 @@
     build(grid);
     return (state.allGrids[key] = { map: map, grid: grid, items: items });
   }
-  // The room's GIFs, the first section of the picker and of the sticker tray: {el, grid, items}, one per
-  // key, made once (build(grid) adds what is that place's own). Its cells stay the same elements as the list
-  // changes, which it can do while one is dragged or has the focus. Shown while it has something to show.
-  function gifGrid(key, build) {
-    var c = state.gifGrids[key];
+  // The room's GIFs and then the viewer's own, the first sections of the picker and of the sticker tray:
+  // {el, grid, items}, one per place and set, made once (build(grid) adds what is that place's own). Its cells
+  // stay the same elements as the list changes, which it can do while one is dragged or has the focus.
+  function gifGrid(place, mine, build) {
+    var key = place + (mine ? '-mine' : ''),
+      list = mine ? state.myGifs : state.gifs,
+      c = state.gifGrids[key];
     if (!c) {
       c = state.gifGrids[key] = { el: document.createElement('div'), grid: document.createElement('div'), items: [] };
       c.el.className = 'wp-gifs';
       c.grid.className = 'wp-emote-grid wp-gif-grid';
-      c.el.appendChild(mkEmoteHead('GIFs'));
+      c.el.appendChild(mkEmoteHead(mine ? 'Your GIFs' : "This room's GIFs"));
       c.el.appendChild(c.grid);
-      build(c.grid);
+      build(c.grid, mine);
     }
-    if (c.list === state.gifs) return c;
-    c.list = state.gifs;
+    if (c.list === list) return c;
+    c.list = list;
     var had = dict();
     c.items.forEach(function (it) {
       had[it.id] = it;
     });
-    c.items = state.gifs
+    c.items = list
       .filter(function (g) {
         return gifPath(g);
       })
@@ -1592,6 +1637,7 @@
     b.className = 'wp-emote-pick wp-gif-pick';
     b.title = g.name;
     b.setAttribute('data-name', g.name);
+    b._wpGif = g;
     var img = document.createElement('img');
     img.className = 'wp-emote';
     img.loading = 'lazy'; // (up to 8 MB each)
@@ -1601,40 +1647,58 @@
     b.appendChild(img);
     return b;
   }
-  // The picker's: a click sends the GIF, and a last tile adds one (host().gifForm, room-gifs.js).
-  function pickerGifs(panel, q) {
-    var c = gifGrid('picker', function (grid) {
-      grid.addEventListener('click', function (ev) {
-        var hit = pickedName(ev, grid);
-        if (!hit) return;
-        ev.stopPropagation();
-        if (hit.name) sendGif(state.panel, hit.name);
-        else openGifForm(state.panel);
-      });
-      var add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'wp-emote-pick wp-gif-pick wp-gif-add';
-      add.setAttribute('data-wp-icon', 'add_photo_alternate');
-      add.textContent = 'Add a GIF';
-      grid.appendChild(add);
+  // Both for one place, as `q` leaves them: {el, n: how many}. all: a set with none is shown too.
+  function gifSets(place, q, build, all) {
+    var el = state.gifSets[place] || (state.gifSets[place] = document.createElement('div')),
+      n = 0;
+    [false, true].forEach(function (mine) {
+      var c = gifGrid(place, mine, build),
+        some = filterAll(c, q);
+      c.el.style.display = some || all ? '' : 'none';
+      if (c.el.parentNode !== el) el.appendChild(c.el);
+      n += some;
     });
-    var n = filterAll(c, q);
-    c.grid.lastChild.style.display = q ? 'none' : '';
-    c.el.style.display = n || !q ? '' : 'none';
-    return n;
+    return { el: el, n: n };
   }
-  function sendGif(p, name) {
-    if (!sendText(name)) addSystemLine(p, '— not connected; GIF not sent —');
+  // The picker's: a click sends the GIF, and the last tile adds one (host().gifForm, room-gifs.js).
+  function pickerGifs(q) {
+    var sets = gifSets('picker', q, pickerButtons, !q),
+      adds = sets.el.querySelectorAll('.wp-gif-add');
+    for (var i = 0; i < adds.length; i++) adds[i].style.display = q ? 'none' : '';
+    return sets;
+  }
+  function pickerButtons(grid, mine) {
+    grid.addEventListener('click', function (ev) {
+      var hit = pickedName(ev, grid);
+      if (!hit) return;
+      ev.stopPropagation();
+      if (hit.el._wpGif) sendGif(state.panel, hit.el._wpGif);
+      else openGifForm(state.panel, mine);
+    });
+    var add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'wp-emote-pick wp-gif-pick wp-gif-add';
+    add.setAttribute('data-wp-icon', 'add_photo_alternate');
+    add.textContent = 'Add a GIF';
+    grid.appendChild(add);
+  }
+  // What asks the server to attach one: of your own it knows the rest, or refuses.
+  function gifAsk(g) {
+    return g.kind === 'klipy' ? g : { kind: g.kind, id: g.id };
+  }
+  function sendGif(p, g) {
+    if (!sendMsg(g.kind ? { gif: gifAsk(g) } : { text: g.name })) addSystemLine(p, '— not connected; GIF not sent —');
     closePicker(p);
+    state.gifView.hide();
     p.querySelector('[data-wp="input"]').focus(); // (what was typed is still there)
   }
   // Adding one: the form takes the picker's place until it's saved or given up (a click elsewhere only hides
   // both, and what was filled in stays).
-  function openGifForm(p) {
+  function openGifForm(p, mine) {
     var picker = p.querySelector('[data-wp="emotepicker"]'),
       box = p.querySelector('[data-wp="gifform"]');
     picker.classList.add('wp-emote-picker--form');
-    host().gifForm(box, function () {
+    host().gifForm(box, mine, function () {
       picker.classList.remove('wp-emote-picker--form');
       box.textContent = '';
       if (picker.style.display !== 'none') p.querySelector('[data-wp="emotesearch"]').focus();
@@ -1687,9 +1751,9 @@
     });
     var nAll = filterAll(cache, q);
     var ticons = emoticonList(q, 0);
-    var nGifs = pickerGifs(panel, q);
-    scroll.appendChild(state.gifGrids.picker.el);
-    var headed = !q || nGifs > 0; // any section printed above "All emotes"
+    var gifs = pickerGifs(q);
+    scroll.appendChild(gifs.el);
+    var headed = !q || gifs.n > 0; // any section printed above "All emotes"
     if (!q) {
       // "Recent" only on the unfiltered view
       var recent = [];
@@ -1711,7 +1775,7 @@
     if (!nAll) {
       // Only when the whole panel would otherwise be blank — "No emotes loaded" printed
       // under a full emoticon grid reads as a contradiction.
-      if (!ticons.length && !nGifs) {
+      if (!ticons.length && !gifs.n) {
         var empty = document.createElement('div');
         empty.className = 'wp-emote-empty';
         empty.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
@@ -1732,8 +1796,8 @@
     var search = panel.querySelector('[data-wp="emotesearch"]');
     search.value = '';
     renderEmoteGrid(panel, '');
-    // (a GIF being added when it was closed is still there)
-    (panel.querySelector('[data-wp="gifform"] input') || search).focus();
+    // (a GIF being added when it was closed is still there, and so is a search for one)
+    if (!state.gifView.focus()) (panel.querySelector('[data-wp="gifform"] input') || search).focus();
   }
   function closePicker(panel) {
     panel.querySelector('[data-wp="emotepicker"]').style.display = 'none';
@@ -1865,7 +1929,7 @@
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
       '<form class="wp-form" data-wp="form">' +
       '<div class="wp-emote-picker" data-wp="emotepicker" style="display:none">' +
-      '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search GIFs and emotes" placeholder="Search GIFs and emotes…"/>' +
+      '<div class="wp-emote-bar"><input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search GIFs and emotes" placeholder="Search GIFs and emotes…"/></div>' +
       '<div class="wp-emote-scroll" data-wp="emotescroll"></div><div data-wp="gifform"></div></div>' +
       '<div class="wp-ac" data-wp="ac" id="wp-ac-list" role="listbox" aria-label="Emote suggestions" style="display:none"></div>' +
       '<div class="wp-replychip" data-wp="replychip" style="display:none"></div>' +
@@ -1994,8 +2058,7 @@
       'wheel',
       function (e) {
         e.stopPropagation();
-        var sc =
-          e.target && e.target.closest && e.target.closest('[data-wp="msgs"],[data-wp="ac"],[data-wp="emotescroll"]');
+        var sc = e.target && e.target.closest && e.target.closest('[data-wp="msgs"],[data-wp="ac"],.wp-emote-scroll');
         if (!sc) e.preventDefault();
       },
       { passive: false }
@@ -2030,10 +2093,10 @@
         var lq = emotesearch.value.toLowerCase();
         var gif =
           lq &&
-          state.gifs.filter(function (g) {
+          state.gifs.concat(state.myGifs).filter(function (g) {
             return gifPath(g) && g.name.toLowerCase().indexOf(lq) !== -1;
           })[0];
-        if (gif) return sendGif(p, gif.name);
+        if (gif) return sendGif(p, gif);
         var tic = emoticonList(emotesearch.value, 1)[0];
         var first = tic || filterEmotes(state.emoteMap, emotesearch.value)[0];
         if (first) {
@@ -2051,6 +2114,12 @@
         var ta = p.querySelector('[data-wp="input"]');
         if (ta) ta.focus();
       }
+    });
+    state.gifView = O.gifSearchInto(p.querySelector('[data-wp="emotepicker"]'), function (grid) {
+      grid.addEventListener('click', function (e) {
+        var hit = pickedName(e, grid);
+        if (hit) sendGif(p, hit.el._wpGif);
+      });
     });
     p._wpDismissPicker = function (e) {
       var picker = p.querySelector('[data-wp="emotepicker"]');
@@ -2217,9 +2286,7 @@
     name.style.color = validColor(rt.color) || colorForUser(rt.user);
     var body = document.createElement('span');
     body.className = 'wp-quote-text';
-    // Emotes render inside a quote; mention names deliberately do NOT — a pill inside
-    // someone else's quoted words is noise, and the row itself already carries the ping.
-    appendEmoteRun(body, String(rt.text == null ? '' : rt.text), state.emoteMap, []);
+    drawQuote(body, rt);
     q.appendChild(name);
     q.appendChild(body);
     function go(e) {
@@ -2234,6 +2301,14 @@
       }
     });
     return q;
+  }
+  // Emotes render inside a quote; mention names deliberately do NOT — a pill inside
+  // someone else's quoted words is noise, and the row itself already carries the ping.
+  // An attached GIF's is its name: only a word, whatever else goes by it.
+  function drawQuote(el, rt) {
+    var text = String(rt.text == null ? '' : rt.text);
+    el.textContent = rt.gif ? text : ''; // textContent — XSS-safe
+    if (!rt.gif) appendEmoteRun(el, text, state.emoteMap, []);
   }
   function jumpToMessage(id) {
     var row = state.rowsById[String(id)];
@@ -2280,6 +2355,7 @@
   function mkEmoteImg(e) {
     var img = document.createElement('img');
     img.className = 'wp-emote';
+    if (klipyUrl(e.url)) img.referrerPolicy = 'no-referrer';
     img.src = e.url;
     img.alt = ':' + e.name + ':';
     img.title = e.name;
@@ -2351,15 +2427,31 @@
       parent.appendChild(wrap);
     });
   }
-  // A message's own text in its row, first or again. Nothing but emotes: larger; one GIF alone: large.
-  function drawText(row, txt, text) {
-    var tokens = tokenizeEmotes(text, state.emoteMap),
+  function attachedTokens(g) {
+    return gifTokens(g, BASE, own(state.goneGifs, gifKey(g)));
+  }
+  // An attached GIF's picture is gone (its owner removed it: the server says so, or it doesn't load): its name
+  // is drawn, here and on the movie. Until the next `joined`, in case only the connection was. key: gifKey's.
+  function gifGone(key) {
+    if (own(state.goneGifs, key)) return;
+    state.goneGifs[key] = true;
+    redrawEmotes();
+  }
+  // What a message says, in its row, first or again. Nothing but emotes: larger; one GIF alone: large.
+  function drawText(row, txt, m) {
+    var tokens = m.gif ? attachedTokens(m.gif) : tokenizeEmotes(m.text, state.emoteMap),
       gif = onlyGif(tokens);
     txt.textContent = '';
     appendTokens(txt, tokens, myNames());
     row.classList.toggle('wp-msg--gif', !!gif);
     row.classList.toggle('wp-msg--jumbo', !gif && isEmoteOnly(tokens));
-    if (gif) txt.querySelector('.wp-gif').style.width = gifWidth(gif.w, gif.h) + 'px';
+    if (!gif) return;
+    var img = txt.querySelector('.wp-gif');
+    img.style.width = gifWidth(gif.w, gif.h) + 'px';
+    if (m.gif)
+      img.onerror = function () {
+        gifGone(gifKey(m.gif));
+      };
   }
   function appendEmoteRun(parent, text, map, names) {
     appendTokens(parent, tokenizeEmotes(text, map), names);
@@ -2379,12 +2471,9 @@
         m = row._wpMsg;
       if (!m) continue;
       var txt = row.querySelector('.wp-text');
-      if (txt) drawText(row, txt, m.text);
+      if (txt) drawText(row, txt, m);
       var qb = m.replyTo && row.querySelector('.wp-quote-text');
-      if (qb) {
-        qb.textContent = '';
-        appendEmoteRun(qb, String(m.replyTo.text == null ? '' : m.replyTo.text), state.emoteMap, []);
-      }
+      if (qb) drawQuote(qb, m.replyTo);
     }
     if (atBottom) box.scrollTop = box.scrollHeight;
   }
@@ -2467,7 +2556,7 @@
     var names = myNames();
     var mine = !!(m.user && state.user && m.user === state.user);
     var repliedToMe = !!(m.replyTo && state.user && m.replyTo.user === state.user);
-    var mention = !mine && (repliedToMe || mentionsMe(m.text, names));
+    var mention = !mine && (repliedToMe || (!m.gif && mentionsMe(m.text, names))); // (a GIF's name calls nobody)
     // First unread while the panel is closed gets a "New messages" rule above it. Never
     // during history replay — that would put the marker at the top of the whole backlog.
     if (!replay && !state.open && !state.dividerShown) {
@@ -2483,7 +2572,7 @@
     who.style.color = validColor(m.color) || colorForUser(m.user); // chosen color, else hue keyed on identity
     var txt = document.createElement('span');
     txt.className = 'wp-text';
-    drawText(row, txt, m.text);
+    drawText(row, txt, m);
     var wall = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
     var time = document.createElement('span');
     time.className = 'wp-time';
@@ -3589,7 +3678,14 @@
     cancelReply();
     var box = state.panel.querySelector('[data-wp="msgs"]');
     box.innerHTML = '';
+    state.goneGifs = dict();
+    (m.goneGifs || []).forEach(function (id) {
+      state.goneGifs[id] = true;
+    });
     setGifs(m.gifs); // (before the history's rows)
+    O.gifFilterIs((m.meta || {}).gifFilter);
+    O.gifSearchIs(m.gifSearch);
+    setMyGifs(m.myGifs);
     // forEach passes the index as the 2nd argument — wrap it, or every history message
     // but the first would be treated as a live arrival.
     (m.history || []).forEach(function (hm) {
@@ -3637,6 +3733,18 @@
       setGifs(m.gifs);
       var who = m.user === state.user ? 'You' : displayName(m.nick, m.user);
       notice(who + (m.op === 'remove' ? ' removed the GIF ' : ' added the GIF ') + m.name, null, 'gif');
+    },
+    'my-gifs': function (m) {
+      setMyGifs(m.gifs);
+    },
+    'gif-gone': function (m) {
+      gifGone(m.id);
+    },
+    'gif-search': function (m) {
+      O.gifSearchIs(m.id);
+    },
+    'room-meta': function (m) {
+      O.gifFilterIs((m.meta || {}).gifFilter);
     },
     profile: function (m) {
       applyProfile(m, true);
@@ -3740,14 +3848,25 @@
   // made, and everything on screen that shows emotes follows it.
   function emotesChanged() {
     state.emoteMap = mergeEmotes(state.emotes7, state.gifs, BASE);
+    redrawEmotes();
+  }
+  function redrawEmotes() {
     redrawMsgEmotes();
     if (O.refreshStickerFaces) O.refreshStickerFaces();
   }
   function setGifs(list) {
     state.gifs = Array.isArray(list) ? list : [];
     emotesChanged();
-    if (state.gifGrids.picker) pickerGifs(state.panel, state.panel.querySelector('[data-wp="emotesearch"]').value);
-    if (state.gifGrids.tray) O.trayGifs();
+    gifCells();
+  }
+  function setMyGifs(list) {
+    state.myGifs = asMine(list);
+    gifCells();
+  }
+  // the lists in the picker and the tray, where they have been opened
+  function gifCells() {
+    if (state.gifSets.picker) pickerGifs(state.panel.querySelector('[data-wp="emotesearch"]').value);
+    if (state.gifSets.tray) O.trayGifs();
   }
   // The server resolves 7TV sets now; the client just consumes the merged map. Config and
   // emotes are independent fetches so a slow/failed one can't hold up the other.
@@ -3949,7 +4068,7 @@
           line: line || 0,
           col: col || 0,
           count: n,
-          msg: cleanErrText(msg, 200),
+          msg: cleanErrText(msg, 200, BASE),
           stack: errStack(stack, BASE)
         });
       });
@@ -3981,6 +4100,7 @@
   O.STICKER_BASE = STICKER_BASE;
   O.STICKER_BUDGET = STICKER_BUDGET;
   O.STICKER_S_STEP = STICKER_S_STEP;
+  O.accessToken = accessToken;
   O.addSystemLine = addSystemLine;
   O.notice = notice;
   O.setIcon = setIcon;
@@ -4008,7 +4128,12 @@
   O.dragBox = dragBox;
   O.emoticonList = emoticonList;
   O.filterAll = filterAll;
-  O.gifGrid = gifGrid;
+  O.gifSets = gifSets;
+  O.gifAsk = gifAsk;
+  O.gifGone = gifGone;
+  O.gifKey = gifKey;
+  O.klipyUrl = klipyUrl;
+  O.attachedTokens = attachedTokens;
   O.plainEmote = plainEmote;
   O.floatFrac = floatFrac;
   O.floatPlace = floatPlace;
@@ -4057,7 +4182,7 @@
   O.wakeChat = wakeChat;
   O.wakeDock = wakeDock;
   // the parts, in order (async = false); a part that won't load is asked for again
-  var PARTS = ['call', 'stk'],
+  var PARTS = ['call', 'stk', 'gifsearch'],
     partsIn = {},
     partsDone = null;
   O.ready = function (part) {
@@ -4075,7 +4200,7 @@
   };
   function loadParts(done, tries) {
     partsDone = done;
-    ['overlay-call.js', 'overlay-stickers.js'].forEach(function (f, i) {
+    ['overlay-call.js', 'overlay-stickers.js', 'overlay-gifsearch.js'].forEach(function (f, i) {
       if (partsIn[PARTS[i]]) return;
       var s = document.createElement('script');
       s.src = BASE + '/' + f;
@@ -4101,7 +4226,7 @@
     watchErrors();
     loadParts(startRest);
   }
-  // the rest of start, once the parts (overlay-call.js, overlay-stickers.js) are in
+  // the rest of start, once the parts are in
   // A burst of events (a drag-resize, a fullscreen change) runs fn at once for the first, then at most
   // once more, on the next animation frame, for any that came in between: one layout pass a frame,
   // not one an event. (The leading call keeps a single event's effect synchronous.)

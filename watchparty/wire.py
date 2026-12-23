@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import TYPE_CHECKING, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict
 
 from aiohttp import web
 from aiohttp.http_exceptions import HttpProcessingError
 
 from watchparty import keys
+from watchparty.chat.gifs import clean_attached
 
 if TYPE_CHECKING:
+    from watchparty.chat.gifs import Attached
     from watchparty.chat.hub import Client, Room
     from watchparty.jsonfile import Json
 
@@ -38,6 +40,7 @@ class Reply(TypedDict):
     nick: str
     color: str
     text: str
+    gif: NotRequired[bool]
 
 
 class HistoryEntry(TypedDict):
@@ -46,6 +49,7 @@ class HistoryEntry(TypedDict):
     id: str
     user: str
     text: str
+    gif: Attached | None
     nick: str
     item: str
     color: str
@@ -64,6 +68,7 @@ class HistoryWire(TypedDict):
     replyTo: Reply | None
     ts: int
     reactions: dict[str, list[str]]
+    gif: NotRequired[Attached]
 
 
 class Play(TypedDict):
@@ -155,6 +160,9 @@ def reply_wire(room: Room, mid: object) -> Reply | None:
     The quote is denormalized on purpose: history is a bounded deque, clients trim rows at 400, and
     Room.next_id() restarts at 1 once an empty room is wiped -- so an id reference would dangle in normal use
     and could even resolve to the WRONG message in a later sitting.
+
+    gif: true when the parent is an attached GIF, whose name its text is: the quote is that word, not
+    whatever else goes by it.
     """
     if not isinstance(mid, str):
         return None
@@ -164,13 +172,16 @@ def reply_wire(room: Room, mid: object) -> Reply | None:
     entry = room.find(mid)
     if entry is None:
         return None
-    return {
+    quote: Reply = {
         "id": entry["id"],
         "user": entry["user"],
         "nick": entry.get("nick", ""),
         "color": entry.get("color", ""),
         "text": reply_excerpt(entry["text"]),
     }
+    if entry.get("gif"):
+        quote["gif"] = True
+    return quote
 
 
 def toggle_reaction(reactions: dict[str, set[str]], emoji: str, user: str) -> dict[str, set[str]]:
@@ -186,8 +197,9 @@ def toggle_reaction(reactions: dict[str, set[str]], emoji: str, user: str) -> di
 
 
 def hist_wire(entry: HistoryEntry) -> HistoryWire:
-    """History entry -> JSON-safe dict (reaction sets -> sorted lists)."""
-    return {
+    """History entry -> JSON-safe dict (reaction sets -> sorted lists; `gif` only when it has one)."""
+    gif = entry.get("gif")
+    out: HistoryWire = {
         "id": entry["id"],
         "user": entry["user"],
         "text": entry["text"],
@@ -198,6 +210,9 @@ def hist_wire(entry: HistoryEntry) -> HistoryWire:
         "ts": entry["ts"],
         "reactions": {e: sorted(u) for e, u in entry["reactions"].items()},
     }
+    if gif:
+        out["gif"] = gif
+    return out
 
 
 _BACK_HOW = ("close", "dead", "connect")
@@ -289,6 +304,7 @@ def _restore_entry(e: object) -> HistoryEntry | None:
         "id": e["id"],
         "user": str(e.get("user") or "guest"),
         "text": e["text"],
+        "gif": clean_attached(e.get("gif")),
         "nick": str(e.get("nick") or ""),
         "item": str(e.get("item") or ""),
         "color": str(e.get("color") or ""),
