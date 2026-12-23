@@ -1,50 +1,73 @@
+from __future__ import annotations
+
 import asyncio
 import base64
 import json
 import os
 import re
 import tempfile
+from typing import TYPE_CHECKING, cast
+
+import pytest
 from aiohttp import web
-from watchparty import admin, config as cfgmod
-from helpers import default_cfg, emote_entry, http, scratch_path, start as _start
+from helpers import checked_cfg, default_cfg, emote_entry, http, scratch_path
+from helpers import start as _start
+
+from watchparty import admin, keys
+from watchparty import config as cfgmod
 from watchparty.app import create_app
 from watchparty.chat.emotepoll import refresh_emotes
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from email.message import Message
 
-def _serve(admin_pw, cfg=None, cfgpath=None, emote_fetcher=None):
+    from watchparty.chat.emotes import Fetcher
+    from watchparty.config import Config
+    from watchparty.jsonfile import Json
+    from watchparty.wire import HistoryEntry
+
+type Answer = tuple[int, Message, str]  # helpers.http's
+
+
+def _serve(
+    admin_pw: str, cfg: Config | None = None, cfgpath: str | None = None, emote_fetcher: Fetcher | None = None
+) -> tuple[web.Application, web.AppRunner]:
     cfg = cfg if cfg is not None else default_cfg()
     app = create_app(cfg, cfgpath or scratch_path(), admin_pw, emote_fetcher=emote_fetcher)
     return app, web.AppRunner(app)
 
 
-def _auth(pw):
+def _auth(pw: str | None) -> dict[str, str]:
     if pw is None:
         return {}
     return {"Authorization": "Basic " + base64.b64encode(("admin:" + pw).encode()).decode()}
 
 
-def _get(url, pw=None):
+def _get(url: str, pw: str | None = None) -> tuple[int, str]:
     status, _, body = http(url, headers=_auth(pw))
     return status, body
 
 
-def _post(url, payload, pw=None, content_type="application/json"):
+def _post(
+    url: str, payload: Mapping[str, object], pw: str | None = None, content_type: str = "application/json"
+) -> tuple[int, str]:
     status, _, body = http(
         url, data=json.dumps(payload).encode(), method="POST", headers={"Content-Type": content_type, **_auth(pw)}
     )
     return status, body
 
 
-def test_admin_and_its_emote_refresh_need_the_password_and_json():
+def test_admin_and_its_emote_refresh_need_the_password_and_json() -> None:
     # application/json is the CSRF barrier: a cross-site form can't send it without a preflight,
     # and /admin answers no CORS. Neither a wrong password nor a form body may fetch or save.
     allowed = {"fetch": False}
 
-    async def fetch(set_id):
+    async def fetch(set_id: str) -> list[Json]:
         assert allowed["fetch"], "fetched on a refused request"
         return [emote_entry("A", "a")]
 
-    async def scenario():
+    async def scenario() -> None:
         _, runner = _serve(admin_pw="")  # (Jellyfin sign-in off and no password: /admin is off)
         base = await _start(runner)
         loop = asyncio.get_running_loop()
@@ -73,8 +96,8 @@ def test_admin_and_its_emote_refresh_need_the_password_and_json():
     asyncio.run(scenario())
 
 
-def test_admin_post_validates_and_persists():
-    async def scenario():
+def test_admin_post_validates_and_persists() -> None:
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
             app, runner = _serve(admin_pw="pw", cfgpath=p)
@@ -88,7 +111,7 @@ def test_admin_post_validates_and_persists():
             assert good[0] == 200
             with open(p, encoding="utf-8") as _f:
                 assert json.load(_f)["instanceName"] == "Friday"
-            assert app["config"]["historySize"] == 25  # live applied
+            assert app[keys.CONFIG]["historySize"] == 25  # live applied
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
             assert pub["instanceName"] == "Friday"
             await runner.cleanup()
@@ -96,20 +119,25 @@ def test_admin_post_validates_and_persists():
     asyncio.run(scenario())
 
 
-def test_lowering_history_size_trims_the_rooms_there_now():
-    async def scenario():
+def _line(n: int) -> HistoryEntry:
+    """What trimming looks at, no more."""
+    return cast("HistoryEntry", {"id": n, "user": "Alice", "text": str(n)})
+
+
+def test_lowering_history_size_trims_the_rooms_there_now() -> None:
+    async def scenario() -> None:
         app, runner = _serve(admin_pw="pw")
         base = await _start(runner)
-        hub = app["hub"]
+        hub = app[keys.HUB]
         room = hub.room("room:group1")
         for i in range(30):
-            room.history.append({"id": i, "user": "Alice", "text": str(i)})
+            room.history.append(_line(i))
         loop = asyncio.get_running_loop()
         got = await loop.run_in_executor(None, lambda: _post(base + "/admin", {"historySize": 10}, "pw"))
         assert got[0] == 200
         room = hub.rooms["room:group1"]
         assert room.history.maxlen == 10 and [e["id"] for e in room.history] == list(range(20, 30))
-        room.history.append({"id": 30, "user": "Alice", "text": "30"})
+        room.history.append(_line(30))
         assert len(room.history) == 10  # (and it keeps the new number from now on)
         assert hub._save_timer is not None  # the trimmed history goes to disk too
         await runner.cleanup()
@@ -117,15 +145,15 @@ def test_lowering_history_size_trims_the_rooms_there_now():
     asyncio.run(scenario())
 
 
-def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_emoterev():
+def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_emoterev() -> None:
     # The fetcher returns the SAME map whatever the set: the refetch a new list triggers is real
     # but changes nothing, which is what exercises "emoteRev preserved, not reset".
-    async def scenario():
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
             calls = []
 
-            async def fetch(set_id):
+            async def fetch(set_id: str) -> list[Json]:
                 calls.append(set_id)
                 return [emote_entry("A", "a")]
 
@@ -142,8 +170,8 @@ def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_e
             seven = {"enabled": True, "setIds": ["setA", "global"]}
             assert (await post({"instanceName": "X", "sevenTv": seven}))[0] == 200
             assert "setA" in calls  # a changed list is fetched at once
-            assert app["config"]["emoteRev"] == 1  # preserved, not reset
-            assert app["config"]["sevenTv"] == seven and json.load(open(p, encoding="utf-8"))["sevenTv"] == seven
+            assert app[keys.CONFIG]["emoteRev"] == 1  # preserved, not reset
+            assert app[keys.CONFIG]["sevenTv"] == seven and json.load(open(p, encoding="utf-8"))["sevenTv"] == seven
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
             assert 'id="refreshEmotes"' in page and "1 emotes loaded" in page
             await runner.cleanup()
@@ -151,12 +179,12 @@ def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_e
     asyncio.run(scenario())
 
 
-def test_refresh_emotes_actually_fetches_and_reports_change():
-    async def scenario():
+def test_refresh_emotes_actually_fetches_and_reports_change() -> None:
+    async def scenario() -> None:
         cfg = default_cfg()
         fetched = {"global": [emote_entry("KEKW", "k")]}
 
-        async def fetch(set_id):
+        async def fetch(set_id: str) -> list[Json]:
             return fetched.get(set_id, [])
 
         with tempfile.TemporaryDirectory() as d:
@@ -179,31 +207,31 @@ def test_refresh_emotes_actually_fetches_and_reports_change():
             status, body = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
             third = json.loads(body)
             assert third["changed"] is True and third["count"] == 2 and third["emoteRev"] == 2
-            assert app["config"]["emoteRev"] == 2 and json.load(open(path, encoding="utf-8"))["emoteRev"] == 2
+            assert app[keys.CONFIG]["emoteRev"] == 2 and json.load(open(path, encoding="utf-8"))["emoteRev"] == 2
             await runner.cleanup()
 
     asyncio.run(scenario())
 
 
-def test_admin_save_clears_config_on_disk_ok_flag():
+def test_admin_save_clears_config_on_disk_ok_flag() -> None:
     # A rejected config.json on disk (config_on_disk_ok=False -- see make_app /
     # refresh_emotes in watchparty/chat/emotepoll.py) must be treated as valid again after a
     # successful admin Save: the save just wrote a fresh, valid file, so the guard that
     # stops refresh_emotes from clobbering a BAD file no longer applies, and skipping
     # persistence from here on would be a needless (and confusing) regression.
-    async def scenario():
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
 
-            async def fetch(set_id):
+            async def fetch(set_id: str) -> list[Json]:
                 return [emote_entry(set_id.upper(), set_id)]  # each set adds its own emote
 
             app = create_app(default_cfg(), p, "pw", emote_fetcher=fetch, config_on_disk_ok=False)
             runner = web.AppRunner(app)
             base = await _start(runner)
             loop = asyncio.get_running_loop()
-            assert app["config_state"]["on_disk_ok"] is False
-            rev0 = app["emotes"].rev
+            assert app[keys.CONFIG_STATE]["on_disk_ok"] is False
+            rev0 = app[keys.EMOTES].rev
             # A changed set list makes admin_post run refresh_emotes itself. That refresh
             # persists emoteRev ONLY if the flag was cleared before it ran, so the file's
             # emoteRev catching up proves the clear-then-refresh order.
@@ -221,19 +249,19 @@ def test_admin_save_clears_config_on_disk_ok_flag():
                 ),
             )
             assert status == 200
-            assert app["config_state"]["on_disk_ok"] is True
-            assert app["emotes"].rev > rev0
-            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app["emotes"].rev
+            assert app[keys.CONFIG_STATE]["on_disk_ok"] is True
+            assert app[keys.EMOTES].rev > rev0
+            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app[keys.EMOTES].rev
             # Prove the flag isn't cosmetic: a subsequent refresh now persists again.
             await refresh_emotes(app)
-            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app["emotes"].rev
+            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app[keys.EMOTES].rev
             await runner.cleanup()
 
     asyncio.run(scenario())
 
 
-def test_admin_save_that_cannot_write_returns_json_error_and_applies_nothing():
-    async def scenario():
+def test_admin_save_that_cannot_write_returns_json_error_and_applies_nothing() -> None:
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             blocker = os.path.join(d, "not-a-dir")
             open(blocker, "w", encoding="utf-8").close()  # config's parent is a FILE -> OSError
@@ -255,15 +283,15 @@ def test_admin_save_that_cannot_write_returns_json_error_and_applies_nothing():
             )
             assert status == 500
             assert json.loads(body)["error"].startswith("could not save config")
-            assert app["config"]["instanceName"] != "Renamed"
+            assert app[keys.CONFIG]["instanceName"] != "Renamed"
             await runner.cleanup()
 
     asyncio.run(scenario())
 
 
-def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401():
+def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401() -> None:
     # hmac.compare_digest raises TypeError on non-ASCII str: every attempt was a 500.
-    async def scenario():
+    async def scenario() -> None:
         _, runner = _serve(admin_pw="pässwörd")
         base = await _start(runner)
         loop = asyncio.get_running_loop()
@@ -275,9 +303,12 @@ def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401():
     asyncio.run(scenario())
 
 
-def test_every_setting_has_its_field_and_goes_out_with_save():
-    """The page's Save sends FIELDS (key -> the input it reads): every setting /admin edits is in it,
-    and its input is on the page. Not the ones set only in config.json, nor what the server keeps."""
+def test_every_setting_has_its_field_and_goes_out_with_save() -> None:
+    """The page's Save sends FIELDS (key -> the input it reads).
+
+    Every setting /admin edits is in it, and its input is on the page. Not the ones set only in config.json,
+    nor what the server keeps.
+    """
     from watchparty import admin
     from watchparty.chat import emotes
 
@@ -288,12 +319,12 @@ def test_every_setting_has_its_field_and_goes_out_with_save():
         assert 'id="%s"' % el in page, key
 
 
-def test_the_page_shows_each_setting_as_it_is_saved():
+def test_the_page_shows_each_setting_as_it_is_saved() -> None:
     # (a field that showed the default would put it back at the next Save)
     from watchparty import admin
     from watchparty.chat import emotes
 
-    cfg = cfgmod.validate_config(
+    cfg = checked_cfg(
         {
             "partyCopies": False,
             "relayProbe": True,
@@ -302,7 +333,7 @@ def test_the_page_shows_each_setting_as_it_is_saved():
             "callStun": ["stun:a.example:3478", "stun:b.example:3478"],
             "sevenTv": {"enabled": True, "setIds": ["aaa", "bbb"]},
         }
-    )[0]
+    )
     page = admin.render_admin(cfg, emotes.EmoteCache())
     tag = lambda el: page.split('id="%s"' % el)[1].split(">", 1)[0]
     box = lambda el: page.split('id="%s"' % el)[1].split("</textarea>")[0]
@@ -312,7 +343,7 @@ def test_the_page_shows_each_setting_as_it_is_saved():
     assert "aaa\nbbb" in box("sevenSetIds")  # newline-joined inside the textarea
 
 
-def test_the_admin_page_sends_json_on_refresh():
+def test_the_admin_page_sends_json_on_refresh() -> None:
     from watchparty import admin
     from watchparty.chat import emotes
 
@@ -321,7 +352,7 @@ def test_the_admin_page_sends_json_on_refresh():
     assert "application/json" in page[i : i + 200]
 
 
-def test_the_admin_page_links_to_the_homepage_and_the_viewers_guide():
+def test_the_admin_page_links_to_the_homepage_and_the_viewers_guide() -> None:
     """Both beside /admin, so relative links hold under any base path; the guide is a served file."""
     from watchparty import admin, assets
     from watchparty.chat import emotes
@@ -332,13 +363,13 @@ def test_the_admin_page_links_to_the_homepage_and_the_viewers_guide():
     assert "help.html" in assets.WEB_ASSETS
 
 
-def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch):
+def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch: pytest.MonkeyPatch) -> None:
     from watchparty import admin
 
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         app, runner = _serve(admin_pw="pw")
         base = await _start(runner)
         loop = asyncio.get_running_loop()
@@ -357,25 +388,25 @@ def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch):
         assert st == 429 and h["Retry-After"] == "2"
         clock[0] += 2.01
         assert (await get("pw"))[0] == 200
-        assert app["admin_fails"]["by"] == {}
+        assert app[keys.ADMIN_FAILS]["by"] == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
 
 
-def test_a_lock_on_one_address_never_holds_another(monkeypatch):
+def test_a_lock_on_one_address_never_holds_another(monkeypatch: pytest.MonkeyPatch) -> None:
     """Behind a public tunnel a stranger's guesses lock only the stranger (README: Self-hosting)."""
     from watchparty import admin
 
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         app, runner = _serve(admin_pw="pw")
         base = await _start(runner)
         loop = asyncio.get_running_loop()
 
-        def get(pw, ip):
+        def get(pw: str, ip: str) -> asyncio.Future[Answer]:
             h = dict(_auth(pw), **{"X-Forwarded-For": ip})
             return loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
 
@@ -392,18 +423,18 @@ def test_a_lock_on_one_address_never_holds_another(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_guesses_from_many_addresses_lock_all_but_those_that_signed_in(monkeypatch):
+def test_guesses_from_many_addresses_lock_all_but_those_that_signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
     from watchparty import admin
 
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         app, runner = _serve(admin_pw="pw")
         base = await _start(runner)
         loop = asyncio.get_running_loop()
 
-        def get(pw, ip):
+        def get(pw: str, ip: str) -> asyncio.Future[Answer]:
             h = dict(_auth(pw), **{"X-Forwarded-For": ip})
             return loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
 
@@ -421,13 +452,13 @@ def test_guesses_from_many_addresses_lock_all_but_those_that_signed_in(monkeypat
     asyncio.run(scenario())
 
 
-def test_one_address_alone_cannot_trip_the_backstop(monkeypatch):
+def test_one_address_alone_cannot_trip_the_backstop(monkeypatch: pytest.MonkeyPatch) -> None:
     from watchparty import admin
 
     clock = [1000.0]
     monkeypatch.setattr(admin, "_now", lambda: clock[0])
 
-    async def scenario():
+    async def scenario() -> None:
         app, runner = _serve(admin_pw="pw")
         base = await _start(runner)
         loop = asyncio.get_running_loop()
@@ -437,27 +468,30 @@ def test_one_address_alone_cannot_trip_the_backstop(monkeypatch):
         while clock[0] < end:
             await loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
             clock[0] += 0.5
-        assert app["admin_fails"]["until"] == 0.0
+        assert app[keys.ADMIN_FAILS]["until"] == 0.0
         assert (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_auth("pw"))))[0] == 200
         await runner.cleanup()
 
     asyncio.run(scenario())
 
 
-def test_the_remembered_addresses_stay_bounded(monkeypatch):
+def test_the_remembered_addresses_stay_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     from watchparty import admin
 
     monkeypatch.setattr(admin, "ADMIN_ADDRS_MAX", 8)
-    by = {"10.0.0.%d" % i: {"n": 1, "last": float(i), "until": 0.0} for i in range(8)}
+    by: dict[str, admin.AddressFails] = {"10.0.0.%d" % i: {"n": 1, "last": float(i), "until": 0.0} for i in range(8)}
     admin._forget_addrs(by, now=5.0)  # none stale yet: the oldest half goes
     assert sorted(by) == ["10.0.0.4", "10.0.0.5", "10.0.0.6", "10.0.0.7"]
     admin._forget_addrs(by, now=5.0 + admin.ADMIN_FAIL_FORGET_S + 10)  # all stale
     assert by == {}
 
 
-def test_admin_pages_never_ask_another_host():
-    """A link to //other.host/…/admin that a proxy tidied on its way here: the scripts build their
-    addresses from location.pathname, which still starts with the two slashes the browser has."""
+def test_admin_pages_never_ask_another_host() -> None:
+    """The scripts' addresses stay on this host, whatever the page's own path starts with.
+
+    A link to //other.host/…/admin that a proxy tidied on its way here: the scripts build their addresses
+    from location.pathname, which still starts with the two slashes the browser has.
+    """
     for js in (admin._ADMIN_CALLS, admin._ADMIN_JS, admin._ADMIN_NET, admin._SIGNIN_JS):
         uses = js.split("location.pathname")[1:]
         assert uses and all(u.startswith(r".replace(/^\/+/,'/')") for u in uses)

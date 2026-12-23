@@ -1,0 +1,2 @@
+html, body { margin: 0; }
+#movie { position: fixed; left: 0; top: 0; width: 1000px; height: 500px; background: #000; }

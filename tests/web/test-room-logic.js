@@ -379,6 +379,7 @@ function finish() {
   };
   eq('light mode: no rule of the page has a color written out', written(css[0]), []);
   eq('light mode: ...nor one of the chat', written(css[1]), []);
+  eq('light mode: ...nor one of the guide', written(read('web/help.css')), []);
   eq(
     '(what that finds: words, a background, a shadow)',
     written(

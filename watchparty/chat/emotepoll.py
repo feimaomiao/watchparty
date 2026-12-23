@@ -1,10 +1,23 @@
 """7TV emote sets, refreshed on a timer: the server resolves them, viewers get the merged map."""
 
+from __future__ import annotations
+
 import asyncio
 import logging
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING
+
 import aiohttp
+from aiohttp import web
+
 from watchparty import config as cfgmod
+from watchparty import keys
 from watchparty.chat import emotes as emotesmod
+
+if TYPE_CHECKING:
+    from watchparty.chat.emotes import EmoteCache
+    from watchparty.chat.hub import Hub
+    from watchparty.config import Config
 
 log = logging.getLogger("watchparty")
 
@@ -12,32 +25,32 @@ EMOTE_POLL_SEC = 1200  # 20 min: the default of config emotePollMin, which /admi
 EMOTE_RETRY_SEC = 60  # retry interval after a failed/partial refresh cycle -- a transient
 
 
-async def refresh_emotes(app):
+async def refresh_emotes(app: web.Application) -> bool:
     """One refresh cycle: the default sets (/admin), then every party room's own (Edit room).
-    Persists the new default rev and tells the rooms on the default map, but only when it actually
-    changed; a room with its own sets is told when its map changed. Returns whether the default did.
 
-    If config.json on disk was rejected at startup (config_state.on_disk_ok False -- see
-    make_app), skip the save: make_app's log promises the operator their bad file is left
-    untouched to fix, and the poll loop's first refresh always looks like a change ({} ->
-    populated), so without this guard that promise breaks within seconds of every restart.
-    The in-memory rev still advances and the map is still broadcast/served either way --
-    losing rev persistence in that degraded state is harmless, since clients compare rev
-    with !==, not >, so a rev that resets on restart still triggers a refetch.
+    Persists the new default rev and tells the rooms on the default map, but only when it actually changed;
+    a room with its own sets is told when its map changed. Returns whether the default did.
+
+    If config.json on disk was rejected at startup (config_state.on_disk_ok False -- see make_app), skip the
+    save: make_app's log promises the operator their bad file is left untouched to fix, and the poll loop's
+    first refresh always looks like a change ({} -> populated), so without this guard that promise breaks
+    within seconds of every restart. The in-memory rev still advances and the map is still broadcast/served
+    either way -- losing rev persistence in that degraded state is harmless, since clients compare rev with
+    !==, not >, so a rev that resets on restart still triggers a refetch.
     """
-    fetcher = app["emote_fetch"]
+    fetcher = app[keys.EMOTE_FETCH]
     if fetcher is None:
         return False
-    cfg, cache, hub = app["config"], app["emotes"], app["hub"]
+    cfg, cache, hub = app[keys.CONFIG], app[keys.EMOTES], app[keys.HUB]
     stv = cfg.get("sevenTv", {})
     enabled = stv.get("enabled", True)
     changed = await cache.refresh(fetcher, stv.get("setIds", []), enabled)
     if changed:
         cfg["emoteRev"] = cache.rev
-        state = app["config_state"]
+        state = app[keys.CONFIG_STATE]
         if state["on_disk_ok"]:
             try:
-                cfgmod.save_config(app["config_path"], cfg)
+                cfgmod.save_config(app[keys.CONFIG_PATH], cfg)
             except OSError as e:
                 log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
         elif not state["warned_unpersisted"]:
@@ -59,12 +72,12 @@ async def refresh_emotes(app):
     return changed
 
 
-def room_sets(hub):
-    """group -> its own 7TV set ids, for every party room that has some (Edit room)."""
+def room_sets(hub: Hub) -> dict[str, list[str]]:
+    """{group: its own 7TV set ids}, for every party room that has some (Edit room)."""
     return {g: list(r.party.meta["emoteSets"]) for g, r in list(hub.rooms.items()) if r.party.meta.get("emoteSets")}
 
 
-async def tell_room(hub, cache, group):
+async def tell_room(hub: Hub, cache: EmoteCache, group: str) -> None:
     """A room's map changed: its viewers fetch /emotes.json?room= again."""
     room = hub.rooms.get(group)
     if room is not None:
@@ -73,19 +86,21 @@ async def tell_room(hub, cache, group):
         log.info("room emotes updated group=%s rev=%d count=%d", group, rev, len(merged))
 
 
-async def refresh_room_emotes(app, group):
-    """A room's own sets just changed (Edit room, or a new room with some): resolve them now
-    rather than at the next poll, and tell the room."""
-    fetcher = app["emote_fetch"]
+async def refresh_room_emotes(app: web.Application, group: str) -> None:
+    """Resolve a room's own sets now rather than at the next poll, and tell the room.
+
+    They just changed (Edit room, or a new room with some).
+    """
+    fetcher = app[keys.EMOTE_FETCH]
     if fetcher is None:
         return
-    cache, hub = app["emotes"], app["hub"]
-    enabled = app["config"].get("sevenTv", {}).get("enabled", True)
+    cache, hub = app[keys.EMOTES], app[keys.HUB]
+    enabled = app[keys.CONFIG].get("sevenTv", {}).get("enabled", True)
     for g in await cache.refresh_rooms(fetcher, room_sets(hub), enabled, only=group):
         await tell_room(hub, cache, g)
 
 
-def _next_poll_delay(app):
+def _next_poll_delay(app: web.Application) -> float:
     """Seconds to wait before the next refresh attempt.
 
     Short (EMOTE_RETRY_SEC) after a cycle that failed outright or partially --
@@ -108,21 +123,21 @@ def _next_poll_delay(app):
     exponent is clamped before shifting so a very long outage can't build an astronomically
     large intermediate.
     """
-    every = poll_seconds(app["config"])
-    cache = app["emotes"]
+    every = poll_seconds(app[keys.CONFIG])
+    cache = app[keys.EMOTES]
     if cache.last_error:
         streak = max(1, min(cache.fail_streak, 20))
         return min(EMOTE_RETRY_SEC * (2 ** (streak - 1)), every)
     return every
 
 
-def poll_seconds(cfg):
+def poll_seconds(cfg: Config) -> float:
     """The settings' poll interval (config emotePollMin), in seconds."""
     m = cfg.get("emotePollMin")
     return int(m) * 60 if isinstance(m, int) and not isinstance(m, bool) and m > 0 else EMOTE_POLL_SEC
 
 
-async def _emote_poll_loop(app):
+async def _emote_poll_loop(app: web.Application) -> None:
     """Refresh once immediately (so the first viewer gets a warm map), then on an interval."""
     while True:
         try:
@@ -134,7 +149,7 @@ async def _emote_poll_loop(app):
         await asyncio.sleep(_next_poll_delay(app))
 
 
-async def _room_refresh_logged(app, group):
+async def _room_refresh_logged(app: web.Application, group: str) -> None:
     try:
         await refresh_room_emotes(app, group)
     except asyncio.CancelledError:
@@ -143,21 +158,21 @@ async def _room_refresh_logged(app, group):
         log.warning("room emote refresh failed group=%s: %s", group, e)
 
 
-async def _emote_ctx(app):
+async def _emote_ctx(app: web.Application) -> AsyncIterator[None]:
     """Owns the 7TV ClientSession + poll task for the app's lifetime."""
     session = None
-    if app["emote_fetch"] is None and app["emote_poll"]:
+    if app[keys.EMOTE_FETCH] is None and app[keys.EMOTE_POLL]:
         session = aiohttp.ClientSession()
-        app["emote_fetch"] = emotesmod.http_fetcher(session)
-    task = asyncio.create_task(_emote_poll_loop(app)) if app["emote_poll"] else None
-    pending = set()
+        app[keys.EMOTE_FETCH] = emotesmod.http_fetcher(session)
+    task = asyncio.create_task(_emote_poll_loop(app)) if app[keys.EMOTE_POLL] else None
+    pending: set[asyncio.Task[None]] = set()
 
-    def sets_changed(group):  # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
+    def sets_changed(group: str) -> None:  # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
         t = asyncio.create_task(_room_refresh_logged(app, group))
         pending.add(t)
         t.add_done_callback(pending.discard)
 
-    app["hub"].emote_sets_changed = sets_changed
+    app[keys.HUB].emote_sets_changed = sets_changed
     yield
     for t in list(pending):
         t.cancel()

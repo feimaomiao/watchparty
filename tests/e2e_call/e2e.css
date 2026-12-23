@@ -1,0 +1,3 @@
+/* the stand-in room page (servers.py) */
+body { margin: 0; background: #222; }
+#wp-settings { position: fixed; left: 0; top: 0; bottom: 0; width: 420px; overflow: auto; padding: 0 16px; z-index: 2147483062; background: #16161c; color: #e9e9ef; }

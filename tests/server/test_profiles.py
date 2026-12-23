@@ -1,14 +1,17 @@
+from __future__ import annotations
+
 import json
 import os
 import tempfile
+
 from watchparty import profiles as p
 
 
-def _path(d):
+def _path(d: str) -> str:
     return os.path.join(d, "profiles.json")
 
 
-def test_round_trip_nick_and_color():
+def test_round_trip_nick_and_color() -> None:
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         assert s.get("alice") == {"nick": "", "color": "", "pic": ""}
@@ -20,13 +23,13 @@ def test_round_trip_nick_and_color():
         assert again.get("alice") == {"nick": "Ali", "color": "#7fd1c0", "pic": ""}
 
 
-def test_missing_file_is_not_an_error():
+def test_missing_file_is_not_an_error() -> None:
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         assert s.profiles == {} and s.recovered == "" and s.last_error == ""
 
 
-def test_unparseable_file_is_quarantined_and_store_starts_empty():
+def test_unparseable_file_is_quarantined_and_store_starts_empty() -> None:
     # profiles.json is machine-owned: refusing to write would disable persistence forever,
     # so a corrupt file is moved aside (forensics kept) rather than left in place.
     with tempfile.TemporaryDirectory() as d:
@@ -41,7 +44,7 @@ def test_unparseable_file_is_quarantined_and_store_starts_empty():
         assert p.ProfileStore(_path(d)).load().get("alice")["nick"] == "Ali"
 
 
-def test_malformed_entries_are_dropped_and_good_ones_survive():
+def test_malformed_entries_are_dropped_and_good_ones_survive() -> None:
     with tempfile.TemporaryDirectory() as d:
         with open(_path(d), "w", encoding="utf-8") as f:
             json.dump(
@@ -62,7 +65,7 @@ def test_malformed_entries_are_dropped_and_good_ones_survive():
         assert s.dropped == 4
 
 
-def test_eviction_drops_the_least_recently_seen():
+def test_eviction_drops_the_least_recently_seen() -> None:
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         for i in range(p.LIMIT):
@@ -73,7 +76,7 @@ def test_eviction_drops_the_least_recently_seen():
         assert "u0" not in s.profiles and "newcomer" in s.profiles
 
 
-def test_touch_does_not_write_but_save_does():
+def test_touch_does_not_write_but_save_does() -> None:
     # A reconnect storm calls touch() repeatedly; none of those may become a disk write.
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
@@ -84,7 +87,7 @@ def test_touch_does_not_write_but_save_does():
         assert json.load(open(_path(d), encoding="utf-8"))["profiles"]["alice"]["seen"] > 0
 
 
-def test_save_leaves_no_tmp_file_behind():
+def test_save_leaves_no_tmp_file_behind() -> None:
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         s.set_nick("alice", "Ali")
@@ -92,13 +95,13 @@ def test_save_leaves_no_tmp_file_behind():
         assert sorted(os.listdir(d)) == ["profiles.json"]
 
 
-def test_memory_only_store_never_writes():
+def test_memory_only_store_never_writes() -> None:
     s = p.ProfileStore(None).load()
     s.set_nick("alice", "Ali")
     assert s.get("alice")["nick"] == "Ali"  # works in RAM, writes nowhere
 
 
-def test_a_reset_to_empty_survives_a_reload():
+def test_a_reset_to_empty_survives_a_reload() -> None:
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         s.set_nick("alice", "Ali")
@@ -108,7 +111,7 @@ def test_a_reset_to_empty_survives_a_reload():
         assert again.profiles["alice"]["nick"] == "" and again.get("alice")["nick"] == ""
 
 
-def test_a_field_never_written_stays_absent_across_a_reload():
+def test_a_field_never_written_stays_absent_across_a_reload() -> None:
     # A record whose stored nick is present but whose color was never set round-trips
     # with color still absent -- not manufactured into an empty string that a naive
     # emptiness check would mistake for "this user's color was reset".
@@ -128,7 +131,7 @@ def test_a_field_never_written_stays_absent_across_a_reload():
         assert s.get("alice") == {"nick": "Ali", "color": "", "pic": ""}
 
 
-def test_unwritable_path_records_an_error_instead_of_raising():
+def test_unwritable_path_records_an_error_instead_of_raising() -> None:
     with tempfile.TemporaryDirectory() as d:
         bad = os.path.join(d, "nope")
         open(bad, "w", encoding="utf-8").close()  # a FILE where a DIRECTORY is needed
@@ -138,7 +141,7 @@ def test_unwritable_path_records_an_error_instead_of_raising():
         assert s.last_error and s.get("alice")["nick"] == "Ali"
 
 
-def test_setting_the_same_value_again_does_not_write():
+def test_setting_the_same_value_again_does_not_write() -> None:
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         s.set_nick("alice", "Ali")
@@ -150,7 +153,7 @@ def test_setting_the_same_value_again_does_not_write():
         assert s.save() is False and not os.path.exists(_path(d))
 
 
-def test_a_lone_surrogate_is_saved_as_its_escape_and_loads_back():
+def test_a_lone_surrogate_is_saved_as_its_escape_and_loads_back() -> None:
     # Defence in depth behind the server's input cleaning: a lone surrogate can't be written as
     # UTF-8, and that used to escape save() as UnicodeEncodeError -- on every save after it.
     with tempfile.TemporaryDirectory() as d:

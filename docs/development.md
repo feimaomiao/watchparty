@@ -69,8 +69,9 @@ repository, or in a worktree without `node_modules`, runs with `node tests/toolc
 
 The layers, individually:
 
-- **ty** (`watchparty/` and the launcher, config `[tool.ty]` in `pyproject.toml`) — the type check.
-  `.venv/bin/ty check`.
+- **ty** (every Python file, config `[tool.ty]` in `pyproject.toml`) — the type check. `.venv/bin/ty check`.
+  What `json.loads` and a few `aiohttp` calls return is `Any` in their own types: give the variable a type
+  (`Json`, or the shape you checked), or nothing after it is checked.
 - **pytest** (`tests/server/`, config `[tool.pytest.ini_options]` in `pyproject.toml`) — server logic, config, profiles, emotes,
   telemetry, and the WebSocket wire protocol against a real server on port 0.
   `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
@@ -296,6 +297,8 @@ watchparty/                     # the server (aiohttp)
   profiles.py                   # per-user nickname/color/picture/GIFs store, persisted beside config.json
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   jsonfile.py                   # the atomic write every JSON state file uses
+  keys.py                       # the shared state: one typed key for each part of `app[...]`
+  messages.py                   # the messages on /ws: a type for each one a page or the server sends
   filestore.py                  # uploaded pictures as files under random ids: account pictures, GIFs
   admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page
   telemetry.py                  # telemetry sink, the chat socket's RTT
@@ -330,7 +333,8 @@ web/                            # what the browser loads; nothing else lives her
   local-copy.js                 # party copies: download ahead, play the copy (OPFS/folder store)
   local-copy-dialog.js          # its manager dialog, loaded at the first open
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
-  help.html                     # the viewers' guide (served at /help.html; linked from the homepage and rooms)
+  help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
+  admin.css                     # /admin and its sign-in page (watchparty/admin.py writes their HTML)
   room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
   room-sync.js, room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-player.js, room-info.js   # room.js's parts, loaded in order
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
@@ -343,6 +347,7 @@ tests/
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
   harness/                      # browser harnesses, loaded from file:// against ../../web
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
+    no-motion.css, render-*.css #   the harness pages' own styles
     room-host-stub.js           #   what the pages load first: the stub window.__wpHost, no server, callStub()
     realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.js)
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)

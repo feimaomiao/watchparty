@@ -29,16 +29,12 @@ package = false
 pythonpath = ["."]
 testpaths = ["tests/server"]
 filterwarnings = [
-    # app["..."] string keys are used throughout; AppKey migration is a separate change.
-    "ignore::aiohttp.web_exceptions.NotAppKeyWarning",
+    # the shared state's keys are typed (watchparty/keys.py): app["..."] with a string is a mistake
+    "error::aiohttp.web_exceptions.NotAppKeyWarning",
 ]
 
 [tool.ty.environment]
 python-version = "3.13" # the Dockerfile's python:3.13-slim
-
-[tool.ty.src]
-# the server; the tests are not type-checked (yet)
-include = ["watchparty", "watchparty_server.py"]
 
 [tool.coverage.run]
 # ./run-tests.sh --coverage (pytest --cov). The server package only: the tests never import the

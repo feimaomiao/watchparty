@@ -1,10 +1,12 @@
-"""No script mounts a folder of the host in a container. The throwaway Jellyfin did, and on Windows Docker
-Desktop asked the person at the screen about each folder (12 of them), would not start again once one had
-been deleted, and Jellyfin's database died on them. docker-compose.yml is not a script: which folder a
-host's data goes in is the host's to say.
+"""No script mounts a folder of the host in a container.
+
+The throwaway Jellyfin did, and on Windows Docker Desktop asked the person at the screen about each folder
+(12 of them), would not start again once one had been deleted, and Jellyfin's database died on them.
+docker-compose.yml is not a script: which folder a host's data goes in is the host's to say.
 
 The whole text is read, not line by line: prettier and ruff put each argument of a long call on a line of
-its own. A mount that is all in one variable (-v "$MOUNT") can't be told from here."""
+its own. A mount that is all in one variable (-v "$MOUNT") can't be told from here.
+"""
 
 import os
 import re
@@ -27,8 +29,8 @@ NAMED = re.compile(r"""[rfbu]{0,2}["'`]?[A-Za-z0-9][\w.-]+["']?:""")  # Docker's
 BIND = re.compile(r"""\btype["']?\s*[=:]\s*["']?bind\b""", re.I)
 
 
-def host_folders(text):
-    """[(line, what is mounted)]"""
+def host_folders(text: str) -> list[tuple[int, str]]:
+    """Each mount of a host folder: its line, and what is mounted."""
     args = [(m.start(), m[1]) for m in SHELL.finditer(text)] + [(m.start(), m[2]) for m in LISTED.finditer(text)]
     found = [(at, a.strip()) for at, a in args if MOUNT.search(a) and not NAMED.match(a)]
     found += [(m.start(), m[0]) for m in BIND.finditer(text)]
@@ -69,11 +71,11 @@ def host_folders(text):
         '[\n    "docker",\n    "run",\n    "-v",\n    str(tmp_path / "x") + ":/media",\n    image,\n]',
     ],
 )
-def test_a_host_folder_is_seen(code):
+def test_a_host_folder_is_seen(code: str) -> None:
     assert len(host_folders(code)) == 1
 
 
-def test_a_host_folder_is_named_with_its_line():
+def test_a_host_folder_is_named_with_its_line() -> None:
     assert host_folders("[\n  'run',\n  '-v',\n  dir + ':/media',\n  image\n]") == [(3, "dir + ':/media'")]
 
 
@@ -90,11 +92,11 @@ def test_a_host_folder_is_named_with_its_line():
         "execFileSync('ffmpeg', [\n  '-v',\n  'error',\n  '-i',\n  dir + ':/x'\n]);",
     ],
 )
-def test_a_named_volume_is_fine(code):
+def test_a_named_volume_is_fine(code: str) -> None:
     assert host_folders(code) == []
 
 
-def test_no_script_mounts_a_host_folder():
+def test_no_script_mounts_a_host_folder() -> None:
     got = subprocess.run(
         ["git", "-C", ROOT, "ls-files", "-co", "--exclude-standard", "*.sh", "*.js", "*.py"],
         capture_output=True,

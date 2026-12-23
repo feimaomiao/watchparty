@@ -1,21 +1,27 @@
-"""Telemetry endpoint + sink tests. Style matches test_server.py: real AppRunner on port 0."""
+"""Telemetry endpoint + sink tests.
+
+Style matches test_server.py: real AppRunner on port 0.
+"""
+
+from __future__ import annotations
 
 import asyncio
 import json
-import re
 import os
+import re
 import tempfile
+from collections.abc import Callable, Mapping
+from pathlib import Path
 
 import aiohttp
+import pytest
 from aiohttp import web
+from helpers import checked_cfg, default_cfg, scratch_path, serve, start
 
 from watchparty import app as srv
-from helpers import default_cfg, scratch_path, serve, start
-from watchparty.telemetry import append_telemetry, sanitize_telemetry
+from watchparty import keys, settings, telemetry
 from watchparty.app import create_app
-from watchparty import settings
-from watchparty import telemetry
-
+from watchparty.telemetry import PlayerRow, append_telemetry, sanitize_telemetry
 
 VALID = {
     "type": "stall",
@@ -40,15 +46,21 @@ VALID = {
 # ---- sanitize_telemetry (pure) ----
 
 
-def test_sanitize_passes_known_fields_and_stamps_nothing():
-    rec, err = sanitize_telemetry(dict(VALID))
-    assert err is None
+def cleaned(data: object) -> PlayerRow:
+    """What sanitize_telemetry keeps of a row it takes."""
+    rec, err = sanitize_telemetry(data)
+    assert rec is not None and err is None, err
+    return rec
+
+
+def test_sanitize_passes_known_fields_and_stamps_nothing() -> None:
+    rec = cleaned(dict(VALID))
     assert rec["user"] == "bob" and rec["hint"] == "network-starved"
     assert rec["pos"] == 2292.13 and rec["recovered"] is True
     assert "sv_ts" not in rec and "ip" not in rec  # server stamps those, never the client
 
 
-def test_each_row_type_keeps_the_fields_its_page_sends():
+def test_each_row_type_keeps_the_fields_its_page_sends() -> None:
     # stall-telemetry.js (stall, sample), local-copy.js (copyshare, copy), room-player.js (play): each
     # row comes back as it was sent, so a field the server doesn't know yet is a failure here
     stall = dict(
@@ -86,51 +98,49 @@ def test_each_row_type_keeps_the_fields_its_page_sends():
         assert err is None and rec == want, row
 
 
-def test_each_row_type_caps_and_cleans_what_it_keeps():
-    assert len(sanitize_telemetry(dict(COPYSHARE, mode="x" * 50))[0]["mode"]) == 8
-    assert len(sanitize_telemetry(dict(COPY))[0]["detail"]) == 160 and "junk" not in sanitize_telemetry(dict(COPY))[0]
-    assert len(sanitize_telemetry(dict(COPY, cuts="1+1:body:0:;" * 400))[0]["cuts"]) == 1500
-    assert sanitize_telemetry(dict(SAMPLE, probeConn="new one"))[0]["probeConn"] == "ne"
-    assert len(sanitize_telemetry({"type": "sample", "deviceId": "x" * 400})[0]["deviceId"]) == 256
-    assert "ptsShift" not in sanitize_telemetry(dict(PLAY, ptsShift="late"))[0]
-    rec, _ = sanitize_telemetry(dict(JSERROR, msg="m" * 500, stack="s" * 900, file="f" * 90))
+def test_each_row_type_caps_and_cleans_what_it_keeps() -> None:
+    assert len(cleaned(dict(COPYSHARE, mode="x" * 50))["mode"]) == 8
+    assert len(cleaned(dict(COPY))["detail"]) == 160 and "junk" not in cleaned(dict(COPY))
+    assert len(cleaned(dict(COPY, cuts="1+1:body:0:;" * 400))["cuts"]) == 1500
+    assert cleaned(dict(SAMPLE, probeConn="new one"))["probeConn"] == "ne"
+    assert len(cleaned({"type": "sample", "deviceId": "x" * 400})["deviceId"]) == 256
+    assert "ptsShift" not in cleaned(dict(PLAY, ptsShift="late"))
+    rec = cleaned(dict(JSERROR, msg="m" * 500, stack="s" * 900, file="f" * 90))
     assert (len(rec["msg"]), len(rec["stack"]), len(rec["file"])) == (200, 600, 40)
 
 
-def test_sanitize_rejects_non_object_and_bad_type():
+def test_sanitize_rejects_non_object_and_bad_type() -> None:
     assert sanitize_telemetry([1, 2])[0] is None
     assert sanitize_telemetry({"type": "chat"})[0] is None
     assert sanitize_telemetry({})[0] is None
 
 
-def test_sanitize_drops_unknown_keys_and_strips_ctrl():
-    rec, _ = sanitize_telemetry({"type": "stall", "user": "a\nb\x00c", "evil": "x", "__proto__": "y"})
+def test_sanitize_drops_unknown_keys_and_strips_ctrl() -> None:
+    rec = cleaned({"type": "stall", "user": "a\nb\x00c", "evil": "x", "__proto__": "y"})
     assert rec["user"] == "abc"
     assert "evil" not in rec and "__proto__" not in rec
 
 
-def test_sanitize_refuses_src_with_query_string():
+def test_sanitize_refuses_src_with_query_string() -> None:
     rec, err = sanitize_telemetry({"type": "stall", "src": "http://j/s.mp4?api_key=SECRET"})
-    assert rec is None and "query" in err
+    assert rec is None and err is not None and "query" in err
 
 
-def test_sanitize_clamps_numbers_and_ignores_junk():
-    rec, _ = sanitize_telemetry(
-        {"type": "stall", "pos": "12.5", "rtt": "junk", "durationMs": 1e12, "downlink": float("nan")}
-    )
+def test_sanitize_clamps_numbers_and_ignores_junk() -> None:
+    rec = cleaned({"type": "stall", "pos": "12.5", "rtt": "junk", "durationMs": 1e12, "downlink": float("nan")})
     assert rec["pos"] == 12.5
     assert "rtt" not in rec and "durationMs" not in rec and "downlink" not in rec
 
 
-def test_sanitize_truncates_long_strings():
-    rec, _ = sanitize_telemetry({"type": "stall", "item": "x" * 500})
+def test_sanitize_truncates_long_strings() -> None:
+    rec = cleaned({"type": "stall", "item": "x" * 500})
     assert len(rec["item"]) == 120
 
 
 # ---- append_telemetry rotation ----
 
 
-def test_append_rotates_once_at_cap(monkeypatch):
+def test_append_rotates_once_at_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "telemetry.jsonl")
         monkeypatch.setattr(telemetry, "TELEMETRY_MAX_BYTES", 100)
@@ -145,15 +155,15 @@ def test_append_rotates_once_at_cap(monkeypatch):
 # ---- endpoint ----
 
 
-async def _start(telemetry_path):
+async def _start(telemetry_path: str) -> tuple[web.AppRunner, str]:
     app = create_app(
         default_cfg(), os.path.join(os.path.dirname(telemetry_path), "config.json"), "", telemetry_path=telemetry_path
     )
     return await serve(app)
 
 
-def test_a_beacon_cut_off_mid_body_is_not_a_500(caplog):
-    async def scenario():
+def test_a_beacon_cut_off_mid_body_is_not_a_500(caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.jsonl")
             runner, base = await _start(path)
@@ -175,8 +185,8 @@ def test_a_beacon_cut_off_mid_body_is_not_a_500(caplog):
     assert any('"POST /telemetry HTTP/1.1" 400' in r.getMessage() for r in caplog.records)
 
 
-def test_access_log_leaves_out_passing_health_checks(caplog):
-    async def scenario():
+def test_access_log_leaves_out_passing_health_checks(caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario() -> None:
         runner = web.AppRunner(create_app(default_cfg(), scratch_path(), ""), access_log_class=srv.AccessLog)
         base = await start(runner)
         with caplog.at_level("INFO", logger="aiohttp.access"):
@@ -195,7 +205,7 @@ def test_access_log_leaves_out_passing_health_checks(caplog):
     assert re.search(r'HTTP/1\.1" 200 \d+ \d+\.\d{6}s "', cfg_line), cfg_line
 
 
-def test_access_log_has_the_viewers_address_not_the_proxys(caplog):
+def test_access_log_has_the_viewers_address_not_the_proxys(caplog: pytest.LogCaptureFixture) -> None:
     peer = "127.0.0.1"
     cases = (
         ("/v4", "203.0.113.7", "203.0.113.7"),
@@ -211,8 +221,8 @@ def test_access_log_has_the_viewers_address_not_the_proxys(caplog):
         ("/zone", 'fe80::1%x" "GET', "fe80::1"),
     )
 
-    async def scenario():
-        cfg = dict(default_cfg(), clientIpHeader="CF-Connecting-IP")
+    async def scenario() -> None:
+        cfg = checked_cfg({"clientIpHeader": "CF-Connecting-IP"})
         runner = web.AppRunner(create_app(cfg, scratch_path(), ""), access_log_class=srv.AccessLog)
         base = await start(runner)
         with caplog.at_level("INFO", logger="aiohttp.access"):
@@ -239,8 +249,8 @@ def test_access_log_has_the_viewers_address_not_the_proxys(caplog):
     assert not [r for r in records if r.levelname == "ERROR"]
 
 
-def test_post_accepts_beacon_content_type_and_writes_row():
-    async def scenario():
+def test_post_accepts_beacon_content_type_and_writes_row() -> None:
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.jsonl")
             runner, base = await _start(path)
@@ -258,8 +268,8 @@ def test_post_accepts_beacon_content_type_and_writes_row():
     asyncio.run(scenario())
 
 
-def test_post_rejects_junk_oversize_and_bad_type():
-    async def scenario():
+def test_post_rejects_junk_oversize_and_bad_type() -> None:
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.jsonl")
             runner, base = await _start(path)
@@ -274,8 +284,8 @@ def test_post_rejects_junk_oversize_and_bad_type():
     asyncio.run(scenario())
 
 
-def test_rate_limit_429_after_burst(monkeypatch):
-    async def scenario():
+def test_rate_limit_429_after_burst(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             monkeypatch.setattr(telemetry, "TELEMETRY_RATE_PER_MIN", 3)
             path = os.path.join(d, "t.jsonl")
@@ -291,14 +301,14 @@ def test_rate_limit_429_after_burst(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_one_address_cannot_take_everyones_telemetry(monkeypatch):
-    async def scenario():
+def test_one_address_cannot_take_everyones_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
         monkeypatch.setattr(telemetry, "TELEMETRY_RATE_PER_ADDR", 2)
         with tempfile.TemporaryDirectory() as d:
             runner, base = await _start(os.path.join(d, "t.jsonl"))
             async with aiohttp.ClientSession() as s:
 
-                async def post(ip):
+                async def post(ip: str) -> int:
                     hdr = {"X-Forwarded-For": ip}
                     return (await s.post(base + "/telemetry", data=json.dumps(VALID), headers=hdr)).status
 
@@ -309,8 +319,8 @@ def test_one_address_cannot_take_everyones_telemetry(monkeypatch):
     asyncio.run(scenario())
 
 
-def test_unwritable_sink_still_204_and_warns_once(caplog):
-    async def scenario():
+def test_unwritable_sink_still_204_and_warns_once(caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "nosuchdir", "t.jsonl")  # parent missing -> OSError
             runner, base = await _start(path)
@@ -349,8 +359,8 @@ SAMPLE = {
 }
 
 
-def test_sanitize_startup_trace_keeps_valid_marks_only():
-    rec, err = sanitize_telemetry(
+def test_sanitize_startup_trace_keeps_valid_marks_only() -> None:
+    rec = cleaned(
         {
             "type": "startup",
             "trigger": "NextItem",
@@ -371,23 +381,22 @@ def test_sanitize_startup_trace_keeps_valid_marks_only():
             },
         }
     )
-    assert err is None
     assert rec["type"] == "startup" and rec["trigger"] == "NextItem"
     assert rec["res"] == "pbinfo@310+95;seg@2040+310"
     assert rec["marks"] == {"pbinfo_s": 310, "ready_e": 8900, "vplay_u": 9120, "str": 12}
 
 
-def test_sanitize_startup_caps_marks_and_ignores_marks_elsewhere():
-    rec, _ = sanitize_telemetry({"type": "startup", "marks": {"m%d" % i: i for i in range(100)}})
+def test_sanitize_startup_caps_marks_and_ignores_marks_elsewhere() -> None:
+    rec = cleaned({"type": "startup", "marks": {"m%d" % i: i for i in range(100)}})
     assert len(rec["marks"]) == telemetry._MARKS_MAX
-    rec, _ = sanitize_telemetry({"type": "stall", "marks": {"a": 1}})
+    rec = cleaned({"type": "stall", "marks": {"a": 1}})
     assert "marks" not in rec
-    rec, _ = sanitize_telemetry({"type": "startup", "marks": [1, 2]})
+    rec = cleaned({"type": "startup", "marks": [1, 2]})
     assert "marks" not in rec
 
 
-def test_absurd_numbers_are_dropped_not_a_500():
-    async def scenario():
+def test_absurd_numbers_are_dropped_not_a_500() -> None:
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.jsonl")
             runner, base = await _start(path)
@@ -401,22 +410,22 @@ def test_absurd_numbers_are_dropped_not_a_500():
             await runner.cleanup()
 
     asyncio.run(scenario())
-    rec, err = sanitize_telemetry({"type": "startup", "marks": {"vplay": 10**400}})
-    assert err is None and rec["marks"] == {}
+    rec = cleaned({"type": "startup", "marks": {"vplay": 10**400}})
+    assert rec["marks"] == {}
 
 
-def test_an_app_without_a_telemetry_path_writes_nothing():
+def test_an_app_without_a_telemetry_path_writes_nothing() -> None:
     # Tests (and any embedder) used to fall back to the repo's own telemetry.jsonl.
-    async def scenario():
+    async def scenario() -> None:
         root = settings.TELEMETRY_PATH
         before = os.path.getsize(root) if os.path.exists(root) else None
         app = create_app(default_cfg(), os.path.join(tempfile.mkdtemp(), "config.json"), "")
-        assert app["telemetry_path"] is None
+        assert app[keys.TELEMETRY_PATH] is None
         runner, base = await serve(app)
         async with aiohttp.ClientSession() as s:
             r = await s.post(base + "/telemetry", data=json.dumps(VALID), headers={"Content-Type": "text/plain"})
             assert r.status == 204
-        app["hub"].calllog.joined("G", "Alice", False, True, 1)
+        app[keys.HUB].calllog.joined("G", "Alice", False, True, 1)
         await runner.cleanup()
         after = os.path.getsize(root) if os.path.exists(root) else None
         assert after == before
@@ -461,8 +470,8 @@ PLAY = {
 }
 
 
-def test_play_row_is_capped_and_cleaned():
-    rec, err = sanitize_telemetry(
+def test_play_row_is_capped_and_cleaned() -> None:
+    rec = cleaned(
         dict(
             PLAY,
             reason="x" * 50,
@@ -475,12 +484,12 @@ def test_play_row_is_capped_and_cleaned():
             evil="x",
         )
     )
-    assert err is None and "evil" not in rec and "pct" not in rec
+    assert "evil" not in rec and "pct" not in rec
     assert [len(rec[k]) for k in ("reason", "itemId", "trigger", "action", "srcKind")] == [16, 32, 16, 12, 16]
     assert rec["call"] is True
-    rec, _ = sanitize_telemetry(dict(PLAY, pct=1e9, durationMs=float("nan")))
+    rec = cleaned(dict(PLAY, pct=1e9, durationMs=float("nan")))
     assert "pct" not in rec and "durationMs" not in rec
-    rec, _ = sanitize_telemetry(dict(PLAY, pct=33.333, reason="a\nb"))
+    rec = cleaned(dict(PLAY, pct=33.333, reason="a\nb"))
     assert rec["pct"] == 33.33 and rec["reason"] == "ab"
 
 
@@ -508,9 +517,9 @@ COPY = {
 }
 
 
-def test_the_health_check_answers_ok():
+def test_the_health_check_answers_ok() -> None:
     # (the pages time it, same-origin: their Resource Timing needs no Timing-Allow-Origin)
-    async def scenario():
+    async def scenario() -> None:
         runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
         async with aiohttp.ClientSession() as s:
             r = await s.get(base + "/healthz?c=1")
@@ -520,7 +529,9 @@ def test_the_health_check_answers_ok():
     asyncio.run(scenario())
 
 
-def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(tmp_path, monkeypatch):
+def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import logging
 
     f = srv._RedactSecrets()
@@ -622,25 +633,27 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/157.0.0.0 Safari/53
 CUTS = "23+19:body:11.3:hn;50+2:connect:0:oex;61+20:body:9.9:r"
 GONE = object()
 
+type Check = Callable[[str], bool]
 
-def _starts(x):
+
+def _starts(x: str) -> Check:
     return lambda line: line.startswith(x)
 
 
-def _ends(x):
+def _ends(x: str) -> Check:
     return lambda line: line.endswith(x)
 
 
-def _lacks(x):
+def _lacks(x: str) -> Check:
     return lambda line: x not in line
 
 
-def _is(x):
+def _is(x: str) -> Check:
     return lambda line: line == x
 
 
 # (row, what its log line says: a string is in it, else a check; what the stored row holds: GONE = not there)
-LOGGED = [
+LOGGED: list[tuple[Mapping[str, object], list[str | Check], Mapping[str, object]]] = [
     (
         COPYSHARE,
         [
@@ -780,8 +793,8 @@ LOGGED = [
 ]
 
 
-def test_each_row_is_stored_and_its_log_line_says_what_the_night_needs(caplog):
-    async def scenario():
+def test_each_row_is_stored_and_its_log_line_says_what_the_night_needs(caplog: pytest.LogCaptureFixture) -> None:
+    async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.jsonl")
             runner, base = await _start(path)
@@ -809,7 +822,7 @@ def test_each_row_is_stored_and_its_log_line_says_what_the_night_needs(caplog):
 # ---- the chat socket's round trip (hub.py pings each socket and times the pong) ----
 
 
-def test_rtt_pong_matching_and_summary():
+def test_rtt_pong_matching_and_summary() -> None:
     lat = telemetry.rtt_new()
     p1 = telemetry.rtt_next_ping(lat, 100.0)
     assert telemetry.rtt_note_pong(lat, b"", 100.1) is None  # aiohttp heartbeat pong: not ours
@@ -819,10 +832,11 @@ def test_rtt_pong_matching_and_summary():
         telemetry.rtt_note_pong(lat, telemetry.rtt_next_ping(lat, t0), t0 + dt)
     assert telemetry.rtt_summary(lat["rtts"]) == {"rttMs": 40.0, "jitterMs": 15.0, "lastMs": 30.0, "n": 3}
     assert telemetry.rtt_summary([]) is None
-    assert telemetry.rtt_summary([12.0])["jitterMs"] is None
+    one = telemetry.rtt_summary([12.0])
+    assert one is not None and one["jitterMs"] is None
 
 
-def test_rtt_forgets_unanswered_pings():
+def test_rtt_forgets_unanswered_pings() -> None:
     lat = telemetry.rtt_new()
     old = telemetry.rtt_next_ping(lat, 0.0)
     telemetry.rtt_next_ping(lat, telemetry.WS_RTT_PENDING_MAX_S + 1.0)
