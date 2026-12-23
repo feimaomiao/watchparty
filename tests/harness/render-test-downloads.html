@@ -58,6 +58,20 @@
         st.idx = { v: 1, copies: {} };
         for (var n = 1; n <= 30; n++) st.idx.copies[rec(n).itemId] = rec(n);
 
+        // a call that begins between two chunks of a download holds back the very next one
+        var inCall = false;
+        window.__wpCall = {
+          inCall: function () {
+            return inCall;
+          }
+        };
+        check('no call yet', LC.callOn() === false);
+        inCall = true;
+        check('a call is known as soon as it begins', LC.callOn() === true);
+        inCall = false;
+        check('and as soon as it ends', LC.callOn() === false);
+        delete window.__wpCall;
+
         // the dialog, scrolled, with the keyboard on a row's button
         LC.openManager();
         await wait(300);

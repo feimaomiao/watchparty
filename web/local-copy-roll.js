@@ -1023,7 +1023,8 @@
             ms: Date.now() - job.t0,
             paced: job.paced,
             lim: job.lim || 0,
-            link: Math.round(s.link)
+            link: Math.round(s.link),
+            ahead0: Math.floor(job.ahead0)
           };
           s.fails = 0;
           saveIndex();
