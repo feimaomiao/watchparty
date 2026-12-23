@@ -2127,6 +2127,7 @@
       }
       t.user = pr.user || pr.name || null;
       setText(t.label, pr.name || pr.user || 'guest');
+      setIcon(t.label, pr.remoteMic ? '' : 'mic_off'); // muted; before the name, where a long one can't cut it off
       attachStream(t.video, pr.stream);
       // a camera that just rotated IN (it wasn't being sent) takes a moment to start again: no alarm
       var showing = pr.hasVideo;

@@ -1,6 +1,7 @@
 // Pure-helper tests for room.js (the party room page). Run: node tests/web/test-room-logic.js
 'use strict';
 const r = require('../../web/room.js');
+const colors = require('../../web/room-colors.js');
 const lc = require('../../web/local-copy.js');
 const tel = require('../../web/stall-telemetry.js');
 let failures = 0;
@@ -88,20 +89,20 @@ function finish() {
   };
   eq(
     'themeColors: nothing picked, or amber: exactly the default',
-    [null, undefined, {}, { accent: '#ffb454' }, { accent: 'red', bg: 7 }].map(r.themeColors),
+    [null, undefined, {}, { accent: '#ffb454' }, { accent: 'red', bg: 7 }].map(colors.themeColors),
     [amber, amber, amber, amber, amber]
   );
   eq(
     'themeColors: the suggestions are used as they are',
-    r.ACCENTS.map(a => hex(nums(r.themeColors({ accent: a[1] }).accent))),
-    r.ACCENTS.map(a => a[1])
+    colors.ACCENTS.map(a => hex(nums(colors.themeColors({ accent: a[1] }).accent))),
+    colors.ACCENTS.map(a => a[1])
   );
   eq(
     'themeColors: the background follows the accent, until one is picked',
     [
-      r.themeColors({ accent: '#93b5ff' }).base !== r.themeColors({ accent: '#f7a1cf' }).base,
-      r.themeColors({ accent: '#93b5ff', bg: '#302010' }).base ===
-        r.themeColors({ accent: '#f7a1cf', bg: '#302010' }).base
+      colors.themeColors({ accent: '#93b5ff' }).base !== colors.themeColors({ accent: '#f7a1cf' }).base,
+      colors.themeColors({ accent: '#93b5ff', bg: '#302010' }).base ===
+        colors.themeColors({ accent: '#f7a1cf', bg: '#302010' }).base
     ],
     [true, true]
   );
@@ -115,7 +116,7 @@ function finish() {
   const see = (k, c) => (least[k] = Math.min(least[k], c));
   for (const accent of grid)
     for (const bg of [undefined, ...grid]) {
-      const c = r.themeColors({ accent, bg }),
+      const c = colors.themeColors({ accent, bg }),
         a = nums(c.accent),
         b = nums(c.base),
         raised = mix([255, 255, 255], b, 0.08);
@@ -198,7 +199,7 @@ function finish() {
   const pages = new Map(); // (a name is checked on each different page once: many pairs share one)
   for (const accent of grid)
     for (const bg of [undefined, ...grid]) {
-      const c = r.themeColors({ accent, bg }).light,
+      const c = colors.themeColors({ accent, bg }).light,
         [a, b, fill] = [c.accent, c.base, c.fill].map(nums),
         raised = mix([0, 0, 0], b, 0.05),
         soft = mix(fill, b, 0.18);
@@ -227,12 +228,12 @@ function finish() {
   eq(
     'themeWith: only what differs from the default is kept, the other color as it was',
     [
-      r.themeWith(null, 'accent', '#93b5ff'),
-      r.themeWith({ accent: '#93b5ff' }, 'bg', '#101820'),
-      r.themeWith({ accent: '#93b5ff', bg: '#101820' }, 'accent', '#ffb454'),
-      r.themeWith({ accent: '#93b5ff', bg: '#101820' }, 'bg', ''),
-      r.themeWith({ accent: '#93b5ff' }, 'accent', '#ffb454'),
-      r.themeWith(null, 'bg', '')
+      colors.themeWith(null, 'accent', '#93b5ff'),
+      colors.themeWith({ accent: '#93b5ff' }, 'bg', '#101820'),
+      colors.themeWith({ accent: '#93b5ff', bg: '#101820' }, 'accent', '#ffb454'),
+      colors.themeWith({ accent: '#93b5ff', bg: '#101820' }, 'bg', ''),
+      colors.themeWith({ accent: '#93b5ff' }, 'accent', '#ffb454'),
+      colors.themeWith(null, 'bg', '')
     ],
     [{ accent: '#93b5ff' }, { accent: '#93b5ff', bg: '#101820' }, { bg: '#101820' }, { accent: '#93b5ff' }, null, null]
   );
@@ -249,7 +250,7 @@ function finish() {
   };
   const kept = {};
   const ls = { getItem: k => kept[k] ?? null, setItem: (k, v) => (kept[k] = v), key: i => Object.keys(kept)[i] };
-  r.roomSettingPut(ls, 'abc123', 'wp_room_theme', r.keptColors({ accent: '#93b5ff' }), 1);
+  r.roomSettingPut(ls, 'abc123', 'wp_room_theme', colors.keptColors({ accent: '#93b5ff' }), 1);
   const auth = JSON.stringify({ user: 'u1', name: 'alice', token: 't' });
   eq(
     'a reload: the kept colors before anything is painted; none signed out, in another room, on the homepage',
@@ -258,13 +259,16 @@ function finish() {
       early('/room/abc123', kept),
       early('/room/other1', { ...kept, wp_room_auth: auth }),
       early('/', { ...kept, wp_room_auth: auth }),
-      r.keptColors(null)
+      colors.keptColors(null)
     ],
     [
       [
         ['--wp-dark-accent-rgb', '147, 181, 255'],
-        ['--wp-dark-base-rgb', r.themeColors({ accent: '#93b5ff' }).base],
-        ...['accent', 'base', 'fill'].map(k => [`--wp-light-${k}-rgb`, r.themeColors({ accent: '#93b5ff' }).light[k]])
+        ['--wp-dark-base-rgb', colors.themeColors({ accent: '#93b5ff' }).base],
+        ...['accent', 'base', 'fill'].map(k => [
+          `--wp-light-${k}-rgb`,
+          colors.themeColors({ accent: '#93b5ff' }).light[k]
+        ])
       ],
       [],
       [],
@@ -272,8 +276,9 @@ function finish() {
       null
     ]
   );
-  const has = (...names) => names.map(n => ({ theme: n ? { accent: r.ACCENTS.find(a => a[0] === n)[1] } : undefined }));
-  const next = rooms => r.ACCENTS.find(a => a[1] === r.leastUsedAccent(rooms))[0];
+  const has = (...names) =>
+    names.map(n => ({ theme: n ? { accent: colors.ACCENTS.find(a => a[0] === n)[1] } : undefined }));
+  const next = rooms => colors.ACCENTS.find(a => a[1] === colors.leastUsedAccent(rooms))[0];
   eq(
     'leastUsedAccent: the first nobody uses; the fewest; a tie: the first; no rooms: amber',
     [
@@ -330,7 +335,7 @@ function finish() {
   eq(
     "palette: the default accent is the server's",
     /^ACCENT = "(#[0-9a-f]{6})"/m.exec(read('watchparty/room/party.py'))[1],
-    r.ACCENTS[0][1]
+    colors.ACCENTS[0][1]
   );
 }
 // ---- the room page's base address: never another host's ----
