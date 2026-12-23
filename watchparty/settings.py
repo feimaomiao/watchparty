@@ -2,6 +2,8 @@
 command line (watchparty_server.py --config / --host / --port, `parse_args`); everything else the
 server is told is a setting in config.json, edited in /admin. No environment variable is read."""
 
+from __future__ import annotations
+
 import argparse
 import os
 
@@ -21,13 +23,13 @@ LOG_PATH: str
 HISTORY_PATH: str
 
 
-def beside_config(name):
+def beside_config(name: str) -> str:
     """Runtime state lives beside config.json, not beside the code: an operator who moves config.json
     with --config expects its sibling state to follow. None of it is deployed."""
     return os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), name)
 
 
-def _paths():
+def _paths() -> None:
     global PROFILES_PATH, PICTURES_DIR, GIFS_DIR, TELEMETRY_PATH, LOG_PATH, HISTORY_PATH
     PROFILES_PATH = beside_config("profiles.json")  # per-user nick + color + picture id
     PICTURES_DIR = beside_config("pictures")  # the account pictures themselves
@@ -46,7 +48,7 @@ def _paths():
 _paths()
 
 
-def parse_args(argv=None):
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """The command line: where config.json is (its folder holds the rest of the state) and where to
     listen. Sets this module's values."""
     global CONFIG_PATH, HOST, PORT

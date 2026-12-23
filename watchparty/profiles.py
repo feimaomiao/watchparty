@@ -9,10 +9,14 @@ profile holds its picture's id. The page crops and shrinks what the viewer picke
 (room-home.js), so that is all the server takes: it checks one, and never decodes it.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re
 import time
+from typing import Literal, NotRequired, TypedDict
+
 from watchparty.filestore import FILE_ID_RE, FileStore
 from watchparty.jsonfile import write_json
 
@@ -21,10 +25,24 @@ NICK_MAX = 64
 PICTURE_MAX = 256 * 1024  # bytes; the page's own are 256 px squares, 10-60 KB
 PICTURE_SIDE_MAX = 1024  # px: a small file can still unpack into a huge picture in every viewer's tab
 _HEX = re.compile(r"^#[0-9a-f]{6}$")
-_EMPTY = {"nick": "", "color": "", "pic": ""}
 
 
-def jpeg_size(data):
+class Profile(TypedDict):
+    nick: str
+    color: str
+    pic: str
+
+
+class StoredProfile(TypedDict):
+    """A profile as profiles.json has it: a key that was never set is absent."""
+
+    seen: int
+    nick: NotRequired[str]
+    color: NotRequired[str]
+    pic: NotRequired[str]
+
+
+def jpeg_size(data: bytes) -> tuple[int, int] | None:
     """(width, height) of a JPEG, read from its frame header, or None when `data` isn't one."""
     if data[:3] != b"\xff\xd8\xff":
         return None
@@ -43,13 +61,13 @@ def jpeg_size(data):
     return None
 
 
-def picture_ok(data):
+def picture_ok(data: bytes) -> bool:
     """Is this an account picture as the page makes them: a JPEG, small in bytes and in pixels?"""
     size = jpeg_size(data) if len(data) <= PICTURE_MAX else None
     return size is not None and max(size) <= PICTURE_SIDE_MAX
 
 
-def _clean(rec):
+def _clean(rec: object) -> StoredProfile | None:
     """One raw record -> {[nick], [color], [pic], seen}, or None when unusable.
 
     `nick`/`color` are kept ONLY when the raw record actually contains that key --
@@ -61,7 +79,7 @@ def _clean(rec):
     seen = rec.get("seen", 0)
     if isinstance(seen, bool) or not isinstance(seen, (int, float)):
         return None
-    out = {"seen": int(seen)}
+    out: StoredProfile = {"seen": int(seen)}
     if "nick" in rec:
         nick = rec["nick"]
         if not isinstance(nick, str) or len(nick) > NICK_MAX:
@@ -81,17 +99,17 @@ class ProfileStore:
     """Load/mutate/save the profile map. `path=None` is a memory-only store (used by tests
     and by any Hub built without a config path); so is `pictures_dir=None` for the pictures."""
 
-    def __init__(self, path, pictures_dir=None):
+    def __init__(self, path: str | None, pictures_dir: str | None = None) -> None:
         self.path = path
         self.pictures = FileStore(pictures_dir, ("jpg",))
-        self.profiles = {}
+        self.profiles: dict[str, StoredProfile] = {}
         self.dropped = 0  # malformed entries discarded at load; the caller logs the count
         self.recovered = ""  # path of the quarantined file, when one was moved aside
         self.last_error = ""  # last save failure, so the server can log it once
         self._dirty = False
 
     # ---- load ----
-    def load(self):
+    def load(self) -> ProfileStore:
         if not self.path:
             return self
         try:
@@ -100,11 +118,11 @@ class ProfileStore:
         except FileNotFoundError:
             return self
         except (ValueError, OSError):
-            self._quarantine()
+            self._quarantine(self.path)
             return self
         profiles = raw.get("profiles") if isinstance(raw, dict) else None
         if not isinstance(profiles, dict):
-            self._quarantine()
+            self._quarantine(self.path)
             return self
         for user, rec in profiles.items():
             if not isinstance(user, str) or not user or len(user) > NICK_MAX:
@@ -120,42 +138,40 @@ class ProfileStore:
         self.pictures.sweep({rec["pic"] for rec in self.profiles.values() if rec.get("pic")})
         return self
 
-    def _quarantine(self):
+    def _quarantine(self, path: str) -> None:
         """Move an unreadable profiles.json aside and start empty. Deliberately unlike
         config.json, which is hand-edited and so is left untouched for the operator: this
         file is machine-owned, and never writing again would silently kill persistence."""
-        bad = self.path + ".bad"
+        bad = path + ".bad"
         try:
-            os.replace(self.path, bad)
+            os.replace(path, bad)
             self.recovered = bad
         except OSError as e:
             self.last_error = str(e)
 
     # ---- read ----
-    def get(self, user):
-        rec = self.profiles.get(user)
-        if not rec:
-            return dict(_EMPTY)
-        return {k: rec.get(k, "") for k in _EMPTY}
+    def get(self, user: str) -> Profile:
+        rec: StoredProfile = self.profiles.get(user) or {"seen": 0}
+        return {"nick": rec.get("nick", ""), "color": rec.get("color", ""), "pic": rec.get("pic", "")}
 
     # ---- mutate ----
-    def _rec(self, user):
+    def _rec(self, user: str) -> StoredProfile:
         rec = self.profiles.get(user)
         if rec is None:
             self._evict(room_for=1)
-            rec = self.profiles[user] = {"seen": int(time.time())}
+            rec = self.profiles[user] = StoredProfile(seen=int(time.time()))
         return rec
 
-    def set_nick(self, user, nick):
+    def set_nick(self, user: str, nick: str) -> None:
         """Like set_color and touch, writes nothing: the next save() does (the server debounces
         them). Setting the value a record already has doesn't even mark it changed."""
         self._set(user, "nick", str(nick or "")[:NICK_MAX])
 
-    def set_color(self, user, color):
+    def set_color(self, user: str, color: str) -> None:
         c = str(color or "")
         self._set(user, "color", c if _HEX.match(c) else "")
 
-    def set_picture(self, user, data):
+    def set_picture(self, user: str, data: bytes | None) -> str:
         """Their picture from now on (`data`: one that is picture_ok), or none (None). OSError when it
         can't be written: the one they had stays. -> the id of the one it replaces ("" for none), which the
         caller drops from `pictures` once this is saved."""
@@ -164,20 +180,20 @@ class ProfileStore:
             self._set(user, "pic", "" if data is None else self.pictures.add(data))
         return old
 
-    def _set(self, user, field, value):
+    def _set(self, user: str, field: Literal["nick", "color", "pic"], value: str) -> None:
         rec = self._rec(user)
         if field in rec and rec[field] == value:
             return
         rec[field] = value
         self._dirty = True
 
-    def touch(self, user):
+    def touch(self, user: str) -> None:
         """Mark this user seen. Marks dirty but does NOT write -- joins (and reconnect
         storms) must not turn into a disk write each. Persisted by the next save."""
         self._rec(user)["seen"] = int(time.time())
         self._dirty = True
 
-    def _evict(self, room_for=0):
+    def _evict(self, room_for: int = 0) -> None:
         over = len(self.profiles) + room_for - LIMIT
         if over <= 0:
             return
@@ -187,7 +203,7 @@ class ProfileStore:
             self.pictures.drop(rec.get("pic"))
 
     # ---- save ----
-    def save(self):
+    def save(self) -> bool:
         """Atomic write. Records rather than raises on failure: a small chat losing its
         nickname file is a log line, not a reason to drop the WebSocket."""
         if not self.path or not self._dirty:

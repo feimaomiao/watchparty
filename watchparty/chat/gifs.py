@@ -2,7 +2,11 @@
 helpers). The room owns the list, [{name, id, ext, w, h, size, by}] in the order they were added
 (PartyRoom.gifs, saved with it); room/roomgifs.py keeps the files and answers for them."""
 
+from __future__ import annotations
+
 import re
+from typing import TypedDict
+
 from watchparty.filestore import FILE_ID_RE
 
 GIF_TYPES = {"gif": "image/gif", "webp": "image/webp"}  # ext -> what it is served as
@@ -14,15 +18,27 @@ ROOM_GIFS_BYTES_MAX = 100 * 1024 * 1024
 _NAME_RE = re.compile(r"[A-Za-z0-9_-]{2,32}")  # one word of a message: it is sent as its name, like an emote
 
 
+class Gif(TypedDict):
+    """A room's GIF. id and ext name its file, by is who added it."""
+
+    name: str
+    id: str
+    ext: str
+    w: int
+    h: int
+    size: int
+    by: str
+
+
 class GifRefused(Exception):
     """Why a GIF isn't added or removed: an HTTP status, and a sentence the page shows as it is."""
 
-    def __init__(self, status, text):
+    def __init__(self, status: int, text: str) -> None:
         super().__init__(text)
         self.status, self.text = status, text
 
 
-def _gif_size(data):
+def _gif_size(data: bytes) -> tuple[int, int] | None:
     """(width, height) a GIF87a/89a is drawn at, or None. Its screen's, or its first frame's when that
     is larger (browsers grow the screen to it, so a 1x1 screen could hide a huge one). Reads up to that
     frame's header: a file cut off before it is no picture."""
@@ -43,7 +59,7 @@ def _gif_size(data):
     return (max(w, x + fw), max(h, y + fh)) if fw and fh else None
 
 
-def _webp_size(data):
+def _webp_size(data: bytes) -> tuple[int, int] | None:
     """(width, height) of a WebP, from its first chunk (VP8, VP8L or VP8X), or None."""
     kind, body = data[12:16], data[20:30]
     if kind == b"VP8 " and len(body) == 10 and not body[0] & 1 and body[3:6] == b"\x9d\x01\x2a":
@@ -57,7 +73,7 @@ def _webp_size(data):
     return None
 
 
-def parse_gif(data):
+def parse_gif(data: bytes) -> tuple[str, int, int] | None:
     """(ext, width, height) of a GIF or a WebP, read from its headers (never decoded), or None."""
     if data[:6] in (b"GIF87a", b"GIF89a"):
         ext, size = "gif", _gif_size(data)
@@ -68,7 +84,7 @@ def parse_gif(data):
     return (ext, *size) if size else None
 
 
-def check_file(data):
+def check_file(data: bytes) -> tuple[str, int, int]:
     """parse_gif for a file somebody adds: (ext, width, height), or GifRefused."""
     if len(data) > GIF_MAX:
         raise too_big()
@@ -80,11 +96,11 @@ def check_file(data):
     return got
 
 
-def too_big():
+def too_big() -> GifRefused:
     return GifRefused(413, "That file is over %d MB." % (GIF_MAX >> 20))
 
 
-def check_room(gifs, name, size=0):
+def check_room(gifs: list[Gif], name: str, size: int = 0) -> None:
     """GifRefused unless a room with `gifs` can take one more called `name`, of `size` bytes."""
     if not _NAME_RE.fullmatch(name):
         raise GifRefused(400, "A name is 2 to 32 letters, digits, _ or -.")
@@ -96,11 +112,11 @@ def check_room(gifs, name, size=0):
         raise GifRefused(409, "This room's GIFs would be over %d MB. Remove one first." % (ROOM_GIFS_BYTES_MAX >> 20))
 
 
-def _whole(v, most):
+def _whole(v: object, most: int) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= most
 
 
-def clean_gifs(v):
+def clean_gifs(v: object) -> list[Gif]:
     """A saved list as the room holds it: a bad entry, or a name or file listed twice, costs only itself."""
     out, seen = [], set()
     for g in v if isinstance(v, list) else []:

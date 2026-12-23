@@ -1,5 +1,10 @@
 """Stickers over the movie: the board's rules (pure helpers)."""
 
+from __future__ import annotations
+
+from collections.abc import Container
+from typing import Any, TypedDict, TypeGuard
+
 # Stickers: emotes dropped onto the movie by drag and drop (web/chat-overlay.js "stickers").
 # Ephemeral -- in Room.stickers only, never in history.json. Sizes are relative to the movie
 # (1x = 10% of its height), so cost = scale^2 is the area in "normal stickers".
@@ -17,7 +22,43 @@ EMOTICON_GLYPHS = frozenset(
 )
 
 
-def sticker_ok(e, emote_names=(), reaction_set=(), gif_names=()):
+class Sticker(TypedDict):
+    """A live sticker. s: its scale, cost: its area in normal stickers, t: when it was dropped (monotonic)."""
+
+    id: str
+    e: str
+    x: float
+    y: float
+    s: float
+    cost: float
+    user: str
+    nick: str
+    color: str
+    t: float
+
+
+class StickerRate(TypedDict):
+    """One user's recent drops, and when their cooldown ends (monotonic)."""
+
+    times: list[float]
+    until: float
+
+
+class StickerWire(TypedDict):
+    id: str
+    e: str
+    x: float
+    y: float
+    s: float
+    user: str
+    nick: str
+    color: str
+    ttl_ms: int
+
+
+def sticker_ok(
+    e: object, emote_names: Container[str] = (), reaction_set: Container[str] = (), gif_names: Container[str] = ()
+) -> TypeGuard[str]:
     """Only what the sticker tray can produce: a 7TV name, a reactionSet entry, an emoticon
     glyph, one of the room's GIFs. A looser "looks like emoji" test let free text be pinned over everyone's movie.
     No length cap: those lists already bound it, and 7TV names run to 100 characters (a cap
@@ -27,7 +68,7 @@ def sticker_ok(e, emote_names=(), reaction_set=(), gif_names=()):
     return e in EMOTICON_GLYPHS or e in reaction_set or e in emote_names or e in gif_names
 
 
-def snap_scale(s):
+def snap_scale(s: Any) -> float | None:
     """Client scale -> the 0.25 grid in [STICKER_S_MIN, STICKER_S_MAX]; None if not a number."""
     try:
         v = float(s)
@@ -39,7 +80,7 @@ def snap_scale(s):
     return min(STICKER_S_MAX, max(STICKER_S_MIN, v))
 
 
-def clamp01(v):
+def clamp01(v: Any) -> float:
     try:
         v = float(v)
     except (TypeError, ValueError, OverflowError):
@@ -49,13 +90,15 @@ def clamp01(v):
     return min(1.0, max(0.0, v))
 
 
-def prune_stickers(board, now, ttl=STICKER_TTL_S):
+def prune_stickers(board: list[Sticker], now: float, ttl: float = STICKER_TTL_S) -> list[Sticker]:
     """Drops expired stickers in place; board is oldest first."""
     board[:] = [st for st in board if now - st["t"] < ttl]
     return board
 
 
-def plan_sticker(board, user, cost, budget=STICKER_BUDGET, floor=STICKER_FLOOR):
+def plan_sticker(
+    board: list[Sticker], user: str, cost: float, budget: float = STICKER_BUDGET, floor: float = STICKER_FLOOR
+) -> tuple[bool, list[str]]:
     """Where a new sticker of `cost` fits on a live `board` (oldest first) -> (ok, evict_ids).
 
     Full board: the dropper's own stickers go first (oldest first), then other people's,
@@ -88,7 +131,7 @@ def plan_sticker(board, user, cost, budget=STICKER_BUDGET, floor=STICKER_FLOOR):
     return True, evict
 
 
-def sticker_gate(rate, now):
+def sticker_gate(rate: StickerRate, now: float) -> int:
     """Per-user cooldown check -> 0 if a drop may go ahead, else ms until it may. `rate` is
     {"times": [drop times], "until": cooldown end}; a refused attempt past the limit starts
     the cooldown. Only sticker_note() records a drop (a "screen full" refusal is free)."""
@@ -102,11 +145,11 @@ def sticker_gate(rate, now):
     return 0
 
 
-def sticker_note(rate, now):
+def sticker_note(rate: StickerRate, now: float) -> None:
     rate["times"].append(now)
 
 
-def sticker_wire(st, now, ttl=STICKER_TTL_S):
+def sticker_wire(st: Sticker, now: float, ttl: float = STICKER_TTL_S) -> StickerWire:
     return {
         "id": st["id"],
         "e": st["e"],

@@ -702,7 +702,9 @@ def test_a_quiet_booking_nobody_comes_back_for_lapses_after_the_grace(monkeypatc
 
 def test_a_lapse_with_nothing_being_fetched_is_as_before():
     slot = copies.CopySlot()
-    ok, lease, _ = slot.take("alice", "tok", ITEM, "Dune", 1, None, 0)
+    booked = slot.take("alice", "tok", ITEM, "Dune", 1, None, 0)
+    assert booked is not None
+    lease, _ = booked
     assert slot.quiet(10, 600) is None  # not run out yet
     assert slot.quiet(91, 600) is lease and slot.quiet(92, 600) is None  # once
     assert slot.expire(600) is None and slot.expire(692) is lease

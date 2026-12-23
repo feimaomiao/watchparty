@@ -1,13 +1,23 @@
 """A party room's own state (spec 2026-10-30), pure: its timeline, its meta (name, creator, who may
 join), its shows and its GIFs. `Room.party` holds one: every chat room is a party room (`room:<id>`)."""
 
+from __future__ import annotations
+
 import logging
 import math
 import re
-from watchparty.room import timeline as tlmod
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
+
 from watchparty import wire
 from watchparty.chat.gifs import clean_gifs
+from watchparty.room import timeline as tlmod
 from watchparty.wire import _clean_field
+
+if TYPE_CHECKING:
+    from watchparty.chat.gifs import Gif
+    from watchparty.room.timeline import TimelineWire
+    from watchparty.wire import Frame
 
 log = logging.getLogger("watchparty")
 ROOM_ALLOWED_MAX = 50
@@ -22,16 +32,74 @@ _EMOTE_SET_RE = re.compile(r"^[0-9A-Za-z]{1,40}$")  # 7TV ids (and "global"): th
 # size in % of the page's own, the text's and the box's colors, the box's opacity in %, and how far up the
 # picture the last line sits in %. (default, least, most) for the numbers; room.js SUB_STYLE is the same.
 SUB_FONTS = ("sans", "bold", "wide", "serif", "mono")
-SUB_COLORS = {"color": "#ffffff", "bg": "#000000"}
-SUB_NUMBERS = {"size": (100, 50, 250), "opacity": (0, 0, 100), "pos": (6, 0, 85)}
+SUB_COLORS: dict[Literal["color", "bg"], str] = {"color": "#ffffff", "bg": "#000000"}
+SUB_NUMBERS: dict[Literal["size", "opacity", "pos"], tuple[int, int, int]] = {
+    "size": (100, 50, 250),
+    "opacity": (0, 0, 100),
+    "pos": (6, 0, 85),
+}
 _COLOR_RE = re.compile(r"#[0-9a-f]{6}")
 
 
-def room_name(v):
+class Duck(TypedDict):
+    on: bool
+    db: int
+
+
+class SubStyle(TypedDict, total=False):
+    font: str
+    size: int
+    color: str
+    bg: str
+    opacity: int
+    pos: int
+
+
+class RoomMeta(TypedDict, total=False):
+    """A room's settings, each only when set (room_meta)."""
+
+    name: str
+    by: str
+    created: int
+    access: Literal["list"]
+    allowed: list[str]
+    dropPause: bool
+    duck: Duck
+    emoteSets: list[str]
+    subStyle: SubStyle
+
+
+class Listed(TypedDict):
+    """What every browser downloads ahead: a show ({series, next, by}) or a movie ({movie, by})."""
+
+    series: NotRequired[str]
+    next: NotRequired[str | None]
+    movie: NotRequired[str]
+    by: str
+
+
+class ShowWire(Listed):
+    """As frames and history.json carry it (shows_wire): a show has its nextAt too."""
+
+    nextAt: NotRequired[int]
+
+
+class SavedParty(TypedDict):
+    """history.json's "party" section."""
+
+    meta: RoomMeta
+    shows: list[ShowWire]
+    active: float
+    streamOnly: NotRequired[list[str]]
+    gifs: NotRequired[list[Gif]]
+    timeline: NotRequired[TimelineWire]
+
+
+def room_name(v: object) -> str:
     return _clean_field(v, 60).strip() if isinstance(v, str) else ""
 
 
-def user_names(v, most):
+def user_names(v: object, most: int) -> list[str]:
     """Jellyfin user names, cleaned, no repeats, at most `most`."""
     out = []
     for n in v if isinstance(v, list) else []:
@@ -41,12 +109,12 @@ def user_names(v, most):
     return out[:most]
 
 
-def room_allowed(v):
+def room_allowed(v: object) -> list[str]:
     """Who may join an invite-only room."""
     return user_names(v, ROOM_ALLOWED_MAX)
 
 
-def clean_emote_sets(v):
+def clean_emote_sets(v: object) -> list[str]:
     """A room's 7TV emote set ids, no repeats, at most EMOTE_SETS_MAX; [] = the server's own sets.
     Stricter than /admin's: anyone in a room sets these, and each id is fetched from 7tv.io."""
     out = []
@@ -57,7 +125,7 @@ def clean_emote_sets(v):
     return out[:EMOTE_SETS_MAX]
 
 
-def clean_duck(v):
+def clean_duck(v: object) -> Duck | None:
     """Lower the movie while your partner talks: {on, db}, db decibels in range. None for the default
     (on at DUCK_DB) or anything else: only a difference is stored."""
     if not isinstance(v, dict):
@@ -69,16 +137,17 @@ def clean_duck(v):
     return None if on and db == DUCK_DB else {"on": on, "db": db}
 
 
-def clean_sub_style(v):
+def clean_sub_style(v: object) -> SubStyle | None:
     """How the room's text subtitles look, {font, size, color, bg, opacity, pos}: only what differs from the
     defaults, so None when nothing does. Anything unreadable is left out (the default)."""
     if not isinstance(v, dict):
         return None
-    out = {}
+    out: SubStyle = {}
     if v.get("font") in SUB_FONTS[1:]:
         out["font"] = v["font"]
     for k, default in SUB_COLORS.items():
-        c = v.get(k).lower() if isinstance(v.get(k), str) else ""
+        c = v.get(k)
+        c = c.lower() if isinstance(c, str) else ""
         if _COLOR_RE.fullmatch(c) and c != default:
             out[k] = c
     for k, (default, least, most) in SUB_NUMBERS.items():
@@ -91,7 +160,7 @@ def clean_sub_style(v):
     return out or None
 
 
-def room_meta(d):
+def room_meta(d: object) -> RoomMeta:
     """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, subStyle}, each only when set. A name keeps the room
     until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
     name once dropped the creator and the guest list, so any guest could take an invite-only room).
@@ -100,7 +169,8 @@ def room_meta(d):
     2026-11-06), emoteSets only when the room has its own (else it uses the server's)."""
     if not isinstance(d, dict):
         return {}
-    m, name, by, c = {}, room_name(d.get("name")), _clean_field(d.get("by"), 64), d.get("created")
+    m: RoomMeta = {}
+    name, by, c = room_name(d.get("name")), _clean_field(d.get("by"), 64), d.get("created")
     if name:
         m["name"] = name
     if by:
@@ -122,12 +192,12 @@ def room_meta(d):
     return m
 
 
-def edit_meta(meta, user, m):
+def edit_meta(meta: RoomMeta, user: str, m: Frame) -> RoomMeta:
     """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it and changes its
     settings (dropPause, duck, emoteSets, subStyle); only its creator takes the name away (no name makes it a passing room
     again: wiped once empty, so a guest could get round creator-only delete) or changes who may join.
     Its creator (`by`) is set before anyone can edit it: by create, or by the hello that made it."""
-    meta = dict(meta)
+    meta = meta.copy()
     creator = meta.get("by", "")
     if "name" in m:
         name = room_name(m.get("name"))
@@ -145,12 +215,12 @@ def edit_meta(meta, user, m):
     return room_meta(meta)
 
 
-def show_key(x):
+def show_key(x: Mapping[str, Any]) -> str | None:
     """A listed show's series id, or a listed movie's id."""
     return x.get("series") or x.get("movie")
 
 
-def clean_shows(v):
+def clean_shows(v: object) -> list[Listed]:
     """The room's list: shows {series, next, by} and, since 2026-11-02, movies {movie, by} (each browser
     downloads a movie's first stretch ahead, in pieces: web/local-copy-roll.js)."""
     if not isinstance(v, list):
@@ -170,33 +240,42 @@ def clean_shows(v):
 
 
 class PartyRoom:
-    def __init__(self):
+    def __init__(self) -> None:
         self.timeline = tlmod.Timeline()
-        self.meta = {}
-        self.shows = []  # [{series, next, by} | {movie, by}]: what every browser downloads ahead (§12)
-        self.stream_only = set()  # who downloads nothing in this room (their own choice; the rest download)
+        self.meta: RoomMeta = {}
+        self.shows: list[Listed] = []  # [{series, next, by} | {movie, by}]: what every browser downloads ahead (§12)
+        self.stream_only: set[str] = set()  # who downloads nothing in this room (their own choice; the rest download)
         # series -> when its `next` last changed (wall ms). A browser moves a show on past a `next` Jellyfin
         # marked played after this (room.js healNext: Show B S2E19, left at 96% on 11-10 before leftShow
         # existed); one picked by hand later than its last play (a rewatch) stays. Every listed show has one.
-        self.next_at = {}
-        self.gifs = []  # the room's own GIFs, oldest first (chat/gifs.py; roomgifs.py adds and removes)
+        self.next_at: dict[str, int] = {}
+        self.gifs: list[Gif] = []  # the room's own GIFs, oldest first (chat/gifs.py; roomgifs.py adds and removes)
 
     @property
-    def drop_pause(self):
+    def drop_pause(self) -> bool:
         """Hold the room when a viewer drops (timeline.py leave): on unless someone turned it off."""
         return self.meta.get("dropPause") is not False
 
     @property
-    def kept(self):
+    def kept(self) -> bool:
         """A named room stays until someone deletes it; an unnamed one goes once empty for roomGraceMin."""
         return bool(self.meta.get("name"))
 
-    def lets_in(self, user):
+    def lets_in(self, user: str) -> bool:
         """Anyone, unless it's invite-only: then its creator and the names on its list."""
         m = self.meta
         return m.get("access") != "list" or user == m.get("by") or user in m.get("allowed", [])
 
-    def shows_edit(self, op, series=None, next_ep=None, who="", shows=None, movie=None, now=None):
+    def shows_edit(
+        self,
+        op: object,
+        series: object = None,
+        next_ep: object = None,
+        who: str = "",
+        shows: object = None,
+        movie: object = None,
+        now: int | None = None,
+    ) -> bool:
         """The `shows` frame: the room's list of shows (spec 2026-10-30 §12). Every browser downloads the
         next episodes of each, from the show's `next` (the episode the room is up to: Next Up of whoever
         added it, then moved on as the room watches, or set by hand). Not playback: nobody's timeline
@@ -247,7 +326,7 @@ class PartyRoom:
             return True
         return False
 
-    def set_stream_only(self, user, on):
+    def set_stream_only(self, user: str, on: bool) -> bool:
         """A member's own party-copies choice for this room. False when nothing changed (or it's full)."""
         if not user or bool(on) == (user in self.stream_only):
             return False
@@ -259,17 +338,17 @@ class PartyRoom:
             self.stream_only.discard(user)
         return True
 
-    def shows_wire(self):
+    def shows_wire(self) -> list[ShowWire]:
         """The list as frames and history.json carry it: a show's next_at stamp as its `nextAt`."""
-        return [dict(x, nextAt=self.next_at[x["series"]]) if "series" in x else dict(x) for x in self.shows]
+        return [ShowWire(**x, nextAt=self.next_at[x["series"]]) if "series" in x else ShowWire(**x) for x in self.shows]
 
-    def to_json(self, now, active):
+    def to_json(self, now: int, active: float) -> SavedParty | None:
         """history.json's "party" section, or None when there's nothing to keep. `active` is the room's
         last use (the homepage sorts by it)."""
         tl = self.timeline.to_json(now)
         if tl is None and not self.meta and not self.shows and not self.stream_only and not self.gifs:
             return None
-        d = {"meta": dict(self.meta), "shows": self.shows_wire(), "active": active}
+        d: SavedParty = {"meta": self.meta.copy(), "shows": self.shows_wire(), "active": active}
         if self.stream_only:
             d["streamOnly"] = sorted(self.stream_only)
         if self.gifs:
@@ -279,7 +358,7 @@ class PartyRoom:
         return d
 
     @classmethod
-    def from_json(cls, d):
+    def from_json(cls, d: object) -> PartyRoom:
         """A saved party section, each part on its own: a bad one costs only itself, never the room."""
         p = cls()
         if not isinstance(d, dict):

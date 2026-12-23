@@ -1,5 +1,7 @@
 """Voice/video calls: the server introduces peers and relays their signaling; media goes browser to browser."""
 
+from __future__ import annotations
+
 import asyncio
 import base64
 import hashlib
@@ -8,11 +10,19 @@ import json
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable, Iterable
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 import aiohttp
+from aiohttp import web
 
 from watchparty.call.relayprobe import PROBE_PATH
 from watchparty.wire import _clean_field, _display_name
+
+if TYPE_CHECKING:
+    from watchparty.chat.hub import Client, Conn, Hub, Room
+    from watchparty.config import Config
+    from watchparty.wire import Frame
 
 log = logging.getLogger("watchparty")
 # Voice/video call signaling (media is peer-to-peer; the server only introduces peers).
@@ -49,19 +59,75 @@ TURN_RETRY_S = 60  # after a failed mint, joins go without TURN this long before
 _ICE_URL_RE = re.compile(r"^(stun|turns?):[^\s,]{1,200}$")
 
 
-def clean_stun(v):
+class IceServer(TypedDict):
+    """An RTCIceServer, as the browser takes it."""
+
+    urls: list[str]
+    username: NotRequired[str]
+    credential: NotRequired[str]
+
+
+type Mint = Callable[[str, str, int], Awaitable[Any]]  # (key id, token, ttl) -> the relay's JSON (cloudflare_mint)
+
+
+class CallMember(TypedDict):
+    """One tab in a call. ws is None while it is in grace (its socket dropped), and timer then ends it."""
+
+    ws: web.WebSocketResponse | None
+    user: str
+    nick: str
+    cam: bool
+    mic: bool
+    photos: bool
+    grace: bool
+    timer: asyncio.TimerHandle | None
+    photo_t: NotRequired[float]  # when it last asked for a photo (monotonic)
+
+
+# An open call photo request, from one call id to another. t: when it last moved, bytes: how much has passed.
+PhotoRequest = TypedDict("PhotoRequest", {"from": str, "to": str, "t": float, "seq": int, "bytes": int})
+
+
+class MemberView(TypedDict):
+    id: str
+    user: str
+    nick: str
+    cam: bool
+    mic: bool
+    grace: bool
+    photos: bool
+
+
+class CallView(TypedDict):
+    """A room's call as its pages are told of it (`call-state`, `joined`)."""
+
+    members: list[MemberView]
+    pure: bool
+    pureBy: str
+    purePaused: bool
+
+
+class RosterEntry(TypedDict):
+    user: str
+    nick: str
+    cam: bool
+    mic: bool
+    grace: bool
+
+
+def clean_stun(v: object) -> list[str]:
     """config callStun as handed out: its stun: URLs (validated on save; a hand-made config isn't)."""
     if not isinstance(v, list):
         return []
     return [u for u in v if isinstance(u, str) and u.startswith("stun:") and _ICE_URL_RE.match(u)][:4]
 
 
-def clean_ice_servers(v):
+def clean_ice_servers(v: object) -> list[IceServer] | None:
     """A list of RTCIceServer dicts fit to hand a browser ({urls, username?, credential?}), or None.
     TURN without credentials is dropped (it can't allocate)."""
     if not isinstance(v, list):
         return None
-    out = []
+    out: list[IceServer] = []
     for s in v[:8]:
         if not isinstance(s, dict):
             continue
@@ -72,19 +138,17 @@ def clean_ice_servers(v):
         urls = [u for u in urls[:12] if isinstance(u, str) and _ICE_URL_RE.match(u)]
         if not urls:
             continue
-        e = {"urls": urls}
-        for k in ("username", "credential"):
-            if isinstance(s.get(k), str) and 0 < len(s[k]) <= 512:
-                e[k] = s[k]
-        if len(e) != 3:
-            e = {"urls": [u for u in urls if u.startswith("stun:")]}
-            if not e["urls"]:
-                continue
-        out.append(e)
+        name, word = s.get("username"), s.get("credential")
+        if isinstance(name, str) and 0 < len(name) <= 512 and isinstance(word, str) and 0 < len(word) <= 512:
+            out.append({"urls": urls, "username": name, "credential": word})
+            continue
+        stun = [u for u in urls if u.startswith("stun:")]
+        if stun:
+            out.append({"urls": stun})
     return out or None
 
 
-def shared_secret_ice(urls, secret, user, ttl, now):
+def shared_secret_ice(urls: list[str], secret: str, user: str, ttl: int, now: float) -> list[IceServer]:
     """TURN REST credentials (coturn use-auth-secret): username '<expiry>:<name>', password
     base64(HMAC-SHA1(secret, username)). The name is cleaned: coturn splits the username on ':'."""
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", str(user or ""))[:32] or "viewer"
@@ -92,13 +156,13 @@ def shared_secret_ice(urls, secret, user, ttl, now):
     cred = base64.b64encode(hmac.new(secret.encode("utf-8"), username.encode("utf-8"), hashlib.sha1).digest())
     stun = [u for u in urls if u.startswith("stun:")]
     turn = [u for u in urls if not u.startswith("stun:")]
-    out: list[dict[str, list[str] | str]] = [{"urls": stun}] if stun else []
+    out: list[IceServer] = [{"urls": stun}] if stun else []
     if turn:
         out.append({"urls": turn, "username": username, "credential": cred.decode("ascii")})
     return out
 
 
-async def cloudflare_mint(key_id, key_token, ttl):
+async def cloudflare_mint(key_id: str, key_token: str, ttl: int) -> Any:
     """Cloudflare Realtime TURN: one set of credentials -> its JSON ({iceServers: [...]})."""
     timeout = aiohttp.ClientTimeout(total=TURN_MINT_TIMEOUT_S)
     async with aiohttp.ClientSession(timeout=timeout) as s:
@@ -117,7 +181,15 @@ class Turn:
     half their life is left. A failed mint never fails the join: the call goes without TURN. Never
     logged, never in telemetry."""
 
-    def __init__(self, key_id="", key_token="", urls=(), secret="", ttl=86400, mint=None):
+    def __init__(
+        self,
+        key_id: str = "",
+        key_token: str = "",
+        urls: Iterable[str] = (),
+        secret: str = "",
+        ttl: int = 86400,
+        mint: Mint | None = None,
+    ) -> None:
         self.urls = [u.strip() for u in urls if u.strip() and _ICE_URL_RE.match(u.strip())]
         self.key_id, self.key_token, self.secret = key_id, key_token, secret
         self.ttl = max(600, int(ttl))
@@ -131,16 +203,16 @@ class Turn:
         else:
             self.kind = None
         self.withheld = False  # TURN set up but not handed out (turn_from_config: Jellyfin sign-in off)
-        self._cache = {}  # user -> (ice servers, wall-clock expiry)
+        self._cache: dict[str, tuple[list[IceServer], float]] = {}  # user -> (ice servers, wall-clock expiry)
         self._fail_until = 0.0
         self.last_error = ""
         self.last_ok = 0.0
 
     @property
-    def configured(self):
+    def configured(self) -> bool:
         return self.kind is not None
 
-    async def ice(self, user, now=None):
+    async def ice(self, user: str, now: float | None = None) -> list[IceServer] | None:
         """The ICE servers for this caller, or None (none configured, or minting failed)."""
         if self.kind is None:
             return None
@@ -172,7 +244,7 @@ class Turn:
         self.last_ok, self.last_error = now, ""
         return servers
 
-    def status(self, now=None):
+    def status(self, now: float | None = None) -> str:
         """The relay half of /admin's line about how calls connect."""
         now = time.time() if now is None else now
         if self.withheld:
@@ -196,7 +268,7 @@ NO_TURN = (
 )
 
 
-def has_relay(ice):
+def has_relay(ice: list[IceServer] | None) -> bool:
     """Whether these ICE servers include a TURN server with credentials: what "Always use the relay"
     (config turnForce) needs, since a pair told to use only a relay it doesn't have never connects."""
     return any(
@@ -205,7 +277,7 @@ def has_relay(ice):
     )
 
 
-def turn_from_config(cfg, mint=None):
+def turn_from_config(cfg: Config, mint: Mint | None = None) -> Turn | None:
     """The relay the settings describe (config turn*), or None when there is none. With Jellyfin
     sign-in off it is withheld (only its STUN URLs are handed out): Cloudflare's own advice is
     credentials for a signed-in user only, and with sign-in off anyone who reaches the socket says who
@@ -224,7 +296,7 @@ def turn_from_config(cfg, mint=None):
     return turn if turn.configured or turn.withheld else None
 
 
-def ice_status(config, turn):
+def ice_status(config: Config, turn: Turn | None) -> str:
     """One line for /admin: how callers find each other (STUN) and what relays them when they can't."""
     stun = clean_stun(config.get("callStun"))
     if turn is not None:
@@ -247,12 +319,12 @@ class CallRelay:
     relays, the grace a dropped member keeps. The hub routes the frames here and keeps the
     sockets, the rooms and the broadcasts (self.hub)."""
 
-    def __init__(self, hub):
+    def __init__(self, hub: Hub) -> None:
         self.hub = hub
 
     # ---- voice/video call roster + signaling relay ----
-    def view(self, room):
-        members = []
+    def view(self, room: Room) -> CallView:
+        members: list[MemberView] = []
         for cid, m in room.call.items():
             rec = room.clients.get(m["ws"]) if m["ws"] is not None else None
             nick = rec["nick"] if rec is not None else m["nick"]
@@ -274,18 +346,18 @@ class CallRelay:
             "purePaused": room.call_pure_paused,
         }
 
-    async def send_state(self, room):
+    async def send_state(self, room: Room) -> None:
         await self.hub._broadcast(room, dict({"type": "call-state"}, **self.view(room)))
 
     @staticmethod
-    def owned(room, ws):
+    def owned(room: Room, ws: web.WebSocketResponse) -> str | None:
         return next((cid for cid, m in room.call.items() if m["ws"] is ws), None)
 
     @staticmethod
-    def peers(room, cid):
+    def peers(room: Room, cid: str) -> list[str]:
         return [c for c, x in room.call.items() if c != cid and not x["grace"]]
 
-    async def frame(self, c, m, raw):
+    async def frame(self, c: Conn, m: Frame, raw: str) -> None:
         room, ws, mtype = c.room, c.ws, m.get("type")
         rec = room.clients.get(ws)
         if rec is None:
@@ -295,7 +367,7 @@ class CallRelay:
             if len(raw.encode("utf-8")) > RTC_MAX_BYTES or m.get("kind") not in RTC_KINDS:
                 return
             to = room.call.get(m.get("to")) if isinstance(m.get("to"), str) else None
-            if mine is None or to is None or to["grace"] or m.get("to") == mine:
+            if mine is None or to is None or to["ws"] is None or m.get("to") == mine:  # (None: in grace)
                 return
             await self.hub._send(
                 to["ws"], json.dumps({"type": "rtc", "from": mine, "kind": m["kind"], "data": m.get("data")})
@@ -339,7 +411,7 @@ class CallRelay:
             async with room.join_lock:
                 await self.join(room, ws, m)
 
-    async def join(self, room, ws, m):
+    async def join(self, room: Room, ws: web.WebSocketResponse, m: Frame) -> None:
         """call-join {id, cam?, mic?}, under room.join_lock."""
         rec = room.clients.get(ws)
         if rec is None:
@@ -392,10 +464,10 @@ class CallRelay:
         await self.send_state(room)
 
     @staticmethod
-    def photos_all_on(room):
+    def photos_all_on(room: Room) -> bool:
         return len(room.call) >= 2 and all(e.get("photos") for e in room.call.values())
 
-    async def photo_frame(self, c, m, raw):
+    async def photo_frame(self, c: Conn, m: Frame, raw: str) -> None:
         """Call photos. call-photo-req {to, rid} from the photographer: forwarded to the subject
         (with the photographer's server-stamped name) only when both are in the call, the subject
         isn't in grace and EVERYONE in the call has photos on, within a per-photographer rate;
@@ -413,24 +485,25 @@ class CallRelay:
         for old in [r for r, p in room.photos.items() if now - p["t"] > PHOTO_TTL_S]:
             room.photos.pop(old, None)
         if mtype == "call-photo-req":
-            to = m.get("to") if isinstance(m.get("to"), str) else ""
+            to = m.get("to")
+            to = to if isinstance(to, str) else ""
             me, target = room.call[mine], room.call.get(to)
-            reason = None
-            if target is None or to == mine or target["grace"]:
-                reason = "gone"
-            elif not self.photos_all_on(room):
-                reason = "not-everyone"
-            elif (
+
+            async def no(reason: str) -> None:
+                await self.hub._send(
+                    ws, json.dumps({"type": "call-photo-no", "from": to, "rid": rid, "reason": reason})
+                )
+
+            if target is None or to == mine or target["ws"] is None:  # (None: in grace)
+                return await no("gone")
+            if not self.photos_all_on(room):
+                return await no("not-everyone")
+            if (
                 rid in room.photos
                 or now - me.get("photo_t", -1e9) < PHOTO_EVERY_S
                 or sum(1 for p in room.photos.values() if p["from"] == mine) >= PHOTO_OPEN_MAX
             ):
-                reason = "slow-down"
-            if reason is not None:
-                await self.hub._send(
-                    ws, json.dumps({"type": "call-photo-no", "from": to, "rid": rid, "reason": reason})
-                )
-                return
+                return await no("slow-down")
             me["photo_t"] = now
             room.photos[rid] = {"from": mine, "to": to, "t": now, "seq": 0, "bytes": 0}
             rec = room.clients.get(ws) or {}
@@ -477,7 +550,7 @@ class CallRelay:
         room.photos.pop(rid, None)
         if mtype == "call-photo-end":
 
-            def dim(v):
+            def dim(v: object) -> int:
                 return v if type(v) is int and 0 < v <= 20000 else 0
 
             out = {"type": "call-photo-end", "from": mine, "rid": rid, "w": dim(m.get("w")), "h": dim(m.get("h"))}
@@ -492,7 +565,7 @@ class CallRelay:
             }
         await self.hub._send(req["ws"], json.dumps(out))
 
-    async def ok(self, room, cid, rec):
+    async def ok(self, room: Room, cid: str, rec: Client) -> Frame:
         ok = {"type": "call-ok", "id": cid, "peers": self.peers(room, cid)}
         ice = await self.ice(rec["user"])
         if ice:
@@ -505,16 +578,17 @@ class CallRelay:
             ok["probe"] = {"path": PROBE_PATH, "ticket": probe.ticket(rec["user"])}
         return ok
 
-    async def ice(self, user):
+    async def ice(self, user: str) -> list[IceServer]:
         """The ICE servers this caller's pairs use: the STUN servers from /admin (config callStun),
         then what the environment adds (Turn: more STUN, TURN credentials for this caller)."""
         turn = self.hub.turn
         more = (await turn.ice(user) if turn is not None else None) or []
         have = {u for s in more for u in s["urls"]}
         stun = [u for u in clean_stun(self.hub.config.get("callStun")) if u not in have]
-        return ([{"urls": stun}] if stun else []) + more
+        ours: list[IceServer] = [{"urls": stun}] if stun else []
+        return ours + more
 
-    async def disconnect(self, room, ws):
+    async def disconnect(self, room: Room, ws: web.WebSocketResponse) -> None:
         """The chat socket went away. Media may still be flowing peer-to-peer, so the member
         keeps its slot (and counts toward the limit) for CALL_GRACE_S, awaiting a rejoin with
         the same id. A socket whose entry was already taken over owns nothing: no-op."""
@@ -524,13 +598,13 @@ class CallRelay:
         entry = room.call[cid]
         entry["ws"], entry["grace"] = None, True
 
-        def expire():
+        def expire() -> None:
             asyncio.ensure_future(self.expire(room, cid, entry))
 
         entry["timer"] = asyncio.get_running_loop().call_later(CALL_GRACE_S, expire)
         await self.send_state(room)
 
-    async def expire(self, room, cid, entry):
+    async def expire(self, room: Room, cid: str, entry: CallMember) -> None:
         if room.call.get(cid) is entry and entry["grace"]:
             room.call.pop(cid, None)
             if not room.call:
@@ -538,9 +612,9 @@ class CallRelay:
             self.hub.calllog.left(room.group, entry["user"], len(room.call), dropped=True)
             await self.send_state(room)
 
-    def rosters(self):
+    def rosters(self) -> dict[str, list[RosterEntry]]:
         """{group: [{user, nick, cam, mic, grace}]} for rooms with a call (admin Calls section)."""
-        out = {}
+        out: dict[str, list[RosterEntry]] = {}
         for g, room in self.hub.rooms.items():
             if room.call:
                 out[g] = [

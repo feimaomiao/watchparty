@@ -17,11 +17,13 @@ other's.
 Open to callers only: a ticket from the call-join (call-ok) is the socket's first frame. Bounded:
 small frames, a frame rate, a few sockets."""
 
+from __future__ import annotations
+
 import asyncio
 import secrets
 import time
 
-from aiohttp import web, WSMsgType
+from aiohttp import WSMsgType, web
 
 PROBE_PATH = "/probe/ws"
 PROBE_TICKET_TTL_S = 12 * 3600  # longer than a call; every call-ok hands out a new one
@@ -36,11 +38,11 @@ PROBE_SOCKETS_PER_USER = 3
 class RelayProbe:
     """Tickets for the probe socket (who asked, until when) and how many sockets each user holds."""
 
-    def __init__(self):
-        self._tickets = {}  # ticket -> (user, expires); oldest first
-        self.open = {}  # user -> sockets open now
+    def __init__(self) -> None:
+        self._tickets: dict[str, tuple[str, float]] = {}  # ticket -> (user, expires); oldest first
+        self.open: dict[str, int] = {}  # user -> sockets open now
 
-    def ticket(self, user, now=None):
+    def ticket(self, user: str, now: float | None = None) -> str:
         now = time.monotonic() if now is None else now
         for t in [t for t, (_, exp) in self._tickets.items() if exp <= now]:
             del self._tickets[t]
@@ -51,14 +53,14 @@ class RelayProbe:
         self._tickets[ticket] = (user, now + PROBE_TICKET_TTL_S)
         return ticket
 
-    def user(self, ticket, now=None):
+    def user(self, ticket: object, now: float | None = None) -> str | None:
         """Whose ticket this is, or None (unknown, expired)."""
         now = time.monotonic() if now is None else now
         hit = self._tickets.get(ticket) if isinstance(ticket, str) else None
         return hit[0] if hit is not None and hit[1] > now else None
 
 
-async def probe_ws(request):
+async def probe_ws(request: web.Request) -> web.StreamResponse:
     """GET /probe/ws (a WebSocket): first frame the ticket (text), then every binary frame comes
     straight back."""
     app = request.app

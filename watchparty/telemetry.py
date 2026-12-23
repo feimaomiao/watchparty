@@ -1,11 +1,16 @@
 """Playback telemetry (/telemetry) and chat round trips."""
 
+from __future__ import annotations
+
 import json
 import logging
 import os
 import re
 import time
 from collections import deque
+from collections.abc import Collection
+from typing import Any, TypedDict
+
 from aiohttp import web
 
 from watchparty import wire
@@ -195,7 +200,29 @@ _MARKS_MAX = 48
 _MARK_MS_MAX = 600000
 
 
-def sanitize_telemetry(data):
+class Lat(TypedDict):
+    """A socket's round trips, as rtt_next_ping and rtt_note_pong keep them."""
+
+    seq: int
+    pending: dict[bytes, float]
+    rtts: deque[float]
+
+
+class RttSummary(TypedDict):
+    rttMs: float
+    jitterMs: float | None
+    lastMs: float
+    n: int
+
+
+class TelemetryState(TypedDict):
+    """app["telemetry_state"]: the last minute's rows (when, from which address), and whether writing them fails."""
+
+    times: deque[tuple[float, str]]
+    warned: bool
+
+
+def sanitize_telemetry(data: object) -> tuple[dict[str, Any], None] | tuple[None, str]:
     """Client telemetry payload -> (clean record, None) or (None, error string)."""
     if not isinstance(data, dict):
         return None, "not an object"
@@ -244,7 +271,7 @@ def sanitize_telemetry(data):
     return rec, None
 
 
-def append_telemetry(path, rec):
+def append_telemetry(path: str | None, rec: dict[str, Any]) -> None:
     """Append one JSONL row, rotating path -> path.1 once at TELEMETRY_MAX_BYTES. path None =
     no sink (an app built without one: tests). Raises OSError on an unwritable path (caller
     logs, warn-once)."""
@@ -262,11 +289,11 @@ def append_telemetry(path, rec):
 # ---- chat-socket round trip ----
 
 
-def rtt_new():
+def rtt_new() -> Lat:
     return {"seq": 0, "pending": {}, "rtts": deque(maxlen=WS_RTT_KEEP)}
 
 
-def rtt_next_ping(lat, now):
+def rtt_next_ping(lat: Lat, now: float) -> bytes:
     """Payload for the next ping; remembers when it was sent."""
     lat["seq"] += 1
     payload = ("wp%d" % lat["seq"]).encode()
@@ -276,7 +303,7 @@ def rtt_next_ping(lat, now):
     return payload
 
 
-def rtt_note_pong(lat, payload, now):
+def rtt_note_pong(lat: Lat, payload: bytes | bytearray, now: float) -> float | None:
     """Fold a pong in; returns the round trip in ms, or None for a pong that is not ours
     (aiohttp's own heartbeat pings carry an empty payload)."""
     sent = lat["pending"].pop(bytes(payload or b""), None)
@@ -287,7 +314,7 @@ def rtt_note_pong(lat, payload, now):
     return ms
 
 
-def rtt_summary(rtts):
+def rtt_summary(rtts: Collection[float]) -> RttSummary | None:
     """{rttMs: median, jitterMs: mean |consecutive delta|, n} or None when empty."""
     xs = list(rtts)
     if not xs:
@@ -299,14 +326,14 @@ def rtt_summary(rtts):
     return {"rttMs": round(med, 1), "jitterMs": None if jit is None else round(jit, 1), "lastMs": xs[-1], "n": len(xs)}
 
 
-def _short_device(dev):
+def _short_device(dev: object) -> str:
     """A device id for a log line: whole up to 28 characters (a room page's own, wproom-…), else by its
     last 8, which is what tells two browsers apart."""
     dev = str(dev or "")
     return dev if len(dev) <= 28 else "…" + dev[-8:]
 
 
-def _sound_note(rec):
+def _sound_note(rec: dict[str, Any]) -> str:
     """asked=<index> heard=<index>/<lang> sub=<index> for a play row that says any of them."""
     out = ""
     if rec.get("audioPick") is not None:
@@ -318,7 +345,7 @@ def _sound_note(rec):
     return out
 
 
-def _level_note(rec):
+def _level_note(rec: dict[str, Any]) -> str:
     """level=<kbps>[/auto] link=<kbps> for a copy or play row that says them."""
     out = ""
     if rec.get("levelKbps") is not None:
@@ -328,7 +355,7 @@ def _level_note(rec):
     return out
 
 
-async def telemetry_post(request):
+async def telemetry_post(request: web.Request) -> web.Response:
     """Stall/error telemetry sink. Body is read as raw bytes and parsed as JSON whatever
     the Content-Type says (navigator.sendBeacon sends text/plain). The CSRF
     posture that /admin needs does not apply here: this endpoint grants nothing and stores

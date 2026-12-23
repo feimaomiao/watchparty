@@ -16,19 +16,24 @@ DL = {"device": "dev-alice-wpcopy", "session": "wpcopy1"}
 def test_copy_slot_rules():
     s = copies.CopySlot(ttl=90)
     assert s.view(0) == {"busy": False}
-    ok, lease, old = s.take("alice", "tokA", ITEM_A, "Dune", 5, DL, 100)
-    assert ok and old is None and lease["user"] == "alice"
-    ok, view, _ = s.take("bob", "tokB", ITEM_B, "Heat", 5, None, 130)
-    assert not ok and view == {"busy": True, "user": "alice", "name": "Dune", "item": ITEM_A, "secs": 30}
-    ok, view, _ = s.take("alice", "tokA", ITEM_B, "Heat", 5, None, 130)
-    assert not ok, "one account can't run two conversions either"
-    ok, again, old = s.take("alice", "tokA", ITEM_A, "Dune", 5, DL, 140)  # a reload / retry
-    assert ok and old is lease and again["id"] != lease["id"]
+    booked = s.take("alice", "tokA", ITEM_A, "Dune", 5, DL, 100)
+    assert booked is not None
+    lease, old = booked
+    assert old is None and lease["user"] == "alice"
+    assert s.take("bob", "tokB", ITEM_B, "Heat", 5, None, 130) is None
+    assert s.view(130) == {"busy": True, "user": "alice", "name": "Dune", "item": ITEM_A, "secs": 30}
+    assert s.take("alice", "tokA", ITEM_B, "Heat", 5, None, 130) is None, "one account can't run two conversions either"
+    rebooked = s.take("alice", "tokA", ITEM_A, "Dune", 5, DL, 140)  # a reload / retry
+    assert rebooked is not None
+    again, old = rebooked
+    assert old is lease and again["id"] != lease["id"]
     assert not s.renew(lease["id"], 150) and s.renew(again["id"], 150)  # the old booking is dead
     assert s.expire(150 + 89) is None and s.expire(150 + 90) is again  # lapses TTL after its renew
     assert s.view(300) == {"busy": False}
-    ok, b, _ = s.take("bob", "tokB", ITEM_B, "Heat", 5, None, 300)
-    assert ok and s.free("not-a-lease-id-at-all") is None and s.free(b["id"]) is b and s.lease is None
+    booked = s.take("bob", "tokB", ITEM_B, "Heat", 5, None, 300)
+    assert booked is not None
+    b, _ = booked
+    assert s.free("not-a-lease-id-at-all") is None and s.free(b["id"]) is b and s.lease is None
 
 
 def _slot_app(identity=None, cfg=None):
@@ -286,7 +291,7 @@ def test_copy_slot_works_when_ntfy_is_down():
 def test_no_notices_without_ntfy_configured():
     # the default sends to the ntfy server /admin names, read at each notice: none named, none sent
     app = create_app(default_cfg(), scratch_path(), "")
-    assert app["copy_notify"] is copies.ntfy_publish and not app["config"]["ntfyUrl"]
+    assert app["copy_notify"] is None and not app["config"]["ntfyUrl"]
     lease = {"user": "alice", "name": "Dune", "since": 0, "auto": False}
     copies._copy_notify(app, "taken", lease, 5)
     assert not app["copy_tasks"]

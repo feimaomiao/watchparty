@@ -14,14 +14,22 @@ startup so a deploy doesn't blank the page. None of these types are accepted by 
 /telemetry endpoint (its sanitizer only knows the player types), so they can't be forged.
 """
 
+from __future__ import annotations
+
 import json
 import logging
 import os
 import re
 import time
 from collections import deque
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from watchparty import telemetry
+
+if TYPE_CHECKING:
+    from watchparty.call.calls import RosterEntry
+    from watchparty.telemetry import RttSummary
 
 SESSION_KEEP = 30  # finished calls kept for the page
 STATS_KEEP = 300  # recent stats rows kept (the page shows the latest per pair)
@@ -126,11 +134,68 @@ _EVENT_LOGGED = {"pure-link", "caps", "pop", "still"}
 _EVENT_STR = {"method": 12, "err": 64, "detail": 200}
 
 
-def _s(v, cap):
+type Row = dict[str, Any]  # a telemetry.jsonl row: which keys it has depends on its type
+
+
+class SessionPerson(TypedDict):
+    joins: int
+    reconnects: int
+    drops: int
+    leaves: int
+    cam: bool
+
+
+class Session(TypedDict):
+    """One call, first join to last leave. end None: still running. cut: a restart ended it."""
+
+    group: str
+    start: float
+    end: float | None
+    last: float
+    peak: int
+    people: dict[str, SessionPerson]
+    joins: int
+    reconnects: int
+    drops: int
+    afterRestart: bool
+    cut: bool
+
+
+class SessionView(TypedDict):
+    group: str
+    start: float
+    end: float | None
+    durationS: int
+    peak: int
+    people: dict[str, SessionPerson]
+    joins: int
+    reconnects: int
+    drops: int
+    afterRestart: bool
+    cut: bool
+
+
+class LiveView(SessionView):
+    roster: list[RosterEntry]
+    pairs: list[Row]
+
+
+class CallsView(TypedDict):
+    """/admin/calls.json."""
+
+    now: float
+    live: list[LiveView]
+    recent: list[SessionView]
+    events: list[Row]
+    layoutUsage: dict[str, int]
+    writeFailing: bool
+
+
+def _s(v: object, cap: int) -> str:
     return _CTRL.sub("", str(v))[:cap]
 
 
-def sanitize_stats(data):
+def sanitize_stats(data: object) -> Row | None:
     """Client call-stats payload -> clean dict, or None. `peer` is the other person's
     user name (whom this connection is with)."""
     if not isinstance(data, dict):
@@ -160,7 +225,7 @@ def sanitize_stats(data):
     return out
 
 
-def sanitize_event(data):
+def sanitize_event(data: object) -> Row | None:
     if not isinstance(data, dict) or data.get("ev") not in _EVENT_KINDS:
         return None
     out: dict = {"ev": data["ev"]}
@@ -172,21 +237,23 @@ def sanitize_event(data):
 
 
 class CallLog:
-    def __init__(self, path=None, now=time.time, started=None):
+    def __init__(
+        self, path: str | None = None, now: Callable[[], float] = time.time, started: float | None = None
+    ) -> None:
         self.path = path
         self.now = now
         self.started = started if started is not None else now()
-        self.live = {}  # group -> open session
-        self.done = deque(maxlen=SESSION_KEEP)  # finished sessions, oldest first
-        self.stats = deque(maxlen=STATS_KEEP)
-        self.latest = {}  # (group, user, peer) -> latest stats row
-        self.events = deque(maxlen=EVENTS_KEEP)
-        self._rate = {}  # (id(ws), peer) -> last stats ts
-        self._evrate = {}  # id(ws) -> deque of event ts
+        self.live: dict[str, Session] = {}  # group -> open session
+        self.done: deque[Session] = deque(maxlen=SESSION_KEEP)  # finished sessions, oldest first
+        self.stats: deque[Row] = deque(maxlen=STATS_KEEP)
+        self.latest: dict[tuple[str, str, str], Row] = {}  # (group, user, peer) -> latest stats row
+        self.events: deque[Row] = deque(maxlen=EVENTS_KEEP)
+        self._rate: dict[tuple[int, str], float] = {}  # (id(ws), peer) -> last stats ts
+        self._evrate: dict[int, deque[float]] = {}  # id(ws) -> deque of event ts
         self.warned = False
 
     # ---- persistence ----
-    def _append(self, rec):
+    def _append(self, rec: Row) -> None:
         if not self.path:
             return
         try:
@@ -196,7 +263,7 @@ class CallLog:
         except OSError:
             self.warned = True
 
-    def load_tail(self):
+    def load_tail(self) -> None:
         """Rebuild recent sessions/events from the end of telemetry.jsonl. A session with no
         end row was cut by a restart: closed at its last row and labelled."""
         if not self.path:
@@ -249,12 +316,12 @@ class CallLog:
             self.done.append(s)
 
     # ---- server-side membership (called by Hub) ----
-    def _row(self, group, ev, **kw):
+    def _row(self, group: str, ev: str, **kw: object) -> Row:
         rec = dict({"type": "call", "ev": ev, "group": group, "t": round(self.now(), 1)}, **kw)
         self._append(rec)
         return rec
 
-    def joined(self, group, user, cam, mic, count):
+    def joined(self, group: str, user: str, cam: bool, mic: bool, count: int) -> None:
         """A new member (count = members now). count == 1 opens a session."""
         if group not in self.live or count == 1:
             if group in self.live:  # stale open session: close it first
@@ -266,15 +333,15 @@ class CallLog:
         _apply(self.live[group], "join", rec)
         self.live[group]["peak"] = max(self.live[group]["peak"], count)
 
-    def reconnected(self, group, user):
+    def reconnected(self, group: str, user: str) -> None:
         if group in self.live:
             _apply(self.live[group], "reconnect", self._row(group, "reconnect", user=user))
 
-    def media(self, group, user, cam, mic):
+    def media(self, group: str, user: str, cam: bool, mic: bool) -> None:
         if group in self.live:
             _apply(self.live[group], "media", self._row(group, "media", user=user, cam=bool(cam), mic=bool(mic)))
 
-    def pure(self, group, user, on, paused=False, why="switched"):
+    def pure(self, group: str, user: str, on: bool, paused: bool = False, why: str = "switched") -> None:
         """Pure call went on or off for the whole call (the server's own state, as it changed).
         why: switched | resume (a rejoin after a server restart brought it back)."""
         log.info(
@@ -288,7 +355,7 @@ class CallLog:
         if group in self.live:
             self._row(group, "pure", user=user, on=bool(on), paused=bool(paused), why=why)
 
-    def left(self, group, user, count, dropped=False):
+    def left(self, group: str, user: str, count: int, dropped: bool = False) -> None:
         """A member left (dropped = grace expired). count = members now; 0 ends the session."""
         if group not in self.live:
             return
@@ -297,7 +364,7 @@ class CallLog:
         if count == 0:
             self._close(group)
 
-    def _close(self, group):
+    def _close(self, group: str) -> None:
         s = self.live.pop(group, None)
         if s is None:
             return
@@ -306,7 +373,9 @@ class CallLog:
         self.done.append(s)
 
     # ---- what clients report over their chat socket ----
-    def client_stats(self, ws_key, group, user, data, chat_rtt=None):
+    def client_stats(
+        self, ws_key: int, group: str, user: str, data: object, chat_rtt: RttSummary | None = None
+    ) -> Row | None:
         clean = sanitize_stats(data)
         if clean is None:
             return None
@@ -327,7 +396,7 @@ class CallLog:
         self._append(row)
         return row
 
-    def client_event(self, ws_key, group, user, data):
+    def client_event(self, ws_key: int, group: str, user: str, data: object) -> Row | None:
         clean = sanitize_event(data)
         if clean is None:
             return None
@@ -347,20 +416,20 @@ class CallLog:
         self._append(row)
         return row
 
-    def forget_socket(self, ws_key):
+    def forget_socket(self, ws_key: int) -> None:
         self._evrate.pop(ws_key, None)
         for k in [k for k in self._rate if k[0] == ws_key]:
             self._rate.pop(k, None)
 
     # ---- the page ----
-    def view(self, rosters=None):
+    def view(self, rosters: dict[str, list[RosterEntry]] | None = None) -> CallsView:
         """JSON for /admin/calls.json. rosters: {group: [members]} from the Hub (live state)."""
         now = self.now()
-        live = []
+        live: list[LiveView] = []
         for g, s in self.live.items():
             pairs = [r for (gg, _, _), r in self.latest.items() if gg == g and now - r["t"] < STATS_FRESH_S]
             pairs.sort(key=lambda r: (r["user"], r["peer"]))
-            live.append(dict(_session_out(s, now), roster=(rosters or {}).get(g, []), pairs=pairs))
+            live.append(LiveView(**_session_out(s, now), roster=(rosters or {}).get(g, []), pairs=pairs))
         done = [_session_out(s, now) for s in reversed(self.done)]
         # layouts people used: each user's most recent report, counted
         layouts = {}
@@ -380,7 +449,7 @@ class CallLog:
         }
 
 
-def _new_session(group, ts):
+def _new_session(group: str, ts: float) -> Session:
     return {
         "group": group,
         "start": round(ts, 1),
@@ -396,7 +465,7 @@ def _new_session(group, ts):
     }
 
 
-def _apply(s, ev, rec):
+def _apply(s: Session, ev: str, rec: Row) -> None:
     u = rec.get("user") or "?"
     p = s["people"].setdefault(u, {"joins": 0, "reconnects": 0, "drops": 0, "leaves": 0, "cam": False})
     if ev == "join":
@@ -417,7 +486,7 @@ def _apply(s, ev, rec):
     s["last"] = rec.get("t", s["last"])
 
 
-def _session_out(s, now):
+def _session_out(s: Session, now: float) -> SessionView:
     end = s["end"]
     return {
         "group": s["group"],

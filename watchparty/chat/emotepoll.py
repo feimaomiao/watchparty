@@ -1,10 +1,22 @@
 """7TV emote sets, refreshed on a timer: the server resolves them, viewers get the merged map."""
 
+from __future__ import annotations
+
 import asyncio
 import logging
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING
+
 import aiohttp
+from aiohttp import web
+
 from watchparty import config as cfgmod
 from watchparty.chat import emotes as emotesmod
+
+if TYPE_CHECKING:
+    from watchparty.chat.emotes import EmoteCache
+    from watchparty.chat.hub import Hub
+    from watchparty.config import Config
 
 log = logging.getLogger("watchparty")
 
@@ -12,7 +24,7 @@ EMOTE_POLL_SEC = 1200  # 20 min: the default of config emotePollMin, which /admi
 EMOTE_RETRY_SEC = 60  # retry interval after a failed/partial refresh cycle -- a transient
 
 
-async def refresh_emotes(app):
+async def refresh_emotes(app: web.Application) -> bool:
     """One refresh cycle: the default sets (/admin), then every party room's own (Edit room).
     Persists the new default rev and tells the rooms on the default map, but only when it actually
     changed; a room with its own sets is told when its map changed. Returns whether the default did.
@@ -59,12 +71,12 @@ async def refresh_emotes(app):
     return changed
 
 
-def room_sets(hub):
+def room_sets(hub: Hub) -> dict[str, list[str]]:
     """group -> its own 7TV set ids, for every party room that has some (Edit room)."""
     return {g: list(r.party.meta["emoteSets"]) for g, r in list(hub.rooms.items()) if r.party.meta.get("emoteSets")}
 
 
-async def tell_room(hub, cache, group):
+async def tell_room(hub: Hub, cache: EmoteCache, group: str) -> None:
     """A room's map changed: its viewers fetch /emotes.json?room= again."""
     room = hub.rooms.get(group)
     if room is not None:
@@ -73,7 +85,7 @@ async def tell_room(hub, cache, group):
         log.info("room emotes updated group=%s rev=%d count=%d", group, rev, len(merged))
 
 
-async def refresh_room_emotes(app, group):
+async def refresh_room_emotes(app: web.Application, group: str) -> None:
     """A room's own sets just changed (Edit room, or a new room with some): resolve them now
     rather than at the next poll, and tell the room."""
     fetcher = app["emote_fetch"]
@@ -85,7 +97,7 @@ async def refresh_room_emotes(app, group):
         await tell_room(hub, cache, g)
 
 
-def _next_poll_delay(app):
+def _next_poll_delay(app: web.Application) -> float:
     """Seconds to wait before the next refresh attempt.
 
     Short (EMOTE_RETRY_SEC) after a cycle that failed outright or partially --
@@ -116,13 +128,13 @@ def _next_poll_delay(app):
     return every
 
 
-def poll_seconds(cfg):
+def poll_seconds(cfg: Config) -> float:
     """The settings' poll interval (config emotePollMin), in seconds."""
     m = cfg.get("emotePollMin")
     return int(m) * 60 if isinstance(m, int) and not isinstance(m, bool) and m > 0 else EMOTE_POLL_SEC
 
 
-async def _emote_poll_loop(app):
+async def _emote_poll_loop(app: web.Application) -> None:
     """Refresh once immediately (so the first viewer gets a warm map), then on an interval."""
     while True:
         try:
@@ -134,7 +146,7 @@ async def _emote_poll_loop(app):
         await asyncio.sleep(_next_poll_delay(app))
 
 
-async def _room_refresh_logged(app, group):
+async def _room_refresh_logged(app: web.Application, group: str) -> None:
     try:
         await refresh_room_emotes(app, group)
     except asyncio.CancelledError:
@@ -143,7 +155,7 @@ async def _room_refresh_logged(app, group):
         log.warning("room emote refresh failed group=%s: %s", group, e)
 
 
-async def _emote_ctx(app):
+async def _emote_ctx(app: web.Application) -> AsyncIterator[None]:
     """Owns the 7TV ClientSession + poll task for the app's lifetime."""
     session = None
     if app["emote_fetch"] is None and app["emote_poll"]:
@@ -152,7 +164,7 @@ async def _emote_ctx(app):
     task = asyncio.create_task(_emote_poll_loop(app)) if app["emote_poll"] else None
     pending = set()
 
-    def sets_changed(group):  # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
+    def sets_changed(group: str) -> None:  # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
         t = asyncio.create_task(_room_refresh_logged(app, group))
         pending.add(t)
         t.add_done_callback(pending.discard)

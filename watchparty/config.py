@@ -1,16 +1,18 @@
 """Watch-party server configuration: defaults, validation, JSON persistence."""
 
+from __future__ import annotations
+
 import copy
 import json
 import logging
 import re
-from typing import Any
+from typing import Any, NotRequired, TypedDict, cast
 
 from watchparty.jsonfile import write_json
 
 log = logging.getLogger("watchparty")
 
-DEFAULTS: dict[str, Any] = {
+DEFAULTS: Config = {
     "instanceName": "Watch Party",
     "reactionSet": ["👍", "❤️", "😂", "😮", "😢", "🔥"],
     "sevenTv": {"enabled": True, "setIds": ["global"]},
@@ -73,7 +75,55 @@ _HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
-def _url_or_empty(v, max_len=200):
+class SevenTv(TypedDict):
+    enabled: bool
+    setIds: list[str]
+
+
+class Config(TypedDict):
+    """config.json, checked (validate_config): every setting, always present. DEFAULTS says what each is for."""
+
+    instanceName: str
+    reactionSet: list[str]
+    sevenTv: SevenTv
+    historySize: int
+    emoteRev: int
+    callStun: list[str]
+    relayProbe: bool
+    partyCopies: bool
+    roomGraceMin: int
+    jellyfinPublicUrl: str
+    jellyfinServerUrl: str
+    jellyfinId: str
+    jellyfinAuth: bool
+    adminPassword: str
+    copyCacheGb: float
+    copyCacheDays: float
+    ffmpeg: str
+    ntfyUrl: str
+    ntfyToken: str
+    ntfyTopic: str
+    turnKeyId: str
+    turnKeyToken: str
+    turnUrls: list[str]
+    turnSecret: str
+    turnTtlS: int
+    turnForce: bool
+    clientIpHeader: str
+    emotePollMin: int
+
+
+class PublicConfig(TypedDict):
+    """What /config.json tells a page before it connects."""
+
+    instanceName: str
+    partyCopies: bool
+    jellyfinPublicUrl: str
+    subsync: NotRequired[bool]
+    build: NotRequired[str]
+
+
+def _url_or_empty(v: object, max_len: int = 200) -> str | None:
     """A clean http(s) address with no trailing slash, "" kept; None when it is neither."""
     if not isinstance(v, str) or len(v) > max_len:
         return None
@@ -83,14 +133,14 @@ def _url_or_empty(v, max_len=200):
     return v.rstrip("/") if _PUBLIC_URL_RE.match(v) else None
 
 
-def _num(v, lo, hi, integer=True):
+def _num(v: object, lo: float, hi: float, integer: bool = True) -> float | None:
     if isinstance(v, bool) or not isinstance(v, (int, float) if not integer else int):
         return None
     return v if lo <= v <= hi else None
 
 
-def _merge_defaults(data):
-    out = copy.deepcopy(DEFAULTS)
+def _merge_defaults(data: object) -> dict[str, Any]:
+    out: dict[str, Any] = {**copy.deepcopy(DEFAULTS)}
     if isinstance(data, dict):
         for k in out:
             if k in data:
@@ -98,7 +148,7 @@ def _merge_defaults(data):
     return out
 
 
-def validate_config(data):
+def validate_config(data: object) -> tuple[Config, None] | tuple[None, str]:
     """Return (clean_config, None) or (None, error_message)."""
     cfg = _merge_defaults(data)
     name = cfg["instanceName"]
@@ -199,13 +249,13 @@ def validate_config(data):
     cfg["clientIpHeader"] = cfg["clientIpHeader"].strip()
     if _num(cfg["emotePollMin"], 1, 1440) is None:
         return None, "emotePollMin must be an integer 1-1440 (minutes)"
-    return cfg, None
+    return cast(Config, cfg), None  # (every setting was checked above)
 
 
-def overlay(current, changes):
+def overlay(current: Config, changes: object) -> dict[str, Any]:
     """What /admin's save makes of the config: the keys it sent over the current ones. A key it left
     out keeps its value (a page that predates a setting, a secret nobody retyped)."""
-    out = copy.deepcopy(current)
+    out: dict[str, Any] = {**copy.deepcopy(current)}
     if isinstance(changes, dict):
         for k, v in changes.items():
             if k in DEFAULTS:
@@ -213,7 +263,7 @@ def overlay(current, changes):
     return out
 
 
-def public_subset(cfg):
+def public_subset(cfg: Config) -> PublicConfig:
     """The fields the overlay needs before connecting (no reactionSet — that's in the joined frame)."""
     return {
         "instanceName": cfg["instanceName"],
@@ -222,7 +272,7 @@ def public_subset(cfg):
     }
 
 
-def load_config(path):
+def load_config(path: str) -> Config:
     """Load + validate; always returns a complete config. No file, or not JSON: the defaults. A setting
     that fails its check is at its default (and logged); the others are kept, so one bad hand edit
     can't take the admin password, Jellyfin sign-in being off or Jellyfin's Id with it."""
@@ -237,9 +287,9 @@ def load_config(path):
     raw = dict(raw) if isinstance(raw, dict) else {}
     for _ in range(len(DEFAULTS) + 1):
         cfg, err = validate_config(raw)
-        if err is None:
+        if cfg is not None:
             return cfg
-        m = re.match(r"[A-Za-z]*", err)
+        m = re.match(r"[A-Za-z]*", err or "")
         key = m.group(0) if m else ""  # (every message starts with its setting's name)
         if key not in raw:
             break
@@ -249,6 +299,6 @@ def load_config(path):
     return copy.deepcopy(DEFAULTS)
 
 
-def save_config(path, cfg):
+def save_config(path: str, cfg: Config) -> None:
     """Atomic write of a (already-validated) config dict."""
     write_json(path, cfg, mkdir=True, private=True, indent=2, ensure_ascii=False)

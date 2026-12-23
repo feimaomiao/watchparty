@@ -565,8 +565,8 @@ def test_a_viewer_with_two_tabs_is_ready_when_either_tab_is():
 
 def test_a_plain_set_of_keys_is_still_one_viewer_per_key():
     t = started({1, 2})
-    assert t.unready({1, 2}) == [1, 2]
-    assert not t.mark_ready(T0, {1, 2}, 1, t.rev) and t.unready({1, 2}) == [2]
+    assert t.unready({1, 2}) == ["1", "2"]
+    assert not t.mark_ready(T0, {1, 2}, 1, t.rev) and t.unready({1, 2}) == ["2"]
 
 
 def test_a_stall_from_a_tab_that_never_got_ready_holds_nobody_when_its_viewer_has_one_that_did():

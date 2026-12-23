@@ -4,12 +4,16 @@ The ONLY module that knows about the 7TV API. The overlay client is a dumb consu
 the merged map this produces — keep it that way; the logic used to live in both places.
 """
 
+from __future__ import annotations
+
 import asyncio
 import hashlib
 import json
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
+from typing import Any, TypedDict
 
 import aiohttp
 
@@ -24,19 +28,42 @@ log = logging.getLogger("watchparty.emotes")
 ROOM_SET_IDS_MAX = 40  # 7TV sets fetched for party rooms' own lists, all rooms together
 
 
-def _int_flag(value):
+class Emote(TypedDict):
+    """zw: zero-width, drawn over the emote before it."""
+
+    url: str
+    srcset: str
+    zw: bool
+
+
+type EmoteMap = dict[str, Emote]  # by name
+type Fetcher = Callable[[str], Awaitable[list[Any]]]  # a set's id -> its emotes, as 7TV lists them
+
+
+class RoomEmotes(TypedDict):
+    merged: EmoteMap
+    hash: str
+    rev: int
+
+
+class EmoteSnapshot(TypedDict):
+    rev: int
+    emotes: EmoteMap
+
+
+def _int_flag(value: object) -> int:
     """Flag fields are ints in the 7TV payload; bools would sneak through `& ` as 0/1."""
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
-def build_emote_map(emotes):
+def build_emote_map(emotes: object) -> EmoteMap:
     """7TV emote-set payload -> {name: {"url", "srcset", "zw"}}.
 
     Zero-width comes from EITHER the ActiveEmote bit (flags & 1) or the Emote-data bit
     (data.flags & 256) — real sets carry both (RainTime, PETPET, SteerR). Dropping
     either check silently breaks overlay-emote stacking.
     """
-    out = {}
+    out: EmoteMap = {}
     if not isinstance(emotes, list):
         return out
     for e in emotes:
@@ -52,9 +79,9 @@ def build_emote_map(emotes):
     return out
 
 
-def merge_emote_sets(maps):
+def merge_emote_sets(maps: list[EmoteMap] | None) -> EmoteMap:
     """Merge in priority order (index 0 highest): the first set to define a name wins."""
-    out = {}
+    out: EmoteMap = {}
     for m in maps or []:
         if not isinstance(m, dict):
             continue
@@ -64,7 +91,7 @@ def merge_emote_sets(maps):
     return out
 
 
-def map_hash(emote_map):
+def map_hash(emote_map: EmoteMap | None) -> str:
     """Stable digest of a merged map. Drives change detection and the /emotes.json ETag,
     so it must be deterministic across restarts — a restart is not a change."""
     blob = json.dumps(emote_map or {}, sort_keys=True, separators=(",", ":"))
@@ -79,24 +106,24 @@ class EmoteCache:
     contributed last time, not {}.
     """
 
-    def __init__(self, rev=0):
-        self.merged = {}
+    def __init__(self, rev: int = 0) -> None:
+        self.merged: EmoteMap = {}
         self.hash = map_hash({})
         self.rev = int(rev)
-        self.per_set = {}  # set_id -> last successfully resolved map
-        self.last_ok = None  # epoch seconds of last fully-successful refresh
-        self.last_error = None
+        self.per_set: dict[str, EmoteMap] = {}  # set_id -> last successfully resolved map
+        self.last_ok: float | None = None  # epoch seconds of last fully-successful refresh
+        self.last_error: str | None = None
         self.fail_streak = 0  # consecutive cycles with any failure; drives poll backoff
-        self._lock = None  # asyncio.Lock, created lazily (see refresh)
+        self._lock: asyncio.Lock | None = None  # created lazily (see refresh)
         # Party rooms with their own sets (Edit room): group -> {"merged", "hash", "rev"}. A room
         # with none, or not resolved yet, gets the default map above.
-        self.rooms = {}
-        self.room_per_set = {}  # set_id -> last-known-good, for ids only rooms use
+        self.rooms: dict[str, RoomEmotes] = {}
+        self.room_per_set: dict[str, EmoteMap] = {}  # set_id -> last-known-good, for ids only rooms use
         # /emotes.json's body, encoded once per map: (hash, rev) -> UTF-8 JSON bytes. A changed map
         # has a new hash or rev, so an old body is never served; the bound drops ones no room uses.
-        self._bodies = {}
+        self._bodies: dict[tuple[str, int], bytes] = {}
 
-    def body(self, group=None):
+    def body(self, group: str | None = None) -> bytes:
         """snapshot(group) as UTF-8 JSON bytes, encoded once per (hash, rev)."""
         merged, h, rev = self.view(group)
         key = (h, rev)
@@ -107,17 +134,17 @@ class EmoteCache:
             got = self._bodies[key] = json.dumps({"rev": rev, "emotes": merged}).encode("utf-8")
         return got
 
-    def view(self, group=None):
+    def view(self, group: str | None = None) -> tuple[EmoteMap, str, int]:
         """(merged, hash, rev) that `group`'s viewers get: its own sets' map, else the default."""
         r = self.rooms.get(group) if group else None
         return (r["merged"], r["hash"], r["rev"]) if r else (self.merged, self.hash, self.rev)
 
-    def snapshot(self, group=None):
+    def snapshot(self, group: str | None = None) -> EmoteSnapshot:
         """The /emotes.json body."""
         merged, _, rev = self.view(group)
         return {"rev": rev, "emotes": merged}
 
-    async def refresh(self, fetcher, set_ids, enabled=True):
+    async def refresh(self, fetcher: Fetcher, set_ids: list[str], enabled: bool = True) -> bool:
         """Resolve `set_ids` through `fetcher`; returns True if the merged map changed.
 
         `rev` is bumped ONLY on a real change — otherwise every poll would rewrite
@@ -172,7 +199,9 @@ class EmoteCache:
             self.rev = min(self.rev + 1, 1_000_000_000)  # matches config.py's emoteRev range
             return True
 
-    async def refresh_rooms(self, fetcher, room_sets, enabled=True, only=None):
+    async def refresh_rooms(
+        self, fetcher: Fetcher, room_sets: dict[str, list[str]], enabled: bool = True, only: str | None = None
+    ) -> list[str]:
         """Resolve each party room's own sets (`room_sets`: group -> [set ids]); returns the groups
         whose map changed (new, different, or back to the default). `only`: fetch just that group's
         ids now (its Edit room just changed them); the others keep what they have.
@@ -205,7 +234,7 @@ class EmoteCache:
                 else:
                     self.room_per_set[sid] = build_emote_map(res)
             self.room_per_set = {k: v for k, v in self.room_per_set.items() if k in wanted}
-            rooms = {}
+            rooms: dict[str, RoomEmotes] = {}
             for g, ids in room_sets.items():
                 have = [i for i in ids if i in self.per_set or i in self.room_per_set]
                 if not have:
@@ -217,10 +246,10 @@ class EmoteCache:
             return sorted(g for g in set(before) | set(rooms) if before.get(g) != (rooms.get(g) or {}).get("hash"))
 
 
-def http_fetcher(session):
+def http_fetcher(session: aiohttp.ClientSession) -> Fetcher:
     """Bind a real 7TV fetcher to an aiohttp ClientSession (see EmoteCache.refresh)."""
 
-    async def fetch(set_id):
+    async def fetch(set_id: str) -> list[Any]:
         url = SEVENTV_SET_URL.format(set_id)
         timeout = aiohttp.ClientTimeout(total=FETCH_TIMEOUT)
         async with session.get(url, timeout=timeout) as r:

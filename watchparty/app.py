@@ -1,5 +1,7 @@
 """Watch Party chat server (aiohttp): one port for overlay assets, WebSocket, and admin."""
 
+from __future__ import annotations
+
 import asyncio
 import ipaddress
 import json
@@ -8,12 +10,15 @@ import logging.handlers
 import os
 import re
 from collections import deque
+from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING, Any
+
 from aiohttp import web
 from aiohttp.web_log import AccessLogger
+
 from watchparty import config as cfgmod
-from watchparty.call import calls as callsmod, calltel, relayprobe
-from watchparty.chat import emotes as emotesmod
 from watchparty import profiles as profilesmod
+from watchparty import settings, wire
 from watchparty.admin import (
     admin_calls_json,
     admin_get,
@@ -27,6 +32,20 @@ from watchparty.admin import (
     new_admin_logins,
     new_admin_sessions,
 )
+from watchparty.assets import WEB_ASSETS, web_asset, web_build
+from watchparty.call import calls as callsmod
+from watchparty.call import calltel, relayprobe
+from watchparty.chat import emotes as emotesmod
+from watchparty.chat.emotepoll import _emote_ctx
+from watchparty.chat.hub import HistoryStore, Hub, _close_sockets, ws_handler
+from watchparty.identity import (
+    JellyfinFinder,
+    _jellyfin_ctx,
+    jellyfin_admin_login,
+    jellyfin_is_admin,
+    jellyfin_whoami,
+)
+from watchparty.media import subsync
 from watchparty.media.copies import (
     CopyCache,
     CopySlot,
@@ -39,19 +58,9 @@ from watchparty.media.copies import (
     copies_slot_post,
     jellyfin_can_see,
     jellyfin_stop_encoding,
-    ntfy_publish,
 )
-from watchparty.chat.emotepoll import _emote_ctx
-from watchparty.chat.hub import HistoryStore, Hub, _close_sockets, ws_handler
-from watchparty.identity import (
-    JellyfinFinder,
-    _jellyfin_ctx,
-    jellyfin_admin_login,
-    jellyfin_is_admin,
-    jellyfin_whoami,
-)
-from watchparty.media import subsync
-from watchparty.assets import WEB_ASSETS, web_asset, web_build
+from watchparty.room import timeline as tlmod
+from watchparty.room.roomgifs import gif_delete, gif_get, gif_post
 from watchparty.room.rooms import (
     picture_get,
     profile_get,
@@ -63,10 +72,15 @@ from watchparty.room.rooms import (
     rooms_delete,
     rooms_json,
 )
-from watchparty.room.roomgifs import gif_delete, gif_get, gif_post
-from watchparty.room import timeline as tlmod
-from watchparty import settings, wire
 from watchparty.telemetry import telemetry_post
+
+if TYPE_CHECKING:
+    from watchparty.call.calls import Turn
+    from watchparty.chat.emotes import Fetcher
+    from watchparty.config import Config
+    from watchparty.identity import AdminCheck, AdminLogin, AskInfo, Whoami
+    from watchparty.media.copies import CanSee, Notify, StopEncoding
+    from watchparty.media.subsync import Runner
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
@@ -78,7 +92,7 @@ _SECRET_QS = re.compile(r"((?:access_token|api_key|(?<=[?&])t)=)[^&\s\"']+", re.
 
 
 class _RedactSecrets(logging.Filter):
-    def filter(self, record):
+    def filter(self, record: logging.LogRecord) -> bool:
         try:
             msg = record.getMessage()
         except Exception:
@@ -97,7 +111,7 @@ for _name in ("aiohttp.access", "aiohttp.server", "aiohttp.web", "watchparty"):
     logging.getLogger(_name).addFilter(_RedactSecrets())
 
 
-async def config_json(request):
+async def config_json(request: web.Request) -> web.Response:
     # no-cache: the pages must always read the CURRENT config (set id, emoteRev, etc.).
     pub = cfgmod.public_subset(request.app["config"])
     pub["subsync"] = request.app["subsync"]["run"] is not None  # the party room can line subtitles up with the sound
@@ -105,7 +119,7 @@ async def config_json(request):
     return web.json_response(pub, headers={"Cache-Control": "private, no-cache"})
 
 
-async def emotes_json(request):
+async def emotes_json(request: web.Request) -> web.Response:
     """The resolved 7TV emote map. ETagged on the map hash so repeat page loads are a
     cheap 304 — the global set is ~1500 emotes. ?room=<id>: that party room's map (its own sets
     from Edit room), else the server's."""
@@ -124,11 +138,11 @@ async def emotes_json(request):
     return resp
 
 
-async def healthz(request):
+async def healthz(request: web.Request) -> web.Response:
     return web.Response(text="ok")
 
 
-def _address(v):
+def _address(v: str) -> str:
     """The IP address in one entry of a proxy's header, without a port or a zone; "" when it is none."""
     host = v[1:].split("]")[0] if v.startswith("[") else v.split(":")[0] if v.count(":") == 1 else v
     try:
@@ -150,61 +164,63 @@ class AccessLog(AccessLogger):
 
     FORMAT = '%a %t "%r" %s %b %Tfs "%{Referer}i" "%{User-Agent}i"'
 
-    def __init__(self, logger, log_format=FORMAT):
+    def __init__(self, logger: logging.Logger, log_format: str = FORMAT) -> None:
         super().__init__(logger, self.FORMAT)  # (whatever format the runner passes)
 
-    def log(self, request, response, time):
+    def log(self, request: web.BaseRequest, response: web.StreamResponse, time: float) -> None:
         if request.path == "/healthz" and response.status == 200:
             return
         super().log(request, response, time)
 
-    def _format_line(self, request, response, time):
+    def _format_line(
+        self, request: web.BaseRequest, response: web.StreamResponse, time: float
+    ) -> list[tuple[Any, Any]]:
         # (aiohttp looks its _format_a up on its own class, so overriding that one does nothing)
         try:
-            ip = _address(wire.client_ip(request))
-        except (AssertionError, AttributeError):  # not HTTP at all: logged, but never matched to the app
+            ip = _address(wire.client_ip(request)) if isinstance(request, web.Request) else ""
+        except AssertionError:  # not HTTP at all: logged, but never matched to the app
             ip = ""
         return [(k, ip or v if k == "remote_address" else v) for k, v in super()._format_line(request, response, time)]
 
 
-async def _history_ctx(app):
+async def _history_ctx(app: web.Application) -> AsyncIterator[None]:
     app["hub"].restore_history()
     yield
     app["hub"].flush_history()
 
 
-async def _profiles_ctx(app):
+async def _profiles_ctx(app: web.Application) -> AsyncIterator[None]:
     """Persist what is still waiting: a debounced save, and `seen` bumps touch() left in memory."""
     yield
     app["hub"].flush_profiles()
 
 
 def create_app(
-    cfg,
-    config_path,
-    admin_pw,
-    emote_fetcher=None,
-    emote_poll=False,
-    config_on_disk_ok=True,
-    profiles_path=None,
-    pictures_dir=None,
-    gifs_dir=None,
-    telemetry_path=None,
-    admin_check=None,
-    admin_login=None,
-    turn=None,
-    history_path=None,
-    identity_check=None,
-    copy_cleanup=None,
-    copy_notify=None,
-    copy_cache_dir=None,
-    copy_cache_bytes=None,
-    copy_access=None,
-    subsync_run=None,
-    subsync_dir=None,
-    jellyfin_finder=None,
-    jellyfin_info=None,
-):
+    cfg: Config,
+    config_path: str,
+    admin_pw: str,
+    emote_fetcher: Fetcher | None = None,
+    emote_poll: bool = False,
+    config_on_disk_ok: bool = True,
+    profiles_path: str | None = None,
+    pictures_dir: str | None = None,
+    gifs_dir: str | None = None,
+    telemetry_path: str | None = None,
+    admin_check: AdminCheck | None = None,
+    admin_login: AdminLogin | None = None,
+    turn: Turn | None = None,
+    history_path: str | None = None,
+    identity_check: Whoami | None = None,
+    copy_cleanup: StopEncoding | None = None,
+    copy_notify: Notify | None = None,
+    copy_cache_dir: str | None = None,
+    copy_cache_bytes: float | None = None,
+    copy_access: CanSee | None = None,
+    subsync_run: Runner | None = None,
+    subsync_dir: str | None = None,
+    jellyfin_finder: JellyfinFinder | None = None,
+    jellyfin_info: AskInfo | None = None,
+) -> web.Application:
     """The whole server. Every *_path (and *_dir) left None keeps that state in memory only (tests);
     identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin,
     as config jellyfinAuth says). jellyfin_finder None: identity.JELLYFIN_URL stays as it is (tests)."""
@@ -239,8 +255,8 @@ def create_app(
     # its notices go (both injectable for tests; defaults: the real Jellyfin, ntfy when configured)
     app["copy_slot"] = CopySlot()
     app["copy_cleanup"] = copy_cleanup or jellyfin_stop_encoding
-    # ntfy_publish: to the server /admin names (config ntfyUrl), at each notice; none set, no notice
-    app["copy_notify"] = copy_notify or ntfy_publish
+    # None: ntfy_publish, to the server /admin names (config ntfyUrl), at each notice; none set, no notice
+    app["copy_notify"] = copy_notify
     app["copy_ended"] = {}  # (user, item) -> when that copy's last booking ended
     app["copy_tasks"] = set()
     # the copy cache (copy_cache_dir None: off, each tab fetches its own from Jellyfin). Its size and
@@ -283,7 +299,7 @@ def create_app(
     if jellyfin_finder is not None:
         # another address may be another Jellyfin (with no Id to check): what the old one said about
         # who is who, and who is an administrator, is forgotten
-        def _jellyfin_moved():
+        def _jellyfin_moved() -> None:
             app["hub"].ident.forget()
             app["admin_cache"].clear()
 
@@ -357,7 +373,7 @@ def create_app(
     return app
 
 
-def make_app():
+def make_app() -> web.Application:
     cfg = cfgmod.load_config(settings.CONFIG_PATH)
     config_on_disk_ok = True
     if not os.path.exists(settings.CONFIG_PATH):
@@ -407,7 +423,7 @@ def make_app():
     )
 
 
-def _log_to_file(path):
+def _log_to_file(path: str) -> None:
     """Also log to a rotating file (settings.LOG_PATH): the records the filters above already cleaned."""
     if not path:
         return
@@ -424,7 +440,7 @@ def _log_to_file(path):
     logging.getLogger().addHandler(h)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     settings.parse_args(argv)
     _log_to_file(settings.LOG_PATH)
     app = make_app()

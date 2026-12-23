@@ -3,18 +3,27 @@ homepage's list) and its HTTP routes. A room's own state is party.PartyRoom. The
 routes are here too: the signed-in viewer's own profile (GET / POST /profile)
 and account picture (POST / DELETE /profile/picture), and everyone's pictures (GET /pictures/<id>.jpg)."""
 
+from __future__ import annotations
+
 import logging
 import os
 import secrets
 import time
-from aiohttp import web
-from watchparty.room import timeline as tlmod
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
-from watchparty import identity
+from aiohttp import web
+
+from watchparty import identity, settings, wire
 from watchparty import profiles as profilesmod
-from watchparty import settings
-from watchparty import wire
+from watchparty.room import timeline as tlmod
 from watchparty.room.party import edit_meta, room_meta, room_name
+
+if TYPE_CHECKING:
+    from watchparty.chat.hub import Hub, Present, Room
+    from watchparty.profiles import Profile
+    from watchparty.room.party import Listed, PartyRoom
+    from watchparty.room.timeline import Phase
+    from watchparty.wire import Frame
 
 log = logging.getLogger("watchparty")
 _ROOM_ID_RE = tlmod.ROOM_ID_RE
@@ -29,7 +38,32 @@ ROOMS_BODY_MAX = 16384  # POST /rooms: a name, up to SHOWS_MAX shows and ROOM_AL
 PROFILE_BODY_MAX = 2048  # POST /profile: a name (64 characters at most) and a color
 
 
-async def _rooms_user(request):
+class Refusal(TypedDict):
+    """The error frame a hello is turned away with."""
+
+    type: Literal["error"]
+    reason: str
+    by: NotRequired[str]
+    name: NotRequired[str]
+
+
+class RoomCard(TypedDict):
+    """A room as the homepage lists it."""
+
+    id: str
+    name: str
+    by: str
+    access: str
+    allowed: list[str]
+    people: list[str]
+    who: list[Present]
+    item: str | None
+    phase: Phase
+    shows: list[Listed]
+    active: int
+
+
+async def _rooms_user(request: web.Request) -> str:
     """Who's asking (X-Jellyfin-Token, the room page's own sign-in): their name, or an HTTP error.
     With Jellyfin sign-in checks off (tests), X-Watchparty-User is believed."""
     user, why = await request.app["hub"].ident.user(
@@ -42,7 +76,7 @@ async def _rooms_user(request):
     return user
 
 
-async def _rooms_admin(request):
+async def _rooms_admin(request: web.Request) -> bool:
     """Is the caller (X-Jellyfin-Token, already known to be someone's) a Jellyfin administrator? The
     pages then link to /admin. Jellyfin is asked, as /admin does; no while it can't be, and no with
     sign-in checks off, where nobody has shown who they are."""
@@ -55,11 +89,11 @@ class PartyRooms:
     """Every party room's lifecycle, in one place: the hello's admission, create (the homepage), Edit
     room (room-meta), delete, and the homepage's list. Hub.parties; Room.party holds each one's state."""
 
-    def __init__(self, hub):
+    def __init__(self, hub: Hub) -> None:
         self.hub = hub
-        self.deleted = {}  # group -> monotonic time its "deleted" stands until (review R5)
+        self.deleted: dict[str, float] = {}  # group -> monotonic time its "deleted" stands until (review R5)
 
-    def refuse(self, group, user):
+    def refuse(self, group: str, user: str) -> Refusal | None:
         """Why the hello for a party room (hub checks the id's form first) is turned away (an error
         frame), or None: a room deleted moments ago (a late reconnect would re-make it: R5), or an
         invite-only room `user` isn't on."""
@@ -72,7 +106,7 @@ class PartyRooms:
         return None
 
     @staticmethod
-    def _not_invited(party):
+    def _not_invited(party: PartyRoom) -> Refusal:
         return {
             "type": "error",
             "reason": "not-invited",
@@ -80,15 +114,25 @@ class PartyRooms:
             "name": party.meta.get("name", ""),
         }
 
-    def full(self):
+    def full(self) -> bool:
         """The server keeps ROOMS_MAX named rooms already."""
         return sum(1 for r in self.hub.rooms.values() if r.party.kept) >= ROOMS_MAX
 
-    def _sets_changed(self, group):
+    def _sets_changed(self, group: str) -> None:
         if self.hub.emote_sets_changed is not None:
             self.hub.emote_sets_changed(group)
 
-    def create(self, user, name, shows, access=None, allowed=None, drop_pause=None, duck=None, emote_sets=None):
+    def create(
+        self,
+        user: str,
+        name: object,
+        shows: object,
+        access: object = None,
+        allowed: object = None,
+        drop_pause: object = None,
+        duck: object = None,
+        emote_sets: object = None,
+    ) -> tuple[str, str]:
         """A named party room (so kept until deleted): its id. ValueError when the server has ROOMS_MAX."""
         hub = self.hub
         if self.full():
@@ -120,7 +164,7 @@ class PartyRooms:
         log.info("room created id=%s by=%s shows=%d", rid, user, len(room.party.shows))
         return rid, name
 
-    async def edit(self, room, user, m):
+    async def edit(self, room: Room, user: str, m: Frame) -> bool:
         """room-meta (Edit room's Save, all at once): rename, settings; from its creator, who may join (anyone no
         longer allowed is let go); with `shows`, the whole list. False when nothing changed."""
         party, hub = room.party, self.hub
@@ -165,7 +209,7 @@ class PartyRooms:
                 await hub._send_timeline(room)
         return True
 
-    def delete(self, rid, user):
+    def delete(self, rid: str, user: str) -> None:
         """Delete a party room: everyone in it is told and let go; its chat, shows and place go.
         LookupError: no such room; PermissionError: only its creator may."""
         hub = self.hub
@@ -187,7 +231,7 @@ class PartyRooms:
         hub.gifs.forget(room.party.gifs)
         log.info("room deleted id=%s by=%s", rid, user)
 
-    def card(self, rid, room):
+    def card(self, rid: str, room: Room) -> RoomCard:
         p, tl = room.party, room.party.timeline
         return {
             "id": rid,
@@ -199,11 +243,11 @@ class PartyRooms:
             "who": self.hub.who(room),
             "item": tl.item,
             "phase": tl.phase,
-            "shows": [dict(x) for x in p.shows],
+            "shows": [x.copy() for x in p.shows],
             "active": int(room.active_at),
         }
 
-    def list_for(self, user):
+    def list_for(self, user: str) -> list[RoomCard]:
         """The homepage's room list: every party room `user` may join, people-in-it first, then the most
         recently used (10-31: all rooms, to anyone signed in)."""
         cards = [self.card(g[len(tlmod.ROOM_PREFIX) :], r) for g, r in self.hub.rooms.items() if r.party.lets_in(user)]
@@ -211,7 +255,7 @@ class PartyRooms:
         return cards
 
 
-async def rooms_json(request):
+async def rooms_json(request: web.Request) -> web.Response:
     """The homepage's list: {rooms: those the caller may join, admin: they're a Jellyfin administrator}."""
     user = await _rooms_user(request)
     admin = await _rooms_admin(request)
@@ -220,7 +264,7 @@ async def rooms_json(request):
     )
 
 
-async def rooms_create(request):
+async def rooms_create(request: web.Request) -> web.Response:
     """Create a named party room (the homepage): {name, shows: [{series, next} | {movie}], access, allowed,
     dropPause, duck, emoteSets} -> {id, name}."""
     user = await _rooms_user(request)
@@ -245,7 +289,7 @@ async def rooms_create(request):
     return web.json_response({"id": rid, "name": name})
 
 
-async def rooms_delete(request):
+async def rooms_delete(request: web.Request) -> web.Response:
     user = await _rooms_user(request)
     try:
         request.app["hub"].parties.delete(request.match_info["rid"], user)
@@ -256,21 +300,21 @@ async def rooms_delete(request):
     return web.Response(status=204)
 
 
-def _profile_json(user, prof):
+def _profile_json(user: str, prof: Profile) -> web.Response:
     return web.json_response(
         {"user": user, "nick": prof["nick"], "color": prof["color"], "pic": prof["pic"]},
         headers={"Cache-Control": "no-store"},
     )
 
 
-async def profile_get(request):
+async def profile_get(request: web.Request) -> web.Response:
     """The caller's own profile, for a page with no chat socket (the homepage): {user, nick, color,
     pic}. user: the account the server takes them for; nick, color, pic (picture_get's id): "" when not set."""
     user = await _rooms_user(request)
     return _profile_json(user, request.app["hub"].profiles.get(user))
 
 
-async def profile_post(request):
+async def profile_post(request: web.Request) -> web.Response:
     """Change it: {nick} and/or {color}, each as the chat socket's `nick` / `color` frame carries it and
     under the same rules (Hub.set_nick, Hub.set_color); their open chat sockets and rooms hear it as
     after that frame. -> the profile as it stands now (a dark color comes back lifted)."""
@@ -284,7 +328,7 @@ async def profile_post(request):
     return _profile_json(user, await request.app["hub"].edit_profile(user, changes))
 
 
-async def profile_picture_post(request):
+async def profile_picture_post(request: web.Request) -> web.Response:
     """The caller's account picture: the body is the JPEG itself, as the page made it (room-home.js
     savePicture). Their rooms hear it. -> the profile as it stands now."""
     user = await _rooms_user(request)
@@ -305,7 +349,7 @@ async def profile_picture_post(request):
     return _profile_json(user, prof)
 
 
-async def profile_picture_delete(request):
+async def profile_picture_delete(request: web.Request) -> web.Response:
     """No picture again: their initial, as before. -> the profile as it stands now."""
     user = await _rooms_user(request)
     return _profile_json(user, await request.app["hub"].edit_picture(user, None))
@@ -320,7 +364,7 @@ PICTURE_HEADERS = {
 }
 
 
-async def picture_get(request):
+async def picture_get(request: web.Request) -> web.Response:
     """An account picture. No sign-in is asked (an <img> can't send one): its random id is the key."""
     data = request.app["hub"].profiles.pictures.get(request.match_info["pid"])
     if data is None:
@@ -340,7 +384,7 @@ PAGE_HEADERS = {
 }
 
 
-async def room_page(request):
+async def room_page(request: web.Request) -> web.FileResponse:
     """The party room (web/room.html) at /room and /room/<id>, and the homepage at / (the same page:
     it reads the id from the URL, and with none shows the rooms)."""
     rid = request.match_info.get("rid")
