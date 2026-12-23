@@ -302,7 +302,8 @@ watchparty/                     # the server (aiohttp)
   keys.py                       # the shared state: one typed key for each part of `app[...]`
   messages.py                   # the messages on /ws: a type for each one a page or the server sends
   filestore.py                  # uploaded pictures as files under random ids: account pictures, GIFs
-  admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page
+  admin.py                      # /admin, for Jellyfin's administrators: sessions, the settings saved, its pages filled in
+  pages/                        # the HTML of /admin and of its sign-in page, with {names} admin.py fills in
   telemetry.py                  # telemetry sink, the chat socket's RTT
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
@@ -336,7 +337,7 @@ web/                            # what the browser loads; nothing else lives her
   local-copy-dialog.js          # its manager dialog, loaded at the first open
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
-  admin.css, admin.js, admin-signin.js   # /admin and its sign-in page (watchparty/admin.py writes their HTML)
+  admin.css, admin.js, admin-signin.js   # /admin and its sign-in page (their HTML: watchparty/pages/)
   room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
   room-sync.js, room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-player.js, room-info.js   # room.js's parts, loaded in order
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)

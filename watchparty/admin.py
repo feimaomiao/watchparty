@@ -1,4 +1,4 @@
-"""The /admin page (server-rendered HTML) and its JSON.
+"""The /admin page and its JSON: who gets in, the settings saved, the two pages (watchparty/pages/) filled in.
 
 Who gets in: Jellyfin's administrators, and nobody else (Jellyfin is asked, so it follows Jellyfin's own
 permissions). A browser gets in with the Jellyfin sign-in it already has on this site, or a name and password
@@ -799,31 +799,15 @@ def _emote_status(cache: EmoteCache) -> str:
     return " · ".join(parts)
 
 
-# The pages' look is web/admin.css, their scripts are web/admin.js and web/admin-signin.js.
-_ICON_LINK = '<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">'
+def _page(name: str) -> str:
+    """One of the two pages, as str.format() takes it: a brace of its own is doubled."""
+    with open(os.path.join(os.path.dirname(__file__), "pages", name), encoding="utf-8") as f:
+        return f.read()
 
-_SIGNIN_HTML = (
-    """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in · {name} server</title>"""
-    + _ICON_LINK
-    + """
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="admin.css"></head><body data-mode="{mode}" data-qc="{qc}">
-<main class="signin">
- <a class="brand" href="./"><span class="mi" aria-hidden="true">theaters</span><span><b>{name}</b><small>Watch Party server</small></span></a>
- <h1>Server settings</h1>
- <p class="lede" id="lede" hidden>{lede}</p>
- <p class="note" id="note" role="status"></p>
- <form id="signin" novalidate hidden>
-  <div class="field"{name_hidden}><label for="name">User</label><input id="name" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
-  <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div>
-  <button class="btn block" id="go" type="submit">Sign in</button>
- </form>
- <button class="btn block plain" id="qc" type="button" hidden>Use Quick Connect</button>
- <noscript><p class="note bad">This page needs JavaScript to sign you in.</p></noscript>
- <p class="foot"><a href="./">Back to the home page</a></p>
-</main>
-<script src="admin-signin.js"></script></body></html>"""
-)
+
+# Read as the server starts, so a page left out of a deploy stops it there and not at an administrator's visit.
+_ADMIN_HTML = _page("admin.html")
+_SIGNIN_HTML = _page("signin.html")
 
 
 def render_signin(app: web.Application) -> str:
@@ -838,155 +822,6 @@ def render_signin(app: web.Application) -> str:
         else "Enter this server's admin password.",
         name_hidden="" if jellyfin else " hidden",
     )
-
-
-_ADMIN_HTML = (
-    """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Server settings · {name}</title>"""
-    + _ICON_LINK
-    + """
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="admin.css"></head><body data-name="{name}">
-<nav class="drawer" id="drawer" aria-label="Server settings">
- <a class="brand" href="#dashboard"><span class="mi" aria-hidden="true">theaters</span><span><b id="brandName">{name}</b><small>Watch Party server</small></span></a>
- <div class="sub">Server</div>
- <a class="nav" id="nav-dashboard" href="#dashboard"><span class="mi" aria-hidden="true">dashboard</span>Dashboard</a>
- <a class="nav" id="nav-general" href="#general"><span class="mi" aria-hidden="true">settings</span>General<span class="dot" title="Unsaved changes"></span></a>
- <a class="nav" id="nav-jellyfin" href="#jellyfin"><span class="mi" aria-hidden="true">live_tv</span>Jellyfin<span class="dot" title="Unsaved changes"></span></a>
- <a class="nav" id="nav-rooms" href="#rooms"><span class="mi" aria-hidden="true">weekend</span>Party rooms<span class="dot" title="Unsaved changes"></span></a>
- <a class="nav" id="nav-chat" href="#chat"><span class="mi" aria-hidden="true">chat</span>Chat<span class="dot" title="Unsaved changes"></span></a>
- <a class="nav" id="nav-calls" href="#calls"><span class="mi" aria-hidden="true">call</span>Calls<span class="dot" title="Unsaved changes"></span></a>
- <a class="nav" id="nav-notify" href="#notify"><span class="mi" aria-hidden="true">notifications</span>Notifications<span class="dot" title="Unsaved changes"></span></a>
- <a class="nav" id="nav-advanced" href="#advanced"><span class="mi" aria-hidden="true">tune</span>Advanced<span class="dot" title="Unsaved changes"></span></a>
- <div class="sub">Watch Party</div>
- <a class="nav" href="./"><span class="mi" aria-hidden="true">home</span>Home page</a>
- <a class="nav" href="help.html" target="_blank" rel="noopener" title="What the people watching see: rooms, downloads, chat, calls (a new tab)"><span class="mi" aria-hidden="true">help_outline</span>Viewers' guide<span class="mi ext" aria-hidden="true">open_in_new</span></a>
-</nav>
-<div id="scrim"></div>
-<header class="bar">
- <button class="ib" id="menu" type="button" aria-label="Menu" aria-controls="drawer" aria-expanded="false"><span class="mi" aria-hidden="true">menu</span></button>
- <a class="ib" href="./" title="Back to the home page" aria-label="Back to the home page"><span class="mi" aria-hidden="true">arrow_back</span></a>
- <span class="sp"></span>
- <span id="unsaved" role="status" hidden>Unsaved changes</span>
-</header>
-<main>
-<section class="page wide" id="page-dashboard">
- <h1>Dashboard</h1>
- <div class="alert warn" id="roomsOff" hidden><span class="mi" aria-hidden="true">warning</span><span>Party rooms are off: this server has no Jellyfin address yet. <a href="#jellyfin">Set it under Jellyfin.</a></span></div>
- <dl class="paper kv">
-  <dt>Server name</dt><dd id="sumName">{name}</dd>
-  <dt>Jellyfin</dt><dd id="sumJellyfin">{jellyfin_status}</dd>
-  <dt>Party rooms</dt><dd id="sumRooms"></dd>
-  <dt>Party copies</dt><dd id="sumCopies"></dd>
-  <dt>Emotes</dt><dd id="sumEmotes">{status}</dd>
-  <dt>Calls</dt><dd id="sumCalls">{ice_status}</dd>
- </dl>
-<h2>Calls</h2>
-<div id="callsNow"><span class="muted">Loading…</span></div>
-</section>
-<form id="adminForm" novalidate autocomplete="off">
-<section class="page" id="page-general" hidden>
- <h1>General</h1>
- <div class="field"><label for="instanceName">Server name</label><input id="instanceName" type="text" maxlength="64" value="{name}" aria-describedby="instanceNameDesc instanceNameErr">
-  <div class="desc" id="instanceNameDesc">The title of the home page and of the chat.</div><div class="err" id="instanceNameErr" role="alert"></div></div>
- <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
-</section>
-<section class="page" id="page-jellyfin" hidden>
- <h1>Jellyfin</h1>
- <div class="alert"><span class="mi" aria-hidden="true">info</span><span id="jfStatus">{jellyfin_status}</span></div>
- <div class="field"><label for="jellyfinPublicUrl">Jellyfin address</label><input id="jellyfinPublicUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://jellyfin.example.ts.net" value="{jf_public}" aria-describedby="jellyfinPublicUrlDesc jellyfinPublicUrlErr">
-  <div class="desc" id="jellyfinPublicUrlDesc">The address viewers open Jellyfin at from their own devices, such as its tailnet name or public domain: a room signs them in with Quick Connect there and plays straight from it. So not an address only this machine knows, like host.docker.internal or 127.0.0.1. Party rooms and the home page are off while this is empty.</div><div class="err" id="jellyfinPublicUrlErr" role="alert"></div><div class="note" id="jfCheck" role="status"></div></div>
- <details class="adv"{jf_server_open}><summary>Address this server uses</summary>
- <div class="field"><label for="jellyfinServerUrl">Address this server uses</label><input id="jellyfinServerUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Found by itself" value="{jf_server}" aria-describedby="jellyfinServerUrlDesc jellyfinServerUrlErr">
-  <div class="desc" id="jellyfinServerUrlDesc">Where this server itself, not the viewers, asks Jellyfin: to check who signs in and to fetch what rooms need. Empty, it uses the Jellyfin address above when it can reach it, else finds the same Jellyfin on the Docker host (host.docker.internal:8096) or on this machine (127.0.0.1:8096); the note at the top says which. Set it only when it finds none, such as Jellyfin on another machine or port: then it is the only address tried.</div><div class="err" id="jellyfinServerUrlErr" role="alert"></div></div>
- </details>
- <h2>Sign-in</h2>
- <div class="check"><label><input id="jellyfinAuth" type="checkbox" {auth_checked} aria-describedby="jellyfinAuthDesc jellyfinAuthErr">Sign in with Jellyfin</label>
-  <div class="desc" id="jellyfinAuthDesc">Everyone is who their Jellyfin sign-in says, and this page is for Jellyfin's administrators. Off: anyone who reaches this server says who they are, and this page takes the admin password below instead. Only for a server that can't ask Jellyfin, so it is turned off in config.json on the server (<code>"jellyfinAuth": false</code>), never here; here it can only be turned back on.</div><div class="err" id="jellyfinAuthErr" role="alert"></div></div>
- <div class="field"><label for="adminPassword">Admin password</label><div class="secret"><input id="adminPassword" type="password" autocomplete="new-password" data-kept="{pw_kept}" aria-describedby="adminPasswordDesc adminPasswordErr"><button class="btn plain clr" type="button" data-for="adminPassword">Clear</button></div>
-  <div class="desc" id="adminPasswordDesc">The way into this page while Jellyfin sign-in is off; not used while it's on.</div><div class="err" id="adminPasswordErr" role="alert"></div></div>
- <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
-</section>
-<section class="page" id="page-rooms" hidden>
- <h1>Party rooms</h1>
- <p class="lede">Rooms play from the Jellyfin address set under <a href="#jellyfin">Jellyfin</a>.</p>
- <div class="field"><label for="roomGraceMin">Keep an empty room for (minutes)</label><input id="roomGraceMin" type="number" min="2" max="10080" value="{room_grace}" aria-describedby="roomGraceMinDesc roomGraceMinErr">
-  <div class="desc" id="roomGraceMinDesc">A room's chat and its place in the movie stay this long after the last viewer leaves. A link opened later starts fresh, from Jellyfin's resume position.</div><div class="err" id="roomGraceMinErr" role="alert"></div></div>
- <h2>Downloads</h2>
- <div class="check"><label><input id="partyCopies" type="checkbox" {copies_checked} aria-describedby="partyCopiesDesc">Allow party copies</label>
-  <div class="desc" id="partyCopiesDesc">In a party room, a viewer's browser downloads what the room will watch ahead and plays its own copy instead of streaming. Desktop Chrome or Edge over HTTPS; each viewer needs Jellyfin's download permission.</div>
-  <div class="desc">Most movies are converted for the browser (picture copied, sound to AAC). While a viewer downloads a conversion, Jellyfin holds a full-size temporary copy on this server (50–80 GB for a 4K movie), so one conversion runs at a time; that copy is deleted when the download ends.</div></div>
- <div class="field"><label for="copyCacheGb">Copy cache (GB)</label><input id="copyCacheGb" type="number" min="0" max="100000" step="any" value="{cache_gb}" aria-describedby="copyCacheGbDesc copyCacheGbErr">
-  <div class="desc" id="copyCacheGbDesc">Converted copies are kept here (the copies folder beside the settings) so a movie is converted once for everyone; the least recently read goes first. 0: nothing is kept, and each viewer's browser has Jellyfin convert its own.</div><div class="err" id="copyCacheGbErr" role="alert"></div></div>
- <div class="field"><label for="copyCacheDays">Delete a cached copy unread for (days)</label><input id="copyCacheDays" type="number" min="0" max="3650" step="any" value="{cache_days}" aria-describedby="copyCacheDaysDesc copyCacheDaysErr">
-  <div class="desc" id="copyCacheDaysDesc">0: only the size above limits it.</div><div class="err" id="copyCacheDaysErr" role="alert"></div></div>
- <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
-</section>
-<section class="page" id="page-chat" hidden>
- <h1>Chat</h1>
- <div class="field"><label for="reactionSet">Reactions</label><input id="reactionSet" type="text" autocomplete="off" value="{reactions}" aria-describedby="reactionSetDesc reactionSetErr">
-  <div id="preview" aria-hidden="true"></div>
-  <div class="desc" id="reactionSetDesc">The emoji offered under each message, separated by spaces: 1 to 24.</div><div class="err" id="reactionSetErr" role="alert"></div></div>
- <div class="field"><label for="historySize">Messages kept per room</label><input id="historySize" type="number" min="1" max="500" value="{history}" aria-describedby="historySizeDesc historySizeErr">
-  <div class="desc" id="historySizeDesc">What someone joining later sees of the chat so far: 1 to 500.</div><div class="err" id="historySizeErr" role="alert"></div></div>
- <h2>7TV emotes</h2>
- <div class="check"><label><input id="sevenEnabled" type="checkbox" {seven_checked} aria-describedby="sevenEnabledDesc">Enable 7TV emotes</label>
-  <div class="desc" id="sevenEnabledDesc">Off: no 7TV emotes anywhere, rooms' own sets included.</div></div>
- <div class="field"><label for="sevenSetIds">Default emote sets</label><textarea id="sevenSetIds" rows="4" placeholder="global" spellcheck="false" aria-describedby="sevenSetIdsDesc sevenSetIdsErr">{seven_setids}</textarea>
-  <div class="desc" id="sevenSetIdsDesc">One set ID per line, up to 20. The top line wins when two sets share an emote's name; <code>global</code> is 7TV's built-in set. Every party room that hasn't picked its own in Settings uses these.</div><div class="err" id="sevenSetIdsErr" role="alert"></div></div>
- <div class="field"><label for="emotePollMin">Check 7TV every (minutes)</label><input id="emotePollMin" type="number" min="1" max="1440" value="{poll_min}" aria-describedby="emotePollMinDesc emotePollMinErr">
-  <div class="desc" id="emotePollMinDesc">How often the sets are asked again for emotes added or removed (Refresh emotes below asks now).</div><div class="err" id="emotePollMinErr" role="alert"></div></div>
- <h2>GIF search</h2>
- <div class="field"><label for="klipyKey">KLIPY app key</label><div class="secret"><input id="klipyKey" type="password" autocomplete="off" data-kept="{klipy_key_kept}" aria-describedby="klipyKeyDesc klipyKeyErr"><button class="btn plain clr" type="button" data-for="klipyKey">Clear</button></div>
-  <div class="desc" id="klipyKeyDesc">Everyone who can join a room can read this key. Use one made only for this server. With it, the people in a room can search <a href="https://klipy.com" target="_blank" rel="noopener">KLIPY</a> for GIFs: their own browsers ask KLIPY and load the GIFs from it, never this server. Empty, or with Jellyfin sign-in off: no search.</div><div class="err" id="klipyKeyErr" role="alert"></div></div>
- <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
- <h2>Emotes loaded now</h2>
- <p class="desc" id="emoteStatus">{status}</p>
- <button class="btn plain" id="refreshEmotes" type="button" title="Ask 7TV now instead of waiting for the next check"><span class="mi" aria-hidden="true">refresh</span>Refresh emotes</button><div class="note" id="refreshMsg" role="status"></div>
-</section>
-<section class="page" id="page-calls" hidden>
- <h1>Calls</h1>
- <div class="alert"><span class="mi" aria-hidden="true">info</span><span id="iceStatus">{ice_status}</span></div>
- <div class="field"><label for="callStun">STUN servers</label><textarea id="callStun" rows="2" placeholder="stun:stun.cloudflare.com:3478" spellcheck="false" aria-describedby="callStunDesc callStunErr">{call_stun}</textarea>
-  <div class="desc" id="callStunDesc">One per line, up to 4. Calls go browser to browser; this server only introduces the callers. A STUN server tells each caller's browser its public address, so two people behind home routers can connect; it carries no sound or picture. With none, calls connect on a tailnet or a LAN only, and nothing outside is contacted.</div><div class="err" id="callStunErr" role="alert"></div></div>
- <div class="check"><label><input id="relayProbe" type="checkbox" {probe_checked} aria-describedby="relayProbeDesc">Measure a relay through this server during calls</label>
-  <div class="desc" id="relayProbeDesc">Each caller's page also sends voice-sized test packets through this server (about 64 kbps each way) and reports how late they come back, beside the call's own numbers: the Relay probe column on the Dashboard, <code>relay*</code> in telemetry. It carries no call.</div></div>
- <h2>Relay (TURN)</h2>
- <p class="lede">Optional, and most setups need none: for the networks where two browsers can't reach each other even with STUN (some office, campus and phone networks), a TURN server carries the call between them. Handed to signed-in callers only. Either a Cloudflare Realtime TURN key, or a TURN server of your own (coturn).</p>
- <div class="field"><label for="turnKeyId">Cloudflare TURN key ID</label><input id="turnKeyId" type="text" autocomplete="off" spellcheck="false" value="{turn_key_id}" aria-describedby="turnKeyIdDesc turnKeyIdErr">
-  <div class="desc" id="turnKeyIdDesc">From Cloudflare's dashboard: Realtime → TURN Server. With its API token below, it wins over a server of your own.</div><div class="err" id="turnKeyIdErr" role="alert"></div></div>
- <div class="field"><label for="turnKeyToken">Cloudflare TURN API token</label><div class="secret"><input id="turnKeyToken" type="password" autocomplete="off" data-kept="{turn_token_kept}" aria-describedby="turnKeyTokenErr"><button class="btn plain clr" type="button" data-for="turnKeyToken">Clear</button></div><div class="err" id="turnKeyTokenErr" role="alert"></div></div>
- <div class="field"><label for="turnUrls">Your own TURN server</label><textarea id="turnUrls" rows="2" placeholder="turn:turn.example.com:3478" spellcheck="false" aria-describedby="turnUrlsDesc turnUrlsErr">{turn_urls}</textarea>
-  <div class="desc" id="turnUrlsDesc">Its turn: and turns: addresses, one per line (stun: ones too, if it has them).</div><div class="err" id="turnUrlsErr" role="alert"></div></div>
- <div class="field"><label for="turnSecret">Its shared secret</label><div class="secret"><input id="turnSecret" type="password" autocomplete="off" data-kept="{turn_secret_kept}" aria-describedby="turnSecretDesc turnSecretErr"><button class="btn plain clr" type="button" data-for="turnSecret">Clear</button></div>
-  <div class="desc" id="turnSecretDesc">coturn's <code>static-auth-secret</code>: each caller gets credentials made from it.</div><div class="err" id="turnSecretErr" role="alert"></div></div>
- <div class="field"><label for="turnTtlS">A credential lasts (seconds)</label><input id="turnTtlS" type="number" min="600" max="604800" value="{turn_ttl}" aria-describedby="turnTtlSErr"><div class="err" id="turnTtlSErr" role="alert"></div></div>
- <div class="check"><label><input id="turnForce" type="checkbox" {force_checked} aria-describedby="turnForceDesc">Always use the relay</label>
-  <div class="desc" id="turnForceDesc">Every call goes through the relay above, never browser to browser, so callers never learn each other's addresses. It adds the trip to the relay and back, and all of every call's video crosses the relay's link. Only while a relay is handed out: without one, calls connect directly. A call already going keeps its path until its people leave and join again.</div></div>
- <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
-</section>
-<section class="page" id="page-notify" hidden>
- <h1>Notifications</h1>
- <p class="lede">A message to an <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> server for each party copy this server converts (started, ready, stopped, failed, or its tab went quiet), so whoever runs it sees them without reading logs.</p>
- <div class="field"><label for="ntfyUrl">ntfy server</label><input id="ntfyUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://ntfy.sh" value="{ntfy_url}" aria-describedby="ntfyUrlDesc ntfyUrlErr">
-  <div class="desc" id="ntfyUrlDesc">Its base address, as this server reaches it (e.g. http://host.docker.internal:2586 for one on the Docker host). Empty: no notifications.</div><div class="err" id="ntfyUrlErr" role="alert"></div></div>
- <div class="field"><label for="ntfyTopic">Topic</label><input id="ntfyTopic" type="text" autocomplete="off" spellcheck="false" value="{ntfy_topic}" aria-describedby="ntfyTopicErr"><div class="err" id="ntfyTopicErr" role="alert"></div></div>
- <div class="field"><label for="ntfyToken">Access token</label><div class="secret"><input id="ntfyToken" type="password" autocomplete="off" data-kept="{ntfy_token_kept}" aria-describedby="ntfyTokenDesc ntfyTokenErr"><button class="btn plain clr" type="button" data-for="ntfyToken">Clear</button></div>
-  <div class="desc" id="ntfyTokenDesc">One allowed to publish to that topic, if the server asks for one.</div><div class="err" id="ntfyTokenErr" role="alert"></div></div>
- <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
-</section>
-<section class="page" id="page-advanced" hidden>
- <h1>Advanced</h1>
- <div class="field"><label for="clientIpHeader">Viewer address header</label><input id="clientIpHeader" type="text" autocomplete="off" spellcheck="false" value="{ip_header}" aria-describedby="clientIpHeaderDesc clientIpHeaderErr">
-  <div class="desc" id="clientIpHeaderDesc">The header the proxy in front of this server puts each viewer's address in (its last entry is taken), for the logs and the sign-in lock: X-Forwarded-For behind Tailscale Serve and most proxies, CF-Connecting-IP behind a Cloudflare Tunnel.</div><div class="err" id="clientIpHeaderErr" role="alert"></div></div>
- <div class="field"><label for="ffmpeg">ffmpeg</label><input id="ffmpeg" type="text" readonly value="{ffmpeg}" placeholder="None" aria-describedby="ffmpegDesc">
-  <div class="desc" id="ffmpegDesc">For the subtitle timing check in party rooms (the Docker image has it). A program this server runs, so not set from this page: <code>"ffmpeg"</code> in config.json on the server (a command name or a path; empty: no check), read when the server starts.</div></div>
- <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
-</section>
-</form>
-</main>
-<div id="toast" role="status" aria-live="polite"></div>
-<script src="admin.js"></script></body></html>"""
-)
 
 
 def render_admin(cfg: Config, cache: EmoteCache, ice_status: str = "", jellyfin_status: str = "") -> str:

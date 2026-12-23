@@ -190,7 +190,7 @@ office.
 **Scope.** This system covers the homepage, the room page (`web/room.html`, `room.css`), the chat,
 call and dock overlay (`chat-overlay.css`), the call's pop-out video tab and the viewers' guide
 (`web/help.html`). **`/admin` is the deliberate exception:** its pages copy Jellyfin's own
-dashboard (`#101010`, Jellyfin blue `#00a4dc`, in `watchparty/admin.py`) so a Jellyfin
+dashboard (`#101010`, Jellyfin blue `#00a4dc`, in `web/admin.css`) so a Jellyfin
 administrator feels at home. Don't restyle `/admin` into the screening room, and don't bring its
 blue into the rest.
 
