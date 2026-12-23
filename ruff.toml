@@ -4,7 +4,11 @@ target-version = "py313"   # the Dockerfile's python:3.13-slim
 
 [lint]
 # ruff's defaults (pyflakes + the pycodestyle errors), plus the bugbear checks.
-extend-select = ["B"]
+# PLW1514: open(), read_text() and write_text() name their encoding. Windows' default is not UTF-8, and
+# four tests failed there on an emoji. A preview rule, so it is asked for by name.
+extend-select = ["B", "PLW1514"]
+preview = true
+explicit-preview-rules = true
 
 [lint.per-file-ignores]
 # tests stub with lambdas and import beside the section that uses them

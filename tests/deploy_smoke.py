@@ -8,9 +8,9 @@ so the homepage doesn't keep it). Exits non-zero (assert) if the join handshake,
 or the reply quote is wrong.
 
 With Jellyfin sign-in checks on (config jellyfinAuth, the default) a hello needs a real
-Jellyfin user's access token. Without WP_SMOKE_TOKEN the script checks that a hello WITHOUT
-one is refused, and stops there. With it, the full check runs as that user,
-and their color is put back afterwards.
+Jellyfin user's access token. Without WP_SMOKE_TOKEN the script can only check that a hello WITHOUT
+one is refused: it says SMOKE PARTIAL and exits 3, never OK. With it, the full check runs as that
+user, and their color is put back afterwards.
 
 Usage:
   .venv/bin/python tests/deploy_smoke.py                          # the live server on :8770
@@ -33,6 +33,7 @@ RID = "deploycheck" + "".join(random.choice(string.ascii_lowercase + string.digi
 GROUP = "room:" + RID
 USER = "__deploycheck__"
 TOKEN = os.environ.get("WP_SMOKE_TOKEN", "")
+PARTIAL = 3  # the exit code when only the refusal was checked (1 is a failed check)
 
 
 async def recv(ws, want, timeout=5):
@@ -55,12 +56,12 @@ async def main():
             j = json.loads(msg.data) if msg.type == aiohttp.WSMsgType.TEXT else {}
             if not TOKEN and j.get("type") == "error":
                 assert j.get("reason") == "auth", j
+                print("ok: a hello without a Jellyfin token is refused")
                 print(
-                    "auth on: a hello without a Jellyfin token is refused. Set WP_SMOKE_TOKEN to "
-                    "a Jellyfin user's access token to run the full check as that user."
+                    "SMOKE PARTIAL: join, color, replies and deleting a room were NOT checked. Set "
+                    "WP_SMOKE_TOKEN to a Jellyfin user's access token to check them as that user."
                 )
-                print("SMOKE OK (auth only)")
-                return
+                return PARTIAL
             assert j.get("type") == "joined" and j.get("room") == GROUP, j
             assert TOKEN or j.get("you") == USER, j
             own_color = j.get("color", "")
@@ -106,6 +107,7 @@ async def main():
     assert out["orphan_replyTo"] is None, "unknown parent id produced a quote"
     assert out["room_deleted"] == 204, "the throwaway room was not deleted"
     print("SMOKE OK")
+    return 0
 
 
-asyncio.run(main())
+sys.exit(asyncio.run(main()))

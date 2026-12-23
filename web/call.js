@@ -16,9 +16,9 @@
     { name: 'off', h: 0, fps: 0, bps: 0 },
     { name: 'low', h: 360, fps: 15, bps: 150000 },
     { name: 'med', h: 540, fps: 24, bps: 500000 },
-    { name: 'high', h: 720, fps: 30, bps: 1200000 }, // the ceiling whenever a movie may stream (user, 09-27)
-    // pure call (the call IS the main screen, user 10-10), or a viewer whose link is free (linkFree,
-    // user 10-31). 3.5 Mbps is the least that held 1080 lines at 30 fps from a noisy webcam-like
+    { name: 'high', h: 720, fps: 30, bps: 1200000 }, // the ceiling whenever a movie may stream (09-27)
+    // pure call (the call IS the main screen, 10-10), or a viewer whose link is free (linkFree,
+    // 10-31). 3.5 Mbps is the least that held 1080 lines at 30 fps from a noisy webcam-like
     // 1080p source (3.0 Mbps stayed at 720; 10-10)
     { name: 'full', h: 1080, fps: 30, bps: 3500000 }
   ];
@@ -139,7 +139,7 @@
   function receiveCeil(top) {
     return top ? MAX.v : MOVIE_V;
   }
-  // This viewer's link has room for the call's top tier (user 10-31: with the episodes downloaded
+  // This viewer's link has room for the call's top tier (10-31: with the episodes downloaded
   // ahead, the cameras are the only traffic): the movie plays from a party copy (fresh health
   // from stall-telemetry.js, playing or paused) and no copy is downloading (local-copy.js job();
   // during a call it is paced to up to 2 MB/s, which the call can't see). A movie in pieces counts
@@ -348,7 +348,7 @@
   }
 
   // ---- call telemetry (reported over the chat socket; the admin page's Calls section) ----
-  // The camera's codec (user 10-31: 2-person calls for now): VP9 first, which holds the same
+  // The camera's codec (10-31: 2-person calls for now): VP9 first, which holds the same
   // picture in ~30-40% fewer bits than Chrome's default VP8 (the most at the small tiers). Profile 0
   // before profile 2 (10-bit); everything else (VP8, H.264, AV1, rtx/red/fec) after, in the
   // browser's order, so a side without VP9 still settles on a codec both have. null: no VP9 here.
@@ -2545,7 +2545,7 @@
     }
   }
   var PHOTO_FRAMES = { 'call-photo-req': 1, 'call-photo-part': 1, 'call-photo-end': 1, 'call-photo-no': 1 };
-  // pure call is the whole call's mode (user, 10-10): kept by the server, in every call-state
+  // pure call is the whole call's mode (10-10): kept by the server, in every call-state
   // live: from a call-state (a switch just happened), not a joined (the state as found)
   function notePure(v, live) {
     S.roomPure = { on: !!v.pure, by: String(v.pureBy || ''), paused: !!v.purePaused, live: !!live };

@@ -30,7 +30,7 @@ def test_unparseable_file_is_quarantined_and_store_starts_empty():
     # profiles.json is machine-owned: refusing to write would disable persistence forever,
     # so a corrupt file is moved aside (forensics kept) rather than left in place.
     with tempfile.TemporaryDirectory() as d:
-        with open(_path(d), "w") as f:
+        with open(_path(d), "w", encoding="utf-8") as f:
             f.write("{not json")
         s = p.ProfileStore(_path(d)).load()
         assert s.profiles == {}
@@ -43,7 +43,7 @@ def test_unparseable_file_is_quarantined_and_store_starts_empty():
 
 def test_malformed_entries_are_dropped_and_good_ones_survive():
     with tempfile.TemporaryDirectory() as d:
-        with open(_path(d), "w") as f:
+        with open(_path(d), "w", encoding="utf-8") as f:
             json.dump(
                 {
                     "version": 1,
@@ -113,7 +113,7 @@ def test_a_field_never_written_stays_absent_across_a_reload():
     # with color still absent -- not manufactured into an empty string that a naive
     # emptiness check would mistake for "this user's color was reset".
     with tempfile.TemporaryDirectory() as d:
-        with open(_path(d), "w") as f:
+        with open(_path(d), "w", encoding="utf-8") as f:
             json.dump(
                 {
                     "version": 1,
@@ -131,7 +131,7 @@ def test_a_field_never_written_stays_absent_across_a_reload():
 def test_unwritable_path_records_an_error_instead_of_raising():
     with tempfile.TemporaryDirectory() as d:
         bad = os.path.join(d, "nope")
-        open(bad, "w").close()  # a FILE where a DIRECTORY is needed
+        open(bad, "w", encoding="utf-8").close()  # a FILE where a DIRECTORY is needed
         s = p.ProfileStore(os.path.join(bad, "profiles.json")).load()
         s.set_nick("alice", "Ali")
         assert s.save() is False  # must not raise

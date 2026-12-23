@@ -13,14 +13,14 @@
 //   4. "Ends at": the bar says when the episode ends, later by as long as the room stays paused
 // Manual, not in run-tests.sh (~3 min). Needs the throwaway Jellyfin (see room.js's header):
 //   node tests/e2e_room/episode_change.js        HEADED=1 shows the browsers; WP_SHOT=dir saves screenshots.
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const { PY, CHROME, portsFree } = require('../toolchain');
 const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8797';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
@@ -129,6 +129,7 @@ const ends = p => p.evaluate(() => (document.getElementById('wp-ends') || {}).te
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
+  await portsFree(8797);
   const srv = spawn(
     PY,
     [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8797'],
@@ -137,7 +138,7 @@ const ends = p => p.evaluate(() => (document.getElementById('wp-ends') || {}).te
   const srvLog = [];
   srv.stderr.on('data', d => srvLog.push(String(d)));
   const browser = await chromium.launch({
-    channel: 'chrome',
+    executablePath: CHROME,
     headless: !process.env.HEADED,
     args: [
       '--autoplay-policy=no-user-gesture-required',

@@ -15,11 +15,12 @@ const http = require('http'),
   path = require('path');
 let chromium;
 try {
-  ({ chromium } = require('playwright'));
+  ({ chromium } = require('../toolchain').playwright);
 } catch (e) {
   console.log('SKIP dock hover: playwright not installed (npm install)');
   process.exit(2);
 }
+const { CHROME } = require('../toolchain');
 const dir = __dirname,
   web = path.join(__dirname, '..', '..', 'web'); // the stub page here, what it loads in web/
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
@@ -40,7 +41,7 @@ const srv = http
   .listen(0, '127.0.0.1');
 srv.on('listening', async () => {
   const base = 'http://127.0.0.1:' + srv.address().port + '/pw-dock-hover.html';
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await chromium.launch({ executablePath: CHROME });
   const fails = [];
   const dockBox = p =>
     p.evaluate(() => {

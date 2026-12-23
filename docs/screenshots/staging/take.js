@@ -3,7 +3,7 @@
 // Three people, each in their own Chrome with a still photo as the camera: Sam ("You", whose screen
 // is shot), June and Theo. The page is 1440x810 drawn at 1.5x, the clock reads about 21:00, and
 // times are shown 24-hour (en-GB).
-const { chromium } = require('playwright');
+const { chromium } = require('../../../tests/toolchain').playwright;
 const path = require('path');
 const fs = require('fs');
 

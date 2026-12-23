@@ -7,8 +7,8 @@ go through [SECURITY.md](SECURITY.md), never a public issue.
    ES5 browser modules fit together, and set up as in [docs/development.md](docs/development.md):
    `uv sync`, `npm install`, then `.venv/bin/pre-commit install`. If you are using a coding agent,
    point it at [AGENTS.md](AGENTS.md).
-2. Run `./run-tests.sh` before opening the pull request (Chrome is needed; on Linux set `CHROME`, e.g.
-   `CHROME=/usr/bin/google-chrome`). CI runs the same checks. The end-to-end checks that need a real
+2. Run `./run-tests.sh` before opening the pull request (Google Chrome is needed; set `CHROME`
+   to its path if it isn't found). CI runs the same checks. The end-to-end checks that need a real
    Jellyfin are manual: say which you ran.
 3. A change viewers can see also updates `web/help.html`; a setting or a security promise, `README.md`.
 4. A library vendored into `web/` keeps its upstream bytes and needs a `<name>-NOTICE.txt` beside it

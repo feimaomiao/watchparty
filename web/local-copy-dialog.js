@@ -253,6 +253,10 @@
     renderCopiesTab(panel, streamOnly());
     if (focusClose) focus = 'close';
     focusClose = false;
+    // (the total's line is written in place: what copies may use changes by itself as the disk fills)
+    var tot = was && was.querySelector('[data-lc-total]'),
+      total = box.querySelector('[data-lc-total]');
+    if (tot && total && tot.textContent !== total.textContent) tot.textContent = total.textContent;
     if (was && looks(was) === looks(box)) {
       if (focus === 'close' && !LC.dlg.contains(document.activeElement)) {
         var fx = LC.dlg.querySelector('[data-lc="close"]');

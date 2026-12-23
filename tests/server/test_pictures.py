@@ -159,7 +159,7 @@ def test_the_room_hears_it_and_a_joiner_gets_everyones():
 
 def test_a_folder_that_cannot_be_written_keeps_the_old_profile():
     blocked = scratch_path("pictures")
-    with open(blocked, "w") as f:  # a file where the folder should be
+    with open(blocked, "w", encoding="utf-8") as f:  # a file where the folder should be
         f.write("x")
 
     async def scenario():
@@ -203,7 +203,7 @@ def test_files_no_profile_has_are_swept_at_start():
     p.ProfileStore(path, folder).load()
     assert sorted(os.listdir(folder)) == sorted([kept, "notes.txt"])  # (only what this store named)
     # a profiles.json that can't be read is set aside, to be mended by hand: its pictures are not touched
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         f.write("{")
     assert p.ProfileStore(path, folder).load().recovered
     assert kept in os.listdir(folder)

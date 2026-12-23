@@ -1,0 +1,135 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- The downloads dialog and the download settings (the real local-copy.js and local-copy-dialog.js), redrawn
+     again and again under somebody using them. Both are asked to draw every few seconds and on every change:
+     nothing that is in use may be replaced (a select closes, a click on a replaced button is lost, the list jumps). -->
+    <meta name="virtual-time-budget" content="40000" />
+    <title>running</title>
+    <style>
+      .wp-lc-dlg {
+        max-height: 220px !important;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="settings"></div>
+    <script src="room-host-stub.js"></script>
+    <script>
+      var rs = window.__wpHost;
+      rs.roomSetting = function () {
+        return false;
+      };
+      rs.pref = function (k, d) {
+        return d;
+      };
+      rs.streamOnly = function () {
+        return false;
+      };
+      rs.levels = function () {
+        return [];
+      };
+      // a nearly full disk: what copies may use shrinks once the browser has answered, after the first draw
+      navigator.storage.estimate = function () {
+        return Promise.resolve({ quota: 5e9, usage: 1e9 });
+      };
+    </script>
+    <script src="../../web/local-copy.js"></script>
+    <script src="../../web/local-copy-dialog.js"></script>
+    <script>
+      var fails = [];
+      function check(name, ok, detail) {
+        if (!ok) fails.push(name + (detail ? ' (' + detail + ')' : ''));
+      }
+      function wait(ms) {
+        return new Promise(function (r) {
+          setTimeout(r, ms);
+        });
+      }
+      var LC = window.__wpLocalCopyApp,
+        st = LC.st;
+      function rec(n) {
+        return {
+          itemId: ('0' + n).slice(-2) + 'aaaaaaaa',
+          type: 'Movie',
+          name: 'Film ' + ('0' + n).slice(-2),
+          bytes: 1e9 + n,
+          complete: true
+        };
+      }
+      (async function () {
+        st.idx = { v: 1, copies: {} };
+        for (var n = 1; n <= 30; n++) st.idx.copies[rec(n).itemId] = rec(n);
+
+        // the dialog, scrolled, with the keyboard on a row's button
+        LC.openManager();
+        await wait(300);
+        var box = LC.dlg.querySelector('.wp-lc-dlg'),
+          button = LC.dlg.querySelectorAll('[data-lc="delete"]')[12];
+        check('the dialog lists the copies', LC.dlg.querySelectorAll('[data-copy]').length === 30);
+        box.scrollTop = 200;
+        check('the dialog scrolls', box.scrollTop === 200, box.scrollTop);
+        button.focus({ preventScroll: true });
+        for (var i = 0; i < 5; i++) LC.emit();
+        await wait(11000); // (its own timer, twice)
+        check('nothing new: the dialog is left alone', LC.dlg.querySelector('.wp-lc-dlg') === box);
+        check(
+          'nothing new: the button under the pointer is the same one',
+          button.isConnected && document.activeElement === button
+        );
+        check('nothing new: the list stays where it was', box.scrollTop === 200, box.scrollTop);
+        check(
+          'what copies may use is up to date all the same',
+          /may use 4\.0 GB/.test(LC.dlg.querySelector('[data-lc-total]').textContent),
+          LC.dlg.querySelector('[data-lc-total]').textContent
+        );
+
+        // something did change: a new list, at the same place
+        st.idx.copies[rec(31).itemId] = rec(31);
+        LC.emit();
+        var now = LC.dlg.querySelector('.wp-lc-dlg');
+        check('a new copy is shown', LC.dlg.querySelectorAll('[data-copy]').length === 31);
+        check('a new copy: the list stays where it was', now.scrollTop === 200, now.scrollTop);
+        LC.dlg.querySelector('[data-lc="close"]').focus({ preventScroll: true });
+        delete st.idx.copies[rec(31).itemId];
+        LC.emit();
+        check(
+          'a copy gone: the keyboard stays on Close',
+          document.activeElement === LC.dlg.querySelector('[data-lc="close"]')
+        );
+        LC.dlg.remove();
+        LC.dlg = null;
+
+        // the settings: a select that is open is never replaced, even when what it would say has changed
+        var slot = document.getElementById('settings');
+        LC.settingsInto(slot);
+        var pick = slot.querySelector('select'),
+          tick = slot.querySelector('input[type=checkbox]');
+        check('the settings have a select and a tick box', pick && tick);
+        pick.focus();
+        slot.firstChild.appendChild(document.createElement('i')); // (now it differs from what would be drawn)
+        for (i = 0; i < 5; i++) LC.emit();
+        LC.openManager(); // (its timer draws the settings too)
+        pick.focus();
+        await wait(11000);
+        check('an open select is left alone', pick.isConnected && document.activeElement === pick);
+        tick.focus();
+        LC.emit();
+        check(
+          'a tick box has the keyboard again after a redraw',
+          !tick.isConnected &&
+            document.activeElement &&
+            document.activeElement.name === tick.name &&
+            slot.contains(document.activeElement)
+        );
+
+        check('no errors', !uncaught.length, uncaught.join('; '));
+        document.title = fails.length ? 'DOWNLOADS_FAIL: ' + fails.join('; ') : 'DOWNLOADS_OK';
+      })().catch(function (e) {
+        document.title = 'DOWNLOADS_FAIL: threw ' + e.message;
+      });
+    </script>
+  </body>
+</html>

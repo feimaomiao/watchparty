@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Every automated check: the type check, pytest, the node helper tests, and the headless browser harnesses.
 # Usage: ./run-tests.sh [--no-browser] [--coverage]
 #   --no-browser  skip the headless browser harnesses (the pre-commit hook runs this)
@@ -18,14 +18,12 @@ done
 fail=0
 skipped=
 # the uv environment (uv sync); a worktree has no .venv of its own: use the main checkout's
-PY=${PY:-.venv/bin/python}
-[ -x "$PY" ] || PY="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/../.venv/bin/python"
-[ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
+PY=$(node tests/toolchain.js python) && [ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
+export NODE_PATH=${NODE_PATH:-$(node tests/toolchain.js modules)}
 "$PY" -m ty check --no-progress --python "$PY" || { echo "FAIL ty check"; fail=1; }
 if [ -n "$coverage" ]; then
   "$PY" -c 'import pytest_cov' 2>/dev/null || { echo "no pytest-cov in $PY: run uv sync"; exit 1; }
-  C8=node_modules/.bin/c8
-  [ -x "$C8" ] || C8="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/../node_modules/.bin/c8"
+  C8=$NODE_PATH/.bin/c8
   [ -x "$C8" ] || { echo "no c8: run npm install"; exit 1; }
   # [tool.coverage] in pyproject.toml: a total under fail_under fails pytest
   "$PY" -m pytest -q --cov --cov-report=term --cov-report=html || fail=1
@@ -44,7 +42,8 @@ if [ -n "$coverage" ]; then
   "$C8" report || fail=1
 fi
 if [ -n "$browser" ]; then
-  CHROME=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+  export CHROME; CHROME=$(node tests/toolchain.js chrome) || { echo "no Google Chrome: install it, or set CHROME to its path"; exit 1; }
+  HERE=$(node -p 'require("url").pathToFileURL(process.cwd()).href') # Chrome on Windows takes no relative path
   # Each harness sets document.title to *_OK or *_FAIL. --virtual-time-budget is required:
   # the harnesses wait out the overlay's timers (render-test-layout.html: the floating chat fading
   # after 8 s) in compressed virtual time.
@@ -52,7 +51,7 @@ if [ -n "$browser" ]; then
     # a harness can ask for more virtual time: <meta name="virtual-time-budget" content="ms">
     budget=$(grep -o 'name="virtual-time-budget" content="[0-9]*' "$t" | grep -o '[0-9]*$')
     title=$("$CHROME" --headless --disable-gpu --no-sandbox --virtual-time-budget="${budget:-15000}" \
-      --dump-dom "$t" 2>/dev/null | grep -oE "<title>[^<]*</title>" | head -1)
+      --dump-dom "$HERE/$t" 2>/dev/null | grep -oE "<title>[^<]*</title>" | head -1)
     # the whole title: a failing harness lists its reasons there (X_FAIL: a; b; ...)
     case "$title" in *_OK\</title\>) ;; *) echo "FAIL $t ${title:-(no title)}"; fail=1 ;; esac
   done

@@ -19,14 +19,14 @@
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/movie_pieces.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const { PY, CHROME, portsFree } = require('../toolchain');
 const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8799';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
@@ -132,6 +132,7 @@ const setPrefs = ctx =>
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
+  await portsFree(8799);
   const srv = spawn(
     PY,
     [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8799'],
@@ -142,7 +143,7 @@ const setPrefs = ctx =>
   const srvLog = [];
   srv.stderr.on('data', d => srvLog.push(String(d)));
   const browser = await chromium.launch({
-    channel: 'chrome',
+    executablePath: CHROME,
     headless: !process.env.HEADED,
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio']
   });

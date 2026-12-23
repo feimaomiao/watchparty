@@ -171,7 +171,7 @@ def test_with_sign_in_checks_off_nobody_is_an_administrator():
     asyncio.run(scenario())
 
 
-# ---- who can join (user 10-31: chosen at creation; only the creator changes it) ----
+# ---- who can join (10-31: chosen at creation; only the creator changes it) ----
 
 
 def test_an_invite_only_room_lets_in_its_list_and_hides_from_everyone_else():

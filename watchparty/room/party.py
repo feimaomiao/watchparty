@@ -94,7 +94,7 @@ def room_meta(d):
     """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, subStyle}, each only when set. A name keeps the room
     until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
     name once dropped the creator and the guest list, so any guest could take an invite-only room).
-    access "list": only `by` and the names in `allowed` may join (user 10-31); else anyone signed in.
+    access "list": only `by` and the names in `allowed` may join (10-31); else anyone signed in.
     dropPause is stored only as False, duck and subStyle only when they aren't the default (spec
     2026-11-06), emoteSets only when the room has its own (else it uses the server's)."""
     if not isinstance(d, dict):

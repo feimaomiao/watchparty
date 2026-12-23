@@ -6,12 +6,10 @@
 // saved mic that no longer exists falls back to the default with a note.
 // Manual, not in run-tests.sh (needs ports 8797/8810 free). Usage (repo root):
 //   node tests/e2e_call/devices_check.js
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
-const fs = require('fs'),
-  path = require('path');
-const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const path = require('path');
+const { PY, CHROME, portsFree } = require('../toolchain');
 const SRV = path.join(__dirname, 'servers.py');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
@@ -21,11 +19,12 @@ const ck = (n, c, info) => {
 };
 
 (async () => {
+  await portsFree(8797, 8810);
   const srv = spawn(PY, [SRV], { stdio: 'ignore' }),
     sh = spawn(PY, [SRV, 'shells'], { stdio: 'ignore' });
   await sleep(3500);
   const cr = await chromium.launch({
-    channel: 'chrome',
+    executablePath: CHROME,
     args: [
       '--use-fake-device-for-media-stream=device-count=2',
       '--use-fake-ui-for-media-stream',
@@ -36,6 +35,11 @@ const ck = (n, c, info) => {
   async function open(user, init) {
     const ctx = await cr.newContext({ viewport: { width: 1200, height: 900 } });
     await ctx.grantPermissions(['camera', 'microphone']);
+    await ctx.addInitScript(() => {
+      try {
+        localStorage.setItem('wp_dock_hide', '0'); // (a headless mouse never moves: keep the dock up)
+      } catch (e) {}
+    });
     if (init) await ctx.addInitScript(init);
     const p = await ctx.newPage();
     p.on('pageerror', e => console.log(user, 'pageerror', e.message));

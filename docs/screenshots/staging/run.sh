@@ -79,7 +79,7 @@ cat >"$W/wp/config.json" <<EOF
 {"jellyfinPublicUrl": "$JF", "jellyfinServerUrl": "$JF", "ffmpeg": "",
  "sevenTv": {"enabled": false, "setIds": ["global"]}, "callStun": [], "emotePollMin": 1440}
 EOF
-"$REPO/.venv/bin/python" "$REPO/watchparty_server.py" --config "$W/wp/config.json" --port 8799 >"$W/wp/server.log" 2>&1 &
+"$(node "$REPO/tests/toolchain.js" python)" "$REPO/watchparty_server.py" --config "$W/wp/config.json" --port 8799 >"$W/wp/server.log" 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do curl -sf -o /dev/null "$WP/healthz" && break || sleep 1; done

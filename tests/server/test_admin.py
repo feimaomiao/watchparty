@@ -236,7 +236,7 @@ def test_admin_save_that_cannot_write_returns_json_error_and_applies_nothing():
     async def scenario():
         with tempfile.TemporaryDirectory() as d:
             blocker = os.path.join(d, "not-a-dir")
-            open(blocker, "w").close()  # config's parent is a FILE -> OSError
+            open(blocker, "w", encoding="utf-8").close()  # config's parent is a FILE -> OSError
             app, runner = _serve("pw", cfgpath=os.path.join(blocker, "config.json"))
             base = await _start(runner)
             loop = asyncio.get_running_loop()

@@ -10,14 +10,14 @@
 // Prints how long each change took (the room's frame -> the new picture moving) and each load's own time.
 // Manual, not in run-tests.sh (~6 min). Needs the throwaway Jellyfin with WP Plain (tests/e2e_sim/plain_show.sh):
 //   node tests/e2e_room/next_early.js        HEADED=1 shows the browsers
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const PY = fs.existsSync(path.join(ROOT, '.venv/bin/python')) ? path.join(ROOT, '.venv/bin/python') : 'python3';
+const { PY, CHROME, portsFree } = require('../toolchain');
 const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8796';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
@@ -115,6 +115,7 @@ const seekTo = (p, s) => R(p, t => window.__wpRoomApp.seekRoom(t), s);
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
+  await portsFree(8796);
   const srv = spawn(
     PY,
     [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8796'],
@@ -123,7 +124,7 @@ const seekTo = (p, s) => R(p, t => window.__wpRoomApp.seekRoom(t), s);
   const srvLog = [];
   srv.stderr.on('data', d => srvLog.push(String(d)));
   const browser = await chromium.launch({
-    channel: 'chrome',
+    executablePath: CHROME,
     headless: !process.env.HEADED,
     // (the machine's own media keys stay out of it: one pressed while this ran paused the room)
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--disable-features=HardwareMediaKeyHandling']

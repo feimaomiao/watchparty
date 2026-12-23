@@ -414,7 +414,7 @@
       }
     };
   }
-  // Who can join (the room's creator only, user 10-31): anyone signed in, or only the people ticked.
+  // Who can join (the room's creator only, 10-31): anyone signed in, or only the people ticked.
   // The names are Jellyfin's accounts (its full list needs an admin's sign-in; else the users shown on
   // Jellyfin's sign-in screen), plus any typed in.
   function accessPicker(init) {

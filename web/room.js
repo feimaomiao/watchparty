@@ -2488,7 +2488,7 @@
     return false;
   }
   // Someone else moved the room's subtitle offset: one pop-up once they stop dragging, not one per step.
-  var offNoteT = {};
+  var offNoteT = Object.create(null);
   function offsetNote(m) {
     if (!m.user || m.user === R.me) return;
     var item = m.item,

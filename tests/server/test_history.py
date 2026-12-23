@@ -84,7 +84,7 @@ def test_empty_room_is_wiped_after_the_grace(monkeypatch):
 def test_restored_room_nobody_returns_to_is_wiped_and_anything_else_is_dropped():
     path = scratch_path("history.json")
     entries = [{"id": "3", "user": "x", "text": "t", "ts": 1, "reactions": {}}]
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(
             {
                 "room:oldroom1": {"seq": 3, "entries": entries},
@@ -106,7 +106,7 @@ def test_restored_room_nobody_returns_to_is_wiped_and_anything_else_is_dropped()
 
 def test_unreadable_history_file_starts_empty():
     path = scratch_path("history.json")
-    open(path, "w").write("{not json")
+    open(path, "w", encoding="utf-8").write("{not json")
 
     async def scenario():
         runner, url, app = await _start(path)
@@ -148,7 +148,7 @@ def test_a_named_room_with_a_broken_chat_comes_back_named_with_its_shows():
     # the party parts are a section of their own: a chat that won't load costs the chat, never the room
     path = scratch_path("history.json")
     shows = [{"series": S1, "next": E1, "by": "alice"}]
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(
             {
                 RID: {

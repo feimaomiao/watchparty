@@ -17,7 +17,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
-const { chromium } = require('playwright');
+const { chromium } = require('../toolchain').playwright;
+const { CHROME } = require('../toolchain');
 
 const OLD = process.argv.includes('--old');
 const WEB = path.join(__dirname, '..', '..', 'web');
@@ -184,7 +185,7 @@ function late() { // how far behind its own clock the picture is, s
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
   const browser = await chromium.launch({
-    channel: 'chrome',
+    executablePath: CHROME,
     args: ['--autoplay-policy=no-user-gesture-required']
   });
   const page = await browser.newPage();

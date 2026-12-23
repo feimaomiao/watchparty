@@ -62,8 +62,10 @@ Without it they're reported as SKIPPED, never as passed:
 ./run-tests.sh
 ```
 
-On Linux, point `CHROME` at your Chrome/Chromium binary (e.g. `CHROME=/usr/bin/google-chrome
-./run-tests.sh`). On macOS it defaults to `/Applications/Google Chrome.app/...`.
+It runs on macOS, Linux and Windows (from Git Bash). `tests/toolchain.js` finds the `.venv`'s Python (a
+worktree uses the main checkout's) and Google Chrome; set `PY` or `CHROME` to use another. Scripts ask it
+instead of naming a path themselves (`tests/server/test_toolchain.py` checks). A script outside the
+repository, or in a worktree without `node_modules`, runs with `node tests/toolchain.js run <script>`.
 
 The layers, individually:
 
@@ -151,7 +153,9 @@ More manual checks, for what no harness can fake:
 
 After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
-asserts the results. It is not collected by pytest.
+asserts the results. With sign-in on it needs `WP_SMOKE_TOKEN`; without one it checks only that a
+tokenless join is refused, prints `SMOKE PARTIAL` and exits 3. `tests/server/test_deploy_smoke.py`
+runs the whole script against a server of its own.
 
 ### Coverage
 
@@ -203,7 +207,8 @@ measure anything.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on GitHub's Ubuntu runners:
+`.github/workflows/ci.yml` runs on GitHub's Ubuntu runners, and `./run-tests.sh --no-browser` on Windows
+too (`windows` job):
 - **Pull requests** (`test` job): `uv sync --locked`, the commit hooks over every tracked file
   (`pre-commit run --all-files`, the tests hook skipped; `~/.cache/pre-commit` cached), then
   path-gated checks based on the PR's changed files:
@@ -211,12 +216,16 @@ measure anything.
   - Server-only PRs run `./run-tests.sh --no-browser` (every browser harness stubs the server).
   - PRs touching `web/`, `tests/harness/`, or `run-tests.sh` install `npm ci` and run the full
     `./run-tests.sh` with the runner's Google Chrome (`CHROME=/usr/bin/google-chrome`; the real-time
-    harnesses take it through Playwright's `chrome` channel). A layer reported SKIPPED fails the job.
+    harnesses start the same one through Playwright). A layer reported SKIPPED fails the job.
   - PRs touching image inputs (`Dockerfile`, `.dockerignore`, `pyproject.toml`, `uv.lock`,
     `watchparty_server.py`, `watchparty/`, `web/`) also verify the `linux/amd64` Docker build using
     `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
 
-It does not run the manual checks above (they need a real Jellyfin, a live server or a real
+`.github/workflows/e2e.yml` runs the end-to-end scripts that need no Jellyfin and no macOS (`e2e_call.js`
+without its WebKit page, `relayprobe_check.js`, `devices_check.js`, `weak_link.js`, `stream_restart.js`)
+on pull requests that touch `web/`, `watchparty/` or the scripts, and by hand (*Run workflow*).
+
+CI does not run the other manual checks above (they need a real Jellyfin, a live server or a real
 background tab), nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
 list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run found a race macOS
 never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).
@@ -311,7 +320,7 @@ web/                            # what the browser loads; nothing else lives her
   libpgs.js, libpgs.worker.js   # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
   material-icons.woff2          # vendored icon font: the room page's and the overlay's (material-icons-NOTICE.txt)
 tests/
-  server/                       # pytest: test_*.py, helpers.py (shared plumbing)
+  server/                       # pytest: test_*.py, helpers.py (shared plumbing), conftest.py (no git hook variables)
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
   harness/                      # browser harnesses, loaded from file:// against ../../web
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
@@ -326,7 +335,7 @@ tests/
   e2e_room/                     # manual party-room end-to-end against a throwaway Jellyfin
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
-  deploy_smoke.py               # manual post-deploy check against a LIVE server (not run by pytest)
+  deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
 run-tests.sh                    # every automated check (see above); --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image

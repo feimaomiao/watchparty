@@ -12,14 +12,10 @@
 const RELAY_ONLY = process.env.WP_E2E_TURN === '1' && !!process.env.WP_E2E_TURN_URLS;
 const FORCED = RELAY_ONLY && process.env.WP_E2E_TURN_FORCE === '1';
 //   needs: npm install; npx playwright install webkit (else WebKit is skipped, loudly).
-const { chromium, webkit } = require('playwright');
+const { chromium, webkit } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
-const ROOT = path.join(__dirname, '..', '..');
-const PY =
-  ['.venv/bin/python', '.venv/Scripts/python.exe']
-    .map(p => path.join(ROOT, p))
-    .find(p => require('fs').existsSync(p)) || (process.platform === 'win32' ? 'python' : 'python3');
+const { PY, CHROME, portsFree } = require('../toolchain');
 const SRV = [PY, [path.join(__dirname, 'servers.py')]];
 const OUT = process.argv[2] || require('os').tmpdir();
 let shells;
@@ -117,32 +113,17 @@ const ck = (n, c, info) => {
   console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
   if (!c) fails.push(n);
 };
-// A server left over from an earlier run would answer instead of ours (ours can't bind and exits
-// silently), and the checks then run against its stale rooms and telemetry: refuse to start.
-const portTaken = port =>
-  new Promise(res => {
-    const c = require('net').connect(port, '127.0.0.1');
-    c.on('connect', () => {
-      c.destroy();
-      res(true);
-    });
-    c.on('error', () => res(false));
-  });
 (async () => {
-  for (const port of [8797, 8810])
-    if (await portTaken(port)) {
-      console.error(`port ${port} is in use (a leftover e2e server? lsof -nP -iTCP:${port})`);
-      process.exit(2);
-    }
+  await portsFree(8797, 8810);
   await startServer();
   await startShells();
   // --mute-audio: the fake mic beeps, and the call plays it out loud otherwise (output only; stats still flow)
   const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'];
-  const cr = await chromium.launch({ channel: 'chrome', args: flags });
+  const cr = await chromium.launch({ executablePath: CHROME, args: flags });
   // Bob gets his own Chrome: like real people, his own camera. Two pages of ONE browser share its
   // fake camera, and Chrome won't restart a shared camera at a bigger size (pure call's 1080p,
   // a photo at the camera's best) -- checked 2026-10-10.
-  const cr2 = await chromium.launch({ channel: 'chrome', args: flags });
+  const cr2 = await chromium.launch({ executablePath: CHROME, args: flags });
   let wk = null;
   try {
     wk = await webkit.launch();
