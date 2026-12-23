@@ -184,6 +184,7 @@ class PartyRooms:
         for ws in list(room.clients):
             hub.let_go(ws, {"type": "room-deleted", "user": user})
         hub.save_history()
+        hub.gifs.forget(room.party.gifs)
         log.info("room deleted id=%s by=%s", rid, user)
 
     def card(self, rid, room):

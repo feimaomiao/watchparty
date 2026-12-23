@@ -2634,6 +2634,7 @@
         if (took || !R.joined) showSettings();
         copyPref(m.streamOnly === true);
         R.renderRoomName();
+        R.renderGifs(m.gifs || []);
         R.renderSubStyle();
         if (typeof m.now === 'number') clock.offset = m.now - Date.now(); // rough until the pings answer
         clock.samples = [];
@@ -2662,6 +2663,7 @@
           oldStyle = JSON.stringify(subStyle(R.roomMeta));
         R.roomMeta = m.meta || {};
         R.renderRoomName();
+        R.renderGifs();
         if (JSON.stringify(subStyle(R.roomMeta)) !== oldStyle) {
           R.renderSubStyle();
           styleNote(m.user);
@@ -2678,7 +2680,8 @@
         ws.onclose = null;
         setPref(SET_KEY + R.roomId, null);
         location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
-      } else if (m.type === 'clock') onClock(m);
+      } else if (m.type === 'gifs') R.renderGifs(m.gifs);
+      else if (m.type === 'clock') onClock(m);
       else if (m.type === 'suboffset') {
         R.suboffsets[m.item] = m.s;
         R.applyOffset();
@@ -3373,6 +3376,11 @@
       settingsChanged: function () {
         R.settingsChanged();
       },
+      // the form that adds a GIF to the room, drawn into `box` (room-gifs.js; the chat's picker shows it);
+      // done(gif) once it's saved, done(null) when it's given up
+      gifForm: function (box, done) {
+        R.gifForm(box, done);
+      },
       // where the call's cameras go while the room info view is up (its right half), else null; the
       // page fires 'wp-callslot' on window when that changes (overlay-call.js stages the call there)
       callSlot: function () {
@@ -3677,7 +3685,7 @@
   R.hlsRecovery = hlsRecovery;
   R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;
   // the page starts once every part is in
-  var PARTS = ['sync', 'shows', 'home', 'player', 'info'],
+  var PARTS = ['sync', 'shows', 'home', 'gifs', 'player', 'info'],
     have = {};
   R.ready = function (part) {
     have[part] = true;

@@ -19,6 +19,8 @@
     facePic = O.facePic,
     emoticonList = O.emoticonList,
     filterAll = O.filterAll,
+    gifGrid = O.gifGrid,
+    plainEmote = O.plainEmote,
     mentionsMe = O.mentionsMe,
     mkEmoteHead = O.mkEmoteHead,
     mkEmoteImg = O.mkEmoteImg,
@@ -119,7 +121,7 @@
       placeFx();
     }, 500);
   }
-  // An emote name (7TV) or a glyph -> the element that draws it.
+  // An emote name (7TV, or one of the room's GIFs) or a glyph -> the element that draws it.
   function stickerFace(e) {
     var m = state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, e) && state.emoteMap[e];
     if (m) {
@@ -134,14 +136,15 @@
     return sp;
   }
   // The board replays with `joined`, usually before /emotes.json lands, so an emote sticker was
-  // drawn as its name. Once the map is here, swap those faces for the image (loadEmotes calls this).
+  // drawn as its name; and a GIF can be added or removed under one. Each face is swapped when it is no
+  // longer what its name draws (emotesChanged calls this).
   function refreshStickerFaces() {
     Object.keys(state.stickers).forEach(function (id) {
       var st = state.stickers[id],
         old = st.el && st.el.firstChild;
-      if (!old || !(old.classList && old.classList.contains('wp-stk-glyph'))) return;
+      if (!old) return;
       var face = stickerFace(st.e);
-      if (face.className === 'wp-stk-img') st.el.replaceChild(face, old);
+      if (face.className !== old.className || face.src !== old.src) st.el.replaceChild(face, old);
     });
   }
   function addSticker(m) {
@@ -302,7 +305,7 @@
     t.className = 'wp-stktray';
     t.style.display = 'none';
     t.innerHTML =
-      '<input type="search" class="wp-emote-search" data-wp="stksearch" placeholder="Search emotes" aria-label="Search emotes">' +
+      '<input type="search" class="wp-emote-search" data-wp="stksearch" placeholder="Search GIFs and emotes" aria-label="Search GIFs and emotes">' +
       '<div class="wp-stk-hint">Drag onto the movie · scroll or +/− to resize</div>' +
       '<div class="wp-emote-scroll" data-wp="stkscroll"></div>';
     contain(t, '[data-wp="stkscroll"]');
@@ -388,14 +391,11 @@
         seen[it.name] = 1;
         sec.items.push(it);
       };
-    var map = state.emoteMap || {};
-    var mk7 = function (n) {
-      return { name: n, url: map[n].url, srcset: map[n].srcset, title: n };
-    };
     if (!q) {
       var rec = { head: 'Recent', items: [] };
       state.recentEmotes.forEach(function (n) {
-        if (Object.prototype.hasOwnProperty.call(map, n)) add(rec, mk7(n));
+        var e = plainEmote(n);
+        if (e) add(rec, { name: n, url: e.url, srcset: e.srcset, title: n });
         else if (state.reactionSet.indexOf(n) !== -1) add(rec, { name: n, char: n, title: n });
       });
       if (rec.items.length) out.push(rec);
@@ -429,6 +429,15 @@
     var imgs = grid.querySelectorAll('img');
     for (var i = 0; i < imgs.length; i++) imgs[i].draggable = false;
   }
+  // The room's GIFs, above the rest (chat-overlay.js gifGrid): how many the search leaves.
+  function trayGifs() {
+    var c = gifGrid('tray', trayButtons),
+      n = filterAll(c, ensureTray().querySelector('[data-wp="stksearch"]').value);
+    c.el.style.display = n ? '' : 'none';
+    // (one taken away in the middle of its drag: its button is gone, and would never hear the pointer let go)
+    if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
+    return n;
+  }
   function renderTray(q) {
     var sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
     if (!sc) return;
@@ -439,7 +448,9 @@
       secs = secs.filter(function (sec) {
         return !sec.all;
       });
-    if (!secs.length) {
+    var nGifs = trayGifs();
+    sc.appendChild(state.gifGrids.tray.el);
+    if (!secs.length && !nGifs) {
       var e = document.createElement('div');
       e.className = 'wp-emote-empty';
       e.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
@@ -447,7 +458,7 @@
       return;
     }
     secs.forEach(function (sec) {
-      if (sec.head) sc.appendChild(mkEmoteHead(sec.head));
+      if (sec.head || nGifs) sc.appendChild(mkEmoteHead(sec.head || 'All emotes'));
       if (sec.all) {
         sc.appendChild(cache.grid);
         return;
@@ -521,7 +532,7 @@
       y0 = e.clientY,
       ghost = null,
       scale = 1;
-    var drag = (state.stkDrag = { name: name, scale: 1 });
+    var drag = (state.stkDrag = { name: name, scale: 1, btn: btn, cancel: cancel });
     function size() {
       var r = pictureRect();
       return Math.max(24, (r ? r.height : 640) * STICKER_BASE * scale);
@@ -660,5 +671,6 @@
   O.refreshStickerFaces = refreshStickerFaces;
   O.removeSticker = removeSticker;
   O.toggleTray = toggleTray;
+  O.trayGifs = trayGifs;
   O.ready('stk');
 })();

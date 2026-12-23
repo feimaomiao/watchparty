@@ -984,3 +984,50 @@ console.log('review 2026-10-10 overlay helpers ok');
   assert.deepStrictEqual([st.joined, st.left, st.seen.bob], [[], [], 'B']);
   console.log('call roster pop-ups ok');
 }
+// ---- the room's own GIFs ----
+{
+  const o = require('../../web/chat-overlay.js');
+  const id = n => String(n).repeat(32);
+  const cat = { name: 'cat', id: id(1), ext: 'gif', w: 320, h: 240, size: 9, by: 'bob' };
+  const odd = { name: '__proto__', id: id(2), ext: 'webp', w: 10, h: 20 };
+  assert.strictEqual(o.gifPath(cat), '/gifs/' + id(1) + '.gif');
+  const refused = [
+    null,
+    {},
+    { ...cat, id: '../../config' },
+    { ...cat, id: id(1) + '0' },
+    { ...cat, ext: 'svg' },
+    { ...cat, ext: 'gif?x' }
+  ];
+  assert.deepStrictEqual([...new Set(refused.map(o.gifPath))], ['']);
+
+  const map7 = { cat: { url: '7tv', srcset: '7tv 1x', zw: true }, KEKW: { url: 'k', srcset: 'k 1x', zw: false } };
+  const map = o.mergeEmotes(map7, [cat, odd, { ...cat, name: 'bad', id: 'x' }], 'https://x.test/wp');
+  assert.deepStrictEqual(Object.keys(map).sort(), ['KEKW', '__proto__', 'cat']);
+  assert.deepStrictEqual(map.cat, { url: 'https://x.test/wp/gifs/' + id(1) + '.gif', gif: true, w: 320, h: 240 }); // the GIF wins
+  assert.strictEqual(map.__proto__.url, 'https://x.test/wp/gifs/' + id(2) + '.webp');
+  assert.strictEqual(map.KEKW, map7.KEKW);
+  assert.strictEqual(map7.cat.url, '7tv'); // what the server sent is left as it was
+  assert.deepStrictEqual(Object.keys(o.mergeEmotes(null, null)), []);
+
+  // they have a section of their own, so "All emotes" leaves them out; typing a name finds them, colon or not
+  const names = l => l.map(x => x.name);
+  assert.deepStrictEqual(names(o.filterEmotes(map, '')), ['KEKW']);
+  assert.deepStrictEqual(names(o.emoteSuggestions(map, 'ca', 8)), ['cat']);
+  assert.deepStrictEqual(names(o.emoteSuggestions(map, ':ca', 8)), ['cat']);
+  assert.deepStrictEqual(o.emoteSuggestions(map, ':c', 8), []); // (`:c` is as likely an emoticon being typed)
+
+  const only = t => (o.onlyGif(o.tokenizeEmotes(t, map)) || {}).name;
+  assert.strictEqual(only('cat'), 'cat');
+  assert.strictEqual(only('  cat \n'), 'cat');
+  ['cat cat', 'cat!', 'a cat', 'cat KEKW', 'cat :)', 'KEKW', '', ' '].forEach(t =>
+    assert.strictEqual(only(t), undefined, JSON.stringify(t))
+  );
+  // its size gets as far as the picture drawn for it
+  const base = o.groupEmoteStacks(o.tokenizeEmotes('cat', map))[0].base;
+  assert.deepStrictEqual([base.gif, base.w, base.h], [true, 320, 240]);
+
+  const sizes = [[320, 240], [2048, 100], [100, 2048], [1, 2048], [20, 10], [48, 48]]; // prettier-ignore
+  assert.deepStrictEqual(sizes.map(s => o.gifWidth(...s)), [213, 2048, 8, 1, 96, 48]); // prettier-ignore
+  console.log('room GIFs ok');
+}

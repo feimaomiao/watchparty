@@ -153,7 +153,8 @@
       var w = parts[i],
         tok;
       if (w && map && Object.prototype.hasOwnProperty.call(map, w)) {
-        out.push({ type: 'emote', name: w, url: map[w].url, srcset: map[w].srcset, zw: !!map[w].zw });
+        tok = { type: 'emote', name: w, url: map[w].url, srcset: map[w].srcset, zw: !!map[w].zw };
+        out.push(map[w].gif ? asGif(tok, map[w]) : tok);
       } else if ((tok = emoticonToken(w))) {
         out.push(tok); // emote map wins; this is the fallback
       } else if (w !== '') {
@@ -162,12 +163,54 @@
     }
     return out.length ? out : [{ type: 'text', value: '' }];
   }
+  // ---- the room's own GIFs (`gifs` on the chat socket: [{name, id, ext, w, h, size, by}]) ----
+  // One's address on this server (room/roomgifs.py gif_get); '' for anything else.
+  function gifPath(g) {
+    var id = String((g && g.id) || ''),
+      ext = String((g && g.ext) || '');
+    return /^[0-9a-f]{32}$/.test(id) && /^(gif|webp)$/.test(ext) ? '/gifs/' + id + '.' + ext : '';
+  }
+  // What a word can be drawn as: the server's 7TV map and the room's GIFs in one, a GIF winning a name
+  // both have. A GIF's entry is marked, and has its size: {url, gif: true, w, h}.
+  function mergeEmotes(map7, gifs, base) {
+    var out = dict();
+    for (var n in map7 || {}) if (own(map7, n)) out[n] = map7[n];
+    (gifs || []).forEach(function (g) {
+      var path = gifPath(g);
+      if (path) out[g.name] = asGif({ url: (base || '') + path }, g);
+    });
+    return out;
+  }
+  function asGif(to, g) {
+    to.gif = true;
+    to.w = g.w;
+    to.h = g.h;
+    return to;
+  }
+  // The picture of a message that is one GIF and nothing else (then drawn large), or null.
+  function onlyGif(tokens) {
+    var gif = null;
+    for (var i = 0; i < tokens.length; i++) {
+      var t = tokens[i];
+      if (t.type === 'text' && /^\s*$/.test(t.value)) continue;
+      if (!t.gif || gif) return null;
+      gif = t;
+    }
+    return gif;
+  }
+  // How wide it is then, px: up to 160 high, a tiny one enlarged a little (its row also keeps it within the chat).
+  function gifWidth(w, h) {
+    return Math.max(1, Math.round((Math.min(160, Math.max(48, h)) * w) / h));
+  }
+
+  // 7TV's emotes by name; the room's GIFs have a section of their own (gifGrid)
   function filterEmotes(map, query) {
     var q = String(query == null ? '' : query).toLowerCase();
     var out = [];
     var names = map ? Object.keys(map) : [];
     for (var i = 0; i < names.length; i++) {
       var name = names[i];
+      if (map[name].gif) continue;
       if (!q || name.toLowerCase().indexOf(q) !== -1)
         out.push({ name: name, url: map[name].url, srcset: map[name].srcset });
     }
@@ -212,6 +255,7 @@
           cur.overlays.push({ name: t.name, url: t.url, srcset: t.srcset });
         } else {
           cur = { type: 'stack', base: { name: t.name, url: t.url, srcset: t.srcset }, overlays: [] };
+          if (t.gif) asGif(cur.base, t);
           groups.push(cur);
         }
       } else if (t && t.type === 'emoji') {
@@ -240,10 +284,13 @@
     while (start > 0 && !/\s/.test(s.charAt(start - 1))) start--;
     return { word: s.slice(start, c), start: start, end: c };
   }
+  // (the colon some type before an emote's name is not part of it)
   function emoteSuggestions(map, query, limit) {
-    var q = String(query == null ? '' : query).toLowerCase();
+    var q = String(query == null ? '' : query)
+      .toLowerCase()
+      .replace(/^:/, '');
     var lim = limit || 8;
-    if (!map || !q) return [];
+    if (!map || q.length < 2) return [];
     var pre = [],
       sub = [];
     Object.keys(map).forEach(function (name) {
@@ -968,6 +1015,10 @@
       reactionView: reactionView,
       tokenizeEmotes: tokenizeEmotes,
       filterEmotes: filterEmotes,
+      gifPath: gifPath,
+      mergeEmotes: mergeEmotes,
+      onlyGif: onlyGif,
+      gifWidth: gifWidth,
       emoteChangeLines: emoteChangeLines,
       groupEmoteStacks: groupEmoteStacks,
       currentWord: currentWord,
@@ -1051,8 +1102,11 @@
     backoff: 1000,
     panel: null,
     btn: null,
-    emoteMap: dict(),
+    emotes7: dict(), // the server's 7TV map (/emotes.json)
+    gifs: [], // the room's own GIFs, in the order they were added
+    emoteMap: dict(), // both in one, by name (emotesChanged)
     allGrids: {},
+    gifGrids: dict(),
     acItems: [],
     acIndex: -1,
     recentEmotes: [],
@@ -1307,6 +1361,20 @@
       state.msgRowCount--;
     }
   }
+  // One message, as the reply that's pending if one is. false: not connected.
+  function sendText(text) {
+    if (!(state.ws && state.ws.readyState === 1)) return false;
+    var payload = {
+      type: 'msg',
+      text: text,
+      item: formatEpisode(state.nowPlaying)
+    };
+    if (state.replyTo) payload.replyTo = state.replyTo.id;
+    state.ws.send(JSON.stringify(payload));
+    cancelReply();
+    clearDivider(); // you're back in the conversation
+    return true;
+  }
   function sendCurrent(p) {
     var inp = p.querySelector('[data-wp="input"]');
     var text = inp.value.trim();
@@ -1349,19 +1417,10 @@
       hideAc(p);
       return;
     }
-    if (state.ws && state.ws.readyState === 1) {
-      var payload = {
-        type: 'msg',
-        text: text,
-        item: formatEpisode(state.nowPlaying)
-      };
-      if (state.replyTo) payload.replyTo = state.replyTo.id;
-      state.ws.send(JSON.stringify(payload));
-      cancelReply();
+    if (sendText(text)) {
       inp.value = '';
       autoGrow(inp);
       hideAc(p);
-      clearDivider(); // you're back in the conversation
       if (state.typingTimer) {
         clearTimeout(state.typingTimer);
         state.typingTimer = null;
@@ -1392,7 +1451,13 @@
       return [];
     }
   }
+  // name -> its 7TV emote, or null (a GIF by that name hides it)
+  function plainEmote(name) {
+    var e = own(state.emoteMap, name) ? state.emoteMap[name] : null;
+    return e && !e.gif ? e : null;
+  }
   function noteRecent(name) {
+    if (own(state.emoteMap, name) && !plainEmote(name)) return; // (GIFs have a section of their own)
     state.recentEmotes = pushRecent(state.recentEmotes, name, RECENT_CAP);
     try {
       localStorage.setItem('wp_recent_emotes', JSON.stringify(state.recentEmotes));
@@ -1487,6 +1552,94 @@
     build(grid);
     return (state.allGrids[key] = { map: map, grid: grid, items: items });
   }
+  // The room's GIFs, the first section of the picker and of the sticker tray: {el, grid, items}, one per
+  // key, made once (build(grid) adds what is that place's own). Its cells stay the same elements as the list
+  // changes, which it can do while one is dragged or has the focus. Shown while it has something to show.
+  function gifGrid(key, build) {
+    var c = state.gifGrids[key];
+    if (!c) {
+      c = state.gifGrids[key] = { el: document.createElement('div'), grid: document.createElement('div'), items: [] };
+      c.el.className = 'wp-gifs';
+      c.grid.className = 'wp-emote-grid wp-gif-grid';
+      c.el.appendChild(mkEmoteHead('GIFs'));
+      c.el.appendChild(c.grid);
+      build(c.grid);
+    }
+    if (c.list === state.gifs) return c;
+    c.list = state.gifs;
+    var had = dict();
+    c.items.forEach(function (it) {
+      had[it.id] = it;
+    });
+    c.items = state.gifs
+      .filter(function (g) {
+        return gifPath(g);
+      })
+      .map(function (g) {
+        var it = had[g.id] || { id: g.id, lower: g.name.toLowerCase(), el: mkGifPick(g), shown: true };
+        delete had[g.id];
+        return it;
+      });
+    for (var gone in had) c.grid.removeChild(had[gone].el);
+    c.items.forEach(function (it, i) {
+      if (c.grid.children[i] !== it.el) c.grid.insertBefore(it.el, c.grid.children[i] || null);
+    });
+    return c;
+  }
+  function mkGifPick(g) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'wp-emote-pick wp-gif-pick';
+    b.title = g.name;
+    b.setAttribute('data-name', g.name);
+    var img = document.createElement('img');
+    img.className = 'wp-emote';
+    img.loading = 'lazy'; // (up to 8 MB each)
+    img.draggable = false;
+    img.alt = g.name;
+    img.src = BASE + gifPath(g);
+    b.appendChild(img);
+    return b;
+  }
+  // The picker's: a click sends the GIF, and a last tile adds one (host().gifForm, room-gifs.js).
+  function pickerGifs(panel, q) {
+    var c = gifGrid('picker', function (grid) {
+      grid.addEventListener('click', function (ev) {
+        var hit = pickedName(ev, grid);
+        if (!hit) return;
+        ev.stopPropagation();
+        if (hit.name) sendGif(state.panel, hit.name);
+        else openGifForm(state.panel);
+      });
+      var add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'wp-emote-pick wp-gif-pick wp-gif-add';
+      add.setAttribute('data-wp-icon', 'add_photo_alternate');
+      add.textContent = 'Add a GIF';
+      grid.appendChild(add);
+    });
+    var n = filterAll(c, q);
+    c.grid.lastChild.style.display = q ? 'none' : '';
+    c.el.style.display = n || !q ? '' : 'none';
+    return n;
+  }
+  function sendGif(p, name) {
+    if (!sendText(name)) addSystemLine(p, '— not connected; GIF not sent —');
+    closePicker(p);
+    p.querySelector('[data-wp="input"]').focus(); // (what was typed is still there)
+  }
+  // Adding one: the form takes the picker's place until it's saved or given up (a click elsewhere only hides
+  // both, and what was filled in stays).
+  function openGifForm(p) {
+    var picker = p.querySelector('[data-wp="emotepicker"]'),
+      box = p.querySelector('[data-wp="gifform"]');
+    picker.classList.add('wp-emote-picker--form');
+    host().gifForm(box, function () {
+      picker.classList.remove('wp-emote-picker--form');
+      box.textContent = '';
+      if (picker.style.display !== 'none') p.querySelector('[data-wp="emotesearch"]').focus();
+    });
+  }
   function filterAll(c, q) {
     var lq = String(q || '').toLowerCase(),
       n = 0;
@@ -1534,14 +1687,15 @@
     });
     var nAll = filterAll(cache, q);
     var ticons = emoticonList(q, 0);
-    var headed = false; // any section printed above "All emotes"
+    var nGifs = pickerGifs(panel, q);
+    scroll.appendChild(state.gifGrids.picker.el);
+    var headed = !q || nGifs > 0; // any section printed above "All emotes"
     if (!q) {
       // "Recent" only on the unfiltered view
       var recent = [];
       state.recentEmotes.forEach(function (n) {
-        if (state.emoteMap && Object.prototype.hasOwnProperty.call(state.emoteMap, n)) {
-          recent.push({ name: n, url: state.emoteMap[n].url, srcset: state.emoteMap[n].srcset });
-        }
+        var e = plainEmote(n);
+        if (e) recent.push({ name: n, url: e.url, srcset: e.srcset });
       });
       if (recent.length) {
         scroll.appendChild(mkEmoteHead('Recent'));
@@ -1557,7 +1711,7 @@
     if (!nAll) {
       // Only when the whole panel would otherwise be blank — "No emotes loaded" printed
       // under a full emoticon grid reads as a contradiction.
-      if (!ticons.length) {
+      if (!ticons.length && !nGifs) {
         var empty = document.createElement('div');
         empty.className = 'wp-emote-empty';
         empty.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
@@ -1572,14 +1726,17 @@
     var picker = panel.querySelector('[data-wp="emotepicker"]');
     if (!picker) return;
     var show = picker.style.display === 'none';
-    picker.style.display = show ? '' : 'none';
-    if (show) {
-      hideAc(panel);
-      var search = panel.querySelector('[data-wp="emotesearch"]');
-      if (search) search.value = '';
-      renderEmoteGrid(panel, '');
-      if (search) search.focus();
-    }
+    if (!show) return closePicker(panel);
+    picker.style.display = '';
+    hideAc(panel);
+    var search = panel.querySelector('[data-wp="emotesearch"]');
+    search.value = '';
+    renderEmoteGrid(panel, '');
+    // (a GIF being added when it was closed is still there)
+    (panel.querySelector('[data-wp="gifform"] input') || search).focus();
+  }
+  function closePicker(panel) {
+    panel.querySelector('[data-wp="emotepicker"]').style.display = 'none';
   }
   function acEl(p) {
     return p.querySelector('[data-wp="ac"]');
@@ -1648,9 +1805,7 @@
     // Emoticons complete from ONE character (`:` offers `:)`, `:D`, …) — emoticonAcItems
     // only accepts a punctuation-led word, so this can't fire on ordinary prose.
     var items = emoticonAcItems(cw.word, 8);
-    if (cw.word.length >= 2) {
-      items = items.concat(emoteSuggestions(state.emoteMap, cw.word, 8 - items.length));
-    }
+    items = items.concat(emoteSuggestions(state.emoteMap, cw.word, 8 - items.length));
     if (!items.length) {
       hideAc(p);
       return;
@@ -1710,8 +1865,8 @@
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
       '<form class="wp-form" data-wp="form">' +
       '<div class="wp-emote-picker" data-wp="emotepicker" style="display:none">' +
-      '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search emotes" placeholder="Search emotes…"/>' +
-      '<div class="wp-emote-scroll" data-wp="emotescroll"></div></div>' +
+      '<input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search GIFs and emotes" placeholder="Search GIFs and emotes…"/>' +
+      '<div class="wp-emote-scroll" data-wp="emotescroll"></div><div data-wp="gifform"></div></div>' +
       '<div class="wp-ac" data-wp="ac" id="wp-ac-list" role="listbox" aria-label="Emote suggestions" style="display:none"></div>' +
       '<div class="wp-replychip" data-wp="replychip" style="display:none"></div>' +
       '<div class="wp-typing" data-wp="typing"></div>' +
@@ -1869,9 +2024,16 @@
       if (e.isComposing || e.keyCode === 229) return; // the IME's Enter (see the input's)
       if (e.key === 'Enter') {
         e.preventDefault();
-        // Follows the grid's own order (Emoticons render above All emotes), so Enter always
-        // inserts the item the user can see first.
+        // Follows the grid's own order (GIFs, then Emoticons, then All emotes), so Enter always
+        // takes the item the user can see first. Nothing typed: no GIF, which would be sent at once.
         var ta2 = p.querySelector('[data-wp="input"]');
+        var lq = emotesearch.value.toLowerCase();
+        var gif =
+          lq &&
+          state.gifs.filter(function (g) {
+            return gifPath(g) && g.name.toLowerCase().indexOf(lq) !== -1;
+          })[0];
+        if (gif) return sendGif(p, gif.name);
         var tic = emoticonList(emotesearch.value, 1)[0];
         var first = tic || filterEmotes(state.emoteMap, emotesearch.value)[0];
         if (first) {
@@ -1894,7 +2056,7 @@
       var picker = p.querySelector('[data-wp="emotepicker"]');
       if (!picker || picker.style.display === 'none') return;
       if (picker.contains(e.target) || emotebtn.contains(e.target)) return;
-      picker.style.display = 'none';
+      closePicker(p);
     };
     document.addEventListener('mousedown', p._wpDismissPicker);
     state.panel = p;
@@ -2122,6 +2284,11 @@
     img.alt = ':' + e.name + ':';
     img.title = e.name;
     if (e.srcset) img.srcset = e.srcset;
+    if (e.gif) {
+      img.className = 'wp-emote wp-gif';
+      img.width = e.w; // (their ratio reserves its place before it has loaded)
+      img.height = e.h;
+    }
     return img;
   }
   // Renders one text token: a link, a mention of me, or plain text. Everything here is built
@@ -2184,6 +2351,16 @@
       parent.appendChild(wrap);
     });
   }
+  // A message's own text in its row, first or again. Nothing but emotes: larger; one GIF alone: large.
+  function drawText(row, txt, text) {
+    var tokens = tokenizeEmotes(text, state.emoteMap),
+      gif = onlyGif(tokens);
+    txt.textContent = '';
+    appendTokens(txt, tokens, myNames());
+    row.classList.toggle('wp-msg--gif', !!gif);
+    row.classList.toggle('wp-msg--jumbo', !gif && isEmoteOnly(tokens));
+    if (gif) txt.querySelector('.wp-gif').style.width = gifWidth(gif.w, gif.h) + 'px';
+  }
   function appendEmoteRun(parent, text, map, names) {
     appendTokens(parent, tokenizeEmotes(text, map), names);
   }
@@ -2196,19 +2373,13 @@
     var box = state.panel.querySelector('[data-wp="msgs"]');
     if (!box) return;
     var atBottom = nearBottom(box);
-    var names = myNames();
     var rows = box.querySelectorAll('.wp-msg');
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i],
         m = row._wpMsg;
       if (!m) continue;
       var txt = row.querySelector('.wp-text');
-      if (txt) {
-        var tokens = tokenizeEmotes(m.text, state.emoteMap);
-        txt.textContent = '';
-        appendTokens(txt, tokens, names);
-        row.classList.toggle('wp-msg--jumbo', isEmoteOnly(tokens));
-      }
+      if (txt) drawText(row, txt, m.text);
       var qb = m.replyTo && row.querySelector('.wp-quote-text');
       if (qb) {
         qb.textContent = '';
@@ -2297,7 +2468,6 @@
     var mine = !!(m.user && state.user && m.user === state.user);
     var repliedToMe = !!(m.replyTo && state.user && m.replyTo.user === state.user);
     var mention = !mine && (repliedToMe || mentionsMe(m.text, names));
-    var tokens = tokenizeEmotes(m.text, state.emoteMap);
     // First unread while the panel is closed gets a "New messages" rule above it. Never
     // during history replay — that would put the marker at the top of the whole backlog.
     if (!replay && !state.open && !state.dividerShown) {
@@ -2305,11 +2475,7 @@
       grouped = false; // the first unread names its author, even mid-burst
     }
     var row = document.createElement('div');
-    row.className =
-      'wp-msg' +
-      (grouped ? ' wp-msg--cont' : '') +
-      (mention ? ' wp-msg--mention' : '') +
-      (isEmoteOnly(tokens) ? ' wp-msg--jumbo' : '');
+    row.className = 'wp-msg' + (grouped ? ' wp-msg--cont' : '') + (mention ? ' wp-msg--mention' : '');
     if (m.replyTo) row.appendChild(mkQuote(m.replyTo)); // first child: its own line, above
     var who = document.createElement('span');
     who.className = 'wp-user';
@@ -2317,7 +2483,7 @@
     who.style.color = validColor(m.color) || colorForUser(m.user); // chosen color, else hue keyed on identity
     var txt = document.createElement('span');
     txt.className = 'wp-text';
-    appendTokens(txt, tokens, names);
+    drawText(row, txt, m.text);
     var wall = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
     var time = document.createElement('span');
     time.className = 'wp-time';
@@ -3423,6 +3589,7 @@
     cancelReply();
     var box = state.panel.querySelector('[data-wp="msgs"]');
     box.innerHTML = '';
+    setGifs(m.gifs); // (before the history's rows)
     // forEach passes the index as the 2nd argument — wrap it, or every history message
     // but the first would be treated as a live arrival.
     (m.history || []).forEach(function (hm) {
@@ -3465,6 +3632,11 @@
     },
     emotes: function (m) {
       if (m.rev !== state.emoteRev) loadEmotes();
+    },
+    gifs: function (m) {
+      setGifs(m.gifs);
+      var who = m.user === state.user ? 'You' : displayName(m.nick, m.user);
+      notice(who + (m.op === 'remove' ? ' removed the GIF ' : ' added the GIF ') + m.name, null, 'gif');
     },
     profile: function (m) {
       applyProfile(m, true);
@@ -3564,6 +3736,19 @@
     var m = /^room:([a-z0-9]{6,32})$/.exec(g);
     return BASE + '/emotes.json' + (m ? '?room=' + m[1] : '');
   }
+  // What names draw has changed (a new 7TV map, a GIF added or removed): the one place state.emoteMap is
+  // made, and everything on screen that shows emotes follows it.
+  function emotesChanged() {
+    state.emoteMap = mergeEmotes(state.emotes7, state.gifs, BASE);
+    redrawMsgEmotes();
+    if (O.refreshStickerFaces) O.refreshStickerFaces();
+  }
+  function setGifs(list) {
+    state.gifs = Array.isArray(list) ? list : [];
+    emotesChanged();
+    if (state.gifGrids.picker) pickerGifs(state.panel, state.panel.querySelector('[data-wp="emotesearch"]').value);
+    if (state.gifGrids.tray) O.trayGifs();
+  }
   // The server resolves 7TV sets now; the client just consumes the merged map. Config and
   // emotes are independent fetches so a slow/failed one can't hold up the other.
   function loadEmotes() {
@@ -3589,7 +3774,7 @@
       .catch(function () {});
     // Serialize emote fetches: overlapping requests (e.g. a reconnect's `joined` rev check
     // racing an `emotes` WS frame at nearly the same moment) can resolve out of order and
-    // apply the OLDER response last, regressing state.emoteMap/emoteRev and misreporting a
+    // apply the OLDER response last, regressing state.emotes7/emoteRev and misreporting a
     // real addition as "removed". A call that lands while one is already in flight just flags
     // emotePending and returns — no second concurrent fetch — and the settle handler below
     // re-runs loadEmotes() once (after clearing the in-flight flag) so the coalesced update
@@ -3624,16 +3809,15 @@
         state.emoteRev = (d && d.rev) || 0;
         // Silent on first load — otherwise every viewer is told "1500 emotes added". This also
         // covers the empty -> full transition after a cold start or a 7TV outage: as long as
-        // state.emoteMap was empty, that's indistinguishable from a genuine first load, so it
-        // stays silent too (the || {} guards state.emoteMap before its first assignment below).
-        if (state.emoteMapLoaded && Object.keys(state.emoteMap || {}).length) {
-          var lines = emoteChangeLines(state.emoteMap, next, 6);
+        // state.emotes7 was empty, that's indistinguishable from a genuine first load, so it
+        // stays silent too.
+        if (state.emoteMapLoaded && Object.keys(state.emotes7).length) {
+          var lines = emoteChangeLines(state.emotes7, next, 6);
           if (lines.length) notice(lines.map(sysDisplayText).join(' · ')); // one pop-up per change
         }
-        state.emoteMap = next;
+        state.emotes7 = next;
         state.emoteMapLoaded = true;
-        redrawMsgEmotes();
-        if (O.refreshStickerFaces) O.refreshStickerFaces();
+        emotesChanged();
       })
       .catch(function () {})
       .then(function () {
@@ -3824,6 +4008,8 @@
   O.dragBox = dragBox;
   O.emoticonList = emoticonList;
   O.filterAll = filterAll;
+  O.gifGrid = gifGrid;
+  O.plainEmote = plainEmote;
   O.floatFrac = floatFrac;
   O.floatPlace = floatPlace;
   O.floatView = floatView;

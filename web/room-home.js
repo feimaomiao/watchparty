@@ -528,7 +528,11 @@
       cache: 'no-store'
     }).then(function (r) {
       if (r.status === 401) throw err('auth', 'not signed in');
-      if (!r.ok) throw err('http', path + ' ' + r.status);
+      if (!r.ok) {
+        var e = err('http', path + ' ' + r.status);
+        e.res = r; // (some answers say why: room-gifs.js)
+        throw e;
+      }
       return r.status === 204 ? null : r.json();
     });
   }
@@ -587,7 +591,7 @@
         onDelete: !mine
           ? null
           : function () {
-              if (!window.confirm('Delete this room for everyone? Its chat, shows and place go too.')) return;
+              if (!window.confirm('Delete this room for everyone? Its chat, shows, GIFs and place go too.')) return;
               roomsApi('DELETE', '/rooms/' + R.roomId).then(
                 function () {
                   location.href = BASE + '/';
@@ -1922,6 +1926,7 @@
   R.face = face;
   R.isAdmin = isAdmin;
   R.openEdit = openEdit;
+  R.roomsApi = roomsApi;
   R.renderRoomName = renderRoomName;
   R.startHome = startHome;
   R.startRoomNav = function () {

@@ -68,7 +68,7 @@
     <li><b>Edit room</b> (in the room's header) renames it and changes its shows, where each starts and who can
       join.</li>
     <li><b>Settings → This room</b> has what is the same for everyone in it: <i>Pause when someone drops</i>,
-      <i>Lower the movie while your partner talks</i> and the room's 7TV emotes.</li>
+      <i>Lower the movie while your partner talks</i>, the room's 7TV emotes and its GIFs.</li>
     <li><b>The room's home</b> (<b><span class="material-icons wp-mi" aria-hidden="true">arrow_back</span> Room</b> while something plays) shows its shows; <b>Switch the room to this</b>
       plays another while the picture keeps going in a small window (Esc goes back).</li>
     <li>The room remembers where it was, its chat and its shows, even when everyone leaves for a while.</li>
@@ -169,6 +169,11 @@
     <li><b>Emotes:</b> the picker has the 7TV sets and emoticons; type <code>:</code> for autocomplete
       (<kbd>Tab</kbd> accepts). A message of only emotes shows them big. A room can have its own 7TV sets in place of
       the server's (<b>Settings → This room</b>); the first one wins when two have an emote of the same name.</li>
+    <li><b>GIFs:</b> each room has its own, first in the emote picker: one click posts it (what you were typing
+      stays). <b>Add a GIF</b> there takes a GIF or WebP file, up to 8 MB, and gives it a name for everyone in the
+      room; typing that name in a message shows it too, and it works as a sticker. <b>Settings → This room</b>
+      lists them: whoever added one can remove it, and so can the room's creator. A removed GIF's messages show
+      its name. A room holds 50, up to 100 MB in all.</li>
     <li><b>Mentions:</b> your name or nickname in a message highlights it. Hover <i>N here</i> to see who's in the room.</li>
     <li>What happens in the party (pauses, seeks, someone joining the call…) pops up briefly at the bottom
       instead of filling the chat.</li>
@@ -225,7 +230,7 @@
       server up is in its README.</li>
     <li><b>What the server keeps:</b> to find out why a night stuttered, it records how playback, downloads and
       calls went, with each viewer's name, device, IP address and what they watched, and each room's last messages.
-      It stays on this server. Emote pictures come from 7TV, and a call may ask a STUN server for your public
+      It also keeps the GIFs added to a room, until they are removed or the room is gone. All of it stays on this server. Emote pictures come from 7TV, and a call may ask a STUN server for your public
       address: those see your IP address too.</li>
   </ul>
 </div>

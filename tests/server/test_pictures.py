@@ -1,4 +1,4 @@
-"""Account pictures (profiles.PictureStore; POST / DELETE /profile/picture, GET /pictures/<id>.jpg): what
+"""Account pictures (filestore.FileStore; POST / DELETE /profile/picture, GET /pictures/<id>.jpg): what
 is taken, how it is served, who hears of it, and that no file outlives the profile that had it."""
 
 import asyncio

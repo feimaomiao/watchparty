@@ -1,0 +1,252 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../web/room.css">
+<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<body>
+<main id="wp-stage" style="position:fixed;left:0;top:0;width:600px;height:400px"></main>
+<aside id="wp-settings" style="width:420px"><div id="wp-set-body"><div id="wp-roomgifs"></div></div></aside>
+<script src="room-host-stub.js"></script>
+<script>
+  // The room's own GIFs, with the real chat overlay and the real room-gifs.js: large on their own and small
+  // among words, a section of the picker (one click sends) and of the sticker tray, the form that adds one,
+  // and the list in Settings. What is in use when the list changes stays as it is.
+  var ids = { cat: '1', wide: '2', party_dog: '3', KEKW: '4', dance: '5' };
+  function gif(name, w, h, by) {
+    return { name: name, id: new Array(33).join(ids[name]), ext: 'gif', w: w, h: h, size: 9, by: by };
+  }
+  var CAT = gif('cat', 320, 240, 'bob'), WIDE = gif('wide', 1000, 100, 'Alice'), DOG = gif('party_dog', 200, 200, 'bob'),
+    CLASH = gif('KEKW', 100, 100, 'bob'), DANCE = gif('dance', 90, 90, 'Alice');
+  function svg(w, h, fill) {
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + w +
+      '" height="' + h + '"><rect width="100%" height="100%" fill="' + fill + '"/></svg>');
+  }
+  // no server: a GIF's address loads a drawing of its size, and still reads back as the address
+  var src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  Object.defineProperty(HTMLImageElement.prototype, 'src', {
+    get: function () { return this._asked || src.get.call(this); },
+    set: function (u) {
+      var m = /\/gifs\/(.)\1{31}\.gif$/.exec(u), g = m && [CAT, WIDE, DOG, CLASH, DANCE][m[1] - 1];
+      this._asked = g ? u : null;
+      src.set.call(this, g ? svg(g.w, g.h, 'rgb(200,80,' + (loads++ % 250) + ')') : u); // (each its own: none is in the cache)
+    }
+  });
+  var loads = 0, MAP = { KEKW: { url: svg(32, 32, '#3c3') }, catJAM: { url: svg(32, 32, '#33c') } }, rev = 1;
+  window.fetch = function (url) {
+    var emotes = /emotes\.json/.test(String(url));
+    return Promise.resolve({ ok: true, json: function () { return Promise.resolve(emotes ? { rev: rev, emotes: MAP } : {}); } });
+  };
+  fakeSocket();
+  // the room page round room-gifs.js; the server's answers are the harness's to give
+  var asked = [];
+  window.__wpRoomApp = {
+    $: function (id) { return document.getElementById(id); }, BASE: window.__WATCHPARTY_BASE,
+    roomId: 'harness1', me: 'Alice', roomMeta: { by: 'carol' }, ready: function () {},
+    roomsApi: function (method, path, body) {
+      return new Promise(function (yes, no) { asked.push({ method: method, path: path, body: body, yes: yes, no: no }); });
+    }
+  };
+  window.__wpHost.gifForm = function (box, done) { window.__wpRoomApp.gifForm(box, done); };
+  window.__wpHost.picture = function () { return document.getElementById('wp-stage'); };
+  window.confirm = function () { return true; };
+</script>
+<script src="../../web/room-gifs.js"></script>
+<script src="../../web/chat-overlay.js"></script>
+<script>
+  var T = window.__WATCHPARTY_TEST__, R = window.__wpRoomApp, bad = [], n = 10;
+  function ok(what, good, got) { if (!good) bad.push(what + (got === undefined ? '' : ' ' + JSON.stringify(got))); }
+  function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function one(sel, root) { return (root || document).querySelector(sel); }
+  function wp(name) { return one('.wp-panel [data-wp="' + name + '"]'); }
+  function frame(m) { window.__wpSocket.onmessage({ data: JSON.stringify(m) }); }
+  function list(gifs, op, name, user) { // both halves of the page hear the frame
+    frame({ type: 'gifs', gifs: gifs, op: op, name: name, user: user, nick: user });
+    R.renderGifs(gifs);
+  }
+  function say(text, more) {
+    var m = { type: 'msg', id: n++, user: 'bob', nick: 'Bob', text: text, ts: 1770000000 };
+    for (var k in more || {}) m[k] = more[k];
+    frame(m);
+    return all('.wp-msg').pop();
+  }
+  function sent(type) {
+    return window.__wpSocket.sent.map(JSON.parse).filter(function (m) { return m.type === type; });
+  }
+  function names(root) { return all('.wp-gif-pick[data-name]', root).map(function (b) { return b.title; }); }
+  function key(el, k) { var e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e; }
+  var PIXEL = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), function (c) { return c.charCodeAt(0); });
+  function pickFile(form, name, size) {
+    var d = new DataTransfer(), input = one('input[type="file"]', form);
+    d.items.add(new File([size ? new Uint8Array(size) : PIXEL], name, { type: 'image/gif' }));
+    input.files = d.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function refusal(status, type, text) {
+    return { code: 'http', res: { status: status, headers: { get: function () { return type; } }, text: function () { return Promise.resolve(text); } } };
+  }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function notices() { return (T.notices || []).map(function (x) { return x.text; }); }
+
+  wait(400).then(function () {
+    document.body.classList.add('wp-open');
+    T.state.open = true;
+    frame({ type: 'joined', you: 'Alice', room: 'room:harness1', present: ['Alice', 'bob'], emoteRev: 1, reactionSet: ['🎉'], stickers: [],
+      gifs: [CAT, WIDE], history: [{ id: 1, user: 'bob', nick: 'Bob', text: 'cat', ts: 1770000000 }] });
+    R.renderGifs([CAT, WIDE]);
+    return wait(300);
+  }).then(function () {
+    ok('joining says nothing', !notices().length, notices());
+    // -- messages --
+    ok("the history's is large", one('.wp-msg--gif img.wp-gif').getBoundingClientRect().height > 159);
+    var row = say('cat'), img = one('img', row), tall = row.offsetHeight;
+    ok('its place is kept before it loads', !img.complete && tall > 160, [img.complete, tall]);
+    var wide = one('img', say('wide')).getBoundingClientRect(), msgs = wp('msgs').getBoundingClientRect();
+    ok('a wide one stays in the chat, in shape', wide.right <= msgs.right && Math.abs(wide.width / wide.height - 10) < 0.3, [wide.width, wide.height]);
+    var words = say('oh wide no'), plain = say('oh catJAM no');
+    ok('small among words', words.offsetHeight === plain.offsetHeight && !words.classList.contains('wp-msg--gif'), [words.offsetHeight, plain.offsetHeight]);
+    var quote = one('.wp-quote', say('yes', { replyTo: { id: 1, user: 'bob', nick: 'Bob', text: 'cat' } }));
+    ok('small in a quote', one('img', quote) && quote.offsetHeight < 20, quote.offsetHeight);
+    return wait(300).then(function () {
+      ok('loading it moves nothing', img.complete && row.offsetHeight === tall, [tall, row.offsetHeight]);
+    });
+  }).then(function () {
+    // -- the picker --
+    wp('input').value = 'half a thought';
+    one('.wp-reply-add', all('.wp-msg')[0]).click();
+    wp('emotebtn').click();
+    var scroll = wp('emotescroll');
+    ok('GIFs come first', one('.wp-emote-head', scroll).textContent === 'GIFs' && names(scroll).join() === 'cat,wide', names(scroll));
+    ok('the last tile adds one', all('.wp-gif-pick', scroll).pop().textContent === 'Add a GIF');
+    ok('not among all the emotes', all('.wp-emote-pick:not(.wp-gif-pick)[data-name]', scroll).map(function (b) { return b.title; }).join() === 'KEKW,catJAM');
+    // the list changes with a cell in use
+    var cell = one('[data-name="wide"]', scroll);
+    cell.focus();
+    scroll.scrollTop = 30;
+    list([CAT, WIDE, DOG], 'add', 'party_dog', 'bob');
+    ok('a new one joins an open picker', names(scroll).join() === 'cat,wide,party_dog' && all('.wp-gif-pick', scroll).pop().textContent === 'Add a GIF', names(scroll));
+    list([WIDE, DOG], 'remove', 'cat', 'Alice');
+    ok('what is in use stays', document.activeElement === cell && one('[data-name="wide"]', scroll) === cell && scroll.scrollTop === 30, scroll.scrollTop);
+    ok('the pop-ups', notices().join('|') === 'bob added the GIF party_dog|You removed the GIF cat', notices());
+    ok('a removed one is a word again', one('.wp-msg .wp-text').textContent === 'cat' && !one('.wp-msg--gif .wp-text img[title="cat"]') && !one('.wp-quote img'));
+    list([CAT, WIDE, DOG], 'add', 'cat', 'bob');
+    ok('and a picture once there is one', one('.wp-msg').classList.contains('wp-msg--gif'));
+    cell.click();
+    var m = sent('msg');
+    ok('one click sends it', m.length === 1 && m[0].text === 'wide' && m[0].replyTo == 1, m);
+    ok('the draft is kept, the picker gone', wp('input').value === 'half a thought' && wp('emotepicker').style.display === 'none' && document.activeElement === wp('input'));
+    // the search: Enter sends the first GIF, but nothing with nothing typed
+    wp('emotebtn').click();
+    key(wp('emotesearch'), 'Enter');
+    ok('Enter on an empty search sends nothing', sent('msg').length === 1);
+    wp('emotebtn').click();
+    if (wp('emotepicker').style.display === 'none') wp('emotebtn').click();
+    wp('emotesearch').value = 'DOG';
+    wp('emotesearch').dispatchEvent(new Event('input'));
+    return wait(200);
+  }).then(function () {
+    var shown = all('.wp-gif-pick', wp('emotescroll')).filter(function (b) { return b.offsetWidth; });
+    ok('the search filters them', shown.length === 1 && shown[0].title === 'party_dog');
+    ok('and does not say none match', all('.wp-emote-empty').every(function (e) { return !e.offsetWidth; }));
+    key(wp('emotesearch'), 'Enter');
+    ok('Enter sends the first', sent('msg').length === 2 && sent('msg')[1].text === 'party_dog');
+    // -- typing a name --
+    wp('input').value = ':par';
+    wp('input').setSelectionRange(4, 4);
+    wp('input').dispatchEvent(new Event('input'));
+    ok('typed with a colon', all('.wp-ac-item').map(function (x) { return x.textContent; }).join() === 'party_dog');
+    key(wp('input'), 'Tab');
+    ok('and completed', wp('input').value === 'party_dog ', wp('input').value);
+    // -- a name both have --
+    list([CAT, WIDE, DOG, CLASH], 'add', 'KEKW', 'bob');
+    ok('the GIF wins', one('img', say('KEKW')).classList.contains('wp-gif'));
+    rev = 2;
+    frame({ type: 'emotes', rev: 2 });
+    return wait(200);
+  }).then(function () {
+    ok('a new 7TV map keeps them, and says nothing of them', T.state.emoteMap.cat.gif && T.state.emoteMap.KEKW.gif && notices().length === 4, notices());
+    // -- stickers --
+    var O = window.__wpOverlayApp;
+    O.toggleTray(true);
+    ok('first in the tray', one('.wp-stktray .wp-emote-head').textContent === 'GIFs' && names(one('.wp-stktray')).join() === 'cat,wide,party_dog,KEKW');
+    ok('which adds none', !one('.wp-stktray .wp-gif-add'));
+    key(one('.wp-stktray [data-name="cat"]'), 'Enter');
+    ok('stuck with the keyboard', sent('sticker').length === 1 && sent('sticker')[0].e === 'cat');
+    frame({ type: 'sticker', id: 's1', user: 'bob', nick: 'Bob', e: 'cat', x: 0.5, y: 0.5, s: 1, ttl_ms: 60000 });
+    ok('drawn as its picture', !!one('.wp-stk img.wp-stk-img'));
+    var tile = one('.wp-stktray [data-name="wide"]');
+    list([WIDE, DOG], 'remove', 'cat', 'bob');
+    ok('its sticker follows', !one('.wp-stk img') && one('.wp-stk .wp-stk-glyph').textContent === 'cat');
+    ok('and the open tray', names(one('.wp-stktray')).join() === 'wide,party_dog' && one('.wp-stktray [data-name="wide"]') === tile);
+    // taken away in the middle of a drag: the drag ends, and nothing is stuck
+    var dog = one('.wp-stktray [data-name="party_dog"]');
+    function at(type, x) { dog.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 200, pointerId: 1, pointerType: 'mouse' })); }
+    at('pointerdown', 100);
+    at('pointermove', 200);
+    ok('a drag shows it', !!one('.wp-stk-ghost img'));
+    list([WIDE], 'remove', 'party_dog', 'bob');
+    ok('no drag is left behind', !one('.wp-stk-ghost') && !T.state.stkDrag);
+    list([WIDE, DOG], 'add', 'party_dog', 'bob');
+    ok('nor a sticker', sent('sticker').length === 1);
+    O.toggleTray(false);
+    // -- adding one, in the picker --
+    wp('emotebtn').click();
+    one('.wp-gif-add').click();
+    var f = one('.wp-gifform', wp('gifform'));
+    ok('the form is in its place', !!f && !wp('emotescroll').offsetWidth && !wp('emotesearch').offsetWidth);
+    pickFile(f, 'huge.gif', 8 * 1024 * 1024 + 1);
+    ok('too big says so, unsent', /over 8 MB/.test(f.textContent) && one('.wp-primary', f).disabled && !asked.length);
+    pickFile(f, 'dance (2).gif');
+    var name = one('.wp-gifform-name', f);
+    ok('its name from the file', name.value === 'dance_2' && !one('.wp-primary', f).disabled, name.value);
+    // a click elsewhere hides it; what was filled in is still there
+    name.value = 'dance';
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    ok('hidden', !f.offsetWidth);
+    wp('emotebtn').click();
+    ok('and back as it was', f.offsetWidth > 0 && one('.wp-gifform-name').value === 'dance');
+    key(name, 'Enter');
+    ok('Enter saves', asked.length === 1 && asked[0].method === 'POST' && asked[0].path === '/rooms/harness1/gifs?name=dance' && asked[0].body.size === PIXEL.length, asked);
+    ok('once', (key(name, 'Enter'), asked.length === 1));
+    asked[0].no(refusal(409, 'text/plain; charset=utf-8', 'This room has a GIF called dance already.'));
+    return wait(50);
+  }).then(function () {
+    var f = one('.wp-gifform', wp('gifform'));
+    ok("the server's words", one('.wp-gifform-note', f).textContent === 'This room has a GIF called dance already.', f.textContent);
+    one('.wp-primary', f).click();
+    asked[1].no(refusal(413, 'text/html', '<h1>nginx</h1>'));
+    return wait(50);
+  }).then(function () {
+    ok("not a proxy's page", !/nginx/.test(wp('gifform').textContent) && /413/.test(wp('gifform').textContent), wp('gifform').textContent);
+    one('.wp-gifform .wp-primary').click();
+    asked[2].yes(DANCE);
+    list([WIDE, DOG, DANCE], 'add', 'dance', 'Alice');
+    return wait(50);
+  }).then(function () {
+    ok('saved: the picker again, with it', !one('.wp-gifform') && wp('emotescroll').offsetWidth && names(wp('emotescroll')).join() === 'wide,party_dog,dance');
+    ok('nothing was sent to the chat', sent('msg').length === 2);
+    // -- Settings --
+    var box = one('#wp-roomgifs'), rows = all('.wp-gif-row', box);
+    ok('every one, and who added it', rows.map(function (r) { return one('.wp-set-name', r).textContent; }).join('|') === 'wideadded by you|party_dogadded by bob|danceadded by you');
+    function mine() { return all('.wp-gif-row button', box).map(function (b) { return !!b.offsetWidth; }).join(); }
+    ok('yours to remove', mine() === 'true,false,true', mine());
+    R.roomMeta = { by: 'Alice' };
+    R.renderGifs();
+    ok("the creator's, all", mine() === 'true,true,true', mine());
+    all('button', box).pop().click();
+    var f = one('.wp-gifform', box);
+    pickFile(f, 'mine.gif');
+    var name = one('.wp-gifform-name', f);
+    name.value = 'half-typed';
+    all('.wp-gif-row button', box)[1].click();
+    ok('asked to remove it', asked[3].method === 'DELETE' && asked[3].path === '/rooms/harness1/gifs/' + DOG.id);
+    name.focus();
+    asked[3].yes(null);
+    list([WIDE, DANCE], 'remove', 'party_dog', 'Alice');
+    ok('the list follows, the form stays', all('.wp-gif-row', box).length === 2 && all('.wp-gif-row', box)[0] === rows[0] &&
+      document.activeElement === name && name.value === 'half-typed');
+    var esc = key(name, 'Escape');
+    ok('Escape gives it up, not Settings', esc.defaultPrevented && !one('.wp-gifform', box));
+    ok('no errors', !uncaught.length, uncaught);
+  }).catch(function (e) { bad.push('threw ' + e.stack); }).then(function () {
+    document.title = bad.length ? 'GIFS_FAIL: ' + bad.join('; ') : 'GIFS_OK';
+  });
+</script>
+</body></html>

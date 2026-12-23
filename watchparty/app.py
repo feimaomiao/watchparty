@@ -63,6 +63,7 @@ from watchparty.room.rooms import (
     rooms_delete,
     rooms_json,
 )
+from watchparty.room.roomgifs import gif_delete, gif_get, gif_post
 from watchparty.room import timeline as tlmod
 from watchparty import settings, wire
 from watchparty.telemetry import telemetry_post
@@ -187,6 +188,7 @@ def create_app(
     config_on_disk_ok=True,
     profiles_path=None,
     pictures_dir=None,
+    gifs_dir=None,
     telemetry_path=None,
     admin_check=None,
     admin_login=None,
@@ -203,7 +205,7 @@ def create_app(
     jellyfin_finder=None,
     jellyfin_info=None,
 ):
-    """The whole server. Every *_path (and pictures_dir) left None keeps that state in memory only (tests);
+    """The whole server. Every *_path (and *_dir) left None keeps that state in memory only (tests);
     identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin,
     as config jellyfinAuth says). jellyfin_finder None: identity.JELLYFIN_URL stays as it is (tests)."""
     app = web.Application()
@@ -272,6 +274,7 @@ def create_app(
         probe=app["probe"],
         history=HistoryStore(history_path),
         identify=identity_check,
+        gifs_dir=gifs_dir,
     )
     if admin_check is None:
         # Jellyfin's own admin check: the hello's /Users/Me already says whether the token is an
@@ -319,6 +322,9 @@ def create_app(
             web.get("/rooms.json", rooms_json),
             web.post("/rooms", rooms_create),
             web.delete("/rooms/{rid}", rooms_delete),
+            web.post("/rooms/{rid}/gifs", gif_post),
+            web.delete("/rooms/{rid}/gifs/{gid}", gif_delete),
+            web.get("/gifs/{gid}.{ext}", gif_get),
             web.get("/profile", profile_get),
             web.post("/profile", profile_post),
             web.post("/profile/picture", profile_picture_post),
@@ -389,6 +395,7 @@ def make_app():
         config_on_disk_ok=config_on_disk_ok,
         profiles_path=settings.PROFILES_PATH,
         pictures_dir=settings.PICTURES_DIR,
+        gifs_dir=settings.GIFS_DIR,
         history_path=settings.HISTORY_PATH,
         telemetry_path=settings.TELEMETRY_PATH,
         identity_check=jellyfin_whoami if auth else None,

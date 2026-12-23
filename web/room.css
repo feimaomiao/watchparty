@@ -575,6 +575,20 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 #wp-roomset .wp-ed-sets { padding: 7px 9px; }
 #wp-roomset .wp-ed-note { margin-top: 6px; font-size: 12.5px; }
 
+/* its GIFs (room-gifs.js), and the form that adds one, which the chat's picker shows too */
+#wp-roomgifs .wp-gif-row { border-bottom: 1px solid var(--line); gap: 12px; }
+.wp-gif-row img { flex: none; width: 64px; height: 44px; object-fit: contain; border-radius: 4px; background: var(--raised); }
+.wp-gif-row .wp-set-name { overflow-wrap: anywhere; }
+.wp-gifform { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px 12px; align-items: center; padding: 10px 0; font-size: 13px; }
+.wp-gifform-pic { grid-row: 1 / 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  width: 112px; height: 100px; padding: 4px; overflow: hidden; font-size: 12px; color: var(--dim); white-space: normal; }
+.wp-gifform-pic[data-wp-icon]::before { font-size: 24px; margin: 0; }
+.wp-gifform-pic img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.wp-gifform-name { min-width: 0; box-sizing: border-box; width: 100%; padding: 6px 8px; }
+.wp-gifform-note { font-size: 12.5px; line-height: 1.35; color: var(--wp-accent-text, #ffd7a1); }
+.wp-gifform-row { display: flex; gap: 8px; }
+.wp-gifform button:disabled { opacity: .45; cursor: default; }
+
 /* one part: no list, its sheet as wide as a part, the server's link at the foot */
 #wp-settings.wp-set-one { width: min(460px, 100vw); grid-template: "top" auto "body" minmax(0, 1fr) "side" auto / minmax(0, 1fr); }
 .wp-set-one .wp-sheet-top, .wp-set-one #wp-set-side { background: none; border-right: 0; }

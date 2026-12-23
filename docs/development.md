@@ -121,6 +121,9 @@ More manual checks, for what no harness can fake:
   against the real server and a real Jellyfin sign-in (the throwaway's two accounts; no media
   needed): saved by the server and drawn from its answer, heard at once by a room open in another
   tab, and the link there for the administrator only. Under a minute.
+- `node tests/e2e_room/room_gifs.js`: a room's own GIFs, on the same two accounts and no media: one added
+  from the chat's picker, posted with a click, stuck on the picture and removed, with 7TV off; who may
+  add and remove; and a server killed and started again. Under a minute.
 - `tests/e2e_jellyfin/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
   checks run against.
 - `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 20 minutes):
@@ -283,19 +286,22 @@ watchparty/                     # the server (aiohttp)
   profiles.py                   # per-user nickname/color/picture store, persisted beside config.json
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   jsonfile.py                   # the atomic write every JSON state file uses
+  filestore.py                  # uploaded pictures as files under random ids: account pictures, rooms' GIFs
   admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page
   telemetry.py                  # telemetry sink, the chat socket's RTT
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
     stickers.py                 # sticker rules (the server owns the board)
     emotes.py, emotepoll.py     # 7TV set fetch/merge/hash + EmoteCache; the poll
+    gifs.py                     # a room's own GIFs, the rules: reading a file's headers, names, limits
   call/
     calls.py                    # call signaling relay (CallRelay)
     relayprobe.py               # the relay probe: test packets through this server, timed by callers' pages
     calltel.py                  # call telemetry (the admin Calls section)
   room/
     rooms.py                    # party rooms' lifecycle + HTTP (PartyRooms, /rooms, the room page)
-    party.py                    # one room's own state (PartyRoom: timeline, meta, shows)
+    party.py                    # one room's own state (PartyRoom: timeline, meta, shows, gifs)
+    roomgifs.py                 # the rooms' GIFs: adding and removing them, their files, /gifs
     timeline.py                 # server-owned play/pause/seek, start gate, buffering waits
   media/
     copies.py                   # party copies: the conversion slot, the copy cache, /copies/*
@@ -313,7 +319,7 @@ web/                            # what the browser loads; nothing else lives her
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
   help.html                     # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
-  room-sync.js, room-shows.js, room-home.js, room-player.js, room-info.js   # room.js's parts, loaded in order
+  room-sync.js, room-shows.js, room-home.js, room-gifs.js, room-player.js, room-info.js   # room.js's parts, loaded in order
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
