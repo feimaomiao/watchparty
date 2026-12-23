@@ -176,7 +176,7 @@ Radius: control 6px, surface 8px, dialog 10px, pill 999px, circle 50%
 North Star: "The Screening Room"
 Rules:
 - The Two Bases Rule. Every neutral and amber shade comes from two `r, g, b` values:
-- The One Light Rule. Projector Amber is the only hue in the chrome.
+- The One Light Rule. One accent per room, amber by default, and it is the only hue in the chrome.
 - The Serif Names Things Rule. The serif is for names (rooms, shows, episodes, people, sections),
 - The Float Earns a Shadow Rule. A surface gets a shadow only when it floats over another; panels
 Elevation:
@@ -191,12 +191,12 @@ Don't:
 - Don't make it a generic SaaS dashboard: no light theme cards, no blue primary buttons, no
 - Don't put an emoji or a symbol character in the chrome; chat emoticons are user content.
 - Don't use pure white text (except on Tally Red) or a pure black surface outside a video
-- Don't add a second accent hue, or use amber for decoration.
+- Don't ever put two accents on screen, or use the accent for decoration. (The swatches a color is
 - Don't restyle `/admin` into the screening room or bring Jellyfin blue (#00a4dc) into the
 - Don't use thicker borders for emphasis; use a 2–3px ring or the 2px left bar.
 - Don't let the homepage scroll; it fits one screen.
 Do:
-- Do use Projector Amber (#ffb454) for the single next action in a view and for "you are
+- Do use the accent (`--wp-accent`; Projector Amber, #ffb454, by default) for the single next
 - Do keep On-Air Green (#6ee7a8) for live / in the call / speaking and Tally Red (#ff4d6d)
 - Do derive new shades from `--wp-base-rgb` and `--wp-accent-rgb`, and update both
 - (+6 more)

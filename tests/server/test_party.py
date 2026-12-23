@@ -1,6 +1,6 @@
 """A party room's own state as pure data (party.py): its shows, its meta, what it saves."""
 
-from watchparty.room.party import PartyRoom, clean_duck, clean_shows, clean_sub_style, edit_meta, room_meta
+from watchparty.room.party import PartyRoom, clean_duck, clean_shows, clean_sub_style, clean_theme, edit_meta, room_meta
 
 S1, S2, E1, E2 = "1" * 32, "2" * 32, "e" * 32, "f" * 32
 
@@ -172,6 +172,43 @@ def test_anyone_styles_the_subtitles_and_it_outlives_a_rename_and_a_restart():
     assert p.meta["subStyle"] == {"pos": 20, "opacity": 75}
     assert PartyRoom.from_json(p.to_json(0, 0)).meta == p.meta
     assert "subStyle" not in edit_meta(p.meta, "alice", {"subStyle": None})  # Reset
+
+
+def test_a_theme_stores_only_a_difference_and_junk_reads_as_the_default():
+    assert clean_theme({"accent": "#ffb454"}) is None  # the default accent, its own background
+    assert room_meta({"name": "x", "theme": {"accent": "#FFB454"}}) == {"name": "x"}
+    assert clean_theme({"accent": "#93B5FF", "bg": "#10101A"}) == {"accent": "#93b5ff", "bg": "#10101a"}
+    assert clean_theme({"accent": "#ffb454", "bg": "#102030"}) == {"bg": "#102030"}
+    assert clean_theme({"accent": "red", "bg": "#102030", "x": 1}) == {"bg": "#102030"}  # a bad part costs itself
+    for junk in (
+        None,
+        "#93b5ff",
+        [],
+        {},
+        {"accent": "red"},
+        {"accent": "#fff"},
+        {"accent": "#93b5ff\n"},
+        {"accent": "#93b5ff;}"},
+        {"accent": ["#93b5ff"]},
+        {"bg": 7},
+        {"bg": None},
+        {"url": "#93b5ff"},
+    ):
+        assert clean_theme(junk) is None, junk
+
+
+def test_anyone_changes_the_colors_all_at_once_and_they_outlive_a_rename_and_a_restart():
+    p = PartyRoom()
+    p.meta = edit_meta(
+        room_meta({"name": "x", "by": "alice"}), "bob", {"theme": {"accent": "#93b5ff", "bg": "#102030"}}
+    )
+    p.meta = edit_meta(p.meta, "bob", {"name": "y"})
+    assert p.meta["theme"] == {"accent": "#93b5ff", "bg": "#102030"}
+    assert PartyRoom.from_json(p.to_json(0, 0)).meta == p.meta
+    # a frame's theme replaces the whole of it: one without a bg is a background that follows the accent
+    assert edit_meta(p.meta, "alice", {"theme": {"accent": "#f7a1cf"}})["theme"] == {"accent": "#f7a1cf"}
+    assert "theme" not in edit_meta(p.meta, "alice", {"theme": None})
+    assert PartyRoom.from_json({"meta": {"name": "x", "theme": {"accent": "url(x)"}}}).meta == {"name": "x"}
 
 
 def test_the_gif_filter_is_one_of_klipys_and_the_default_is_not_stored():

@@ -356,8 +356,18 @@
     });
     state.call.pop = w;
     state.call.popStage = stg;
+    popTheme();
     relayout();
     reportPop('open');
+  }
+  // The room's colors, in that tab too: it has the chat's stylesheet, and none of what this page sets on <html>
+  // (room-colors.js; 'wp-theme' as they change)
+  function popTheme() {
+    var w = popWin();
+    if (!w) return;
+    ['--wp-accent-rgb', '--wp-base-rgb'].forEach(function (name) {
+      w.document.documentElement.style.setProperty(name, document.documentElement.style.getPropertyValue(name));
+    });
   }
   // Pictures in the video tab move and resize like the Floating windows (dragBox): the spot is
   // kept per person (self / peer:<user>, as fractions of that window, the width as a share of
@@ -2478,6 +2488,7 @@
   O.placeStage = placeStage;
   O.slotEl = slotEl;
   O.refreshDevices = refreshDevices;
+  O.popTheme = popTheme;
   O.relayout = relayout;
   O.renderCallQuality = renderCallQuality;
   O.renderDevices = renderDevices;
