@@ -671,7 +671,8 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       srv.once('exit', done); // (it saves its state on the way out: the folder goes after that)
       srv.kill();
     });
-    fs.rmSync(dir, { recursive: true, force: true });
+    // (on Windows the venv's python.exe only starts the real one, which holds the log a moment longer)
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
   console.log(fails.length ? fails.length + ' FAILED: ' + fails.join('; ') : 'homepage profile: all ok');
   process.exit(fails.length ? 1 : 0);
