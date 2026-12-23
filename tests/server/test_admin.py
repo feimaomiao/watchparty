@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 from aiohttp import web
+from watchparty import keys
 from watchparty import admin, config as cfgmod
 from helpers import default_cfg, emote_entry, http, scratch_path, start as _start
 from watchparty.app import create_app
@@ -88,7 +89,7 @@ def test_admin_post_validates_and_persists():
             assert good[0] == 200
             with open(p, encoding="utf-8") as _f:
                 assert json.load(_f)["instanceName"] == "Friday"
-            assert app["config"]["historySize"] == 25  # live applied
+            assert app[keys.CONFIG]["historySize"] == 25  # live applied
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
             assert pub["instanceName"] == "Friday"
             await runner.cleanup()
@@ -100,7 +101,7 @@ def test_lowering_history_size_trims_the_rooms_there_now():
     async def scenario():
         app, runner = _serve(admin_pw="pw")
         base = await _start(runner)
-        hub = app["hub"]
+        hub = app[keys.HUB]
         room = hub.room("room:group1")
         for i in range(30):
             room.history.append({"id": i, "user": "Alice", "text": str(i)})
@@ -142,8 +143,8 @@ def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_e
             seven = {"enabled": True, "setIds": ["setA", "global"]}
             assert (await post({"instanceName": "X", "sevenTv": seven}))[0] == 200
             assert "setA" in calls  # a changed list is fetched at once
-            assert app["config"]["emoteRev"] == 1  # preserved, not reset
-            assert app["config"]["sevenTv"] == seven and json.load(open(p, encoding="utf-8"))["sevenTv"] == seven
+            assert app[keys.CONFIG]["emoteRev"] == 1  # preserved, not reset
+            assert app[keys.CONFIG]["sevenTv"] == seven and json.load(open(p, encoding="utf-8"))["sevenTv"] == seven
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
             assert 'id="refreshEmotes"' in page and "1 emotes loaded" in page
             await runner.cleanup()
@@ -179,7 +180,7 @@ def test_refresh_emotes_actually_fetches_and_reports_change():
             status, body = await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, pw="pw"))
             third = json.loads(body)
             assert third["changed"] is True and third["count"] == 2 and third["emoteRev"] == 2
-            assert app["config"]["emoteRev"] == 2 and json.load(open(path, encoding="utf-8"))["emoteRev"] == 2
+            assert app[keys.CONFIG]["emoteRev"] == 2 and json.load(open(path, encoding="utf-8"))["emoteRev"] == 2
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -202,8 +203,8 @@ def test_admin_save_clears_config_on_disk_ok_flag():
             runner = web.AppRunner(app)
             base = await _start(runner)
             loop = asyncio.get_running_loop()
-            assert app["config_state"]["on_disk_ok"] is False
-            rev0 = app["emotes"].rev
+            assert app[keys.CONFIG_STATE]["on_disk_ok"] is False
+            rev0 = app[keys.EMOTES].rev
             # A changed set list makes admin_post run refresh_emotes itself. That refresh
             # persists emoteRev ONLY if the flag was cleared before it ran, so the file's
             # emoteRev catching up proves the clear-then-refresh order.
@@ -221,12 +222,12 @@ def test_admin_save_clears_config_on_disk_ok_flag():
                 ),
             )
             assert status == 200
-            assert app["config_state"]["on_disk_ok"] is True
-            assert app["emotes"].rev > rev0
-            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app["emotes"].rev
+            assert app[keys.CONFIG_STATE]["on_disk_ok"] is True
+            assert app[keys.EMOTES].rev > rev0
+            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app[keys.EMOTES].rev
             # Prove the flag isn't cosmetic: a subsequent refresh now persists again.
             await refresh_emotes(app)
-            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app["emotes"].rev
+            assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app[keys.EMOTES].rev
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -255,7 +256,7 @@ def test_admin_save_that_cannot_write_returns_json_error_and_applies_nothing():
             )
             assert status == 500
             assert json.loads(body)["error"].startswith("could not save config")
-            assert app["config"]["instanceName"] != "Renamed"
+            assert app[keys.CONFIG]["instanceName"] != "Renamed"
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -357,7 +358,7 @@ def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch):
         assert st == 429 and h["Retry-After"] == "2"
         clock[0] += 2.01
         assert (await get("pw"))[0] == 200
-        assert app["admin_fails"]["by"] == {}
+        assert app[keys.ADMIN_FAILS]["by"] == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -437,7 +438,7 @@ def test_one_address_alone_cannot_trip_the_backstop(monkeypatch):
         while clock[0] < end:
             await loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
             clock[0] += 0.5
-        assert app["admin_fails"]["until"] == 0.0
+        assert app[keys.ADMIN_FAILS]["until"] == 0.0
         assert (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_auth("pw"))))[0] == 200
         await runner.cleanup()
 

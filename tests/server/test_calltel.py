@@ -9,6 +9,7 @@ import websockets
 from watchparty.call import calltel
 from helpers import default_cfg, scratch_path, serve, http, join as _join, chat_ws
 from watchparty.app import create_app
+from watchparty import keys
 from watchparty import admin
 from watchparty import settings
 
@@ -255,7 +256,7 @@ async def _drain_until(ws, text):
 def test_stats_and_events_over_the_socket_are_stored_never_relayed():
     async def scenario():
         runner, base, url, app = await _start()
-        log = app["hub"].calllog
+        log = app[keys.HUB].calllog
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
             await _join(b, "room:group0", "Bob")
@@ -298,7 +299,7 @@ def test_stats_and_events_over_the_socket_are_stored_never_relayed():
 def test_server_sessions_through_real_calls():
     async def scenario():
         runner, base, url, app = await _start()
-        log = app["hub"].calllog
+        log = app[keys.HUB].calllog
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
             await _join(b, "room:group0", "Bob")

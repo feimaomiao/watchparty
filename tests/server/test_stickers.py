@@ -4,6 +4,7 @@ import asyncio
 import json
 import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws, until_mark
+from watchparty import keys
 from watchparty.chat.stickers import (
     STICKER_COOLDOWN_S,
     STICKER_TTL_S,
@@ -110,7 +111,7 @@ def test_gate_refusal_for_full_is_free():
 
 async def _start(cfg=None, names=()):
     app = create_app(cfg if cfg is not None else default_cfg(), scratch_path(), "")
-    app["emotes"].merged = {n: {"url": "x"} for n in names}
+    app[keys.EMOTES].merged = {n: {"url": "x"} for n in names}
     runner, base = await serve(app)
     return runner, chat_ws(base), app
 
@@ -118,7 +119,7 @@ async def _start(cfg=None, names=()):
 def test_sticker_broadcast_with_stamped_identity():
     async def scenario():
         runner, url, app = await _start(names=["KEKW"])
-        app["hub"].profiles.set_nick("Alice", "Ali")
+        app[keys.HUB].profiles.set_nick("Alice", "Ali")
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
             await _join(b, "room:group0", "Bob")
@@ -203,7 +204,7 @@ def test_unsticker_owner_only_and_board_on_join_not_history():
             assert not [f for f in await until_mark(a, b) if f["type"] == "unsticker"]
             await a.send(json.dumps({"type": "unsticker", "id": sid}))
             assert (await _recv_type(b, "unsticker"))["id"] == sid
-            assert app["hub"].rooms["room:group0"].stickers == []
+            assert app[keys.HUB].rooms["room:group0"].stickers == []
         await runner.cleanup()
 
     asyncio.run(scenario())

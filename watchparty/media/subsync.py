@@ -15,11 +15,11 @@ import shutil
 import tempfile
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-from watchparty import identity
+from watchparty import identity, keys
 from watchparty.identity import _TOKEN_RE
 from watchparty.jsonfile import write_json
 from watchparty.wire import _ITEM_ID_RE, BadBody, read_json_object
@@ -109,11 +109,17 @@ type SyncArgs = tuple[str, str, str, int, int, str]  # (token, item, msid, sub, 
 type Runner = Callable[[str, str, str, int, int, str], Awaitable[Synced]]
 
 
-class SyncState(TypedDict):
-    """app["subsync"]. run and store are both None where there is no sync. jobs: by the store's key."""
+class Sync(NamedTuple):
+    """How subtitles are synced here, and where the answers are kept."""
 
-    run: Runner | None
-    store: SubsyncStore | None
+    run: Runner
+    store: SubsyncStore
+
+
+class SyncState(TypedDict):
+    """app[keys.SUBSYNC]. sync: None where there is none. jobs: by the store's key."""
+
+    sync: Sync | None
     jobs: dict[str, Job]
     lock: asyncio.Lock
     tasks: set[asyncio.Task[None]]
@@ -405,15 +411,14 @@ def setup(app: web.Application, run: Runner | None = None, path: str | None = No
     if run is None:
         tools = find_tools(ffmpeg)
         run = real_runner(tools) if tools else None
-    store = None
+    sync = None
     if run is not None:
         try:
-            store = SubsyncStore(path).load()
+            sync = Sync(run, SubsyncStore(path).load())
         except OSError as e:  # (an unwritable data dir must not take the chat down)
             log.warning("subtitle sync off: can't use %s (%s)", path, e)
-            run = None
-    app["subsync"] = {"run": run, "store": store, "jobs": {}, "lock": asyncio.Lock(), "tasks": set()}
-    app["subs_gz"] = collections.OrderedDict()  # /subs: gzipped subtitles, by content hash
+    app[keys.SUBSYNC] = {"sync": sync, "jobs": {}, "lock": asyncio.Lock(), "tasks": set()}
+    app[keys.SUBS_GZ] = collections.OrderedDict()  # /subs: gzipped subtitles, by content hash
 
 
 def _json(d: dict[str, Any], status: int = 200) -> web.Response:
@@ -431,13 +436,13 @@ def _done(rec: Kept) -> dict[str, Any]:
     }
 
 
-async def _job(app: web.Application, src: str, job: Job, args: SyncArgs) -> None:
-    ss = app["subsync"]
+async def _job(app: web.Application, sync: Sync, src: str, job: Job, args: SyncArgs) -> None:
+    ss = app[keys.SUBSYNC]
     async with ss["lock"]:
         job["state"], t0 = "running", time.monotonic()
         try:
-            got = await ss["run"](*args)
-            rec = ss["store"].put(src, float(got["offset"]), float(got["scale"]), args[5], got["data"], got.get("fit"))
+            got = await sync.run(*args)
+            rec = sync.store.put(src, float(got["offset"]), float(got["scale"]), args[5], got["data"], got.get("fit"))
             ss["jobs"].pop(src, None)
             log.info(
                 "subsync user=%s item=%s sub=%d a=%d -> %+.2f s x%.4f fit=%s in %.0f s",
@@ -470,8 +475,9 @@ async def subsync_post(request: web.Request) -> web.Response:
     """{token, item, msid, sub, pos, fmt} -> {ok, state: queued|running|done|failed, offset, scale, key, fmt, error}.
     Asked again while it runs (the room polls): the same job's state, never a second job."""
     app = request.app
-    ss = app["subsync"]
-    if ss["run"] is None:
+    ss = app[keys.SUBSYNC]
+    sync = ss["sync"]
+    if sync is None:
         return _json({"ok": False, "error": "off"}, 403)
     data = await read_json_object(request, SUBSYNC_BODY_MAX)
     if isinstance(data, BadBody):
@@ -492,11 +498,11 @@ async def subsync_post(request: web.Request) -> web.Response:
         return _json({"ok": False, "error": "body"}, 400)
     if not (isinstance(token, str) and _TOKEN_RE.match(token)):
         return _json({"ok": False, "error": "auth"}, 400)
-    user, why = await app["hub"].ident.user(token, data.get("user"), "someone")
+    user, why = await app[keys.HUB].ident.user(token, data.get("user"), "someone")
     if user is None:
         return _json({"ok": False, "error": why}, identity.refusal_status(why))
     src = "%s:%s:%d:%d:%s" % (item, msid, sub, pos, fmt)
-    rec = ss["store"].get(src)
+    rec = sync.store.get(src)
     if rec:
         return _json(_done(rec))
     job = ss["jobs"].get(src)
@@ -506,7 +512,7 @@ async def subsync_post(request: web.Request) -> web.Response:
         if sum(1 for j in ss["jobs"].values() if j["state"] == "queued") >= SUBSYNC_QUEUE_MAX:
             return _json({"ok": False, "state": "failed", "error": "busy"}, 503)
         job = ss["jobs"][src] = Job(state="queued", user=user)
-        task = asyncio.ensure_future(_job(app, src, job, (token, item, msid, sub, pos, fmt)))
+        task = asyncio.ensure_future(_job(app, sync, src, job, (token, item, msid, sub, pos, fmt)))
         ss["tasks"].add(task)
         task.add_done_callback(ss["tasks"].discard)
     if job["state"] == "failed":
@@ -524,10 +530,10 @@ async def subsync_file(request: web.Request) -> web.Response:
     A key names one file that never changes (a new answer gets a new key), so its ETag is the key
     and a revalidation is answered without reading the file."""
     m = _FILE_RE.match(request.match_info.get("name", ""))
-    ss = request.app["subsync"]
-    if not m or ss["store"] is None:
+    sync = request.app[keys.SUBSYNC]["sync"]
+    if not m or sync is None:
         return web.Response(status=404)
-    path = ss["store"].file(m.group(1), m.group(2))
+    path = sync.store.file(m.group(1), m.group(2))
     etag = '"file-%s"' % m.group(0)
     if request.headers.get("If-None-Match") == etag:
         if not os.path.exists(path):  # (dropped since: gone, not "still yours")
@@ -575,7 +581,7 @@ async def _sub_response(request: web.Request, src: str, body: bytes, etag: str |
         return web.Response(status=304, headers=headers)
     if "gzip" not in request.headers.get("Accept-Encoding", ""):
         return web.Response(body=body, headers=headers)
-    cache, key = request.app["subs_gz"], (src, etag)
+    cache, key = request.app[keys.SUBS_GZ], (src, etag)
     gz = cache.get(key)
     if gz is None:
         gz = await loop.run_in_executor(None, gzip.compress, body, 6)
@@ -600,7 +606,7 @@ async def subs_file(request: web.Request) -> web.Response:
     token = request.headers.get("X-WP-Token", "")
     if not _TOKEN_RE.match(token):
         return web.Response(status=401)
-    user, why = await request.app["hub"].ident.user(token, None, "someone")
+    user, why = await request.app[keys.HUB].ident.user(token, None, "someone")
     if why:
         return web.Response(status=identity.refusal_status(why))
     url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, int(sub), fmt)
@@ -620,5 +626,5 @@ async def subs_file(request: web.Request) -> web.Response:
 
 
 async def subsync_shutdown(app: web.Application) -> None:
-    for t in list(app["subsync"]["tasks"]):
+    for t in list(app[keys.SUBSYNC]["tasks"]):
         t.cancel()

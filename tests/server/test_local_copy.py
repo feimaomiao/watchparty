@@ -1,6 +1,7 @@
 import asyncio
 import aiohttp
 from helpers import default_cfg, scratch_path, serve
+from watchparty import keys
 from watchparty.app import create_app
 
 
@@ -67,7 +68,7 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
                 return r.status, await r.json()
 
             def get():  # who holds the slot (the booking's own view; a refused take carries it as `busy`)
-                return app["copy_slot"].view(time.monotonic())
+                return app[keys.COPY_SLOT].view(time.monotonic())
 
             assert get() == {"busy": False}
             st, j = await post(
@@ -103,7 +104,7 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
                 }
             )
             assert st == 200
-            app["copy_slot"].lease["expires"] = 0
+            app[keys.COPY_SLOT].lease["expires"] = 0
             assert (await post({"op": "renew", "lease": j["lease"]}))[0] == 404  # every slot request lapses it first
             assert get() == {"busy": False}
             await asyncio.sleep(0.05)
@@ -112,7 +113,7 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse():
             st, j = await post(
                 {"op": "take", "token": "tokenBob-12345", "item": ITEM_B, "dl": {"device": "bad id!", "session": "s"}}
             )
-            assert st == 200 and app["copy_slot"].lease["dl"] is None
+            assert st == 200 and app[keys.COPY_SLOT].lease["dl"] is None
             assert (await post({"op": "free", "lease": j["lease"]}))[1]["ok"] and len(calls) == 2
         await runner.cleanup()
 
@@ -143,7 +144,7 @@ def test_copy_slot_without_jellyfin_auth_trusts_the_name():
             r = await s.post(
                 base + "/copies/slot", data=json.dumps({"op": "take", "user": "carol", "item": ITEM_A, "name": "Dune"})
             )
-            assert r.status == 200 and app["copy_slot"].lease["user"] == "carol"
+            assert r.status == 200 and app[keys.COPY_SLOT].lease["user"] == "carol"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -200,12 +201,12 @@ def test_copy_slot_notices_follow_the_booking():
 
             take = {"op": "take", "token": "tokenAlice-1234", "item": ITEM_A, "name": "Dune", "size": 5e8, "dl": DL}
             _, j = await post(dict(take, item=ITEM_B, auto=True))  # the overlay's next-episode download
-            assert app["copy_slot"].lease["auto"] is True
+            assert app[keys.COPY_SLOT].lease["auto"] is True
             await post({"op": "free", "lease": j["lease"], "outcome": "done"})
             _, j = await post(dict(take, auto="yes"))  # only a JSON true counts
-            assert app["copy_slot"].lease["auto"] is False
+            assert app[keys.COPY_SLOT].lease["auto"] is False
             await post({"op": "free", "lease": j["lease"], "outcome": "stopped"})
-            app["copy_ended"].clear()
+            app[keys.COPY_ENDED].clear()
             _, j = await post(take)
             assert (await post({"op": "renew", "lease": j["lease"]}))[0] == 200
             await post({"op": "free", "lease": j["lease"], "outcome": "done", "bytes": 4.9e8})
@@ -213,7 +214,7 @@ def test_copy_slot_notices_follow_the_booking():
             _, j = await post(take)  # a reload while booked: replaced
             await post({"op": "free", "lease": j["lease"], "outcome": "explode", "why": "x"})  # unknown: stopped
             _, j = await post(take)
-            app["copy_slot"].lease["expires"] = 0
+            app[keys.COPY_SLOT].lease["expires"] = 0
             await post({"op": "renew", "lease": j["lease"]})  # lapses it (every slot request does first)
             await asyncio.sleep(0.05)
             assert sent == [
@@ -291,10 +292,10 @@ def test_copy_slot_works_when_ntfy_is_down():
 def test_no_notices_without_ntfy_configured():
     # the default sends to the ntfy server /admin names, read at each notice: none named, none sent
     app = create_app(default_cfg(), scratch_path(), "")
-    assert app["copy_notify"] is None and not app["config"]["ntfyUrl"]
+    assert app[keys.COPY_NOTIFY] is None and not app[keys.CONFIG]["ntfyUrl"]
     lease = {"user": "alice", "name": "Dune", "since": 0, "auto": False}
     copies._copy_notify(app, "taken", lease, 5)
-    assert not app["copy_tasks"]
+    assert not app[keys.COPY_TASKS]
 
 
 async def _who(token):
@@ -346,7 +347,7 @@ def test_copies_rooms_lists_the_items_of_the_rooms_the_viewer_may_join():
     async def scenario():
         app, _ = _slot_app()
         runner, base = await serve(app)
-        hub = app["hub"]
+        hub = app[keys.HUB]
         on, idle, private = (
             hub.parties.create("alice", "On", [])[0],
             hub.parties.create("alice", "Idle", [])[0],

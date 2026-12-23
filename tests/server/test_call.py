@@ -15,6 +15,7 @@ from helpers import (
     state_where as _state_where,
     chat_ws,
 )
+from watchparty import keys
 from watchparty.app import create_app
 from watchparty.call import calls
 
@@ -86,7 +87,7 @@ def test_bad_ids_are_refused():
             ):  # no "-": a JS built-in
                 r = await _call_join(a, bad)
                 assert r == {"type": "call-error", "reason": "bad-id"}, bad
-            assert app["hub"].rooms["room:group0"].call == {}
+            assert app[keys.HUB].rooms["room:group0"].call == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -101,7 +102,7 @@ def test_call_join_is_idempotent_and_one_entry_per_socket():
             again = await _call_join(a, A)
             assert again["type"] == "call-ok" and again["peers"] == []
             await _call_join(a, B)  # same socket, new id: replaces
-            assert list(app["hub"].rooms["room:group0"].call) == [B]
+            assert list(app[keys.HUB].rooms["room:group0"].call) == [B]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -167,7 +168,7 @@ def test_no_participant_limit_and_two_tabs_are_two_members():
                 await _join(ws, "room:group0", u)
             for ws, cid in ((a1, A), (a2, D), (b, B), (c, C)):
                 assert (await _call_join(ws, cid))["type"] == "call-ok"
-            assert list(app["hub"].rooms["room:group0"].call) == [A, D, B, C]  # each tab its own peer
+            assert list(app[keys.HUB].rooms["room:group0"].call) == [A, D, B, C]  # each tab its own peer
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -250,7 +251,7 @@ def test_takeover_while_old_socket_still_open():
                 await _join(a_new, "room:group0", "Alice")
                 ok = await _call_join(a_new, A)  # a takeover: same entry, not a second one
                 assert ok["type"] == "call-ok" and ok["peers"] == [B]
-                call = app["hub"].rooms["room:group0"].call
+                call = app[keys.HUB].rooms["room:group0"].call
                 assert list(call) == [A, B]
                 await a_old.close()  # the stale socket finally dies
                 await asyncio.sleep(0.2)
@@ -273,7 +274,7 @@ def test_same_id_from_another_user_is_refused():
             await a.close()  # also refused while in grace
             await asyncio.sleep(0.1)
             assert (await _call_join(m, A)) == {"type": "call-error", "reason": "id-taken"}
-            assert app["hub"].rooms["room:group0"].call[A]["user"] == "Alice"
+            assert app[keys.HUB].rooms["room:group0"].call[A]["user"] == "Alice"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -309,7 +310,7 @@ def test_room_cleanup_with_pending_grace(monkeypatch):
         await _call_join(a, A)
         await a.close()
         await asyncio.sleep(0.5)  # expiry fires on a popped room
-        assert app["hub"].rooms == {}
+        assert app[keys.HUB].rooms == {}
         async with websockets.connect(url) as b:  # server is still healthy
             assert (await _join(b, "room:group0", "Bob"))["call"]["members"] == []
         await runner.cleanup()

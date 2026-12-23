@@ -9,6 +9,7 @@ import tempfile
 import aiohttp
 from aiohttp import web
 
+from watchparty import keys
 from watchparty import app as srv
 from helpers import default_cfg, scratch_path, serve, start
 from watchparty.telemetry import append_telemetry, sanitize_telemetry
@@ -411,12 +412,12 @@ def test_an_app_without_a_telemetry_path_writes_nothing():
         root = settings.TELEMETRY_PATH
         before = os.path.getsize(root) if os.path.exists(root) else None
         app = create_app(default_cfg(), os.path.join(tempfile.mkdtemp(), "config.json"), "")
-        assert app["telemetry_path"] is None
+        assert app[keys.TELEMETRY_PATH] is None
         runner, base = await serve(app)
         async with aiohttp.ClientSession() as s:
             r = await s.post(base + "/telemetry", data=json.dumps(VALID), headers={"Content-Type": "text/plain"})
             assert r.status == 204
-        app["hub"].calllog.joined("G", "Alice", False, True, 1)
+        app[keys.HUB].calllog.joined("G", "Alice", False, True, 1)
         await runner.cleanup()
         after = os.path.getsize(root) if os.path.exists(root) else None
         assert after == before

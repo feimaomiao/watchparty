@@ -13,7 +13,7 @@ from typing import Any, TypedDict
 
 from aiohttp import web
 
-from watchparty import wire
+from watchparty import keys, wire
 from watchparty.wire import _CTRL_CHARS, read_json_body
 
 log = logging.getLogger("watchparty")
@@ -216,7 +216,7 @@ class RttSummary(TypedDict):
 
 
 class TelemetryState(TypedDict):
-    """app["telemetry_state"]: the last minute's rows (when, from which address), and whether writing them fails."""
+    """app[keys.TELEMETRY_STATE]: the last minute's rows (when, from which address), and whether writing them fails."""
 
     times: deque[tuple[float, str]]
     warned: bool
@@ -360,7 +360,7 @@ async def telemetry_post(request: web.Request) -> web.Response:
     the Content-Type says (navigator.sendBeacon sends text/plain). The CSRF
     posture that /admin needs does not apply here: this endpoint grants nothing and stores
     only what sanitize_telemetry lets through."""
-    state = request.app["telemetry_state"]
+    state = request.app[keys.TELEMETRY_STATE]
     now = time.time()
     times = state["times"]
     ip = wire.client_ip(request)
@@ -381,11 +381,13 @@ async def telemetry_post(request: web.Request) -> web.Response:
     # Behind tailscale serve every peer is 127.0.0.1: the client's address is in a header
     rec["ip"] = ip
     try:
-        append_telemetry(request.app["telemetry_path"], rec)
+        append_telemetry(request.app[keys.TELEMETRY_PATH], rec)
         state["warned"] = False
     except OSError as e:
         if not state["warned"]:  # warn on the transition, not per event (profiles pattern)
-            log.warning("cannot write telemetry to %s (%s); events are being dropped", request.app["telemetry_path"], e)
+            log.warning(
+                "cannot write telemetry to %s (%s); events are being dropped", request.app[keys.TELEMETRY_PATH], e
+            )
             state["warned"] = True
     if rec["type"] == "copyshare":
         log.info(
@@ -492,7 +494,7 @@ async def telemetry_post(request: web.Request) -> web.Response:
             rec.get("reason"),
         )
     if rec["type"] == "page":
-        hub = request.app.get("hub")
+        hub = request.app.get(keys.HUB)
         build = getattr(hub, "build", None)
         log.info(
             "telemetry page user=%s reason=%s device=%s build=%s%s store=%s%s%s%s ua=%r",

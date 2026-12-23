@@ -4,6 +4,7 @@ import asyncio
 import json
 import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws, until_mark
+from watchparty import keys
 from watchparty.app import create_app
 from watchparty.wire import sub_offset
 from watchparty.chat import hub
@@ -20,7 +21,7 @@ def test_sub_offset_keeps_seconds_in_range_to_the_hundredth():
 
 async def _start():
     app = create_app(default_cfg(), scratch_path(), "")
-    app["hub"].profiles.set_nick("Alice", "Ali")
+    app[keys.HUB].profiles.set_nick("Alice", "Ali")
     runner, base = await serve(app)
     return runner, chat_ws(base)
 

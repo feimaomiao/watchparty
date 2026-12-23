@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from aiohttp import web
 
-from watchparty import wire
+from watchparty import keys, wire
 from watchparty.chat import gifs as rules
 from watchparty.chat.gifs import GifRefused
 from watchparty.filestore import FileStore
@@ -106,7 +106,7 @@ def _refused(e: GifRefused) -> web.Response:
 async def gif_post(request: web.Request) -> web.Response:
     """?name=<name>, and the file itself as the body -> its entry in the room's list."""
     user = await _rooms_user(request)
-    gifs, rid, name = request.app["hub"].gifs, request.match_info["rid"], request.query.get("name", "")
+    gifs, rid, name = request.app[keys.HUB].gifs, request.match_info["rid"], request.query.get("name", "")
     try:
         rules.check_room(gifs.room_for(rid, user).party.gifs, name)  # (before taking in 8 MB for nothing)
         data, why = await wire.read_body(request, rules.GIF_MAX)
@@ -122,7 +122,7 @@ async def gif_post(request: web.Request) -> web.Response:
 async def gif_delete(request: web.Request) -> web.Response:
     user = await _rooms_user(request)
     try:
-        await request.app["hub"].gifs.remove(request.match_info["rid"], user, request.match_info["gid"])
+        await request.app[keys.HUB].gifs.remove(request.match_info["rid"], user, request.match_info["gid"])
     except GifRefused as e:
         return _refused(e)
     return web.Response(status=204)
@@ -131,7 +131,7 @@ async def gif_delete(request: web.Request) -> web.Response:
 async def gif_get(request: web.Request) -> web.Response:
     """The file. No sign-in is asked (an <img> can't send one): its random id is the key."""
     ext = request.match_info["ext"]
-    data = await asyncio.to_thread(request.app["hub"].gifs.files.get, request.match_info["gid"], ext)
+    data = await asyncio.to_thread(request.app[keys.HUB].gifs.files.get, request.match_info["gid"], ext)
     if data is None:
         raise web.HTTPNotFound()
     return web.Response(body=data, content_type=rules.GIF_TYPES[ext], headers=PICTURE_HEADERS)

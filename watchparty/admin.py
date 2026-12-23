@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 from aiohttp import web
 
 from watchparty import config as cfgmod
-from watchparty import identity, wire
+from watchparty import identity, keys, wire
 from watchparty.call import calls as callsmod
 from watchparty.chat.emotepoll import refresh_emotes
 from watchparty.room.rooms import PAGE_HEADERS
@@ -108,7 +108,7 @@ class AdminSession(TypedDict):
 
 
 class Auth(TypedDict):
-    """app["auth"]: how /admin is entered now, and the Jellyfin checks a save turns back on."""
+    """app[keys.AUTH]: how /admin is entered now, and the Jellyfin checks a save turns back on."""
 
     login: AdminLogin | None
     pw: str
@@ -120,20 +120,20 @@ def _now() -> float:
 
 
 def new_admin_fails() -> AdminFails:
-    """app["admin_fails"]: {by: {address: {n, last, until}}, all: [when of each recent wrong one],
+    """app[keys.ADMIN_FAILS]: {by: {address: {n, last, until}}, all: [when of each recent wrong one],
     until: the backstop's lock, good: addresses that signed in, flying: {address: sign-ins of its
     that Jellyfin is being asked about right now}}."""
     return {"by": {}, "all": deque(), "until": 0.0, "good": set(), "flying": {}}
 
 
 def new_admin_logins() -> AdminLogins:
-    """app["admin_logins"]: {key: this run's secret for the hashes, ok: {keyed hash of a name and
+    """app[keys.ADMIN_LOGINS]: {key: this run's secret for the hashes, ok: {keyed hash of a name and
     password: [verified at, last used]}, pending: {hash: the check in flight}}. Never the credentials."""
     return {"key": os.urandom(32), "ok": {}, "pending": {}}
 
 
 def new_admin_sessions() -> dict[str, AdminSession]:
-    """app["admin_sessions"]: {hash of a session's id: {kind: "token" | "password", born, seen}}."""
+    """app[keys.ADMIN_SESSIONS]: {hash of a session's id: {kind: "token" | "password", born, seen}}."""
     return {}
 
 
@@ -145,7 +145,7 @@ def _session_live(app: web.Application, sid: str) -> bool:
     """Is this cookie's session still good? Using it counts as use; one that has run out is forgotten."""
     if not sid or len(sid) > 128:
         return False
-    sessions, now, key = app["admin_sessions"], _now(), _session_key(sid)
+    sessions, now, key = app[keys.ADMIN_SESSIONS], _now(), _session_key(sid)
     ses = sessions.get(key)
     if ses is None:
         return False
@@ -160,11 +160,11 @@ def _session_live(app: web.Application, sid: str) -> bool:
     return True
 
 
-def _session_open(app: web.Application, kind: str, held: str = "") -> str:
+def _session_open(app: web.Application, kind: Literal["token", "password"], held: str = "") -> str:
     """A session for a sign-in that was just verified: its id, always a new one. The session the
     browser held (`held`, a renewal) ends: an id is never carried on, so one that someone else came
     to know, or one that had run out, is not kept alive by a renewal."""
-    sessions, now = app["admin_sessions"], _now()
+    sessions, now = app[keys.ADMIN_SESSIONS], _now()
     if held and len(held) <= 128:
         sessions.pop(_session_key(held), None)
     if len(sessions) >= ADMIN_SESSIONS_MAX:  # (only verified sign-ins get here: make room, oldest first)
@@ -179,10 +179,11 @@ def _login_key(logins: AdminLogins, name: str, word: str) -> str:
     return hmac.new(logins["key"], (name + "\0" + word).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-async def _jellyfin_login(app: web.Application, name: str, word: str) -> tuple[bool | None, bool]:
-    """A Jellyfin name + password at /admin: (verdict, fresh). verdict True / False / None (Jellyfin
-    can't be asked); fresh = Jellyfin was asked just now (a verified sign-in still in use isn't)."""
-    logins, now = app["admin_logins"], _now()
+async def _jellyfin_login(app: web.Application, login: AdminLogin, name: str, word: str) -> tuple[bool | None, bool]:
+    """A Jellyfin name + password at /admin, asked with `login` (_ways): (verdict, fresh). verdict True /
+    False / None (Jellyfin can't be asked); fresh = Jellyfin was asked just now (a verified sign-in still
+    in use isn't)."""
+    logins, now = app[keys.ADMIN_LOGINS], _now()
     key = _login_key(logins, name, word)
     hit = logins["ok"].get(key)
     if hit is not None:
@@ -192,7 +193,7 @@ async def _jellyfin_login(app: web.Application, name: str, word: str) -> tuple[b
         del logins["ok"][key]
     task = logins["pending"].get(key)
     if task is None:  # (a page load is several requests at once: one question to Jellyfin)
-        task = logins["pending"][key] = asyncio.ensure_future(app["auth"]["login"](name, word))
+        task = logins["pending"][key] = asyncio.ensure_future(login(name, word))
         task.add_done_callback(lambda _t: logins["pending"].pop(key, None))
     try:
         verdict = await asyncio.shield(task)
@@ -210,8 +211,8 @@ def _ways(app: web.Application) -> tuple[str, AdminLogin | None]:
     """(the shared password, the Jellyfin sign-in check). The password counts only where there is no
     Jellyfin sign-in to ask (login None: config jellyfinAuth off). With one, who gets in is who
     Jellyfin calls an administrator, and nobody else."""
-    login = app["auth"]["login"]
-    return (app["auth"]["pw"] if login is None else ""), login
+    login = app[keys.AUTH]["login"]
+    return (app[keys.AUTH]["pw"] if login is None else ""), login
 
 
 # The admin password is kept as scrypt's hash (config adminPassword "scrypt$<salt>$<hash>"); one typed
@@ -272,7 +273,7 @@ async def _password_state(app: web.Application, ip: str, name: str, word: str) -
     """A name and password (HTTP Basic, or the sign-in page's form): "ok", "unauth", "locked", or
     "unavailable" (Jellyfin can't be asked: that is not a wrong sign-in, and nothing is counted)."""
     pw, login = _ways(app)
-    state, logins, now = app["admin_fails"], app["admin_logins"], _now()
+    state, logins, now = app[keys.ADMIN_FAILS], app[keys.ADMIN_LOGINS], _now()
     fails = state["by"].get(ip)
     if fails is not None and now < fails["until"]:
         return "locked"
@@ -281,7 +282,7 @@ async def _password_state(app: web.Application, ip: str, name: str, word: str) -
     # bytes: compare_digest raises TypeError on a str with non-ASCII characters
     ok = bool(pw) and await asyncio.to_thread(password_ok, pw, word)  # (scrypt: off the event loop)
     key = _login_key(logins, name, word) if login is not None and name and word else ""
-    if not ok and key:
+    if not ok and login is not None and key:
         # Guesses sent at once are held to the lock as guesses sent in turn are: the lock is looked
         # at before Jellyfin is asked and set after it answers, so an address may have only so many
         # questions with Jellyfin at a time: what is left of its free tries, then one. (A sign-in
@@ -297,7 +298,7 @@ async def _password_state(app: web.Application, ip: str, name: str, word: str) -
                 return "locked"
             state["flying"][ip] = state["flying"].get(ip, 0) + 1
         try:
-            ok, fresh = await _jellyfin_login(app, name, word)
+            ok, fresh = await _jellyfin_login(app, login, name, word)
         finally:
             if asks:
                 left = state["flying"].get(ip, 1) - 1
@@ -316,7 +317,7 @@ async def _password_state(app: web.Application, ip: str, name: str, word: str) -
             state["good"].add(ip)
         return "ok"
     if fails is None or now - fails["last"] > ADMIN_FAIL_FORGET_S:
-        fails = {"n": 0, "last": now, "until": 0.0}
+        fails = AddressFails(n=0, last=now, until=0.0)
     if ip not in state["by"] and len(state["by"]) >= ADMIN_ADDRS_MAX:
         _forget_addrs(state["by"], now)
     state["by"][ip] = fails
@@ -355,14 +356,14 @@ def _forget_addrs(by: dict[str, AddressFails], now: float) -> None:
 
 
 def _lock_left(request: web.Request) -> float:
-    state, now = request.app["admin_fails"], _now()
+    state, now = request.app[keys.ADMIN_FAILS], _now()
     f = state["by"].get(wire.client_ip(request))
     return max(f["until"] if f is not None else 0.0, state["until"]) - now
 
 
 def _who(app: web.Application) -> str:
     """Who may sign in, for the refusals."""
-    return "the admin password" if app["auth"]["login"] is None else "a Jellyfin administrator's name and password"
+    return "the admin password" if app[keys.AUTH]["login"] is None else "a Jellyfin administrator's name and password"
 
 
 _DISABLED = (
@@ -449,8 +450,8 @@ async def admin_session_post(request: web.Request) -> web.Response:
     if token:
         ok, ended, who = False, False, ""
         if login is not None and identity._TOKEN_RE.match(token):
-            out = app["admin_signed_out"].get(hashlib.sha256(token.encode("utf-8")).hexdigest())
-            ident = app["hub"].ident
+            out = app[keys.ADMIN_SIGNED_OUT].get(hashlib.sha256(token.encode("utf-8")).hexdigest())
+            ident = app[keys.HUB].ident
             if out is not None and _now() - out <= ADMIN_SESSION_S:
                 ended = True  # signed out on the pages a moment ago (a renewal that was under way)
             elif ident.on:
@@ -470,7 +471,7 @@ async def admin_session_post(request: web.Request) -> web.Response:
                 status=401 if ended else 403,
                 headers=NO_STORE,
             )
-        renewal = bool(held) and len(held) <= 128 and _session_key(held) in app["admin_sessions"]
+        renewal = bool(held) and len(held) <= 128 and _session_key(held) in app[keys.ADMIN_SESSIONS]
         sid = _session_open(app, "token", held)
         if not renewal:
             log.info(
@@ -501,11 +502,11 @@ async def admin_session_delete(request: web.Request) -> web.Response:
     the token they are signing out with it: it opens no session for a while after (a renewal an open
     admin page had under way must not undo the sign-out), whatever is still remembered of it."""
     app = request.app
-    app["admin_sessions"].pop(_session_key(request.cookies.get(ADMIN_COOKIE, "")), None)
+    app[keys.ADMIN_SESSIONS].pop(_session_key(request.cookies.get(ADMIN_COOKIE, "")), None)
     token = request.headers.get("X-Jellyfin-Token", "").strip()
     if identity._TOKEN_RE.match(token):
-        key, out, now = hashlib.sha256(token.encode("utf-8")).hexdigest(), app["admin_signed_out"], _now()
-        app["admin_cache"].pop(key, None)  # (identity.check_admin_token's verdict)
+        key, out, now = hashlib.sha256(token.encode("utf-8")).hexdigest(), app[keys.ADMIN_SIGNED_OUT], _now()
+        app[keys.ADMIN_CACHE].pop(key, None)  # (identity.check_admin_token's verdict)
         for k in [k for k, t in out.items() if now - t > ADMIN_SESSION_S]:
             del out[k]
         if len(out) >= ADMIN_SESSIONS_MAX * 4:
@@ -524,9 +525,9 @@ async def admin_get(request: web.Request) -> web.Response:
     app = request.app
     return web.Response(
         text=render_admin(
-            app["config"],
-            app["emotes"],
-            ice_status=callsmod.ice_status(app["config"], app["hub"].turn),
+            app[keys.CONFIG],
+            app[keys.EMOTES],
+            ice_status=callsmod.ice_status(app[keys.CONFIG], app[keys.HUB].turn),
             jellyfin_status=jellyfin_status(app),
         ),
         content_type="text/html",
@@ -536,12 +537,13 @@ async def admin_get(request: web.Request) -> web.Response:
 
 def jellyfin_status(app: web.Application) -> str:
     """One line for /admin: where this server reaches Jellyfin (identity.JellyfinFinder's last look)."""
-    off = "" if app["auth"]["login"] is not None else "Jellyfin sign-in is off. "
-    finder = app["jellyfin_finder"]
+    off = "" if app[keys.AUTH]["login"] is not None else "Jellyfin sign-in is off. "
+    finder = app[keys.JELLYFIN_FINDER]
     if finder is None:
         return off + "This server asks Jellyfin at %s." % identity.JELLYFIN_URL
     st = finder.state
-    if not st.get("url"):
+    url = st.get("url")
+    if not url:
         return off + "This server can't find Jellyfin: %s. Nothing that asks it works until it can." % st.get(
             "error", ""
         )
@@ -549,9 +551,9 @@ def jellyfin_status(app: web.Application) -> str:
     if st["how"] == "same":
         return off + "This server reaches %s at the Jellyfin address, as viewers do." % who
     if st["how"] == "set":
-        return off + "This server reaches %s at %s, the address set for it below." % (who, st["url"])
-    where = "on the Docker host" if "host.docker.internal" in st["url"] else "on this machine"
-    found = "This server reaches %s %s, at %s: found by itself, nothing to set." % (who, where, st["url"])
+        return off + "This server reaches %s at %s, the address set for it below." % (who, url)
+    where = "on the Docker host" if "host.docker.internal" in url else "on this machine"
+    found = "This server reaches %s %s, at %s: found by itself, nothing to set." % (who, where, url)
     return off + found + " Viewers still use the Jellyfin address."
 
 
@@ -564,9 +566,9 @@ def apply_settings(app: web.Application, before: Config, saver: str = "") -> Non
     """What a save changes at once, beyond the config dict everyone reads at call time: who signs in
     (and how /admin is entered), the calls' relay, the copy cache's limits, where Jellyfin is.
     `saver`: the session cookie of whoever saved (theirs survives a new password; nothing else does)."""
-    cfg, hub = app["config"], app["hub"]
+    cfg, hub = app[keys.CONFIG], app[keys.HUB]
     changed = {k for k in cfgmod.DEFAULTS if cfg.get(k) != before.get(k)}
-    sessions = app["admin_sessions"]
+    sessions = app[keys.ADMIN_SESSIONS]
     if "jellyfinAuth" in changed:
         sessions.clear()  # the other way in now: every session came in by the one that's gone
     elif "adminPassword" in changed and not cfg["jellyfinAuth"]:
@@ -575,14 +577,14 @@ def apply_settings(app: web.Application, before: Config, saver: str = "") -> Non
         if mine is not None:
             sessions[_session_key(saver)] = mine
     if changed & {"jellyfinAuth", "adminPassword"}:
-        whoami, login = app["auth"]["jellyfin"]
+        whoami, login = app[keys.AUTH]["jellyfin"]
         on = cfg["jellyfinAuth"]
-        app["auth"]["login"] = login if on else None
-        app["auth"]["pw"] = cfg["adminPassword"]
+        app[keys.AUTH]["login"] = login if on else None
+        app[keys.AUTH]["pw"] = cfg["adminPassword"]
         hub.ident.check = whoami if on else None
         hub.ident.forget()
-        app["admin_cache"].clear()
-        app["admin_logins"]["ok"].clear()
+        app[keys.ADMIN_CACHE].clear()
+        app[keys.ADMIN_LOGINS]["ok"].clear()
         if "jellyfinAuth" in changed:
             log.warning("admin: Jellyfin sign-in turned %s", "on" if on else "OFF (names are trusted)")
     if "historySize" in changed:
@@ -592,7 +594,7 @@ def apply_settings(app: web.Application, before: Config, saver: str = "") -> Non
         hub.save_history()
     if changed & set(_TURN_KEYS):
         hub.turn = callsmod.turn_from_config(cfg)
-    cache = app["copy_cache"]
+    cache = app[keys.COPY_CACHE]
     if cache is not None and changed & {"copyCacheGb", "copyCacheDays"}:
         cache.cap, cache.max_age = cfg["copyCacheGb"] * 1e9, cfg["copyCacheDays"] * 86400
         cache.evict(0)
@@ -628,13 +630,13 @@ async def admin_post(request: web.Request) -> web.Response:
         if word is None or len(word) > 1024:
             return web.json_response({"error": "adminPassword must be text, up to 1024 chars"}, status=400)
         data["adminPassword"] = await asyncio.to_thread(hash_password, word)
-    async with app["admin_save_lock"]:
+    async with app[keys.ADMIN_SAVE_LOCK]:
         return await _save(request, app, data)
 
 
 async def _save(request: web.Request, app: web.Application, data: dict[str, Any]) -> web.Response:
     """admin_post, under the save lock: what the current settings become with `data` over them."""
-    before = app["config"]
+    before = app[keys.CONFIG]
     for k in cfgmod.FILE_ONLY:
         if k in data and data[k] != before.get(k):
             # a program this server runs: set in config.json by whoever runs
@@ -663,7 +665,7 @@ async def _save(request: web.Request, app: web.Application, data: dict[str, Any]
             {"error": "adminPassword is needed with Jellyfin sign-in off: it is then the only way into this page"},
             status=400,
         )
-    probe = app["jellyfin_info"]
+    probe = app[keys.JELLYFIN_INFO]
     if cfg["jellyfinAuth"] and probe is not None and any(cfg[k] != before.get(k) for k in _JELLYFIN_KEYS):
         found = await identity.find_jellyfin(cfg, probe)
         if not found.get("url"):
@@ -676,7 +678,7 @@ async def _save(request: web.Request, app: web.Application, data: dict[str, Any]
                 status=400,
             )
     try:
-        cfgmod.save_config(app["config_path"], cfg)
+        cfgmod.save_config(app[keys.CONFIG_PATH], cfg)
     except OSError as e:
         # Same posture as refresh_emotes' save, but nothing is applied: a live config the
         # file doesn't hold would silently revert at the next restart.
@@ -686,14 +688,13 @@ async def _save(request: web.Request, app: web.Application, data: dict[str, Any]
     # rejected-at-startup flag so refresh_emotes resumes persisting emoteRev. Do this before
     # the possible refresh_emotes() call below, or that refresh would still see the stale
     # flag and skip its own (now-safe) save.
-    state = app["config_state"]
+    state = app[keys.CONFIG_STATE]
     state["on_disk_ok"] = True
     state["warned_unpersisted"] = False
     before = before.copy()
-    app["config"].clear()
-    app["config"].update(cfg)  # live apply (Hub holds the same dict)
+    app[keys.CONFIG].update(cfg)  # live apply (Hub holds the same dict; both have every setting)
     apply_settings(app, before, saver=request.cookies.get(ADMIN_COOKIE, ""))
-    finder = app["jellyfin_finder"]
+    finder = app[keys.JELLYFIN_FINDER]
     if finder is not None and any(cfg[k] != before.get(k) for k in _JELLYFIN_KEYS):
         await finder.look()
     # Editing set IDs should take effect now, not at the next poll.
@@ -707,7 +708,7 @@ async def admin_calls_json(request: web.Request) -> web.Response:
     guard = await _admin_guard(request)
     if guard is not None:
         return guard
-    hub = request.app["hub"]
+    hub = request.app[keys.HUB]
     return web.json_response(hub.calllog.view(hub.calls.rosters()), headers={"Cache-Control": "no-store"})
 
 
@@ -721,7 +722,7 @@ async def admin_refresh_emotes(request: web.Request) -> web.Response:
     if request.content_type != "application/json":  # the same CSRF barrier as admin_post
         return web.json_response({"error": "Content-Type must be application/json"}, status=415)
     changed = await refresh_emotes(request.app)
-    cache = request.app["emotes"]
+    cache = request.app[keys.EMOTES]
     return web.json_response(
         {"ok": True, "emoteRev": cache.rev, "changed": changed, "count": len(cache.merged), "error": cache.last_error}
     )
@@ -1167,12 +1168,12 @@ _SIGNIN_HTML = (
 
 def render_signin(app: web.Application) -> str:
     """The sign-in page. Nothing of the settings is on it (the server's name is public: /config.json)."""
-    jellyfin = app["auth"]["login"] is not None
+    jellyfin = app[keys.AUTH]["login"] is not None
     return _SIGNIN_HTML.format(
         js=_SIGNIN_JS,
-        name=_esc(app["config"]["instanceName"]),
+        name=_esc(app[keys.CONFIG]["instanceName"]),
         mode="jellyfin" if jellyfin else "password",
-        qc="1" if jellyfin and app["config"].get("jellyfinPublicUrl") else "",
+        qc="1" if jellyfin and app[keys.CONFIG].get("jellyfinPublicUrl") else "",
         lede="For Jellyfin administrators: sign in with your Jellyfin account."
         if jellyfin
         else "Enter this server's admin password.",

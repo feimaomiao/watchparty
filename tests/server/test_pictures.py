@@ -7,6 +7,7 @@ import aiohttp
 import pytest
 import websockets
 from helpers import chat_ws, default_cfg, join, recv_type, scratch_path, serve
+from watchparty import keys
 from watchparty import profiles as p
 from watchparty.app import create_app
 
@@ -116,7 +117,7 @@ def test_it_needs_a_sign_in_and_is_the_tokens_own():
             hdr = {"X-Jellyfin-Token": GOOD, "X-Watchparty-User": "bob"}
             r = await s.post(base + "/profile/picture", data=jpeg(), headers=hdr)
             assert (await r.json())["user"] == "alice"
-            assert app["hub"].profiles.get("bob")["pic"] == ""
+            assert app[keys.HUB].profiles.get("bob")["pic"] == ""
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -166,7 +167,7 @@ def test_a_folder_that_cannot_be_written_keeps_the_old_profile():
         runner, base, app = await _start(pictures_dir=blocked)
         async with aiohttp.ClientSession() as s:
             assert (await s.post(base + "/profile/picture", data=jpeg(), headers=ALICE)).status == 500
-            assert app["hub"].profiles.get("alice")["pic"] == ""
+            assert app[keys.HUB].profiles.get("alice")["pic"] == ""
         await runner.cleanup()
 
     asyncio.run(scenario())

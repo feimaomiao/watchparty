@@ -14,6 +14,7 @@ from aiohttp.test_utils import make_mocked_request
 from helpers import call_join, chat_ws, default_cfg, join, scratch_path, serve
 from multidict import CIMultiDict
 
+from watchparty import keys
 from watchparty import wire
 from watchparty.app import create_app
 from watchparty.call import calls
@@ -261,7 +262,7 @@ def test_the_stun_list_is_admins_and_an_empty_one_means_none():
 
 def test_client_ip_takes_the_configured_headers_last_entry():
     app = web.Application()
-    app["config"] = default_cfg()
+    app[keys.CONFIG] = default_cfg()
 
     def ip(headers):
         return wire.client_ip(make_mocked_request("GET", "/", headers=headers, app=app))
@@ -270,7 +271,7 @@ def test_client_ip_takes_the_configured_headers_last_entry():
     assert ip({"X-Forwarded-For": "6.6.6.6, 203.0.113.9"}) == "203.0.113.9"  # (the first is the client's word)
     two = CIMultiDict([("X-Forwarded-For", "6.6.6.6"), ("X-Forwarded-For", "203.0.113.9")])
     assert ip(two) == "203.0.113.9"  # (a proxy that adds a line of its own after the client's)
-    app["config"]["clientIpHeader"] = "CF-Connecting-IP"  # (/admin > Advanced)
+    app[keys.CONFIG]["clientIpHeader"] = "CF-Connecting-IP"  # (/admin > Advanced)
     assert ip({"CF-Connecting-IP": "198.51.100.4", "X-Forwarded-For": "6.6.6.6"}) == "198.51.100.4"
     assert ip({"CF-Connecting-IP": "1.2.3.4\n[forged]"}) == "1.2.3.4[forged]"  # (no line breaks in a log)
 

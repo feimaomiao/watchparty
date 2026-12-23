@@ -10,6 +10,7 @@ import json
 import logging
 import websockets
 from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws
+from watchparty import keys
 from watchparty.app import create_app
 
 TOKENS = {"tok-alice-0001": "Alice", "tok-bob-00002": "Bob", "tok-mallory-3": "Mallory"}
@@ -65,7 +66,7 @@ def test_a_hello_without_a_valid_token_is_refused():
                 assert r == {"type": "error", "reason": "auth"}, (token, r)
         # malformed tokens never reach Jellyfin; only the well-formed unknown one was asked
         assert calls == ["tok-unknown-99"]
-        assert not app["hub"].rooms.get("room:group1") or not app["hub"].rooms["room:group1"].clients
+        assert not app[keys.HUB].rooms.get("room:group1") or not app[keys.HUB].rooms["room:group1"].clients
         await runner.cleanup()
 
     asyncio.run(scenario())

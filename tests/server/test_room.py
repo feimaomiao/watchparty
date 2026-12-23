@@ -12,6 +12,7 @@ from watchparty.app import create_app
 from watchparty.room.timeline import START_LEAD_MS
 from watchparty.chat import hub
 from watchparty.room import timeline
+from watchparty import keys
 from watchparty import wire
 
 A, B = "a" * 32, "b" * 32
@@ -21,7 +22,7 @@ ROOM = "room:k3x9q2m7pa"
 async def _start(history_path=None, cfg=None):
     app = create_app(cfg or default_cfg(), scratch_path(), "", history_path=history_path)
     for user in ("alice", "bob", "carol", "mallory", "sam"):
-        app["hub"].profiles.set_nick(user, user[:3])  # (a name is the server's, never the hello's)
+        app[keys.HUB].profiles.set_nick(user, user[:3])  # (a name is the server's, never the hello's)
     runner, base = await serve(app)
     return runner, chat_ws(base), app
 
@@ -137,7 +138,7 @@ def test_a_viewer_dropping_holds_the_room_and_their_return_lines_everyone_up():
             await b.close()
             t = await _recv_type(a, "timeline")
             assert (t["phase"], t["why"], t["by"], t["byNick"]) == ("waiting", "dropped", "bob", "bob")
-            assert app["hub"].rooms[ROOM].party.timeline.waiters == {"drop:bob"}
+            assert app[keys.HUB].rooms[ROOM].party.timeline.waiters == {"drop:bob"}
             await asyncio.sleep(0.15)
             async with websockets.connect(url) as b2:
                 j = await _join(b2, "bob")
@@ -147,7 +148,7 @@ def test_a_viewer_dropping_holds_the_room_and_their_return_lines_everyone_up():
                 assert j["timeline"]["why"] == "dropped"
                 await _send(a, type="tl-ready", rev=t["rev"])
                 await asyncio.sleep(0.05)
-                assert app["hub"].rooms[ROOM].party.timeline.phase == "starting"  # bob's back, and waited for
+                assert app[keys.HUB].rooms[ROOM].party.timeline.phase == "starting"  # bob's back, and waited for
                 await _send(b2, type="tl-ready", rev=t["rev"])
                 assert (await _recv_type(a, "timeline"))["phase"] == "playing"
         await runner.cleanup()
@@ -179,7 +180,7 @@ def test_a_drops_hold_ends_when_the_room_stops_waiting_for_them(release):
                 await _send(a, type="room-meta", name="Just us", access="list", allowed=[])
             t = await _recv_type(a, "timeline")
             assert t["phase"] in ("starting", "playing") and t["why"] != "dropped"
-            assert not app["hub"].rooms[ROOM].party.timeline.waiters
+            assert not app[keys.HUB].rooms[ROOM].party.timeline.waiters
             await b2.close()
         await runner.cleanup()
 
@@ -205,7 +206,7 @@ def test_a_page_closing_holds_nothing_when_no_viewer_is_lost(closing):
                 await _send(c, type="tl-player", on=False)
             await c.close()
             await asyncio.sleep(0.15)
-            assert app["hub"].rooms[ROOM].party.timeline.phase == "playing"
+            assert app[keys.HUB].rooms[ROOM].party.timeline.phase == "playing"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -214,7 +215,7 @@ def test_a_page_closing_holds_nothing_when_no_viewer_is_lost(closing):
 def test_the_last_one_out_holds_as_before_and_someone_let_go_is_no_drop():
     async def scenario():
         runner, url, app = await _start()
-        hubb = app["hub"]
+        hubb = app[keys.HUB]
         async with websockets.connect(url) as a:
             await _join(a, "alice")
             await _send(a, type="room-meta", name="Fridays", access="list", allowed=["bob"])
@@ -265,11 +266,11 @@ def test_liveness_closes_a_silent_player_socket_and_the_room_holds_once_the_grac
             t = await _recv_type(a, "timeline", timeout=3.0)
             assert (t["phase"], t["why"], t["by"]) == ("waiting", "dropped", "bob")
             assert time.monotonic() - t0 < 1.4
-            assert len(app["hub"].rooms[ROOM].clients) == 1
-            assert app["hub"].rooms[ROOM].party.timeline.dropped_users() == ["bob"]
+            assert len(app[keys.HUB].rooms[ROOM].clients) == 1
+            assert app[keys.HUB].rooms[ROOM].party.timeline.dropped_users() == ["bob"]
             # alice answers her pings all along: she was never in danger
             await asyncio.sleep(0.3)
-            assert len(app["hub"].rooms[ROOM].clients) == 1
+            assert len(app[keys.HUB].rooms[ROOM].clients) == 1
             await s.close()
         await runner.cleanup()
 
@@ -287,7 +288,7 @@ def test_liveness_leaves_a_silent_non_player_alone(monkeypatch):
             s = await _silent(http_s, url)
             await _hello(s, "cara", player=False)
             await asyncio.sleep(0.4)  # many more pings than a player gets
-            assert len(app["hub"].rooms[ROOM].clients) == 1
+            assert len(app[keys.HUB].rooms[ROOM].clients) == 1
             await s.close()
         await runner.cleanup()
 
@@ -313,7 +314,7 @@ def test_a_silent_close_says_how_long_the_socket_was_quiet(monkeypatch, caplog):
                     await once.pong(m.data)
                     break
             await asyncio.sleep(0.5)
-            assert not app["hub"].rooms[ROOM].clients
+            assert not app[keys.HUB].rooms[ROOM].clients
             await never.close()
             await once.close()
         await runner.cleanup()
@@ -360,7 +361,7 @@ def test_join_and_leave_lines_say_how_the_socket_went(caplog):
                 pass
             b._writer.transport.abort()  # the connection just ends: no close frame
             for _ in range(40):
-                if not app["hub"].rooms[ROOM].clients:
+                if not app[keys.HUB].rooms[ROOM].clients:
                     break
                 await asyncio.sleep(0.05)
             c = await http_s.ws_connect(url)
@@ -418,7 +419,7 @@ def test_liveness_doesnt_take_a_new_player_for_a_silent_one(monkeypatch):
             await asyncio.sleep(0.3)
             await _send(a, type="tl-player", on=True)
             await asyncio.sleep(0.4)
-            assert len(app["hub"].rooms[ROOM].clients) == 1
+            assert len(app[keys.HUB].rooms[ROOM].clients) == 1
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -475,16 +476,16 @@ def test_a_room_and_everything_it_holds_survive_a_restart():
             await _send(a, type="tl-ready", rev=t["rev"])
             await _send(b, type="tl-ready", rev=t["rev"])
             assert (await _recv_type(a, "timeline"))["phase"] == "paused"
-        assert app["hub"].room(OTHER).party.shows_edit("add", S2, E1, who="alice")
+        assert app[keys.HUB].room(OTHER).party.shows_edit("add", S2, E1, who="alice")
         await runner.cleanup()  # a deploy: flushed on the way down
 
         runner, base, app = await start()
         await refresh_emotes(app)  # the startup poll
-        room = app["hub"].rooms[group]
+        room = app[keys.HUB].rooms[group]
         m = room.party.meta
         assert (m["name"], m["by"], m["access"], m["allowed"]) == ("Kept", "alice", "list", ["bob"])
         assert room.expire is None and room.party.stream_only == {"alice"}
-        assert app["hub"].rooms[OTHER].party.shows == [{"series": S2, "next": E1, "by": "alice"}]
+        assert app[keys.HUB].rooms[OTHER].party.shows == [{"series": S2, "next": E1, "by": "alice"}]
         async with websockets.connect(chat_ws(base)) as b:
             j = await _join(b, "bob", group)
             assert j["meta"]["dropPause"] is False and j["meta"]["duck"] == {"on": True, "db": 30}
@@ -512,11 +513,11 @@ def test_a_room_and_everything_it_holds_survive_a_restart():
 def test_creating_a_room_takes_its_settings():
     async def scenario():
         runner, url, app = await _start()
-        rid, _ = app["hub"].parties.create("alice", "Fridays", [], drop_pause=False, duck={"on": False, "db": 7})
-        assert app["hub"].rooms["room:" + rid].party.meta["duck"] == {"on": False, "db": 7}
-        assert app["hub"].rooms["room:" + rid].party.meta["dropPause"] is False
-        rid, _ = app["hub"].parties.create("alice", "Saturdays", [])
-        assert set(app["hub"].rooms["room:" + rid].party.meta) == {"name", "by", "created"}
+        rid, _ = app[keys.HUB].parties.create("alice", "Fridays", [], drop_pause=False, duck={"on": False, "db": 7})
+        assert app[keys.HUB].rooms["room:" + rid].party.meta["duck"] == {"on": False, "db": 7}
+        assert app[keys.HUB].rooms["room:" + rid].party.meta["dropPause"] is False
+        rid, _ = app[keys.HUB].parties.create("alice", "Saturdays", [])
+        assert set(app[keys.HUB].rooms["room:" + rid].party.meta) == {"name", "by", "created"}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -679,7 +680,7 @@ def test_a_failed_player_cant_steer_up_next():
             await _send(b, type="tl-next", op="stay", item=A, rev=t["rev"])
             await _send(b, type="clock", c=2)  # answered after those two were handled
             await _recv_type(b, "clock")
-            tl = app["hub"].rooms[ROOM].party.timeline
+            tl = app[keys.HUB].rooms[ROOM].party.timeline
             assert (tl.item, tl.stay) == (A, "")
         await runner.cleanup()
 
@@ -712,7 +713,7 @@ def test_an_empty_room_waits_room_grace_min():
     async def scenario():
         cfg = dict(default_cfg() or {}, roomGraceMin=90)
         runner, url, app = await _start(cfg=cfg)
-        h = app["hub"]
+        h = app[keys.HUB]
         async with websockets.connect(url) as a:
             await _join(a, "alice")
         await asyncio.sleep(0.2)
@@ -809,7 +810,7 @@ def test_a_socket_dying_without_a_goodbye_plays_on_and_a_return_on_the_clock_cha
             b = await websockets.connect(url)
             await _join(b, "bob")
             t = await _playing(a, b)
-            tl = app["hub"].rooms[ROOM].party.timeline
+            tl = app[keys.HUB].rooms[ROOM].party.timeline
             b.transport.abort()  # no close frame: the link died
             for _ in range(200):  # (until the server notices)
                 if tl.in_grace("bob"):
@@ -839,7 +840,7 @@ def test_a_return_inside_the_grace_behind_lines_everyone_up_there(monkeypatch):
             await _join(b, "bob")
             t = await _playing(a, b)
             await asyncio.sleep(0.3)
-            tl = app["hub"].rooms[ROOM].party.timeline
+            tl = app[keys.HUB].rooms[ROOM].party.timeline
             b.transport.abort()
             for _ in range(200):  # (until the server notices)
                 if tl.in_grace("bob"):
@@ -1002,7 +1003,7 @@ def test_naming_a_passing_room_past_the_cap_is_refused(monkeypatch):
 
     async def scenario():
         runner, url, app = await _start()
-        parties = app["hub"].parties
+        parties = app[keys.HUB].parties
         async with websockets.connect(url) as a:
             for i in range(2):
                 parties.create("alice", "kept %d" % i, [])
@@ -1011,10 +1012,10 @@ def test_naming_a_passing_room_past_the_cap_is_refused(monkeypatch):
             assert (await _recv_type(a, "error"))["reason"] == "rooms-full"
             meta = (await _recv_type(a, "room-meta"))["meta"]  # the rest of the edit still saves
             assert meta.get("name", "") == "" and meta["dropPause"] is False
-            room = app["hub"].rooms["room:passing0001"]
+            room = app[keys.HUB].rooms["room:passing0001"]
             assert not room.party.kept
             # a room that is kept already can still be renamed at the cap
-            kept = next(r for g, r in app["hub"].rooms.items() if r.party.kept)
+            kept = next(r for g, r in app[keys.HUB].rooms.items() if r.party.kept)
             assert await parties.edit(kept, "alice", {"name": "renamed"})
         await runner.cleanup()
 
@@ -1044,7 +1045,7 @@ def test_a_guest_cant_take_a_room_or_unkeep_it():
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "alice")  # her link: a room nobody created
             await _join(b, "bob")
-            room = app["hub"].rooms[ROOM]
+            room = app[keys.HUB].rooms[ROOM]
             assert room.party.meta["by"] == "alice"
             # bob's edit doesn't make him its creator, so he can't lock alice out
             await _send(b, type="room-meta", name="Bob's now", access="list", allowed=["bob"])
@@ -1104,13 +1105,13 @@ def test_a_room_with_its_own_emote_sets_gets_its_own_map():
             # a poll that changes the default tells the other room, not the room on its own sets
             sets["global"] = [emote_entry("KEKW", "k2")]
             await refresh_emotes(app)
-            assert (await _recv_type(s, "emotes"))["rev"] == app["emotes"].rev
+            assert (await _recv_type(s, "emotes"))["rev"] == app[keys.EMOTES].rev
             got = await _recv_type(a, "emotes")  # the room's map has KEKW too: changed
             assert got["rev"] == (await emotes_json("?room=k3x9q2m7pa"))["rev"]
             # clearing them: back on the server's
             await _send(a, type="room-meta", emoteSets=[])
             await _recv_type(a, "room-meta")
-            assert (await _recv_type(a, "emotes"))["rev"] == app["emotes"].rev
+            assert (await _recv_type(a, "emotes"))["rev"] == app[keys.EMOTES].rev
             assert await emotes_json("?room=k3x9q2m7pa") == await emotes_json()
         await runner.cleanup()
 

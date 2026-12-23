@@ -11,6 +11,7 @@ import aiohttp
 from aiohttp import web
 
 from watchparty import config as cfgmod
+from watchparty import keys
 from watchparty.chat import emotes as emotesmod
 
 if TYPE_CHECKING:
@@ -37,19 +38,19 @@ async def refresh_emotes(app: web.Application) -> bool:
     losing rev persistence in that degraded state is harmless, since clients compare rev
     with !==, not >, so a rev that resets on restart still triggers a refetch.
     """
-    fetcher = app["emote_fetch"]
+    fetcher = app[keys.EMOTE_FETCH]
     if fetcher is None:
         return False
-    cfg, cache, hub = app["config"], app["emotes"], app["hub"]
+    cfg, cache, hub = app[keys.CONFIG], app[keys.EMOTES], app[keys.HUB]
     stv = cfg.get("sevenTv", {})
     enabled = stv.get("enabled", True)
     changed = await cache.refresh(fetcher, stv.get("setIds", []), enabled)
     if changed:
         cfg["emoteRev"] = cache.rev
-        state = app["config_state"]
+        state = app[keys.CONFIG_STATE]
         if state["on_disk_ok"]:
             try:
-                cfgmod.save_config(app["config_path"], cfg)
+                cfgmod.save_config(app[keys.CONFIG_PATH], cfg)
             except OSError as e:
                 log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
         elif not state["warned_unpersisted"]:
@@ -88,11 +89,11 @@ async def tell_room(hub: Hub, cache: EmoteCache, group: str) -> None:
 async def refresh_room_emotes(app: web.Application, group: str) -> None:
     """A room's own sets just changed (Edit room, or a new room with some): resolve them now
     rather than at the next poll, and tell the room."""
-    fetcher = app["emote_fetch"]
+    fetcher = app[keys.EMOTE_FETCH]
     if fetcher is None:
         return
-    cache, hub = app["emotes"], app["hub"]
-    enabled = app["config"].get("sevenTv", {}).get("enabled", True)
+    cache, hub = app[keys.EMOTES], app[keys.HUB]
+    enabled = app[keys.CONFIG].get("sevenTv", {}).get("enabled", True)
     for g in await cache.refresh_rooms(fetcher, room_sets(hub), enabled, only=group):
         await tell_room(hub, cache, g)
 
@@ -120,8 +121,8 @@ def _next_poll_delay(app: web.Application) -> float:
     exponent is clamped before shifting so a very long outage can't build an astronomically
     large intermediate.
     """
-    every = poll_seconds(app["config"])
-    cache = app["emotes"]
+    every = poll_seconds(app[keys.CONFIG])
+    cache = app[keys.EMOTES]
     if cache.last_error:
         streak = max(1, min(cache.fail_streak, 20))
         return min(EMOTE_RETRY_SEC * (2 ** (streak - 1)), every)
@@ -158,10 +159,10 @@ async def _room_refresh_logged(app: web.Application, group: str) -> None:
 async def _emote_ctx(app: web.Application) -> AsyncIterator[None]:
     """Owns the 7TV ClientSession + poll task for the app's lifetime."""
     session = None
-    if app["emote_fetch"] is None and app["emote_poll"]:
+    if app[keys.EMOTE_FETCH] is None and app[keys.EMOTE_POLL]:
         session = aiohttp.ClientSession()
-        app["emote_fetch"] = emotesmod.http_fetcher(session)
-    task = asyncio.create_task(_emote_poll_loop(app)) if app["emote_poll"] else None
+        app[keys.EMOTE_FETCH] = emotesmod.http_fetcher(session)
+    task = asyncio.create_task(_emote_poll_loop(app)) if app[keys.EMOTE_POLL] else None
     pending = set()
 
     def sets_changed(group: str) -> None:  # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
@@ -169,7 +170,7 @@ async def _emote_ctx(app: web.Application) -> AsyncIterator[None]:
         pending.add(t)
         t.add_done_callback(pending.discard)
 
-    app["hub"].emote_sets_changed = sets_changed
+    app[keys.HUB].emote_sets_changed = sets_changed
     yield
     for t in list(pending):
         t.cancel()

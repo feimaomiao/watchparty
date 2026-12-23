@@ -9,6 +9,7 @@ import websockets
 from aiohttp import web
 from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws
 from watchparty.app import create_app
+from watchparty import keys
 from watchparty import identity
 from watchparty.media import subsync
 
@@ -170,7 +171,7 @@ async def _until(s, base, body, state, n=100):
 def test_off_without_the_tools():
     async def scenario():
         app = create_app(default_cfg(), scratch_path(), "", identity_check=_who)
-        app["subsync"]["run"] = None  # (whatever this machine has installed)
+        app[keys.SUBSYNC]["sync"] = None  # (whatever this machine has installed)
         runner, base = await serve(app)
         async with aiohttp.ClientSession() as s:
             assert (await (await s.get(base + "/config.json")).json())["subsync"] is False
@@ -289,7 +290,7 @@ async def _join(ws, group, user):
 def test_a_rooms_synced_subtitle_goes_to_everyone_and_to_a_page_that_joins_later():
     async def scenario():
         app = create_app(default_cfg(), scratch_path(), "")
-        app["hub"].profiles.set_nick("alice", "ali")  # (its name is the server's, never the hello's)
+        app[keys.HUB].profiles.set_nick("alice", "ali")  # (its name is the server's, never the hello's)
         runner, base = await serve(app)
         url = chat_ws(base)
         key = "k" * 24
@@ -466,7 +467,9 @@ def test_a_synced_file_is_revalidated_by_its_key_without_reading_it(monkeypatch)
             r = await s.get(url, headers={"If-None-Match": etag})
             assert r.status == 304 and r.headers["ETag"] == etag and len(reads) == 1  # not read again
             assert (await s.get(url, headers={"If-None-Match": '"stale"'})).status == 200 and len(reads) == 2
-            os.remove(app["subsync"]["store"].file(j["key"], "srt"))  # dropped since: gone, not "unchanged"
+            sync = app[keys.SUBSYNC]["sync"]
+            assert sync is not None
+            os.remove(sync.store.file(j["key"], "srt"))  # dropped since: gone, not "unchanged"
             assert (await s.get(url, headers={"If-None-Match": etag})).status == 404
         await runner.cleanup()
 

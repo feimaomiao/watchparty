@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from aiohttp import web
 
+from watchparty import keys
 from watchparty import config as cfgmod, identity
 from watchparty.app import create_app
 
@@ -149,7 +150,7 @@ async def main():
         st, none = await ses(body={"name": "wp-bob", "password": PW})
         ck("...a viewer's don't", st == 401 and not none, st)
         identity.JELLYFIN_URL = "http://127.0.0.1:9"
-        app["admin_cache"].clear()  # (a verdict is kept for a minute)
+        app[keys.ADMIN_CACHE].clear()  # (a verdict is kept for a minute)
         st, none = await ses(token=token)
         ck("Jellyfin down: a 503 for the token, and no session", st == 503 and not none, st)
         ck("...while the session already open still works", await page(cookie) == 200)

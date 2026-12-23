@@ -25,6 +25,8 @@ import time
 
 from aiohttp import WSMsgType, web
 
+from watchparty import keys
+
 PROBE_PATH = "/probe/ws"
 PROBE_TICKET_TTL_S = 12 * 3600  # longer than a call; every call-ok hands out a new one
 PROBE_TICKETS_PER_USER = 8
@@ -64,8 +66,8 @@ async def probe_ws(request: web.Request) -> web.StreamResponse:
     """GET /probe/ws (a WebSocket): first frame the ticket (text), then every binary frame comes
     straight back."""
     app = request.app
-    probe, socks = app["probe"], app["probe_socks"]
-    if not app["config"].get("relayProbe"):
+    probe, socks = app[keys.PROBE], app[keys.PROBE_SOCKS]
+    if not app[keys.CONFIG].get("relayProbe"):
         return web.Response(status=404, text="relay probe off")
     if len(socks) >= PROBE_SOCKETS_MAX:
         return web.Response(status=503, text="relay probe busy")

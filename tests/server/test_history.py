@@ -5,6 +5,7 @@ import asyncio
 import json
 import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, recv_type as _recv_type, chat_ws
+from watchparty import keys
 from watchparty.app import create_app
 from watchparty.chat import hub
 from watchparty.room.party import PartyRoom
@@ -72,7 +73,7 @@ def test_empty_room_is_wiped_after_the_grace(monkeypatch):
             await _join(a, "room:group0", "Alice")
             await _say(a, "bye")
         await asyncio.sleep(0.4)
-        assert app["hub"].rooms == {}
+        assert app[keys.HUB].rooms == {}
         assert json.load(open(path, encoding="utf-8")) == {}
         async with websockets.connect(url) as a:
             assert (await _join(a, "room:group0", "Alice"))["history"] == []
@@ -96,9 +97,9 @@ def test_restored_room_nobody_returns_to_is_wiped_and_anything_else_is_dropped()
 
     async def scenario():
         runner, url, app = await _start(path, QUICK)
-        assert list(app["hub"].rooms) == ["room:oldroom1"]
+        assert list(app[keys.HUB].rooms) == ["room:oldroom1"]
         await asyncio.sleep(0.3)
-        assert app["hub"].rooms == {}
+        assert app[keys.HUB].rooms == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -166,7 +167,7 @@ def test_a_named_room_with_a_broken_chat_comes_back_named_with_its_shows():
 
     async def scenario():
         runner, url, app = await _start(path)
-        rooms = app["hub"].rooms
+        rooms = app[keys.HUB].rooms
         assert rooms[RID].party.meta["name"] == "Kept" and rooms[RID].active_at == 5
         assert rooms[RID].party.shows == shows and rooms[RID].expire is None
         await runner.cleanup()

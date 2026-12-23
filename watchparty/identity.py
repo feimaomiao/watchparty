@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, TypedDict
 import aiohttp
 from aiohttp import web
 
+from watchparty import keys
 from watchparty.wire import _clean_field
 
 if TYPE_CHECKING:
@@ -169,12 +170,12 @@ async def jellyfin_admin_login(username: str, password: str) -> bool | None:
 async def check_admin_token(app: web.Application, token: str, now: float | None = None) -> bool | None:
     """Cached admin verdict for a Jellyfin token (keyed by its hash, never the token)."""
     now = time.time() if now is None else now
-    cache = app["admin_cache"]
+    cache = app[keys.ADMIN_CACHE]
     key = hashlib.sha256(token.encode("utf-8")).hexdigest()
     hit = cache.get(key)
     if hit and hit[1] > now:
         return hit[0]
-    ok = await app["admin_check"](token)
+    ok = await app[keys.ADMIN_CHECK](token)
     if ok is not None:
         remember_admin(cache, key, ok, now)
     return ok
@@ -204,7 +205,7 @@ class Identity:
         # sha256(token) -> the question being asked of Jellyfin for it now
         self._pending: dict[str, asyncio.Task[str | None]] = {}
         self._gen = 0  # bumped by forget(): an answer to a question asked before is not kept
-        # check_admin_token's verdicts (app["admin_cache"]), when the admin check is Jellyfin's own:
+        # check_admin_token's verdicts (app[keys.ADMIN_CACHE]), when the admin check is Jellyfin's own:
         # /Users/Me's answer to `check` says whether the token is an administrator's too
         self.admin_cache: AdminVerdicts | None = None
 
@@ -391,7 +392,7 @@ class JellyfinFinder:
 
 async def _jellyfin_ctx(app: web.Application) -> AsyncIterator[None]:
     global SESSION
-    finder = app["jellyfin_finder"]
+    finder = app[keys.JELLYFIN_FINDER]
     if finder is None:
         yield
         return

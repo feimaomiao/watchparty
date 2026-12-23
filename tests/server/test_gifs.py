@@ -9,6 +9,7 @@ import aiohttp
 import pytest
 import websockets
 from helpers import chat_ws, default_cfg, join, recv_type, scratch_path, serve, until_mark
+from watchparty import keys
 from watchparty.app import create_app
 from watchparty.chat import gifs as g
 
@@ -104,7 +105,7 @@ def test_a_bad_saved_entry_costs_only_itself():
 async def _start(**kw):
     app = create_app(default_cfg(), scratch_path(), "", **kw)
     runner, base = await serve(app)
-    app["hub"].room("room:" + RID).party.meta = {"by": "alice", "created": 1}
+    app[keys.HUB].room("room:" + RID).party.meta = {"by": "alice", "created": 1}
     return runner, base, app
 
 
@@ -123,7 +124,7 @@ def test_add_serve_hear_and_remove():
 
     async def scenario():
         runner, base, app = await _start(gifs_dir=folder)
-        app["hub"].profiles.set_nick("bob", "Bobby")
+        app[keys.HUB].profiles.set_nick("bob", "Bobby")
         url = chat_ws(base)
         async with websockets.connect(url) as a, websockets.connect(url) as b, aiohttp.ClientSession() as s:
             assert (await join(a, "room:" + RID, "alice"))["gifs"] == []
@@ -189,7 +190,7 @@ def test_what_is_refused_says_why_and_leaves_nothing():
                 got = await post(s, base, name, data)
                 assert got[0] == status and says in got[1], (name, got)
             assert (await post(s, base, "cat2", rid="nosuch1"))[0] == 404
-            assert "room:nosuch1" not in app["hub"].rooms
+            assert "room:nosuch1" not in app[keys.HUB].rooms
             assert len(os.listdir(folder)) == 1
         await runner.cleanup()
 
@@ -199,7 +200,7 @@ def test_what_is_refused_says_why_and_leaves_nothing():
 def test_a_room_keeps_so_many_and_so_much(monkeypatch):
     async def scenario():
         runner, base, app = await _start()
-        party = app["hub"].rooms["room:" + RID].party
+        party = app[keys.HUB].rooms["room:" + RID].party
         async with aiohttp.ClientSession() as s:
             monkeypatch.setattr(g, "ROOM_GIFS_BYTES_MAX", 2 * len(gif()))
             assert [(await post(s, base, n))[0] for n in ("g1", "g2", "g3")] == [200, 200, 409]
@@ -217,7 +218,7 @@ def test_a_room_that_filled_up_or_went_while_the_file_came_in(monkeypatch):
 
     async def scenario():
         runner, base, app = await _start(gifs_dir=folder)
-        hub = app["hub"]
+        hub = app[keys.HUB]
         keep = hub.gifs.files.add
 
         async def add(meanwhile):
@@ -266,7 +267,7 @@ def test_only_who_added_it_or_the_creator_removes_it():
 def test_an_invite_only_room_takes_only_its_guests():
     async def scenario():
         runner, base, app = await _start()
-        party = app["hub"].rooms["room:" + RID].party
+        party = app[keys.HUB].rooms["room:" + RID].party
         party.meta.update(access="list", allowed=["bob"])
         async with aiohttp.ClientSession() as s:
             _, one = await post(s, base, "in", who=BOB)
@@ -307,7 +308,7 @@ def test_a_gif_is_a_sticker_with_7tv_off_and_only_in_its_room():
             await join(a, "room:" + RID, "alice")
             await join(b, "room:other1", "bob")
             # (called from the server itself, as a search's pick will be)
-            one = await app["hub"].gifs.add(RID, "alice", "party_cat", gif())
+            one = await app[keys.HUB].gifs.add(RID, "alice", "party_cat", gif())
             put = json.dumps({"type": "sticker", "e": "party_cat", "x": 0.5, "y": 0.5, "s": 1})
             await a.send(put)
             assert (await recv_type(a, "sticker"))["e"] == "party_cat"
@@ -315,7 +316,7 @@ def test_a_gif_is_a_sticker_with_7tv_off_and_only_in_its_room():
             assert (await recv_type(b, "sticker-no"))["reason"] == "bad"
             await a.send(put.replace("party_cat", "Party_Cat"))
             assert (await recv_type(a, "sticker-no"))["reason"] == "bad"
-            await app["hub"].gifs.remove(RID, "alice", one["id"])
+            await app[keys.HUB].gifs.remove(RID, "alice", one["id"])
             await a.send(put)
             assert (await recv_type(a, "sticker-no"))["reason"] == "bad"
         await runner.cleanup()
@@ -331,14 +332,14 @@ def test_gifs_outlive_a_restart_and_files_nobody_lists_do_not():
         async with aiohttp.ClientSession() as s:
             _, one = await post(s, base, "cat")
         await runner.cleanup()
-        orphan = app["hub"].gifs.files.add(gif(), "gif") + ".gif"
+        orphan = app[keys.HUB].gifs.files.add(gif(), "gif") + ".gif"
         for name in (one["id"] + ".gif.tmp", "notes.txt"):
             with open(os.path.join(folder, name), "wb") as f:
                 f.write(b"x")
         assert orphan in os.listdir(folder)
         app = create_app(default_cfg(), scratch_path(), "", gifs_dir=folder, history_path=path)
         runner, base = await serve(app)
-        assert app["hub"].rooms["room:" + RID].party.gifs == [one]
+        assert app[keys.HUB].rooms["room:" + RID].party.gifs == [one]
         assert sorted(os.listdir(folder)) == sorted([one["id"] + ".gif", "notes.txt"])
         await runner.cleanup()
 
@@ -355,7 +356,7 @@ def test_a_history_that_cannot_be_read_costs_no_gif(broken):
     async def scenario():
         kw = {"gifs_dir": folder, "history_path": path}
         app = create_app(default_cfg(), scratch_path(), "", **kw)
-        name = app["hub"].gifs.files.add(gif(), "gif") + ".gif"
+        name = app[keys.HUB].gifs.files.add(gif(), "gif") + ".gif"
         runner, _ = await serve(app)
         assert os.listdir(folder) == [name]
         await runner.cleanup()
@@ -368,7 +369,7 @@ def test_a_rooms_files_go_with_it(monkeypatch):
 
     async def scenario():
         runner, base, app = await _start(gifs_dir=folder, history_path=path)
-        hub = app["hub"]
+        hub = app[keys.HUB]
         async with aiohttp.ClientSession() as s:
             await post(s, base, "cat")
             assert (await s.delete(base + "/rooms/" + RID, headers=ALICE)).status == 204
@@ -396,7 +397,7 @@ def test_a_list_that_cannot_be_saved_keeps_its_files():
         runner, base, app = await _start(gifs_dir=folder, history_path=path)
         async with aiohttp.ClientSession() as s:
             _, one = await post(s, base, "cat")
-            app["hub"].flush_history()
+            app[keys.HUB].flush_history()
             os.mkdir(path + ".tmp")  # the atomic write's temp file can't be made
             assert (await drop(s, base, one["id"]))[0] == 204
             assert os.listdir(folder) == [one["id"] + ".gif"]
@@ -415,7 +416,7 @@ def test_a_folder_that_cannot_be_written_adds_nothing():
         runner, base, app = await _start(gifs_dir=blocked)
         async with aiohttp.ClientSession() as s:
             assert await post(s, base, "cat") == (500, "The GIF could not be saved.")
-            assert app["hub"].rooms["room:" + RID].party.gifs == []
+            assert app[keys.HUB].rooms["room:" + RID].party.gifs == []
         await runner.cleanup()
 
     asyncio.run(scenario())

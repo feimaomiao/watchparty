@@ -11,6 +11,7 @@ import json
 
 from helpers import default_cfg, http, scratch_path, serve
 
+from watchparty import keys
 from watchparty import admin
 from watchparty.app import create_app
 
@@ -103,7 +104,7 @@ def test_a_jellyfin_administrator_opens_admin_with_their_own_sign_in():
         hdr = dict(_as("alice", "hunter2"), **{"Content-Type": "application/json"})
         payload = json.dumps({"instanceName": "Friday"}).encode()
         st, _, _ = await loop.run_in_executor(None, lambda: http(base + "/admin", payload, hdr, "POST"))
-        assert st == 200 and app["config"]["instanceName"] == "Friday"
+        assert st == 200 and app[keys.CONFIG]["instanceName"] == "Friday"
         assert (await get(_as("alice", "hunter2"), "/admin/calls.json"))[0] == 200
         assert (await get(_as("viewer", "pw"), "/admin/calls.json"))[0] == 401
         await runner.cleanup()
@@ -143,7 +144,7 @@ def test_jellyfin_is_asked_once_while_the_sign_in_stays_in_use(monkeypatch):
             assert (await get(me))[0] == 200
         assert asked == ["alice"] * 3
         # what is kept is a keyed hash, never the name or the password
-        kept = json.dumps(list(app["admin_logins"]["ok"]))
+        kept = json.dumps(list(app[keys.ADMIN_LOGINS]["ok"]))
         assert "alice" not in kept and "hunter2" not in kept
         await runner.cleanup()
 
@@ -183,12 +184,12 @@ def test_one_page_load_is_one_question_to_jellyfin():
         both = [
             loop.run_in_executor(None, lambda p=p: http(base + p, headers=me)) for p in ("/admin", "/admin/calls.json")
         ]
-        while len(app["admin_logins"]["pending"]) < 1:
+        while len(app[keys.ADMIN_LOGINS]["pending"]) < 1:
             await asyncio.sleep(0.01)
         await asyncio.sleep(0.1)  # (both requests are waiting on the one check)
         gate.set()
         assert [r[0] for r in await asyncio.gather(*both)] == [200, 200]
-        assert asked == ["alice"] and app["admin_logins"]["pending"] == {}
+        assert asked == ["alice"] and app[keys.ADMIN_LOGINS]["pending"] == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -225,7 +226,7 @@ def test_a_jellyfin_that_cannot_be_asked_is_not_a_wrong_sign_in():
         assert (await get(_as("boom", "x")))[0] == 503
         st, h, body, _ = await _session(base, body={"name": "alice", "password": "hunter2"})  # the page's form too
         assert st == 503 and h["Retry-After"] == "5" and "Jellyfin can't be reached" in json.loads(body)["error"]
-        assert app["admin_fails"]["by"] == {}  # nothing counted, nobody locked
+        assert app[keys.ADMIN_FAILS]["by"] == {}  # nothing counted, nobody locked
         # no other way in while it is down (the shared password is not one), but who is in stays in
         assert (await get(_as("admin", "s3cret")))[0] == 401
         assert (await get({"Cookie": _cookie(held)}))[0] == 200
@@ -302,9 +303,9 @@ def test_the_jellyfin_sign_in_this_browser_has_opens_a_session():
         hdr = dict(me, **{"Content-Type": "application/json"})
         payload = json.dumps({"instanceName": "Friday"}).encode()
         st, _, _ = await loop.run_in_executor(None, lambda: http(base + "/admin", payload, hdr, "POST"))
-        assert st == 200 and app["config"]["instanceName"] == "Friday"
+        assert st == 200 and app[keys.CONFIG]["instanceName"] == "Friday"
         # what the server keeps is a hash: neither the token nor the session's id
-        kept = json.dumps(app["admin_sessions"])
+        kept = json.dumps(app[keys.ADMIN_SESSIONS])
         assert ADMIN_TOKEN not in kept and _cookie(set_cookie).split("=", 1)[1] not in kept
         # a cookie that names no session is nobody's
         assert (await get({"Cookie": "wp_admin=" + "x" * 43}))[0] == 401
@@ -324,7 +325,7 @@ def test_a_viewers_token_opens_nothing_and_is_never_counted_as_a_wrong_sign_in()
         for _ in range(admin.ADMIN_FREE_TRIES + 3):  # (a viewer's browser sends theirs just by opening /admin)
             st, _, body, set_cookie = await _session(base, token=VIEWER_TOKEN)
             assert st == 403 and set_cookie == "" and "administrator" in json.loads(body)["error"]
-        assert app["admin_fails"]["by"] == {} and app["admin_sessions"] == {}
+        assert app[keys.ADMIN_FAILS]["by"] == {} and app[keys.ADMIN_SESSIONS] == {}
         assert (await _session(base, token="tok-unknown-01"))[0] == 403
         n = len(asked)
         assert (await _session(base, token="not a token!"))[0] == 403 and len(asked) == n  # (Jellyfin isn't asked)
@@ -349,14 +350,14 @@ def test_a_token_session_is_short_the_page_renews_it_and_a_lost_role_ends_it(mon
         assert (await get(me))[0] == 200
         # renewed with the token: a new id in place of the old one (never carried on), its time started again
         st, _, _, again = await _session(base, token=ADMIN_TOKEN, cookie=me["Cookie"])
-        assert st == 200 and _cookie(again) != me["Cookie"] and len(app["admin_sessions"]) == 1
+        assert st == 200 and _cookie(again) != me["Cookie"] and len(app[keys.ADMIN_SESSIONS]) == 1
         assert (await get(me))[0] == 401  # the old id opens nothing any more
         me = {"Cookie": _cookie(again)}
         clock[0] += admin.ADMIN_SESSION_S - 1
         assert (await get(me))[0] == 200  # (in use the whole time: use alone doesn't keep it)
         clock[0] += 2
         st, _, body = await get(me)
-        assert st == 401 and 'id="signin"' in body and app["admin_sessions"] == {}
+        assert st == 401 and 'id="signin"' in body and app[keys.ADMIN_SESSIONS] == {}
         # a session that has run out and was not looked at since is not brought back by a renewal
         _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
         old = _cookie(set_cookie)
@@ -367,7 +368,7 @@ def test_a_token_session_is_short_the_page_renews_it_and_a_lost_role_ends_it(mon
         _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
         me = {"Cookie": _cookie(set_cookie)}
         tokens[ADMIN_TOKEN] = False
-        app["admin_cache"].clear()  # (identity.check_admin_token keeps a verdict for a minute)
+        app[keys.ADMIN_CACHE].clear()  # (identity.check_admin_token keeps a verdict for a minute)
         assert (await _session(base, token=ADMIN_TOKEN, cookie=me["Cookie"]))[0] == 403
         assert (await get(me))[0] == 200
         clock[0] += admin.ADMIN_SESSION_S + 1
@@ -444,7 +445,7 @@ def test_the_session_request_must_be_json_and_small():
         assert (await _session(base, token=ADMIN_TOKEN, raw=b"{" + b" " * admin.ADMIN_SESSION_BODY_MAX + b"}"))[
             0
         ] == 413
-        assert app["admin_sessions"] == {}
+        assert app[keys.ADMIN_SESSIONS] == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -458,7 +459,7 @@ def test_signing_out_ends_the_session():
         assert (await get(me))[0] == 200
         st, _, _, cleared = await _session(base, cookie=me["Cookie"], method="DELETE")
         assert st == 200 and cleared.startswith('wp_admin="";') and "max-age=0" in cleared.lower()
-        assert (await get(me))[0] == 401 and app["admin_sessions"] == {}
+        assert (await get(me))[0] == 401 and app[keys.ADMIN_SESSIONS] == {}
         assert (await _session(base, method="DELETE"))[0] == 200  # (nobody's: nothing to end)
         await runner.cleanup()
 
@@ -520,7 +521,7 @@ def test_the_sessions_kept_stay_bounded():
         first = _cookie((await _session(base, body={"name": "alice", "password": "hunter2"}))[3])
         for _ in range(admin.ADMIN_SESSIONS_MAX + 5):
             last = _cookie((await _session(base, body={"name": "alice", "password": "hunter2"}))[3])
-        assert len(app["admin_sessions"]) <= admin.ADMIN_SESSIONS_MAX
+        assert len(app[keys.ADMIN_SESSIONS]) <= admin.ADMIN_SESSIONS_MAX
         assert (await get({"Cookie": last}))[0] == 200 and (await get({"Cookie": first}))[0] == 401
         await runner.cleanup()
 
@@ -565,7 +566,7 @@ def test_a_sign_in_that_has_ended_is_told_apart_from_one_that_is_no_administrato
         assert st == 403 and "administrator" in json.loads(body)["error"] and set_cookie == ""
         st, _, body, set_cookie = await _session(base, token="tok-ended-0001")  # signed out since
         assert st == 401 and "ended" in json.loads(body)["error"] and set_cookie == ""
-        assert app["admin_fails"]["by"] == {}  # neither is a wrong sign-in
+        assert app[keys.ADMIN_FAILS]["by"] == {}  # neither is a wrong sign-in
         assert (await _session(base, token=ADMIN_TOKEN))[0] == 200
         await runner.cleanup()
 
@@ -681,8 +682,8 @@ def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(mon
         burst.expect = admin.ADMIN_FREE_TRIES
         got = await burst(30, "a")
         assert got == [401] * admin.ADMIN_FREE_TRIES + [429] * (30 - admin.ADMIN_FREE_TRIES)
-        assert len(asked) == admin.ADMIN_FREE_TRIES and app["admin_fails"]["flying"] == {}
-        assert app["admin_fails"]["by"]["127.0.0.1"]["n"] == admin.ADMIN_FREE_TRIES
+        assert len(asked) == admin.ADMIN_FREE_TRIES and app[keys.ADMIN_FAILS]["flying"] == {}
+        assert app[keys.ADMIN_FAILS]["by"]["127.0.0.1"]["n"] == admin.ADMIN_FREE_TRIES
         # past them: one at a time, each wrong one locking the address before the next is heard
         burst.expect = admin.ADMIN_FREE_TRIES + 1
         got = await burst(30, "b")
@@ -691,7 +692,7 @@ def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(mon
         assert (await _session(base, body={"name": "alice", "password": "c"}))[0] == 429  # (locked for 1 s)
         assert len(asked) == admin.ADMIN_FREE_TRIES + 1
         # one address alone still cannot reach the backstop that locks everyone
-        assert len(app["admin_fails"]["all"]) <= admin.ADMIN_FREE_TRIES + 1 and app["admin_fails"]["until"] == 0.0
+        assert len(app[keys.ADMIN_FAILS]["all"]) <= admin.ADMIN_FREE_TRIES + 1 and app[keys.ADMIN_FAILS]["until"] == 0.0
         # a page load (the same sign-in in several requests at once) is one question, never turned away
         clock[0] += admin.ADMIN_LOCK_MAX_S
         me = _as("alice", "hunter2")
@@ -728,8 +729,8 @@ def test_guesses_sent_at_once_from_many_addresses_are_held_to_the_backstop():
         assert len(asked) == admin.ADMIN_ALL_FAILS + 1  # (the last of them trips the lock)
         gate.set()
         got = await asyncio.gather(*states)
-        assert got.count("locked") == n - len(asked) and app["admin_fails"]["until"] > 0
-        assert app["admin_fails"]["flying"] == {}
+        assert got.count("locked") == n - len(asked) and app[keys.ADMIN_FAILS]["until"] > 0
+        assert app[keys.ADMIN_FAILS]["flying"] == {}
 
     asyncio.run(scenario())
 
@@ -742,22 +743,24 @@ def test_a_token_signed_out_on_the_pages_opens_no_session_for_a_while(monkeypatc
         app, runner, base, get = await _start(USERS)
         _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
         me = _cookie(set_cookie)
-        assert len(app["admin_cache"]) == 1  # (Jellyfin's "an administrator", remembered for a minute)
+        assert len(app[keys.ADMIN_CACHE]) == 1  # (Jellyfin's "an administrator", remembered for a minute)
         # signing out: the session ends, and the token is told with it
         assert (await _session(base, token=ADMIN_TOKEN, cookie=me, method="DELETE"))[0] == 200
-        assert app["admin_cache"] == {} and (await get({"Cookie": me}))[0] == 401
+        assert app[keys.ADMIN_CACHE] == {} and (await get({"Cookie": me}))[0] == 401
         # a renewal an open admin page had under way arrives after it: it opens nothing
         st, _, body, set_cookie = await _session(base, token=ADMIN_TOKEN, cookie=me)
-        assert st == 401 and "ended" in json.loads(body)["error"] and set_cookie == "" and app["admin_sessions"] == {}
+        assert (
+            st == 401 and "ended" in json.loads(body)["error"] and set_cookie == "" and app[keys.ADMIN_SESSIONS] == {}
+        )
         # what is kept of it is a hash, and not for long
-        kept = json.dumps(app["admin_signed_out"])
-        assert ADMIN_TOKEN not in kept and len(app["admin_signed_out"]) == 1
+        kept = json.dumps(app[keys.ADMIN_SIGNED_OUT])
+        assert ADMIN_TOKEN not in kept and len(app[keys.ADMIN_SIGNED_OUT]) == 1
         clock[0] += admin.ADMIN_SESSION_S + 1
         assert (await _session(base, token=ADMIN_TOKEN))[0] == 200  # (in Jellyfin, by then, it is signed out for real)
         # tokens told at sign-out stay bounded, whoever sends them
         for i in range(admin.ADMIN_SESSIONS_MAX * 4 + 20):
             await _session(base, token="tok-signed-out-%04d" % i, method="DELETE")
-        assert len(app["admin_signed_out"]) <= admin.ADMIN_SESSIONS_MAX * 4
+        assert len(app[keys.ADMIN_SIGNED_OUT]) <= admin.ADMIN_SESSIONS_MAX * 4
         await runner.cleanup()
 
     asyncio.run(scenario())

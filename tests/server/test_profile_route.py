@@ -6,6 +6,7 @@ import json
 import websockets
 import aiohttp
 from helpers import default_cfg, scratch_path, serve, recv_type, chat_ws, join
+from watchparty import keys
 from watchparty.app import create_app
 from watchparty.room import rooms
 
@@ -28,7 +29,7 @@ def test_reading_and_changing_your_own_profile():
             r = await s.get(base + "/profile", headers=ALICE)
             assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
             assert await r.json() == {"user": "alice", "nick": "", "color": "", "pic": ""}
-            assert "alice" not in app["hub"].profiles.profiles  # (reading makes no record)
+            assert "alice" not in app[keys.HUB].profiles.profiles  # (reading makes no record)
             # the frames' rules: control characters out, trimmed; a dark color lifted
             r = await s.post(base + "/profile", json={"nick": "  Al\nly\t ", "color": "#222222"}, headers=ALICE)
             assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
@@ -115,7 +116,7 @@ def test_the_route_and_the_frames_clean_alike():
 
     async def scenario():
         runner, base, app = await _start()
-        hub = app["hub"]
+        hub = app[keys.HUB]
         async with websockets.connect(chat_ws(base)) as f, aiohttp.ClientSession() as s:
             await join(f, "room:group1", "frank")
             for v in values:
@@ -154,7 +155,7 @@ def test_the_profile_needs_a_jellyfin_sign_in_and_is_the_tokens_own():
             assert await r.json() == {"user": "alice", "nick": "Ally", "color": "", "pic": ""}
             r = await s.get(base + "/profile", headers={"X-Jellyfin-Token": OTHER})
             assert await r.json() == {"user": "bob", "nick": "", "color": "", "pic": ""}
-            assert app["hub"].profiles.get("alice")["nick"] == "Ally"
+            assert app[keys.HUB].profiles.get("alice")["nick"] == "Ally"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -168,7 +169,7 @@ def test_a_body_that_is_no_object_or_too_big_is_refused():
                 assert (await s.post(base + "/profile", data=body, headers=ALICE)).status == 400
             big = json.dumps({"nick": "x" * rooms.PROFILE_BODY_MAX}).encode()
             assert (await s.post(base + "/profile", data=big, headers=ALICE)).status == 413
-            assert app["hub"].profiles.get("alice") == {"nick": "", "color": "", "pic": ""}
+            assert app[keys.HUB].profiles.get("alice") == {"nick": "", "color": "", "pic": ""}
             # a 64-character name of astral characters fits
             r = await s.post(base + "/profile", json={"nick": "\U0001f600" * 64}, headers=ALICE)
             assert r.status == 200 and (await r.json())["nick"] == "\U0001f600" * 64

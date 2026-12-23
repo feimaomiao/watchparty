@@ -84,6 +84,7 @@ another process is editing.
 | --- | --- |
 | Read values that tests monkeypatch through their home module at call time (`identity.JELLYFIN_URL`, `settings.WEB_DIR`, `wire.now_ms()`), never `from x import` by value | You |
 | Module globals a function reassigns (`global X`) are declared with their type at module level | `ty check` |
+| Shared state has a typed key in `watchparty/keys.py`: `app[keys.HUB]`, never `app["hub"]` | `ty check` for its type; `pytest` fails on a string key |
 | Mutate the containers in `app[...]`; don't assign new keys after startup (`aiohttp` freezes `Application`) | You |
 | JSON state files live beside `config.json` and are written by `jsonfile.write_json` (atomic) | You |
 | The server reads no environment variables of its own: every setting is a `config.json` key validated in `watchparty/config.py` | You |

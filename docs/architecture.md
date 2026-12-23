@@ -53,9 +53,11 @@ One `aiohttp` application on one port, wired in `watchparty/app.py`:
   `watchparty/settings.py` (`beside_config()` places `profiles.json`, `history.json`,
   `telemetry.jsonl`, `watchparty.log`, `pictures/`, `gifs/`, `copies/`, and `subsync/` next to
   `config.json`).
+- **Shared state** is what `create_app` puts on the application, under the typed keys of `watchparty/keys.py`
+  (`app[keys.HUB]` is a `Hub` to the type checker).
 - **Frozen `Application` rule**: because `aiohttp` freezes `app[...]` once started, mutable runtime
-  state lives inside pre-created dicts (`app["auth"]`, `app["config_state"]`, `app["admin_cache"]`,
-  `app["telemetry_state"]`).
+  state lives inside pre-created dicts (`app[keys.AUTH]`, `app[keys.CONFIG_STATE]`, `app[keys.ADMIN_CACHE]`,
+  `app[keys.TELEMETRY_STATE]`).
 - **Atomic JSON persistence**: `config.py`, `profiles.py`, `HistoryStore` (`chat/hub.py`), and
   `calltel.py` persist JSON files via `watchparty/jsonfile.py:write_json` (temp file + replace).
   There is no database.

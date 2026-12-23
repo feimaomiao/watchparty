@@ -10,6 +10,7 @@ import struct
 import time
 import websockets
 from helpers import default_cfg, scratch_path, serve, join as _join, chat_ws
+from watchparty import keys
 from watchparty.app import create_app
 from watchparty.call import calls
 from watchparty.chat import hub
@@ -99,7 +100,7 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
             async with websockets.connect(url, max_queue=None) as a:
                 await _join(a, "room:group1", "Alice")
                 await asyncio.sleep(0.2)
-                room = app["hub"].rooms["room:group1"]
+                room = app[keys.HUB].rooms["room:group1"]
                 assert sorted(r["user"] for r in room.clients.values()) == ["Alice", "Frozen"]
                 got = {"n": 0}
                 reader = asyncio.create_task(_count_msgs(a, 10**9, got))
@@ -114,7 +115,7 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch):
                     if [r["user"] for r in room.clients.values()] == ["Alice"]:
                         break
                 assert [r["user"] for r in room.clients.values()] == ["Alice"]
-                assert app["hub"]._present(room) == ["Alice"]
+                assert app[keys.HUB]._present(room) == ["Alice"]
                 reader.cancel()
         finally:
             stuck.close()

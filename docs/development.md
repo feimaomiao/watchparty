@@ -286,6 +286,7 @@ watchparty/                     # the server (aiohttp)
   profiles.py                   # per-user nickname/color/picture store, persisted beside config.json
   identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
   jsonfile.py                   # the atomic write every JSON state file uses
+  keys.py                       # the shared state: one typed key for each part of `app[...]`
   filestore.py                  # uploaded pictures as files under random ids: account pictures, rooms' GIFs
   admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page
   telemetry.py                  # telemetry sink, the chat socket's RTT

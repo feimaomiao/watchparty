@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from aiohttp import web
 
-from watchparty import identity, settings, wire
+from watchparty import identity, keys, settings, wire
 from watchparty import profiles as profilesmod
 from watchparty.room import timeline as tlmod
 from watchparty.room.party import edit_meta, room_meta, room_name
@@ -66,12 +66,12 @@ class RoomCard(TypedDict):
 async def _rooms_user(request: web.Request) -> str:
     """Who's asking (X-Jellyfin-Token, the room page's own sign-in): their name, or an HTTP error.
     With Jellyfin sign-in checks off (tests), X-Watchparty-User is believed."""
-    user, why = await request.app["hub"].ident.user(
+    user, why = await request.app[keys.HUB].ident.user(
         request.headers.get("X-Jellyfin-Token", ""), request.headers.get("X-Watchparty-User"), "guest"
     )
     if why == "jellyfin":
         raise web.HTTPServiceUnavailable(text="can't reach Jellyfin to check the sign-in")
-    if why:
+    if user is None:
         raise web.HTTPUnauthorized(text="sign in")
     return user
 
@@ -80,7 +80,7 @@ async def _rooms_admin(request: web.Request) -> bool:
     """Is the caller (X-Jellyfin-Token, already known to be someone's) a Jellyfin administrator? The
     pages then link to /admin. Jellyfin is asked, as /admin does; no while it can't be, and no with
     sign-in checks off, where nobody has shown who they are."""
-    if not request.app["hub"].ident.on:
+    if not request.app[keys.HUB].ident.on:
         return False
     return await identity.check_admin_token(request.app, request.headers.get("X-Jellyfin-Token", "")) is True
 
@@ -260,7 +260,7 @@ async def rooms_json(request: web.Request) -> web.Response:
     user = await _rooms_user(request)
     admin = await _rooms_admin(request)
     return web.json_response(
-        {"rooms": request.app["hub"].parties.list_for(user), "admin": admin}, headers={"Cache-Control": "no-store"}
+        {"rooms": request.app[keys.HUB].parties.list_for(user), "admin": admin}, headers={"Cache-Control": "no-store"}
     )
 
 
@@ -274,7 +274,7 @@ async def rooms_create(request: web.Request) -> web.Response:
     if not isinstance(body, dict):
         raise web.HTTPBadRequest(text="a JSON object")
     try:
-        rid, name = request.app["hub"].parties.create(
+        rid, name = request.app[keys.HUB].parties.create(
             user,
             body.get("name"),
             body.get("shows"),
@@ -292,7 +292,7 @@ async def rooms_create(request: web.Request) -> web.Response:
 async def rooms_delete(request: web.Request) -> web.Response:
     user = await _rooms_user(request)
     try:
-        request.app["hub"].parties.delete(request.match_info["rid"], user)
+        request.app[keys.HUB].parties.delete(request.match_info["rid"], user)
     except LookupError:
         raise web.HTTPNotFound() from None
     except PermissionError as e:
@@ -311,7 +311,7 @@ async def profile_get(request: web.Request) -> web.Response:
     """The caller's own profile, for a page with no chat socket (the homepage): {user, nick, color,
     pic}. user: the account the server takes them for; nick, color, pic (picture_get's id): "" when not set."""
     user = await _rooms_user(request)
-    return _profile_json(user, request.app["hub"].profiles.get(user))
+    return _profile_json(user, request.app[keys.HUB].profiles.get(user))
 
 
 async def profile_post(request: web.Request) -> web.Response:
@@ -325,7 +325,7 @@ async def profile_post(request: web.Request) -> web.Response:
     if not isinstance(body, dict):
         raise web.HTTPBadRequest(text="a JSON object")
     changes = {k: body[k] for k in ("nick", "color") if k in body}
-    return _profile_json(user, await request.app["hub"].edit_profile(user, changes))
+    return _profile_json(user, await request.app[keys.HUB].edit_profile(user, changes))
 
 
 async def profile_picture_post(request: web.Request) -> web.Response:
@@ -342,7 +342,7 @@ async def profile_picture_post(request: web.Request) -> web.Response:
             text="a JPEG picture, at most %d px a side" % profilesmod.PICTURE_SIDE_MAX,
         )
     try:
-        prof = await request.app["hub"].edit_picture(user, data)
+        prof = await request.app[keys.HUB].edit_picture(user, data)
     except OSError as e:
         log.warning("cannot keep an account picture (%s)", e)
         raise web.HTTPInternalServerError(text="the picture could not be saved") from None
@@ -352,7 +352,7 @@ async def profile_picture_post(request: web.Request) -> web.Response:
 async def profile_picture_delete(request: web.Request) -> web.Response:
     """No picture again: their initial, as before. -> the profile as it stands now."""
     user = await _rooms_user(request)
-    return _profile_json(user, await request.app["hub"].edit_picture(user, None))
+    return _profile_json(user, await request.app[keys.HUB].edit_picture(user, None))
 
 
 # Someone's upload, on the origin that keeps the viewers' sign-ins: it is a picture and nothing else,
@@ -366,7 +366,7 @@ PICTURE_HEADERS = {
 
 async def picture_get(request: web.Request) -> web.Response:
     """An account picture. No sign-in is asked (an <img> can't send one): its random id is the key."""
-    data = request.app["hub"].profiles.pictures.get(request.match_info["pid"])
+    data = request.app[keys.HUB].profiles.pictures.get(request.match_info["pid"])
     if data is None:
         raise web.HTTPNotFound()
     return web.Response(body=data, content_type="image/jpeg", headers=PICTURE_HEADERS)

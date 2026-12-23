@@ -17,8 +17,8 @@ from aiohttp import web
 from aiohttp.web_log import AccessLogger
 
 from watchparty import config as cfgmod
+from watchparty import keys, settings, wire
 from watchparty import profiles as profilesmod
-from watchparty import settings, wire
 from watchparty.admin import (
     admin_calls_json,
     admin_get,
@@ -113,9 +113,11 @@ for _name in ("aiohttp.access", "aiohttp.server", "aiohttp.web", "watchparty"):
 
 async def config_json(request: web.Request) -> web.Response:
     # no-cache: the pages must always read the CURRENT config (set id, emoteRev, etc.).
-    pub = cfgmod.public_subset(request.app["config"])
-    pub["subsync"] = request.app["subsync"]["run"] is not None  # the party room can line subtitles up with the sound
-    pub["build"] = request.app["hub"].build
+    pub = cfgmod.public_subset(request.app[keys.CONFIG])
+    pub["subsync"] = (
+        request.app[keys.SUBSYNC]["sync"] is not None
+    )  # the party room can line subtitles up with the sound
+    pub["build"] = request.app[keys.HUB].build
     return web.json_response(pub, headers={"Cache-Control": "private, no-cache"})
 
 
@@ -123,7 +125,7 @@ async def emotes_json(request: web.Request) -> web.Response:
     """The resolved 7TV emote map. ETagged on the map hash so repeat page loads are a
     cheap 304 — the global set is ~1500 emotes. ?room=<id>: that party room's map (its own sets
     from Edit room), else the server's."""
-    cache = request.app["emotes"]
+    cache = request.app[keys.EMOTES]
     rid = request.query.get("room", "")
     group = tlmod.ROOM_PREFIX + rid if re.fullmatch(r"[a-z0-9]{6,32}", rid) else None
     _, h, rev = cache.view(group)
@@ -184,15 +186,15 @@ class AccessLog(AccessLogger):
 
 
 async def _history_ctx(app: web.Application) -> AsyncIterator[None]:
-    app["hub"].restore_history()
+    app[keys.HUB].restore_history()
     yield
-    app["hub"].flush_history()
+    app[keys.HUB].flush_history()
 
 
 async def _profiles_ctx(app: web.Application) -> AsyncIterator[None]:
     """Persist what is still waiting: a debounced save, and `seen` bumps touch() left in memory."""
     yield
-    app["hub"].flush_profiles()
+    app[keys.HUB].flush_profiles()
 
 
 def create_app(
@@ -225,51 +227,51 @@ def create_app(
     identity_check None trusts each hello's user name (see identity.Identity; make_app wires Jellyfin,
     as config jellyfinAuth says). jellyfin_finder None: identity.JELLYFIN_URL stays as it is (tests)."""
     app = web.Application()
-    app["config"] = cfg
-    app["config_path"] = config_path
-    app["admin_fails"] = new_admin_fails()  # admin.py: wrong sign-ins, per address (a dict: frozen app)
+    app[keys.CONFIG] = cfg
+    app[keys.CONFIG_PATH] = config_path
+    app[keys.ADMIN_FAILS] = new_admin_fails()  # admin.py: wrong sign-ins, per address (a dict: frozen app)
     # /admin is for Jellyfin's administrators: login(name, password) -> True / False / None (Jellyfin
     # can't be asked). login None (no Jellyfin to ask): the password (config adminPassword, hashed) is
     # the way in, and it counts only then (admin.py _ways). A dict: /admin's save changes them live
     # (apply_settings), with `jellyfin` the checks to turn back on.
-    app["auth"] = {
+    app[keys.AUTH] = {
         "login": admin_login,
         "pw": admin_pw,
         "jellyfin": (identity_check or jellyfin_whoami, admin_login or jellyfin_admin_login),
     }
     # where this server reaches Jellyfin (identity.JellyfinFinder), and how /admin's save checks an
     # address it is given (the finder's own way when there is one)
-    app["jellyfin_finder"] = jellyfin_finder
-    app["jellyfin_info"] = jellyfin_info or (jellyfin_finder.info if jellyfin_finder is not None else None)
-    app["admin_logins"] = new_admin_logins()
-    app["admin_sessions"] = new_admin_sessions()  # the browsers signed in (admin.py: a cookie each)
-    app["admin_signed_out"] = {}  # hash of a token signed out on the pages -> when (admin_session_delete)
-    app["telemetry_path"] = telemetry_path
+    app[keys.JELLYFIN_FINDER] = jellyfin_finder
+    app[keys.JELLYFIN_INFO] = jellyfin_info or (jellyfin_finder.info if jellyfin_finder is not None else None)
+    app[keys.ADMIN_LOGINS] = new_admin_logins()
+    app[keys.ADMIN_SESSIONS] = new_admin_sessions()  # the browsers signed in (admin.py: a cookie each)
+    app[keys.ADMIN_SIGNED_OUT] = {}  # hash of a token signed out on the pages -> when (admin_session_delete)
+    app[keys.TELEMETRY_PATH] = telemetry_path
     # A dict for the same frozen-Application reason as config_state below.
-    app["telemetry_state"] = {"times": deque(), "warned": False}
+    app[keys.TELEMETRY_STATE] = {"times": deque(), "warned": False}
     # the Jellyfin admin-token verifier (identity.check_admin_token), injectable for tests (default
     # asks the real Jellyfin at JELLYFIN_URL), and its verdicts (a dict, same reason)
-    app["admin_cache"] = {}
-    app["admin_check"] = admin_check or jellyfin_is_admin
+    app[keys.ADMIN_CACHE] = {}
+    app[keys.ADMIN_CHECK] = admin_check or jellyfin_is_admin
     # party copies: the one conversion slot, how a lapsed booking's encoding is stopped, and where
     # its notices go (both injectable for tests; defaults: the real Jellyfin, ntfy when configured)
-    app["copy_slot"] = CopySlot()
-    app["copy_cleanup"] = copy_cleanup or jellyfin_stop_encoding
+    app[keys.COPY_SLOT] = CopySlot()
+    app[keys.COPY_CLEANUP] = copy_cleanup or jellyfin_stop_encoding
     # None: ntfy_publish, to the server /admin names (config ntfyUrl), at each notice; none set, no notice
-    app["copy_notify"] = copy_notify
-    app["copy_ended"] = {}  # (user, item) -> when that copy's last booking ended
-    app["copy_tasks"] = set()
+    app[keys.COPY_NOTIFY] = copy_notify
+    app[keys.COPY_ENDED] = {}  # (user, item) -> when that copy's last booking ended
+    app[keys.COPY_TASKS] = set()
     # the copy cache (copy_cache_dir None: off, each tab fetches its own from Jellyfin). Its size and
     # age are config copyCacheGb / copyCacheDays, changed live by /admin (0 GB: it keeps nothing)
     cap = cfg.get("copyCacheGb", 40) * 1e9 if copy_cache_bytes is None else copy_cache_bytes
-    app["copy_cache"] = None
+    app[keys.COPY_CACHE] = None
     if copy_cache_dir:
         try:
             age = cfg.get("copyCacheDays", 30) * 86400
-            app["copy_cache"] = CopyCache(copy_cache_dir, cap, max_age_s=age).load()
+            app[keys.COPY_CACHE] = CopyCache(copy_cache_dir, cap, max_age_s=age).load()
         except OSError as e:  # (an unwritable data dir must not take the chat down)
             log.warning("copy cache off: can't use %s (%s)", copy_cache_dir, e)
-    app["copy_access"] = copy_access or jellyfin_can_see
+    app[keys.COPY_ACCESS] = copy_access or jellyfin_can_see
     # the party room's subtitle sync (subsync_run None: ffmpeg + ffsubsync when installed, else off)
     subsync.setup(app, subsync_run, subsync_dir, ffmpeg=cfg.get("ffmpeg", "ffmpeg"))
     store = profilesmod.ProfileStore(profiles_path, pictures_dir).load()
@@ -277,17 +279,17 @@ def create_app(
         log.warning("profiles.json was unreadable; moved to %s and started empty", store.recovered)
     if store.dropped:
         log.warning("dropped %d malformed profile entries", store.dropped)
-    app["profiles"] = store
-    calllog = calltel.CallLog(app["telemetry_path"])
+    app[keys.PROFILES] = store
+    calllog = calltel.CallLog(app[keys.TELEMETRY_PATH])
     calllog.load_tail()  # a deploy must not blank the admin Calls section
-    app["probe"] = relayprobe.RelayProbe()  # the relay probe's tickets (handed out in call-ok)
-    app["probe_socks"] = set()  # its open sockets (closed on shutdown)
-    app["hub"] = Hub(
+    app[keys.PROBE] = relayprobe.RelayProbe()  # the relay probe's tickets (handed out in call-ok)
+    app[keys.PROBE_SOCKS] = set()  # its open sockets (closed on shutdown)
+    app[keys.HUB] = Hub(
         cfg,
         profiles=store,
         calllog=calllog,
         turn=turn,
-        probe=app["probe"],
+        probe=app[keys.PROBE],
         history=HistoryStore(history_path),
         identify=identity_check,
         gifs_dir=gifs_dir,
@@ -295,17 +297,17 @@ def create_app(
     if admin_check is None:
         # Jellyfin's own admin check: the hello's /Users/Me already says whether the token is an
         # administrator's, so the room list's admin link asks nothing more (identity.Identity._ask)
-        app["hub"].ident.admin_cache = app["admin_cache"]
+        app[keys.HUB].ident.admin_cache = app[keys.ADMIN_CACHE]
     if jellyfin_finder is not None:
         # another address may be another Jellyfin (with no Id to check): what the old one said about
         # who is who, and who is an administrator, is forgotten
         def _jellyfin_moved() -> None:
-            app["hub"].ident.forget()
-            app["admin_cache"].clear()
+            app[keys.HUB].ident.forget()
+            app[keys.ADMIN_CACHE].clear()
 
         jellyfin_finder.on_move = _jellyfin_moved
     # /admin's saves, one at a time: each reads the settings, may wait on Jellyfin, then writes them
-    app["admin_save_lock"] = asyncio.Lock()
+    app[keys.ADMIN_SAVE_LOCK] = asyncio.Lock()
     # A dict, not a bare key, because aiohttp freezes the Application mapping once the
     # runner starts -- app[...] = ... after that point is deprecated (a warning on 3.x, an
     # error later). Mutating this dict's
@@ -313,15 +315,15 @@ def create_app(
     # config_on_disk_ok=False means make_app found an invalid config.json on disk and
     # deliberately left it alone for the operator to fix (see make_app); refresh_emotes
     # must not clobber it with defaults just because the poll loop ran.
-    app["config_state"] = {"on_disk_ok": config_on_disk_ok, "warned_unpersisted": False}
+    app[keys.CONFIG_STATE] = {"on_disk_ok": config_on_disk_ok, "warned_unpersisted": False}
     # rev is seeded from config so it stays monotonic across restarts. The first refresh
     # after a restart always looks like a change and bumps it once — accepted, since a
     # restart already drops every WS client.
-    app["emotes"] = emotesmod.EmoteCache(rev=cfg.get("emoteRev", 0))
-    app["hub"].emotes = app["emotes"]
-    app["hub"].build = web_build()
-    app["emote_fetch"] = emote_fetcher
-    app["emote_poll"] = emote_poll
+    app[keys.EMOTES] = emotesmod.EmoteCache(rev=cfg.get("emoteRev", 0))
+    app[keys.HUB].emotes = app[keys.EMOTES]
+    app[keys.HUB].build = web_build()
+    app[keys.EMOTE_FETCH] = emote_fetcher
+    app[keys.EMOTE_POLL] = emote_poll
     app.cleanup_ctx.append(_jellyfin_ctx)
     app.cleanup_ctx.append(_emote_ctx)
     app.cleanup_ctx.append(_profiles_ctx)
@@ -444,7 +446,7 @@ def main(argv: list[str] | None = None) -> None:
     settings.parse_args(argv)
     _log_to_file(settings.LOG_PATH)
     app = make_app()
-    cfg = app["config"]
+    cfg = app[keys.CONFIG]
     auth = cfg["jellyfinAuth"]
     if not auth and cfg["turnKeyId"] + cfg["turnSecret"]:
         log.warning("TURN is set up but Jellyfin sign-in is off: TURN credentials are NOT handed out")

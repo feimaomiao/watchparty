@@ -16,8 +16,8 @@ import aiohttp
 from aiohttp import WSMsgType, web
 
 from watchparty import config as cfgmod
+from watchparty import keys, wire
 from watchparty import profiles as profilesmod
-from watchparty import wire
 from watchparty.call import calls, calltel
 from watchparty.chat.stickers import (
     clamp01,
@@ -1373,7 +1373,7 @@ def _other_site(request: web.Request) -> bool:
 async def ws_handler(request: web.Request) -> web.StreamResponse:
     # With Jellyfin sign-in a page of another site has no token to say hello with. Without it, any site
     # a viewer visits could join as anyone and read the chat.
-    if not request.app["hub"].ident.on and _other_site(request):
+    if not request.app[keys.HUB].ident.on and _other_site(request):
         log.warning(
             "chat socket refused: a page at %r asked for host %r (a proxy must pass the Host header on)",
             request.headers.get("Origin", "")[:200],
@@ -1390,7 +1390,7 @@ async def ws_handler(request: web.Request) -> web.StreamResponse:
         if t is not None:
             t.abort()
 
-    await request.app["hub"].handle(ws, ip=ip, abort=abort)
+    await request.app[keys.HUB].handle(ws, ip=ip, abort=abort)
     return ws
 
 
@@ -1405,5 +1405,5 @@ async def _close_sockets(app: web.Application) -> None:
         except Exception:
             pass
 
-    socks = list(app["hub"].outboxes) + list(app["probe_socks"])
+    socks = list(app[keys.HUB].outboxes) + list(app[keys.PROBE_SOCKS])
     await asyncio.gather(*(close(ws) for ws in socks))

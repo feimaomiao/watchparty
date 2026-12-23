@@ -11,6 +11,7 @@ from helpers import default_cfg, scratch_path, serve
 from watchparty.app import create_app
 from watchparty.media import copies
 from watchparty.media import fmp4
+from watchparty import keys
 from watchparty import identity
 
 ITEM = "85bf5a793047af6ad04258be4ff9ffb2"
@@ -166,7 +167,7 @@ def test_one_fetch_from_jellyfin_serves_everyone(monkeypatch):
             # all here: Jellyfin's encoding stopped, the slot free for the next one, Alice's booking alive
             await _until(lambda: cleaned)
             assert cleaned == [("tokenAlice-1234", DL["device"], DL["session"])]
-            assert app["copy_slot"].view(time.monotonic())["busy"] is False
+            assert app[keys.COPY_SLOT].view(time.monotonic())["busy"] is False
             st, j = await _post(s, base, {"op": "renew", "lease": a["lease"]})
             assert st == 200 and j["ok"]
             st, j = await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "done"})
@@ -179,7 +180,7 @@ def test_one_fetch_from_jellyfin_serves_everyone(monkeypatch):
             r = await s.get(base + "/copies/file?t=" + c["file"])
             assert r.headers.get("Content-Length") == str(len(body)) and await r.read() == body
             assert jf.hits == 1
-            assert copies.copy_src(src())[1] in app["copy_cache"].entries
+            assert copies.copy_src(src())[1] in app[keys.COPY_CACHE].entries
             assert sorted(os.listdir(cdir)) == sorted(
                 [copies.copy_src(src())[1] + ".mp4", copies.copy_src(src())[1] + ".json"]
             )
@@ -222,7 +223,7 @@ def test_a_failed_fetch_cuts_the_readers_off_and_leaves_nothing(monkeypatch):
             except aiohttp.ClientPayloadError:
                 pass
             # (the .part goes in a thread after the entry: the books first, then the disk)
-            await _until(lambda: not app["copy_cache"].entries and not os.listdir(cdir))
+            await _until(lambda: not app[keys.COPY_CACHE].entries and not os.listdir(cdir))
             assert cleaned == []  # (the tab frees its booking: that stops the encoding)
         await runner.cleanup()
         await jrunner.cleanup()
@@ -241,7 +242,7 @@ def test_stopping_the_booking_stops_the_fetch(monkeypatch):
             st, j = await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "stopped"})
             assert j["ok"]
             # (the .part goes in a thread after the entry: the books first, then the disk)
-            await _until(lambda: not app["copy_cache"].entries and not os.listdir(cdir))
+            await _until(lambda: not app[keys.COPY_CACHE].entries and not os.listdir(cdir))
             jf.gate.set()
         await runner.cleanup()
         await jrunner.cleanup()
@@ -279,8 +280,8 @@ def test_cap_evicts_the_least_recently_read_and_no_room_means_direct(monkeypatch
                 assert await _read(s, base, a["file"]) == body
                 await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "done"})
                 await asyncio.sleep(0.02)
-            keys = set(app["copy_cache"].entries)
-            assert copies.copy_src(src(bitrate="1"))[1] not in keys and len(keys) == 2
+            held = set(app[keys.COPY_CACHE].entries)
+            assert copies.copy_src(src(bitrate="1"))[1] not in held and len(held) == 2
             # bigger than the whole cache: the tab fetches it from Jellyfin itself, as before
             st, a = await _post(s, base, _take("tokenAlice-1234", size=10**7, src=src(bitrate="9")))
             assert st == 200 and a["lease"] and "file" not in a
@@ -293,7 +294,7 @@ def test_cap_evicts_the_least_recently_read_and_no_room_means_direct(monkeypatch
 def test_off_without_a_cache_and_partial_files_go_at_start(monkeypatch):
     async def scenario():
         app = create_app(default_cfg(), scratch_path(), "", identity_check=None, copy_cleanup=lambda *a: None)
-        assert app["copy_cache"] is None
+        assert app[keys.COPY_CACHE] is None
         runner, base = await serve(app)
         async with aiohttp.ClientSession() as s:
             st, a = await _post(s, base, _take("tokenAlice-1234", user="alice"))
@@ -315,7 +316,7 @@ def test_an_unusable_cache_dir_leaves_the_cache_off():
     app = create_app(
         default_cfg(), scratch_path(), "", copy_cache_dir=os.path.join(f, "copies"), copy_cache_bytes=10**9
     )
-    assert app["copy_cache"] is None
+    assert app[keys.COPY_CACHE] is None
 
 
 # ---- resuming: the rest of a download that stopped part-way (web/local-copy.js transfer) ----
@@ -391,7 +392,7 @@ def test_a_movie_fetched_in_pieces_has_an_index_and_ranged_reads(monkeypatch):
             assert not got.done()
             jf.gate.set()
             assert await got == body[1355:20695]
-            await _until(lambda: not app["copy_cache"].entries[copies.copy_src(src())[1]].fill)
+            await _until(lambda: not app[keys.COPY_CACHE].entries[copies.copy_src(src())[1]].fill)
             r = await s.get(base + "/copies/index?t=%s&from=6" % a["file"])
             j = await r.json()
             assert j["done"] is True and j["n"] == 8 and j["init"] == 1355 and j["size"] == len(body)
@@ -460,7 +461,7 @@ def _fill(monkeypatch, body, **take):
             st, a = await _post(s, base, _take("tokenAlice-1234", size=len(body), **take))
             assert st == 200 and a["source"] == "jellyfin"
             got = await _fetch_all(s, base, a)
-            cache = app["copy_cache"]
+            cache = app[keys.COPY_CACHE]
             await _until(
                 lambda: all(e.fill is None for e in cache.entries.values())
                 and not any(n.endswith(".part") for n in os.listdir(cdir))
@@ -498,7 +499,7 @@ def test_a_viewer_reading_a_fill_that_is_refused_is_cut_off(monkeypatch):
                 got = await r.read()
             except aiohttp.ClientPayloadError:
                 got = None
-            await _until(lambda: not app["copy_cache"].entries)
+            await _until(lambda: not app[keys.COPY_CACHE].entries)
         await runner.cleanup()
         await jrunner.cleanup()
         return got
@@ -519,12 +520,12 @@ def test_a_refused_fill_ends_as_a_failed_fetch_does(monkeypatch):
         async with aiohttp.ClientSession() as s:
             st, a = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
             await _fetch_all(s, base, a)
-            await _until(lambda: not app["copy_cache"].entries)
+            await _until(lambda: not app[keys.COPY_CACHE].entries)
             assert cleaned == []
             r = await s.get(base + "/copies/index?t=" + a["file"])
             assert r.status == 404
             # the booking stands (the tab frees it)
-            assert app["copy_slot"].lease is not None and not app["copy_slot"].retired
+            assert app[keys.COPY_SLOT].lease is not None and not app[keys.COPY_SLOT].retired
         await runner.cleanup()
         await jrunner.cleanup()
 
@@ -541,7 +542,7 @@ def test_a_refused_conversion_is_not_fetched_again_for_a_while(monkeypatch, capl
         async with aiohttp.ClientSession() as s:
             st, a = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
             await _fetch_all(s, base, a)
-            await _until(lambda: not app["copy_cache"].entries)
+            await _until(lambda: not app[keys.COPY_CACHE].entries)
             st, b = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
             assert st == 200 and b["ok"] and "file" not in b
             assert jf.hits == 1
@@ -551,9 +552,9 @@ def test_a_refused_conversion_is_not_fetched_again_for_a_while(monkeypatch, capl
             ]
             assert said and "came back short" in said[-1] and "no room" not in said[-1]
             # (a cut-off is a shorter hold than a wrong runtime: it may just be one bad night for ffmpeg)
-            left = max(app["copy_cache"].refused.values()) - time.monotonic()
+            left = max(app[keys.COPY_CACHE].refused.values()) - time.monotonic()
             assert left <= copies.COPY_CUT_HOLD_S < copies.COPY_REFUSED_HOLD_S
-            app["copy_cache"].refused = {k: 0 for k in app["copy_cache"].refused}
+            app[keys.COPY_CACHE].refused = {k: 0 for k in app[keys.COPY_CACHE].refused}
             st, c = await _post(s, base, _take("tokenAlice-1234", size=len(body)))
             assert c["source"] == "jellyfin"
             await _until(lambda: jf.hits == 2)
@@ -636,7 +637,7 @@ def test_a_copy_cached_before_the_check_stays(monkeypatch):
             copy_access=can_see,
         )
         runner, base = await serve(app)
-        assert key in app["copy_cache"].entries
+        assert key in app[keys.COPY_CACHE].entries
         async with aiohttp.ClientSession() as s:
             st, a = await _post(s, base, _take("tokenAlice-1234"))
             assert a["source"] == "cache"
@@ -644,7 +645,7 @@ def test_a_copy_cached_before_the_check_stays(monkeypatch):
             j = await r.json()
             assert r.status == 200 and j["n"] == 8 and j["done"] is True
             assert await _read(s, base, a["file"]) == body
-        assert key in app["copy_cache"].entries and sorted(os.listdir(cdir)) == sorted([key + ".mp4", key + ".json"])
+        assert key in app[keys.COPY_CACHE].entries and sorted(os.listdir(cdir)) == sorted([key + ".mp4", key + ".json"])
         await runner.cleanup()
         await jrunner.cleanup()
 
@@ -665,11 +666,11 @@ def test_a_booking_gone_quiet_mid_fetch_keeps_the_fetch_for_its_tab_to_come_back
             await _until(lambda: jf.hits == 1)
             t = time.monotonic() + copies.COPY_SLOT_TTL_S + 1
             copies._slot_lapse(app, t)  # no renewal for 90 s
-            assert app["copy_slot"].lease["id"] == a["lease"] and app["copy_cache"].entries
+            assert app[keys.COPY_SLOT].lease["id"] == a["lease"] and app[keys.COPY_CACHE].entries
             copies._slot_lapse(app, t + copies.COPY_SLOT_QUIET_S - 5)  # still inside the grace
-            assert app["copy_slot"].lease is not None
+            assert app[keys.COPY_SLOT].lease is not None
             st, j = await _post(s, base, {"op": "renew", "lease": a["lease"]})
-            assert j["ok"] and "quiet" not in app["copy_slot"].lease
+            assert j["ok"] and "quiet" not in app[keys.COPY_SLOT].lease
             jf.gate.set()
             assert await _read(s, base, a["file"]) == body  # the same file, fetched once
             assert jf.hits == 1
@@ -691,8 +692,8 @@ def test_a_quiet_booking_nobody_comes_back_for_lapses_after_the_grace(monkeypatc
             t = time.monotonic() + copies.COPY_SLOT_TTL_S + 1
             copies._slot_lapse(app, t)
             copies._slot_lapse(app, t + copies.COPY_SLOT_QUIET_S + 1)
-            assert app["copy_slot"].lease is None
-            await _until(lambda: not app["copy_cache"].entries)
+            assert app[keys.COPY_SLOT].lease is None
+            await _until(lambda: not app[keys.COPY_CACHE].entries)
             jf.gate.set()
         await runner.cleanup()
         await jrunner.cleanup()
@@ -791,7 +792,7 @@ def test_a_fetch_bigger_than_the_size_given_stops_at_the_cap(monkeypatch):
         async with aiohttp.ClientSession() as s:
             _, got = await _post(s, base, _take("tokenAlice-1234", size=size))
             assert got["source"] == "jellyfin"
-            cache = app["copy_cache"]
+            cache = app[keys.COPY_CACHE]
             fill = next(iter(cache.entries.values())).fill
             await asyncio.wait_for(fill.task, 5)
             assert "no room" in fill.error and fill.size <= 6 << 20
@@ -877,7 +878,7 @@ def test_a_fetch_stopped_mid_write_closes_its_file_after_the_write(monkeypatch):
         async with aiohttp.ClientSession() as s:
             st, a = await _post(s, base, _take("tokenAlice-1234"))
             await _until(lambda: steps == ["write"])
-            fill = next(iter(app["copy_cache"].entries.values())).fill
+            fill = next(iter(app[keys.COPY_CACHE].entries.values())).fill
             st, j = await _post(s, base, {"op": "free", "lease": a["lease"], "outcome": "stopped"})
             assert j["ok"]
             try:
@@ -885,7 +886,7 @@ def test_a_fetch_stopped_mid_write_closes_its_file_after_the_write(monkeypatch):
             except asyncio.CancelledError:
                 pass
             assert steps == ["write", "written", "close"] and fill.error == "stopped"
-            assert not app["copy_cache"].entries and os.listdir(cdir) == []
+            assert not app[keys.COPY_CACHE].entries and os.listdir(cdir) == []
             jf.gate.set()
         await runner.cleanup()
         await jrunner.cleanup()

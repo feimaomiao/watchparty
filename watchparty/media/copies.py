@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 import aiohttp
 from aiohttp import web
 
-from watchparty import identity
+from watchparty import identity, keys
 from watchparty.identity import _TOKEN_RE
 from watchparty.media import fmp4
 from watchparty.wire import _ITEM_ID_RE, BadBody, _clean_field, read_json_object
@@ -313,14 +313,14 @@ def _copy_notify(
     detail: str = "",
     size: float | None = None,
 ) -> None:
-    send, cfg = app["copy_notify"], app["config"]
+    send, cfg = app[keys.COPY_NOTIFY], app[keys.CONFIG]
     if send is None and not cfg.get("ntfyUrl"):  # (None: to the ntfy server /admin names, when it names one)
         return
     note = copy_notice(event, lease, now - lease["since"], again, outcome, detail, size)
     if not note:
         return
     task = asyncio.ensure_future(send(*note) if send is not None else ntfy_publish(cfg, *note))
-    tasks = app["copy_tasks"]
+    tasks = app[keys.COPY_TASKS]
     tasks.add(task)
     task.add_done_callback(tasks.discard)
 
@@ -333,7 +333,7 @@ def _slot_cleanup(
     app: web.Application, lease: Lease, why: str, outcome: str | None = None, detail: str = "", size: int | None = None
 ) -> None:
     now = time.monotonic()
-    cache = app["copy_cache"]
+    cache = app[keys.COPY_CACHE]
     if cache is not None and lease.get("fill"):  # its conversion, if the server is still fetching it
         cache.lease_ended(lease)
     log.info(
@@ -347,28 +347,28 @@ def _slot_cleanup(
         " why=%r" % detail if detail else "",
     )
     _copy_notify(app, why, lease, now, outcome=outcome, detail=detail, size=size)
-    ended = app["copy_ended"]
+    ended = app[keys.COPY_ENDED]
     for k in [k for k, t in ended.items() if now - t > COPY_AGAIN_S]:
         del ended[k]
     ended[(lease["user"], lease["item"])] = now
-    dl = lease.get("dl")
-    if not (dl and lease.get("token")):
+    dl, token = lease.get("dl"), lease["token"]
+    if not (dl and token):
         return
-    task = asyncio.ensure_future(app["copy_cleanup"](lease["token"], dl["device"], dl["session"]))
-    tasks = app["copy_tasks"]
+    task = asyncio.ensure_future(app[keys.COPY_CLEANUP](token, dl["device"], dl["session"]))
+    tasks = app[keys.COPY_TASKS]
     tasks.add(task)
     task.add_done_callback(tasks.discard)
 
 
 def _filling(app: web.Application, lease: Lease) -> bool:
     """Whether the server is still fetching this booking's conversion from Jellyfin."""
-    cache = app["copy_cache"]
-    ent = cache.entries.get(lease.get("fill")) if cache is not None and lease.get("fill") else None
+    cache, fill = app[keys.COPY_CACHE], lease.get("fill")
+    ent = cache.entries.get(fill) if cache is not None and fill else None
     return ent is not None and ent.fill is not None and ent.fill.lease_id == lease["id"] and not ent.fill.done
 
 
 def _slot_lapse(app: web.Application, now: float) -> None:
-    slot = app["copy_slot"]
+    slot = app[keys.COPY_SLOT]
     if slot.lease is not None and slot.lease["expires"] <= now and _filling(app, slot.lease):
         lease = slot.quiet(now, COPY_SLOT_QUIET_S)
         if lease is not None:
@@ -383,7 +383,7 @@ def _slot_lapse(app: web.Application, now: float) -> None:
     lapsed = slot.expire(now)
     if lapsed is not None:
         _slot_cleanup(app, lapsed, "lapsed")
-    for lease in app["copy_slot"].expire_retired(now):
+    for lease in app[keys.COPY_SLOT].expire_retired(now):
         _slot_cleanup(app, lease, "lapsed")
 
 
@@ -403,7 +403,7 @@ async def copies_rooms_post(request: web.Request) -> web.Response:
         return _slot_json({"ok": False, "error": data.error}, data.status)
     token = data.get("token")
     token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
-    hub = request.app["hub"]
+    hub = request.app[keys.HUB]
     user, why = await hub.ident.user(token, data.get("user"), "someone")
     if user is None:
         return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
@@ -413,19 +413,31 @@ async def copies_rooms_post(request: web.Request) -> web.Response:
     return _slot_json({"ok": True, "items": items})
 
 
+def _download(v: object) -> Download | None:
+    """What a tab says of its own download, when both ids look like ids."""
+    if not isinstance(v, dict):
+        return None
+    device, session = v.get("device"), v.get("session")
+    if not (isinstance(device, str) and isinstance(session, str)):
+        return None
+    if not (_DL_ID_RE.match(device) and _DL_ID_RE.match(session)):
+        return None
+    return {"device": device, "session": session}
+
+
 async def copies_slot_post(request: web.Request) -> web.Response:
     """Book, renew or free the conversion slot. The body is JSON read whatever the Content-Type says
     (local-copy.js sends text/plain); booking needs the viewer's
     Jellyfin token, renew/free the booking id it was given."""
     app = request.app
-    if not app["config"].get("partyCopies", True):
+    if not app[keys.CONFIG].get("partyCopies", True):
         return _slot_json({"ok": False, "error": "off"}, 403)
     data = await read_json_object(request, COPY_SLOT_BODY_MAX)
     if isinstance(data, BadBody):
         return _slot_json({"ok": False, "error": data.error}, data.status)
     now = time.monotonic()
     _slot_lapse(app, now)
-    slot, op = app["copy_slot"], data.get("op")
+    slot, op = app[keys.COPY_SLOT], data.get("op")
     if op == "renew":
         ok = slot.renew(data.get("lease"), now)
         return _slot_json({"ok": ok}, 200 if ok else 404)
@@ -448,30 +460,23 @@ async def copies_slot_post(request: web.Request) -> web.Response:
     item = str(data.get("item") or "").lower()
     if not _ITEM_ID_RE.match(item):
         return _slot_json({"ok": False, "error": "item"}, 400)
-    dl = data.get("dl")
-    if not (
-        isinstance(dl, dict)
-        and all(isinstance(dl.get(k), str) and _DL_ID_RE.match(dl[k]) for k in ("device", "session"))
-    ):
-        dl = None
-    else:
-        dl = {"device": dl["device"], "session": dl["session"]}
+    dl = _download(data.get("dl"))
     size = _copy_size(data.get("size"))
     token = data.get("token")
     token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
-    hub = app["hub"]
+    hub = app[keys.HUB]
     user, why = await hub.ident.user(token, data.get("user"), "someone")  # who books is who the token is
     if user is None:
         return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
     name = _clean_field(data.get("name"), 120) or item
-    cache = app["copy_cache"]
+    cache = app[keys.COPY_CACHE]
     src = copy_src(data.get("src"), item) if cache is not None else None
-    ent = cache.entries.get(src[1]) if src is not None else None
-    if ent is not None:
+    ent = cache.entries.get(src[1]) if cache is not None and src is not None else None
+    if cache is not None and ent is not None:
         # this server has the very same conversion, or is fetching it: no slot, no Jellyfin encoding
         # -- once the viewer's own token shows the item is theirs to see
         if hub.ident.on:
-            seen = await app["copy_access"](token, item)
+            seen = await app[keys.COPY_ACCESS](token, item) if token else False
             if seen is None:
                 return _slot_json({"ok": False, "error": "jellyfin"}, 503)
             if not seen:
@@ -529,12 +534,12 @@ async def copies_slot_post(request: web.Request) -> web.Response:
         size,
         " auto" if got["auto"] else "",
     )
-    ended = app["copy_ended"].get((user, item))
+    ended = app[keys.COPY_ENDED].get((user, item))
     _copy_notify(
         app, "taken", got, now, again=replaced is not None or (ended is not None and now - ended <= COPY_AGAIN_S)
     )
     out = {"ok": True, "lease": got["id"], "ttl": slot.ttl}
-    if src is not None:
+    if cache is not None and src is not None:
         need = size or _copy_size(data.get("sourceSize")) or 0
         refused = cache.refused_now(src[1])
         if not refused and token and await cache.can_start(need):
@@ -583,7 +588,7 @@ async def _copy_slot_ctx(app: web.Application) -> AsyncIterator[None]:
     task = asyncio.create_task(sweep())
     yield
     task.cancel()
-    for t in [task] + list(app["copy_tasks"]):
+    for t in [task] + list(app[keys.COPY_TASKS]):
         t.cancel()
         try:
             await t
@@ -1004,16 +1009,16 @@ def _copy_fill_done(app: web.Application, fill: CopyFill, done: bool) -> None:
     free -- the viewer's tab reads on from this server at whatever pace it likes."""
     if not done:
         return
-    slot = app["copy_slot"]
+    slot = app[keys.COPY_SLOT]
     if slot.retire(fill.lease_id):
         # this stops the encoding now: its booking, when it ends, must not ask Jellyfin a second time
         lease = slot.retired[fill.lease_id]
         if lease.get("dl") == fill.dl:
             lease.pop("dl", None)
     if fill.dl and fill.token:
-        task = asyncio.ensure_future(app["copy_cleanup"](fill.token, fill.dl["device"], fill.dl["session"]))
-        app["copy_tasks"].add(task)
-        task.add_done_callback(app["copy_tasks"].discard)
+        task = asyncio.ensure_future(app[keys.COPY_CLEANUP](fill.token, fill.dl["device"], fill.dl["session"]))
+        app[keys.COPY_TASKS].add(task)
+        task.add_done_callback(app[keys.COPY_TASKS].discard)
 
 
 async def jellyfin_can_see(token: str, item: str) -> bool | None:
@@ -1044,10 +1049,10 @@ async def copies_file(request: web.Request) -> web.StreamResponse:
     starts over. Query, not a Range header, like the ticket.
     &to=<byte> (with &ver): only up to there, exclusive -- one part of a movie fetched in pieces
     (web/local-copy-roll.js), as 206, waiting for the fetch from Jellyfin to get there if need be."""
-    cache = request.app["copy_cache"]
+    cache = request.app[keys.COPY_CACHE]
     q = request.query.get("t", "")
     t = cache.tickets.get(q) if cache is not None and _TICKET_RE.match(q) else None
-    if t is None or t["exp"] <= time.monotonic():
+    if cache is None or t is None or t["exp"] <= time.monotonic():
         return web.Response(status=403, headers=_NO_STORE)
     ent = cache.entries.get(t["key"])
     if ent is None:
@@ -1163,10 +1168,10 @@ async def copies_index(request: web.Request) -> web.Response:
     """GET ?t=<ticket>[&from=n] -> where each moment of the converted copy is in its bytes (fmp4.py):
     {ver, init, frags [[offset, length, start s, length s]] from the n-th on, n, end, done, size}.
     While the server fetches it, only what it has so far (done false): asked again, it has more."""
-    cache = request.app["copy_cache"]
+    cache = request.app[keys.COPY_CACHE]
     q = request.query.get("t", "")
     t = cache.tickets.get(q) if cache is not None and _TICKET_RE.match(q) else None
-    if t is None or t["exp"] <= time.monotonic():
+    if cache is None or t is None or t["exp"] <= time.monotonic():
         return _slot_json({"ok": False, "error": "ticket"}, 403)
     ent = cache.entries.get(t["key"])
     if ent is None:
@@ -1191,15 +1196,17 @@ async def copies_index(request: web.Request) -> web.Response:
 
 async def _copy_cache_ctx(app: web.Application) -> AsyncIterator[None]:
     yield
-    if app["copy_cache"] is not None:
-        await app["copy_cache"].close()
+    cache = app[keys.COPY_CACHE]
+    if cache is not None:
+        await cache.close()
 
 
 async def _copy_cache_shutdown(app: web.Application) -> None:
     # on_shutdown too: aiohttp waits for open requests before the cleanup contexts, and a reader
     # following a fetch only ends with it
-    if app["copy_cache"] is not None:
-        app["copy_cache"].closing = True
-        for e in list(app["copy_cache"].entries.values()):
+    cache = app[keys.COPY_CACHE]
+    if cache is not None:
+        cache.closing = True
+        for e in list(cache.entries.values()):
             if e.fill and e.fill.task:
                 e.fill.task.cancel()

@@ -11,6 +11,7 @@ import tempfile
 from aiohttp import web
 from helpers import default_cfg, http, scratch_path, start
 
+from watchparty import keys
 from watchparty import admin, identity, settings
 from watchparty import config as cfgmod
 from watchparty.app import create_app
@@ -141,20 +142,20 @@ def test_admin_never_shows_a_secret_and_a_save_keeps_the_ones_it_leaves_out():
             assert "s3cret" not in (await loop.run_in_executor(None, lambda: http(base + "/config.json")))[2]
             # a later save without them keeps them; "" clears one
             assert (await post({"instanceName": "Friday"}))[0] == 200
-            assert app["config"]["ntfyToken"] == "tk_s3cret" and app["config"]["turnSecret"] == "c_s3cret"
+            assert app[keys.CONFIG]["ntfyToken"] == "tk_s3cret" and app[keys.CONFIG]["turnSecret"] == "c_s3cret"
             assert (await post({"turnSecret": ""}))[0] == 200
-            assert app["config"]["turnSecret"] == "" and app["config"]["ntfyToken"] == "tk_s3cret"
+            assert app[keys.CONFIG]["turnSecret"] == "" and app[keys.CONFIG]["ntfyToken"] == "tk_s3cret"
             assert json.load(open(path, encoding="utf-8"))["ntfyToken"] == "tk_s3cret"
             # a kept secret goes only where it went: a new address needs it typed again (or cleared)
             st, out = await post({"ntfyUrl": "http://elsewhere.example"})
             assert st == 400 and out["error"].startswith("ntfyToken")
-            assert app["config"]["ntfyUrl"] == "http://ntfy.example"
+            assert app[keys.CONFIG]["ntfyUrl"] == "http://ntfy.example"
             assert (await post({"ntfyUrl": "http://elsewhere.example", "ntfyToken": "tk_new"}))[0] == 200
             assert (await post({"ntfyUrl": "", "ntfyToken": ""}))[0] == 200
             assert (await post({"turnUrls": ["turn:a.example:3478"], "turnSecret": "c2"}))[0] == 200
             st, out = await post({"turnUrls": ["turn:b.example:3478"]})
             assert st == 400 and out["error"].startswith("turnSecret")
-            assert app["config"]["turnUrls"] == ["turn:a.example:3478"]
+            assert app[keys.CONFIG]["turnUrls"] == ["turn:a.example:3478"]
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -170,7 +171,7 @@ def test_sign_in_is_turned_off_only_in_the_file_and_the_password_is_kept_hashed(
         for body in ({"jellyfinAuth": False}, {"jellyfinAuth": False, "adminPassword": "new pass word"}):
             st, out = await post(body)
             assert st == 400 and out["error"].startswith("jellyfinAuth") and "config.json" in out["error"]
-            assert app["config"]["jellyfinAuth"] is True
+            assert app[keys.CONFIG]["jellyfinAuth"] is True
         assert 'id="jellyfinAuth" type="checkbox" checked disabled' in await page()
         await runner.cleanup()
         # set off in the file: the page changes the password (kept hashed), never to none
@@ -181,7 +182,7 @@ def test_sign_in_is_turned_off_only_in_the_file_and_the_password_is_kept_hashed(
         st, out = await post({"adminPassword": ""})
         assert st == 400 and out["error"].startswith("adminPassword")
         assert (await post({"adminPassword": "new pass word"}))[0] == 200
-        stored = app["config"]["adminPassword"]
+        stored = app[keys.CONFIG]["adminPassword"]
         assert stored.startswith("scrypt$") and "new pass word" not in stored
         assert admin.password_ok(stored, "new pass word") and not admin.password_ok(stored, "pw")
         # live: the new password is the way in now, the old one isn't
@@ -211,10 +212,12 @@ def test_a_save_turning_sign_in_on_or_moving_jellyfin_must_find_it():
         post = lambda body: loop.run_in_executor(None, lambda: _post(base, body))
         # the browsers' address can't be reached from here, but the same Jellyfin is on this machine
         st, _ = await post({"jellyfinPublicUrl": "https://jf.example.ts.net", "jellyfinId": JF_ID})
-        assert st == 200 and app["config"]["jellyfinId"] == JF_ID
+        assert st == 200 and app[keys.CONFIG]["jellyfinId"] == JF_ID
         # a server address that doesn't answer is refused: with it nobody could sign in
         st, out = await post({"jellyfinServerUrl": "http://10.9.9.9:8096"})
-        assert st == 400 and out["error"].startswith("jellyfinServerUrl") and app["config"]["jellyfinServerUrl"] == ""
+        assert (
+            st == 400 and out["error"].startswith("jellyfinServerUrl") and app[keys.CONFIG]["jellyfinServerUrl"] == ""
+        )
         # another Jellyfin than the browsers' is no Jellyfin
         st, out = await post({"jellyfinId": OTHER_ID})
         assert st == 400 and "another Jellyfin" in out["error"]
@@ -228,9 +231,9 @@ def test_a_save_changes_the_relay_and_the_copy_cache_at_once():
         app, runner, base = await _app()
         loop = asyncio.get_running_loop()
         post = lambda body: loop.run_in_executor(None, lambda: _post(base, body))
-        assert app["hub"].turn is None
+        assert app[keys.HUB].turn is None
         assert (await post({"turnUrls": ["turn:t.example:3478"], "turnSecret": "s3cret"}))[0] == 200
-        assert app["hub"].turn.kind == "secret"
+        assert app[keys.HUB].turn.kind == "secret"
         page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
         assert "your TURN server (turn:t.example:3478)" in page and "s3cret" not in page
         assert (await post({"emotePollMin": 5}))[0] == 200
@@ -337,10 +340,10 @@ def test_a_password_that_is_no_text_and_ffmpeg_are_refused():
             ),
         )
         assert (await raw('{"jellyfinAuth": false, "adminPassword": "\\ud800"}'))[0] == 400
-        assert app["config"]["jellyfinAuth"] is True
+        assert app[keys.CONFIG]["jellyfinAuth"] is True
         # ffmpeg: a program this server runs, so never from the page (the same value sent back is fine)
         st, _, out = await raw('{"ffmpeg": "/tmp/anything"}')
-        assert st == 400 and "config.json" in out and app["config"]["ffmpeg"] == "ffmpeg"
+        assert st == 400 and "config.json" in out and app[keys.CONFIG]["ffmpeg"] == "ffmpeg"
         assert (await raw('{"ffmpeg": "ffmpeg", "instanceName": "Friday"}'))[0] == 200
         page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
         assert 'id="ffmpeg" type="text" readonly' in page and "ffmpeg:{page" not in page
@@ -369,7 +372,7 @@ def test_a_new_password_ends_the_other_sessions_and_a_new_way_in_ends_them_all()
         assert (await post({"adminPassword": "a new one"}, mine))[0] == 200
         assert admin._session_live(app, mine) and not admin._session_live(app, theirs)
         assert (await post({"jellyfinAuth": True}, mine))[0] == 200
-        assert not admin._session_live(app, mine) and app["admin_sessions"] == {}
+        assert not admin._session_live(app, mine) and app[keys.ADMIN_SESSIONS] == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -394,10 +397,10 @@ def test_the_finder_wins_back_the_address_set_and_forgets_what_the_old_one_said(
             assert (identity.JELLYFIN_URL, finder.state["how"]) == (pub, "same") and moved == [1, 1]
             # an app wires it to forget the old Jellyfin's verdicts
             app = create_app(cfg, scratch_path(), "pw", jellyfin_finder=finder, admin_login=lambda n, w: None)
-            app["admin_cache"]["k"] = 1
-            app["hub"].ident._cache["k"] = ("someone", 0)
+            app[keys.ADMIN_CACHE]["k"] = 1
+            app[keys.HUB].ident._cache["k"] = ("someone", 0)
             finder.on_move()
-            assert app["admin_cache"] == {} and app["hub"].ident._cache == {}
+            assert app[keys.ADMIN_CACHE] == {} and app[keys.HUB].ident._cache == {}
         finally:
             identity.JELLYFIN_URL = keep
 

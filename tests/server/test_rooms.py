@@ -5,6 +5,7 @@ import json
 import websockets
 import aiohttp
 from helpers import default_cfg, scratch_path, serve, recv_type as _recv_type, chat_ws
+from watchparty import keys
 from watchparty.app import create_app
 from watchparty.room import rooms
 
@@ -48,7 +49,7 @@ def test_create_list_rename_and_delete_a_room(caplog):
             assert [(x["id"], x["name"], x["by"], x["shows"], x["people"]) for x in listed] == [
                 (rid, "Movie nights", "alice", [{"series": S1, "next": E1, "by": "alice"}], [])
             ]
-            room = app["hub"].rooms["room:" + rid]
+            room = app[keys.HUB].rooms["room:" + rid]
             assert room.expire is None  # named: kept, no wipe timer
             r2 = await (await s.post(base + "/rooms", json={}, headers={"X-Watchparty-User": "bob"})).json()
             assert r2["name"] == "bob's room"
@@ -78,7 +79,7 @@ def test_create_list_rename_and_delete_a_room(caplog):
                 r = await s.delete(base + "/rooms/" + rid, headers=H)
                 assert r.status == 204
                 assert (await _recv_type(a, "room-deleted"))["user"] == "alice"
-            assert "room:" + rid not in app["hub"].rooms
+            assert "room:" + rid not in app[keys.HUB].rooms
             assert (await s.delete(base + "/rooms/" + rid, headers=H)).status == 404
             assert (await s.delete(base + "/rooms/BAD", headers=H)).status == 404
         await runner.cleanup()
@@ -186,7 +187,7 @@ def test_an_invite_only_room_lets_in_its_list_and_hides_from_everyone_else():
                 )
             ).json()
             rid = r["id"]
-            room = app["hub"].rooms["room:" + rid]
+            room = app[keys.HUB].rooms["room:" + rid]
             assert room.party.meta["access"] == "list" and room.party.meta["allowed"] == ["bob"]
             for who, sees in (("alice", True), ("bob", True), ("carol", False)):
                 ids = [
@@ -251,7 +252,10 @@ def test_only_the_creator_changes_who_can_join_and_anyone_taken_off_is_let_go():
                 assert (await _recv_type(c, "error"))["reason"] == "not-invited"
                 assert (await _recv_type(b, "room-meta"))["meta"]["allowed"] == ["bob"]
                 await asyncio.sleep(0.2)
-                assert sorted(r["user"] for r in app["hub"].rooms["room:" + rid].clients.values()) == ["alice", "bob"]
+                assert sorted(r["user"] for r in app[keys.HUB].rooms["room:" + rid].clients.values()) == [
+                    "alice",
+                    "bob",
+                ]
                 await a.send(json.dumps({"type": "room-meta", "access": "anyone"}))
                 assert "access" not in (await _recv_type(b, "room-meta"))["meta"]
             assert (await s.delete(base + "/rooms/" + rid, headers={"X-Watchparty-User": "bob"})).status == 403
@@ -280,7 +284,7 @@ def test_a_deleted_rooms_id_is_refused_for_a_while():
         async with websockets.connect(ws_url) as a:  # (a bad id: test_server's group id test)
             await a.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
             assert (await _recv_type(a, "error"))["reason"] == "room-deleted"
-        assert "room:" + rid not in app["hub"].rooms
+        assert "room:" + rid not in app[keys.HUB].rooms
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -368,7 +372,7 @@ def test_streaming_only_is_each_members_own_choice_for_each_room():
         await b.send(json.dumps({"type": "typing", "state": True}))  # bob hears no copy-pref of hers
         m = json.loads(await asyncio.wait_for(b.recv(), 2))
         assert m["type"] != "copy-pref"
-        assert app["hub"].rooms["room:" + ra].party.stream_only == {"alice"}
+        assert app[keys.HUB].rooms["room:" + ra].party.stream_only == {"alice"}
         a3, j = await join("room:" + rb, "alice")
         assert j["streamOnly"] is False  # another room: its own choice
         b2, j = await join("room:" + ra, "bob")
@@ -377,7 +381,7 @@ def test_streaming_only_is_each_members_own_choice_for_each_room():
         assert j["streamOnly"] is True  # hers, in a new tab too
         await a1.send(json.dumps({"type": "copy-pref", "streamOnly": False}))
         assert (await _recv_type(a4, "copy-pref"))["streamOnly"] is False
-        assert app["hub"].rooms["room:" + ra].party.stream_only == set()
+        assert app[keys.HUB].rooms["room:" + ra].party.stream_only == set()
         for w in (a1, a2, a3, a4, b, b2):
             await w.close()
         await runner.cleanup()

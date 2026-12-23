@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import tempfile
+from watchparty import keys
 from watchparty import assets
 import aiohttp
 import websockets
@@ -35,7 +36,7 @@ async def _start(cfg=None, profiles=None):
     """Full app (create_app), no emote polling; `profiles` swaps in a caller-built store."""
     app = create_app(cfg if cfg is not None else default_cfg(), scratch_path(), "")
     if profiles is not None:
-        app["profiles"] = app["hub"].profiles = profiles
+        app[keys.PROFILES] = app[keys.HUB].profiles = profiles
     runner, _, ws_url = await _start_app(app)
     return runner, ws_url
 
@@ -510,7 +511,7 @@ def test_invalid_disk_config_not_overwritten_by_refresh():
             runner, http, _ = await _start_app(app)
             changed = await refresh_emotes(app)
             assert changed is True
-            assert app["config"]["emoteRev"] == app["emotes"].rev == 1  # in-memory rev advances
+            assert app[keys.CONFIG]["emoteRev"] == app[keys.EMOTES].rev == 1  # in-memory rev advances
             with open(p, encoding="utf-8") as f:
                 assert f.read() == invalid_raw  # NOT overwritten
             loop = asyncio.get_running_loop()
@@ -537,7 +538,7 @@ def test_make_app_flags_invalid_disk_config_as_not_ok():
         settings.CONFIG_PATH = p
         try:
             app = wp.make_app()
-            assert app["config_state"]["on_disk_ok"] is False
+            assert app[keys.CONFIG_STATE]["on_disk_ok"] is False
         finally:
             settings.CONFIG_PATH = orig_path
 
@@ -565,18 +566,18 @@ def test_the_emote_poll_backs_off_after_failures_and_waits_long_when_clean_or_of
         for times in (1, 2, 4):
             await refresh_emotes(app)
             assert _next_poll_delay(app) == EMOTE_RETRY_SEC * times
-        app["emotes"].fail_streak = 500  # a set broken for a long time
+        app[keys.EMOTES].fail_streak = 500  # a set broken for a long time
         assert _next_poll_delay(app) == EMOTE_POLL_SEC  # capped, not astronomically large
         down["on"] = False  # not sticky: a clean cycle is back on the long delay
         await refresh_emotes(app)
-        assert app["emotes"].last_error is None and _next_poll_delay(app) == EMOTE_POLL_SEC
+        assert app[keys.EMOTES].last_error is None and _next_poll_delay(app) == EMOTE_POLL_SEC
 
         # 7TV turned off: the disabled branch clears last_error but never sets last_ok, so the
         # delay keys on last_error, or turning 7TV off would poll every EMOTE_RETRY_SEC forever
         off = cfgmod.validate_config({"sevenTv": {"enabled": False, "setIds": ["global"]}})[0]
         app = create_app(off, scratch_path(), "", emote_fetcher=fail)
         await refresh_emotes(app)
-        assert app["emotes"].last_ok is None and app["emotes"].last_error is None
+        assert app[keys.EMOTES].last_ok is None and app[keys.EMOTES].last_error is None
         assert _next_poll_delay(app) == EMOTE_POLL_SEC
 
     asyncio.run(scenario())
@@ -779,7 +780,7 @@ def test_a_lone_surrogate_never_wedges_profile_or_history_writes():
         with tempfile.TemporaryDirectory() as d:
             ppath, hpath = os.path.join(d, "profiles.json"), os.path.join(d, "history.json")
             app = create_app(default_cfg(), scratch_path(), "", history_path=hpath)
-            app["profiles"] = app["hub"].profiles = profmod.ProfileStore(ppath).load()
+            app[keys.PROFILES] = app[keys.HUB].profiles = profmod.ProfileStore(ppath).load()
             runner, _, url = await _start_app(app)
             async with websockets.connect(url) as a, websockets.connect(url) as b:
                 await a.send(json.dumps({"type": "hello", "groupId": "room:group1" + LONE, "user": "Alice"}))
@@ -825,7 +826,7 @@ def test_a_group_id_that_is_not_a_room_id_is_refused_whole():
             async with websockets.connect(url) as a:
                 await a.send(json.dumps({"type": "hello", "user": "Alice", "groupId": bad}))
                 assert (await _recv_type(a, "error"))["reason"] == "bad-hello"
-        assert not app["hub"].rooms
+        assert not app[keys.HUB].rooms
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -953,7 +954,7 @@ def test_a_socket_must_say_a_small_hello_soon(monkeypatch):
 def test_without_sign_in_another_sites_page_gets_no_chat_socket():
     async def scenario():
         app = create_app(default_cfg(), scratch_path(), "")
-        assert not app["hub"].ident.on
+        assert not app[keys.HUB].ident.on
         runner, base = await serve(app)
         async with aiohttp.ClientSession() as s:
 

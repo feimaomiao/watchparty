@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 from aiohttp import web
 from aiohttp.http_exceptions import HttpProcessingError
 
+from watchparty import keys
+
 if TYPE_CHECKING:
     from watchparty.chat.hub import Client, Room
 
@@ -87,7 +89,7 @@ def client_ip(request: web.Request) -> str:
     server added; earlier ones, and earlier lines of the same header, are whatever the client sent),
     else the socket's peer."""
     try:
-        cfg = request.app["config"]
+        cfg = request.app[keys.CONFIG]
     except (KeyError, TypeError):
         cfg = None
     hdr = (cfg.get("clientIpHeader") if isinstance(cfg, dict) else None) or CLIENT_IP_HEADER
