@@ -4,7 +4,9 @@ another agent were swept into a commit, or put back to the last commit, more tha
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -119,15 +121,41 @@ def test_claude_runs_it_on_both_shells():
     assert entry["hooks"][0]["args"] == ["${CLAUDE_PROJECT_DIR}/" + GUARD.replace(os.sep, "/")]
 
 
-def test_on_commit_runs_new_tests_on_old_code_and_cleans_up():
-    def run(*args):
-        return subprocess.run(["node", "tests/on-commit.js", *args], cwd=ROOT, capture_output=True, text=True)
+def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path):
+    """In a repository of its own: CI checks out the last commit alone, with no older one to go back to."""
+    here = tmp_path / "repo"
+    (here / "tests").mkdir(parents=True)
+    for f in ("on-commit.js", "toolchain.js"):
+        shutil.copy(os.path.join(ROOT, "tests", f), here / "tests")
+    git(here, "init", "-q")
+    git(here, "add", ".")
+    git(here, "commit", "-q", "-m", "old")
+    (here / "tests" / "new.py").write_text("", encoding="utf-8")
 
-    me = "tests/server/" + os.path.basename(__file__)
-    probe = "import os, sys, aiohttp; print(os.getcwd()); sys.exit(3 if os.path.exists(%r) else 4)" % me
-    first = subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=ROOT, capture_output=True, text=True)
-    for args, code in (([first.stdout.split()[0]], 4), (["HEAD", "--with", me], 3)):
+    def run(*args):
+        env = dict(os.environ, PY=sys.executable)
+        return subprocess.run(["node", "tests/on-commit.js", *args], cwd=here, env=env, capture_output=True, text=True)
+
+    probe = "import os, sys, aiohttp; print(os.getcwd()); sys.exit(3 if os.path.exists('tests/new.py') else 4)"
+    for args, code in ((["HEAD"], 4), (["HEAD", "--with", "tests/new.py"], 3)):
         got = run(*args, "--", "python", "-c", probe)
         assert got.returncode == code, got.stderr
-        assert got.stdout.strip() != ROOT and not os.path.exists(got.stdout.strip())
+        assert got.stdout.strip() != str(here) and not os.path.exists(got.stdout.strip())
     assert run("HEAD").returncode == 2
+
+
+def test_the_tests_leave_the_repository_being_committed_to_alone(tmp_path):
+    """As in a commit hook (conftest.py): this file's own `git init` marked the real repository bare."""
+    git(tmp_path, "init", "-q")
+    config = (tmp_path / ".git" / "config").read_text(encoding="utf-8")
+    hook = {"GIT_DIR": str(tmp_path / ".git"), "GIT_INDEX_FILE": str(tmp_path / ".git" / "index")}
+    got = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", __file__, "-k", "test_left_alone"],
+        cwd=ROOT,
+        env=dict(os.environ, **hook),
+        capture_output=True,
+        text=True,
+    )
+    assert got.returncode == 0, got.stdout
+    assert (tmp_path / ".git" / "config").read_text(encoding="utf-8") == config
+    assert not (tmp_path / ".git" / "index").exists()

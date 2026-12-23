@@ -35,6 +35,11 @@ const ck = (n, c, info) => {
   async function open(user, init) {
     const ctx = await cr.newContext({ viewport: { width: 1200, height: 900 } });
     await ctx.grantPermissions(['camera', 'microphone']);
+    await ctx.addInitScript(() => {
+      try {
+        localStorage.setItem('wp_dock_hide', '0'); // (a headless mouse never moves: keep the dock up)
+      } catch (e) {}
+    });
     if (init) await ctx.addInitScript(init);
     const p = await ctx.newPage();
     p.on('pageerror', e => console.log(user, 'pageerror', e.message));

@@ -320,7 +320,7 @@ web/                            # what the browser loads; nothing else lives her
   libpgs.js, libpgs.worker.js   # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
   material-icons.woff2          # vendored icon font: the room page's and the overlay's (material-icons-NOTICE.txt)
 tests/
-  server/                       # pytest: test_*.py, helpers.py (shared plumbing)
+  server/                       # pytest: test_*.py, helpers.py (shared plumbing), conftest.py (no git hook variables)
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
   harness/                      # browser harnesses, loaded from file:// against ../../web
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
