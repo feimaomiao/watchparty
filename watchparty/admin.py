@@ -1311,7 +1311,7 @@ _ADMIN_HTML = (
  <div class="check"><label><input id="sevenEnabled" type="checkbox" {seven_checked} aria-describedby="sevenEnabledDesc">Enable 7TV emotes</label>
   <div class="desc" id="sevenEnabledDesc">Off: no 7TV emotes anywhere, rooms' own sets included.</div></div>
  <div class="field"><label for="sevenSetIds">Default emote sets</label><textarea id="sevenSetIds" rows="4" placeholder="global" spellcheck="false" aria-describedby="sevenSetIdsDesc sevenSetIdsErr">{seven_setids}</textarea>
-  <div class="desc" id="sevenSetIdsDesc">One set ID per line, up to 20. The top line wins when two sets share an emote's name; <code>global</code> is 7TV's built-in set. Every party room that hasn't picked its own in Edit room uses these.</div><div class="err" id="sevenSetIdsErr" role="alert"></div></div>
+  <div class="desc" id="sevenSetIdsDesc">One set ID per line, up to 20. The top line wins when two sets share an emote's name; <code>global</code> is 7TV's built-in set. Every party room that hasn't picked its own in Settings uses these.</div><div class="err" id="sevenSetIdsErr" role="alert"></div></div>
  <div class="field"><label for="emotePollMin">Check 7TV every (minutes)</label><input id="emotePollMin" type="number" min="1" max="1440" value="{poll_min}" aria-describedby="emotePollMinDesc emotePollMinErr">
   <div class="desc" id="emotePollMinDesc">How often the sets are asked again for emotes added or removed (Refresh emotes below asks now).</div><div class="err" id="emotePollMinErr" role="alert"></div></div>
  <h2>GIF search</h2>

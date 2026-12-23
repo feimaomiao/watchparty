@@ -323,8 +323,8 @@
         )
       );
       row.appendChild(
-        button('edit', 'Choose shows', null, function () {
-          R.openEdit();
+        button('shows', 'Choose shows', null, function () {
+          R.openSettings('shows');
         })
       );
       row.appendChild(here());
@@ -394,11 +394,11 @@
       else
         act.appendChild(
           button(
-            'edit',
+            'shows',
             'Choose an episode',
             'playlist_play',
             function () {
-              R.openEdit();
+              R.openSettings('shows');
             },
             !back
           )

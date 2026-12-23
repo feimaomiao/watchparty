@@ -113,7 +113,7 @@ class ClockIn(TypedDict, total=False):
 
 
 class RoomMetaIn(TypedDict, total=False):
-    """Edit room's Save: only what is there changes (party.edit_meta)."""
+    """A change in Settings, This room or Shows: only what is there changes (party.edit_meta)."""
 
     type: Required[Literal["room-meta"]]
     name: Unchecked[str]

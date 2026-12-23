@@ -339,7 +339,7 @@
       {
         "name": "popover",
         "value": "0 12px 32px rgba(0, 0, 0, .5)",
-        "purpose": "Search results, the Shows menu, editor results."
+        "purpose": "Search results, editor results."
       },
       {
         "name": "sheet-edge",
@@ -508,7 +508,7 @@
       "kind": "button",
       "refersTo": "button",
       "description": "The default control: quiet Raised face, hairline border, amber border on hover.",
-      "html": "<button class=\"ds-btn\">Edit room</button>",
+      "html": "<button class=\"ds-btn\">New room</button>",
       "css": ".ds-btn { font: 14px/1.4 ui-sans-serif, -apple-system, \"SF Pro Text\", \"Segoe UI Variable Text\", \"Segoe UI\", Roboto, sans-serif; color: var(--wp-text, #e9e9ef); background: var(--wp-raised, #23232c); border: 1px solid var(--wp-line, rgba(255,255,255,.085)); border-radius: 6px; padding: 4px 9px; cursor: pointer; white-space: nowrap; transition: border-color .12s; } .ds-btn:hover { border-color: rgba(255,180,84,.5); } .ds-btn:focus-visible { outline: 2px solid rgba(255,180,84,.6); outline-offset: 1px; } .ds-btn:active { background: var(--wp-raised-hi, #2b2b36); } .ds-btn:disabled { opacity: .45; cursor: default; }"
     },
     {

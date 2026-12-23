@@ -1,5 +1,5 @@
-/* Party room: the room editor (New room, Edit room) and the homepage (its side panel, its rooms, and
- * Settings: the viewer's own name and color).
+/* Party room: the homepage (its side panel, its rooms, New room) and Settings, there and in a room: the
+ * viewer's own name and color, and This room.
  * A part of room.js (its header says what the page does): room.html loads it after room.js, whose
  * window.__wpRoomApp (R) it shares. ES5 only. */
 (function () {
@@ -10,14 +10,12 @@
     cardLine = R.cardLine,
     err = R.err,
     jf = R.jf,
-    send = R.send,
     setPref = R.setPref,
-    showInfo = R.showInfo,
     signOut = R.signOut;
 
-  // -- the room editor (New room on the homepage, Edit room in a room): a name, and the shows
-  // with where each starts (season and episode; the default is the adder's Jellyfin Next Up) --
-  function makeEditor(box, init, opt) {
+  // -- New room's form: a name, and the shows with where each starts (season and episode; the default is the
+  // adder's Jellyfin Next Up). colors: its Colors block. onSave(the room, {movie id: whole here}) --
+  function makeEditor(box, colors, onSave, onCancel) {
     box.innerHTML = '';
     // each part under its own heading: the name, what the room watches, then its settings
     var lbl = function (text, forEl) {
@@ -34,23 +32,21 @@
     name.type = 'text';
     name.className = 'wp-ed-name';
     name.maxLength = 60;
-    name.value = init.name || '';
     name.placeholder = 'e.g. Friday Movie Night';
     name.title = 'A named room stays until someone deletes it';
     var list = document.createElement('div'),
       rows = [];
-    var find = document.createElement('div');
-    find.className = 'wp-ed-find';
-    var q = document.createElement('input');
-    q.type = 'search';
-    q.placeholder = 'Add a show or a movie…';
-    q.autocomplete = 'off';
-    q.setAttribute('aria-label', 'Add a show or a movie: search Jellyfin');
-    var res = document.createElement('div');
-    res.className = 'wp-ed-res';
-    res.hidden = true;
-    find.appendChild(q);
-    find.appendChild(res);
+    var find = R.showSearch(function (it) {
+      if (it.Type === 'Movie') return addMovieRow(it.Id, it);
+      R.myNextUp(it.Id).then(
+        function (n) {
+          addShowRow(it.Id, n, it);
+        },
+        function () {
+          addShowRow(it.Id, null, it);
+        }
+      );
+    });
     var note = document.createElement('div');
     note.className = 'wp-ed-note';
     note.hidden = true;
@@ -61,41 +57,34 @@
         return r.movie;
       });
     }
-    var access = opt.access ? accessPicker(init) : null,
-      settings = opt.settings === false ? null : roomSettings(init.meta); // (a room's own: in its Settings)
+    var access = accessPicker(),
+      settings = roomSettings(null);
     var foot = document.createElement('div');
     foot.className = 'wp-ed-foot';
-    if (opt.onDelete) {
-      var del = R.mkBtn('Delete room', 'Delete it for everyone: its chat, shows and place go too', opt.onDelete);
-      del.className = 'wp-danger';
-      foot.appendChild(del);
-    }
-    if (opt.onCancel) foot.appendChild(R.mkBtn('Cancel', '', opt.onCancel));
-    var save = R.mkBtn(opt.action, '', function () {
+    foot.appendChild(R.mkBtn('Cancel', '', onCancel));
+    var save = R.mkBtn('Create room', '', function () {
       save.disabled = true;
       var whole = {}; // (this viewer's own, for this room: never sent)
       rows.forEach(function (r) {
         if (r.movie) whole[r.movie] = r.whole;
       });
-      var v = {
-        name: name.value.trim(),
-        shows: rows.map(function (r) {
-          return r.movie ? { movie: r.movie } : { series: r.series, next: r.next || null };
-        })
-      };
-      if (settings) {
-        var set = settings.get();
-        v.dropPause = set.dropPause;
-        v.duck = set.duck;
-        v.emoteSets = set.emoteSets;
-      }
-      if (opt.colors) v.theme = opt.colors.get();
-      if (access) {
-        var a = access.get();
-        v.access = a.access;
-        v.allowed = a.allowed;
-      }
-      Promise.resolve(opt.onSave(v, whole)).then(
+      var set = settings.get(),
+        who = access.get();
+      onSave(
+        {
+          name: name.value.trim(),
+          shows: rows.map(function (r) {
+            return r.movie ? { movie: r.movie } : { series: r.series, next: r.next || null };
+          }),
+          dropPause: set.dropPause,
+          duck: set.duck,
+          emoteSets: set.emoteSets,
+          theme: colors.get(),
+          access: who.access,
+          allowed: who.allowed
+        },
+        whole
+      ).then(
         function () {
           save.disabled = false;
         },
@@ -107,247 +96,77 @@
     });
     save.className = 'wp-primary';
     foot.appendChild(save);
-    var extras = (opt.colors ? [opt.colors.el] : [])
-      .concat(settings ? [settings.el] : [])
-      .concat(access ? [access.el] : []);
-    if (opt.fold) {
-      // (the homepage: a first room needs a name and a show; the rest has good defaults)
-      var more = document.createElement('details'),
-        sum = document.createElement('summary');
-      more.className = 'wp-ed-more';
-      sum.innerHTML = '<b>More options</b><span></span>';
-      sum.lastChild.textContent =
-        (opt.colors ? 'Colors, pausing' : 'Pausing') +
-        ' when someone drops, the sound while you talk, emotes' +
-        (access ? ', who can join' : '');
-      more.appendChild(sum);
-      extras.forEach(function (el) {
-        more.appendChild(el);
-      });
-      extras = [more];
-    }
-    [lbl('Room name', name), name, lbl('Shows and movies'), list, note, find]
-      .concat(extras, [foot])
-      .forEach(function (el) {
-        box.appendChild(el);
-      });
+    // (a first room needs a name and a show; the rest has good defaults)
+    var more = document.createElement('details');
+    more.className = 'wp-ed-more';
+    more.innerHTML =
+      '<summary><b>More options</b><span>Colors, pausing when someone drops, the sound while you talk, emotes, who can join</span></summary>';
+    [colors.el, settings.el, access.el].forEach(function (el) {
+      more.appendChild(el);
+    });
+    [lbl('Room name', name), name, lbl('Shows and movies'), list, note, find, more, foot].forEach(function (el) {
+      box.appendChild(el);
+    });
     // a movie: its name, how much of it this browser downloads, up, off (no season or episode to pick)
     function addMovieRow(movie, info) {
-      if (
-        rows.some(function (r) {
-          return r.movie === movie;
-        })
-      )
-        return;
-      var r = { movie: movie, whole: opt.whole ? opt.whole(movie) : false },
-        el = document.createElement('div'),
-        nm = document.createElement('b');
-      el.className = 'wp-ed-row wp-ed-movie';
-      nm.textContent = info ? info.Name : '…';
-      function kind(it) {
-        return R.wholeSelect(movie, r.whole, it, function (on) {
+      var r = { movie: movie, whole: false },
+        pick = R.wholeSelect(function (on) {
           r.whole = on;
         });
-      }
-      var pick = kind(info);
-      var up = R.mkIconBtn('arrow_upward', 'Earlier in the list (it downloads first)', function () {
-        var k = rows.indexOf(r);
-        if (k > 0) {
-          rows.splice(k, 1);
-          rows.splice(k - 1, 0, r);
-          list.insertBefore(el, rows[k].el);
-        }
-      });
-      var rm = R.mkIconBtn('close', 'Take it off', function () {
-        rows.splice(rows.indexOf(r), 1);
-        list.removeChild(el);
-        noted();
-      });
-      [nm, up, rm, pick].forEach(function (x) {
+      pick.set(false, info);
+      addRow(r, info, [], [pick.el]);
+    }
+    function addShowRow(series, next, info) {
+      var r = { series: series, next: next },
+        at = R.episodePicker(
+          series,
+          function (id) {
+            r.next = id;
+            at.follow(id); // (as the room's answer does in Settings: what the lists go back to)
+          },
+          true
+        );
+      if (addRow(r, info, [at.season, at.ep], [])) at.follow(next);
+    }
+    // r: {series, next} or {movie, whole}; its controls go before and after the two every row has
+    function addRow(r, info, before, after) {
+      var id = r.series || r.movie,
+        el = document.createElement('div'),
+        nm = document.createElement('b');
+      if (
+        rows.some(function (x) {
+          return (x.series || x.movie) === id;
+        })
+      )
+        return false;
+      el.className = 'wp-ed-row' + (r.movie ? ' wp-ed-movie' : '');
+      nm.textContent = info.Name;
+      var up = R.mkIconBtn(
+          'arrow_upward',
+          'Earlier in the list (' + (r.movie ? 'it downloads' : 'its episodes download') + ' first)',
+          function () {
+            var k = rows.indexOf(r);
+            if (k > 0) {
+              rows.splice(k, 1);
+              rows.splice(k - 1, 0, r);
+              list.insertBefore(el, rows[k].el);
+            }
+          }
+        ),
+        rm = R.mkIconBtn('close', 'Take it off', function () {
+          rows.splice(rows.indexOf(r), 1);
+          list.removeChild(el);
+          noted();
+        });
+      [nm].concat(before, up, rm, after).forEach(function (x) {
         el.appendChild(x);
       });
       r.el = el;
       rows.push(r);
       list.appendChild(el);
       noted();
-      if (!info)
-        R.item(movie).then(
-          function (it) {
-            nm.textContent = it.Name;
-            var now = kind(it);
-            el.replaceChild(now, pick);
-            pick = now;
-          },
-          function () {}
-        );
+      return true;
     }
-    function addRow(series, next, info) {
-      if (
-        rows.some(function (r) {
-          return r.series === series;
-        })
-      )
-        return;
-      var r = { series: series, next: next },
-        el = document.createElement('div');
-      el.className = 'wp-ed-row';
-      var nm = document.createElement('b'),
-        season = document.createElement('select'),
-        ep = document.createElement('select');
-      nm.textContent = info ? info.Name : '…';
-      var up = R.mkIconBtn('arrow_upward', 'Earlier in the list (its episodes download first)', function () {
-        var k = rows.indexOf(r);
-        if (k > 0) {
-          rows.splice(k, 1);
-          rows.splice(k - 1, 0, r);
-          list.insertBefore(el, rows[k].el);
-        }
-      });
-      var rm = R.mkIconBtn('close', 'Take it off', function () {
-        rows.splice(rows.indexOf(r), 1);
-        list.removeChild(el);
-      });
-      [nm, season, ep, up, rm].forEach(function (x) {
-        el.appendChild(x);
-      });
-      r.el = el;
-      rows.push(r);
-      list.appendChild(el);
-      if (!info)
-        R.item(series).then(
-          function (it) {
-            nm.textContent = it.Name;
-          },
-          function () {}
-        );
-      function episodes(seasonId, want) {
-        ep.innerHTML = '';
-        return jf('/Shows/' + series + '/Episodes?userId=' + R.A.user + '&seasonId=' + seasonId + '&fields=').then(
-          function (j) {
-            var eps = j.Items || [],
-              pick =
-                want ||
-                (
-                  eps.filter(function (e) {
-                    return !(e.UserData && e.UserData.Played);
-                  })[0] ||
-                  eps[0] ||
-                  {}
-                ).Id;
-            eps.forEach(function (e) {
-              ep.appendChild(
-                new Option(
-                  'E' +
-                    (e.IndexNumber || '?') +
-                    ' ' +
-                    (e.Name || '') +
-                    (e.UserData && e.UserData.Played ? ' ✓' : '') +
-                    R.epWhere(e, R.TL, R.sNow()),
-                  e.Id,
-                  false,
-                  e.Id === pick
-                )
-              );
-            });
-            r.next = pick || null;
-          }
-        );
-      }
-      // the seasons and the next episode's season at once; then that season's episodes
-      var nextAt = r.next;
-      Promise.all([
-        jf('/Shows/' + series + '/Seasons?userId=' + R.A.user),
-        nextAt
-          ? R.item(nextAt).then(
-              function (it) {
-                return it.SeasonId;
-              },
-              function () {
-                return null;
-              }
-            )
-          : null
-      ]).then(
-        function (got) {
-          var seasons = got[0].Items || [],
-            sid = got[1];
-          seasons.forEach(function (x) {
-            season.appendChild(new Option(x.Name || 'Season ' + x.IndexNumber, x.Id));
-          });
-          sid = sid || (seasons[0] && seasons[0].Id);
-          if (!sid) return;
-          season.value = sid;
-          return episodes(sid, r.next);
-        },
-        function () {}
-      );
-      season.addEventListener('change', function () {
-        episodes(season.value, null);
-      });
-      ep.addEventListener('change', function () {
-        r.next = ep.value;
-      });
-    }
-    (init.shows || []).forEach(function (x) {
-      if (x.movie) addMovieRow(x.movie, showInfo[x.movie]);
-      else addRow(x.series, x.next, showInfo[x.series]);
-    });
-    var t = null,
-      seq = 0; // (bumped per request, pick, or clear: a slower older answer never paints over a newer one)
-    q.addEventListener('input', function () {
-      clearTimeout(t);
-      var term = q.value.trim();
-      if (term.length < 2) {
-        seq++;
-        res.hidden = true;
-        return;
-      }
-      t = setTimeout(function () {
-        var my = ++seq;
-        jf(
-          '/Items?userId=' +
-            R.A.user +
-            '&searchTerm=' +
-            encodeURIComponent(term) +
-            '&IncludeItemTypes=Series,Movie&Recursive=true&Limit=10&Fields=ProductionYear'
-        ).then(
-          function (j) {
-            if (my !== seq || q.value.trim() !== term) return;
-            res.innerHTML = '';
-            (j.Items || []).forEach(function (it) {
-              var movie = it.Type === 'Movie';
-              res.appendChild(
-                R.mkBtn(
-                  it.Name + (it.ProductionYear ? '  (' + it.ProductionYear + ')' : '') + (movie ? ' — movie' : ''),
-                  movie
-                    ? 'Add it: everyone downloads it ahead, in parts or whole'
-                    : 'Add it, starting at your Jellyfin Next Up',
-                  function () {
-                    seq++;
-                    res.hidden = true;
-                    q.value = '';
-                    if (movie) {
-                      addMovieRow(it.Id, it);
-                      return;
-                    }
-                    R.myNextUp(it.Id).then(
-                      function (n) {
-                        addRow(it.Id, n, it);
-                      },
-                      function () {
-                        addRow(it.Id, null, it);
-                      }
-                    );
-                  }
-                )
-              );
-            });
-            res.hidden = !(j.Items || []).length;
-          },
-          function () {}
-        );
-      }, 250);
-    });
   }
   // The room's settings (anyone in the room changes them, like its name): party.py's dropPause, duck,
   // emoteSets (the room's own 7TV sets; empty: the server's, from /admin) and gifFilter (while the server has
@@ -449,104 +268,130 @@
   }
   // Who can join (the room's creator only, 10-31): anyone signed in, or only the people ticked.
   // The names are Jellyfin's accounts (its full list needs an admin's sign-in; else the users shown on
-  // Jellyfin's sign-in screen), plus any typed in.
-  function accessPicker(init) {
+  // Jellyfin's sign-in screen), plus any typed in. changed(): something was picked. set({access, allowed}) shows
+  // what the room has, in the same fields (-> whether that is new); dirty(): something else is picked;
+  // look(): Jellyfin's accounts, asked again.
+  function accessPicker(changed) {
     var el = document.createElement('div'),
-      list = init.access === 'list',
-      ticked = {};
-    (init.allowed || []).forEach(function (n) {
-      ticked[n] = true;
-    });
+      ticked = Object.create(null), // name -> on (who is on the list counts before Jellyfin has named them)
+      looked = false, // it has
+      had = ''; // what set() showed
     el.className = 'wp-ed-access';
     el.innerHTML = '<b>Who can join</b>';
+    var group = 'wp-acc-' + Math.random().toString(36).slice(2, 7);
     var mk = function (val, text) {
       var l = document.createElement('label'),
         r = document.createElement('input');
       r.type = 'radio';
-      r.name = 'wp-acc-' + Math.random().toString(36).slice(2, 7);
+      r.name = group;
       r.value = val;
-      r.checked = (val === 'list') === list;
       l.appendChild(r);
       l.appendChild(document.createTextNode(' ' + text));
-      return { l: l, r: r };
+      el.appendChild(l);
+      return r;
     };
     var any = mk('anyone', 'Anyone signed in'),
       only = mk('list', 'Only these people:');
-    only.r.name = any.r.name;
     var people = document.createElement('div');
     people.className = 'wp-ed-people';
     var add = document.createElement('input');
     add.type = 'text';
     add.className = 'wp-ed-addp';
     add.placeholder = 'Someone else? Their Jellyfin user name, then Enter';
+    add.setAttribute('aria-label', 'Someone else: their Jellyfin user name, then Enter');
     var note = document.createElement('div');
     note.className = 'wp-ed-note';
     note.textContent = 'You can always join. A room needs a name to keep a guest list.';
-    [any.l, only.l, people, add, note].forEach(function (x) {
+    [people, add, note].forEach(function (x) {
       el.appendChild(x);
     });
-    function person(n, on) {
-      if (n === R.A.name || people.querySelector('input[value="' + n.replace(/"/g, '') + '"]')) return;
+    function person(n) {
+      var there = [].some.call(people.querySelectorAll('input'), function (c) {
+        return c.value === n;
+      });
+      if (there || n === R.A.name) return;
       var l = document.createElement('label'),
         c = document.createElement('input');
       c.type = 'checkbox';
       c.value = n;
-      c.checked = !!on;
       l.appendChild(c);
       l.appendChild(document.createTextNode(' ' + n));
       people.appendChild(l);
     }
     function shown() {
-      people.hidden = add.hidden = !only.r.checked;
+      if (looked) Object.keys(ticked).forEach(person); // (those not in Jellyfin's list)
+      [].forEach.call(people.querySelectorAll('input'), function (c) {
+        c.checked = !!ticked[c.value];
+      });
+      people.hidden = add.hidden = !only.checked;
     }
-    any.r.addEventListener('change', shown);
-    only.r.addEventListener('change', shown);
+    el.addEventListener('change', function (e) {
+      if (e.target === add) return;
+      if (e.target.type === 'checkbox') ticked[e.target.value] = e.target.checked;
+      shown();
+      if (changed) changed();
+    });
     add.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       var n = add.value.trim();
-      if (n) person(n, true);
       add.value = '';
+      if (!n) return;
+      ticked[n] = true;
+      shown();
+      if (changed) changed();
     });
-    jf('/Users')
-      .then(null, function () {
-        return jf('/Users/Public');
-      })
-      .then(
-        function (users) {
-          (users || [])
-            .map(function (u) {
-              return u.Name;
-            })
-            .sort()
-            .forEach(function (n) {
-              person(n, ticked[n]);
-            });
-          Object.keys(ticked).forEach(function (n) {
-            person(n, true);
-          }); // (typed in before: not in Jellyfin's list)
-        },
-        function () {
-          Object.keys(ticked).forEach(function (n) {
-            person(n, true);
-          });
-        }
-      );
-    shown();
+    function look() {
+      var named = function (users) {
+        looked = true;
+        (users || [])
+          .map(function (u) {
+            return u.Name;
+          })
+          .sort()
+          .forEach(person);
+        shown();
+      };
+      jf('/Users')
+        .then(null, function () {
+          return jf('/Users/Public');
+        })
+        .then(named, function () {
+          named([]);
+        });
+    }
+    function get() {
+      if (!only.checked) return { access: 'anyone', allowed: [] };
+      return {
+        access: 'list',
+        allowed: Object.keys(ticked)
+          .filter(function (n) {
+            return ticked[n] && n !== R.A.name;
+          })
+          .sort()
+      };
+    }
+    function set(room) {
+      var was = had;
+      ticked = Object.create(null);
+      (room.allowed || []).forEach(function (n) {
+        ticked[n] = true;
+      });
+      only.checked = room.access === 'list';
+      any.checked = !only.checked;
+      shown();
+      had = JSON.stringify(get());
+      return had !== was;
+    }
+    set({});
+    look();
     return {
       el: el,
-      get: function () {
-        if (!only.r.checked) return { access: 'anyone', allowed: [] };
-        return {
-          access: 'list',
-          allowed: Array.prototype.filter
-            .call(people.querySelectorAll('input'), function (c) {
-              return c.checked;
-            })
-            .map(function (c) {
-              return c.value;
-            })
-        };
+      get: get,
+      set: set,
+      look: look,
+      dirty: function () {
+        return JSON.stringify(get()) !== had;
       }
     };
   }
@@ -576,86 +421,16 @@
     R.renderInfo(); // (an empty room's lobby says its name)
     renderRoomSet(); // (Settings, if it is up: what someone else set)
   }
-  // The editor's dialog (#wp-edit): Edit room in a room, New room on the homepage. Escape is Cancel (a
-  // search field with text in it is emptied first, the browser's own); nothing else on the page hears
-  // that key press.
-  var editClose = null; // what closes the dialog that is up (New room's also frees the page behind it)
-  function showEdit(title, note, close) {
-    editClose = close;
-    $('wp-edit-title').textContent = title;
-    $('wp-edit-note').textContent = note || '';
-    $('wp-edit-note').hidden = !note;
-    $('wp-edit').hidden = false;
-  }
-  function closeEdit() {
-    $('wp-edit').hidden = true;
-    $('wp-editor').innerHTML = '';
-  }
+  // New room's dialog (#wp-edit), while it is up: Escape is Cancel (a search field with text in it is emptied
+  // first, the browser's own), and nothing else on the page hears that key press
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || $('wp-edit').hidden) return;
-    if (e.target && e.target.type === 'search' && e.target.value) return;
+    if (searching(e.target)) return;
     e.stopImmediatePropagation();
-    (editClose || closeEdit)();
+    closeCreate();
   });
-  // Edit room, closed: the keyboard is back on the button that opened it
-  function closeRoomEdit() {
-    closeEdit();
-    $('wp-editbtn').focus();
-  }
-  function openEdit() {
-    R.toggleShows(false);
-    showEdit('Edit room', '', closeRoomEdit);
-    var mine = !R.roomMeta.by || R.roomMeta.by === R.me; // its creator (or nobody's: an unnamed room)
-    var opened = R.roomShows().slice(); // what this dialog started from
-    makeEditor(
-      $('wp-editor'),
-      {
-        name: R.roomMeta.name || '',
-        shows: R.roomShows(),
-        access: R.roomMeta.access,
-        allowed: R.roomMeta.allowed,
-        meta: R.roomMeta
-      },
-      {
-        action: 'Save',
-        onCancel: closeRoomEdit,
-        settings: false,
-        access: mine,
-        onDelete: !mine
-          ? null
-          : function () {
-              if (!window.confirm('Delete this room for everyone? Its chat, shows, GIFs and place go too.')) return;
-              roomsApi('DELETE', '/rooms/' + R.roomId).then(
-                function () {
-                  location.href = BASE + '/';
-                },
-                function (e) {
-                  window.alert("Couldn't delete it: " + e.message);
-                }
-              );
-            },
-        whole: function (id) {
-          return R.pref('wp_lc_whole:' + id, '') === 'on';
-        },
-        onSave: function (v, whole) {
-          Object.keys(whole).forEach(function (id) {
-            var lc = window.__wpLocalCopy;
-            if (whole[id] === (R.pref('wp_lc_whole:' + id, '') === 'on')) return;
-            if (lc && lc.setWhole) lc.setWhole(id, whole[id]);
-            else R.setPref('wp_lc_whole:' + id, whole[id] ? 'on' : 'off');
-          });
-          // one frame: the name, the shows and who can join land together or not at all
-          var meta = { type: 'room-meta', name: v.name, shows: R.mergeShows(opened, v.shows, R.roomShows()) };
-          if (mine) {
-            meta.access = v.access;
-            meta.allowed = v.allowed;
-          }
-          send(meta);
-          closeRoomEdit();
-        }
-      }
-    );
-    $('wp-editor').querySelector('.wp-ed-name').focus();
+  function searching(field) {
+    return !!field && field.type === 'search' && !!field.value;
   }
 
   // -- the side panel and Settings, on the homepage and in a room: the menu button (the homepage's, or the
@@ -672,6 +447,7 @@
     $('wp-nav-admin').href = BASE + '/admin';
     $('wp-set-admin').href = BASE + '/admin';
     startProfile();
+    startRoomPart();
     navBtn().addEventListener('click', function () {
       toggleNav();
     });
@@ -708,7 +484,8 @@
     // Settings keeps its keys: what is typed there never reaches the room's own shortcuts (Space, m, s…)
     $('wp-settings').addEventListener('keydown', function (e) {
       // (a field's own Escape, which puts back what it had, keeps Settings up: it says so by preventDefault)
-      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && !e.defaultPrevented) {
+      // (and so does a search with text in it, which Escape empties)
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229 && !e.defaultPrevented && !searching(e.target)) {
         e.preventDefault();
         go('');
       }
@@ -720,8 +497,7 @@
         showPart(parts()[0]); // (the list alone, made wide: a part beside it)
       else backLabel();
     });
-    // Escape: out of the side panel (out of New room / Edit room first: showEdit's own listener, which
-    // keeps the key)
+    // Escape: out of the side panel (out of New room first: its own listener, which keeps the key)
     // (Settings' own keys stop at it: this is Escape with the focus elsewhere, after a click on its text)
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229 || !$('wp-edit').hidden) return;
@@ -733,6 +509,9 @@
     window.addEventListener('popstate', function () {
       if (stepping) {
         stepping = false; // (go's own step back over the entry Settings added: the page is as it should be)
+        // (opened again before the step was done, which has just left it: its entry once more)
+        if (settingsUp())
+          history.pushState({ wpSettings: true }, '', location.pathname + location.search + '#settings');
         showView();
         return;
       }
@@ -743,7 +522,7 @@
     // back to (it would load the page again), so Settings closes by putting the address right instead
     if (history.state && history.state.wpSettings) history.replaceState(null, '', location.href);
     if (inRoom) {
-      $('wp-set-room').hidden = false;
+      $('wp-set-shows').hidden = $('wp-set-room').hidden = false;
       isAdmin().then(showAdmin);
     }
     showView(true);
@@ -802,7 +581,7 @@
   function showView(first) {
     var v = location.hash === '#settings' ? 'settings' : '';
     if (v === shownView) return;
-    if (shownView === 'settings') commitNick(); // (leaving is leaving the field)
+    if (shownView === 'settings') leaveNames();
     shownView = v;
     var up = v === 'settings';
     $('wp-settings').hidden = !up;
@@ -824,7 +603,11 @@
       partList();
       openAt();
       $('wp-settings-close').focus();
-    } else if ($('wp-settings').contains(document.activeElement)) navBtn().focus();
+    } else if ($('wp-settings').contains(document.activeElement)) {
+      // (what it was opened from; one that has gone since: a button that leads there)
+      var gone = !opener || opener === document.body || !opener.getClientRects().length;
+      (!gone ? opener : atPart === 'wp-set-shows' ? $('wp-showsbtn') : navBtn()).focus();
+    }
     tellOverlay();
     if (!inRoom && !up) layoutRail(); // (the row, measured while it's seen)
   }
@@ -837,7 +620,7 @@
     });
     madeInert = [];
     if (!up) return;
-    var keep = { 'wp-settings': 1, 'wp-navscrim': 1, 'wp-nav': 1, 'wp-edit': 1 }; // (Edit room opens from it)
+    var keep = { 'wp-settings': 1, 'wp-navscrim': 1, 'wp-nav': 1 };
     [].forEach.call(document.body.children, function (n) {
       if (keep[n.id] || n.inert || /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(n.tagName)) return;
       n.inert = true;
@@ -853,10 +636,11 @@
       );
     } catch (e) {}
   }
-  // Settings, or not; `part`: the part to show first (you, room, downloads, chat, call, devices).
+  // Settings, or not; `part`: the part to show first (you, shows, room, downloads, chat, call, devices).
   // Opening adds a step to the history (Back closes it). Closing puts the address back at once and then
   // steps back over the one Settings added, so Back never opens it again.
   var wantPart = null,
+    opener = null, // what had the keyboard as Settings opened
     stepping = false;
   function go(v, part) {
     var open = v === 'settings';
@@ -864,8 +648,10 @@
     if (open && settingsUp()) {
       wantPart = part || null;
       if (part) openAt(); // (up already: only to the part asked for)
+      if (!$('wp-settings').contains(document.activeElement)) $('wp-settings-close').focus();
       return;
     }
+    if (open) opener = document.activeElement;
     wantPart = (open && part) || null;
     if (open) history.pushState({ wpSettings: true }, '', location.pathname + location.search + '#settings');
     else if (location.hash === '#settings') {
@@ -935,7 +721,7 @@
   function showPart(part) {
     var was = atPart;
     atPart = part ? part.id : null;
-    if (was === 'wp-set-you' && atPart !== was) commitNick(); // (leaving is leaving the field)
+    if (atPart !== was) leaveNames();
     markPart();
     $('wp-set-body').scrollTop = 0;
     if (atPart === 'wp-set-downloads') renderDownloads(); // (it isn't kept drawn out of sight)
@@ -965,7 +751,7 @@
     b.title = list ? 'All settings' : 'The menu';
     b.setAttribute('aria-label', list ? 'Back to all settings' : 'Back to the menu');
   }
-  // In a room: Settings opened from elsewhere on the page (the chat's ⚙, the Shows panel's), at a part
+  // In a room: Settings opened from elsewhere on the page (the header's Shows, the chat's ⚙), at a part
   function openSettings(part) {
     go('settings', part);
   }
@@ -985,13 +771,77 @@
     else markPart();
   }
 
-  // This room's own settings (the room editor's block: pausing when someone drops, the sound while you
+  // -- This room, in Settings. Its name: anyone's to change, its creator's to take away --
+  var nameGiven = '', // what its field was given, or sent last: anything else in it is being typed
+    nameLate = false; // the field was in use as the name changed
+  function followName() {
+    var f = $('wp-set-roomname');
+    nameLate = f === document.activeElement;
+    if (!nameLate) f.value = nameGiven = R.roomMeta.name || '';
+  }
+  function commitName() {
+    var f = $('wp-set-roomname'),
+      n = f.value.trim();
+    f.value = n;
+    if (n === nameGiven) return;
+    nameLate = false; // (the room's answer brings the rest)
+    if ((n || R.roomMeta.by === R.me) && R.sendChange({ type: 'room-meta', name: n })) nameGiven = n;
+    else f.value = nameGiven = R.roomMeta.name || '';
+  }
+  // Who can join: the one setting with a Save, because "Only these people" with nobody ticked yet would put
+  // out whoever is here. What isn't saved yet stays, whatever else changes, Settings closed and opened too.
+  var guests = null; // its accessPicker, once this viewer turns out to be the room's creator
+  function renderGuests(fresh) {
+    var mine = !!R.roomMeta.by && R.roomMeta.by === R.me; // (no creator: the room hasn't answered)
+    $('wp-roomowner').hidden = !mine;
+    if (!mine) return;
+    if (!guests) $('wp-roomguests').appendChild((guests = accessPicker(guestsSaid)).el);
+    else if (fresh) guests.look();
+    if (!guests.dirty() && (guests.set(R.roomMeta) || fresh)) guestsSaid();
+  }
+  function guestsSaid(text) {
+    var picked = guests.dirty();
+    $('wp-guests-save').disabled = !picked;
+    $('wp-guests-note').textContent = picked ? 'Not saved yet' : text || '';
+  }
+  function saveGuests() {
+    var now = guests.get();
+    if (!R.sendChange({ type: 'room-meta', access: now.access, allowed: now.allowed })) return;
+    guests.set(now);
+    guests.el.querySelector('input:checked').focus(); // (Save is off now, and would lose the keyboard)
+    guestsSaid('Saved');
+  }
+  function deleteRoom() {
+    if (!window.confirm('Delete this room for everyone? Its chat, shows, GIFs and place go too.')) return;
+    roomsApi('DELETE', '/rooms/' + R.roomId).then(
+      function () {
+        location.href = BASE + '/';
+      },
+      function (e) {
+        window.alert("Couldn't delete it: " + e.message);
+      }
+    );
+  }
+  function startRoomPart() {
+    var name = $('wp-set-roomname');
+    nameField(name, commitName, function () {
+      return nameGiven;
+    });
+    name.addEventListener('blur', function () {
+      if (nameLate) followName();
+    });
+    $('wp-guests-save').addEventListener('click', saveGuests);
+    $('wp-delroom').addEventListener('click', deleteRoom);
+  }
+  // The rest of it (roomSettings: pausing when someone drops, the sound while you
   // talk, emotes, what GIF search finds), each change sent at once as a room-meta frame with that setting
   // alone: another field in use may show what somebody else has changed since. New as Settings opens
   // (`fresh`); then its fields follow the room's meta (renderRoomName) and the server's GIF search.
   var roomSet = null;
   function renderRoomSet(fresh) {
     if (!R.roomId || !R.roomMeta || (!fresh && !settingsUp())) return;
+    followName();
+    renderGuests(fresh);
     if (roomSet && !fresh) {
       roomSet.follow();
       return;
@@ -1011,8 +861,7 @@
       var k = made.key(e.target),
         frame = { type: 'room-meta' };
       frame[k] = made.get()[k];
-      late = false; // (the room's answer brings the rest)
-      send(frame);
+      late = !R.sendChange(frame); // (sent: the room's answer brings the rest)
     });
     made.el.addEventListener('focusout', function () {
       if (late) roomSet.follow();
@@ -1026,7 +875,7 @@
     if (on) lc.settingsInto($('wp-dlsettings'));
   }
 
-  // New room: the room editor in its dialog. While it is up the page behind takes no clicks or keys, and is
+  // New room: its form in a dialog. While it is up the page behind takes no clicks or keys, and is
   // drawn in the new room's colors.
   var newColors = null; // its Colors block
   function openCreate() {
@@ -1040,38 +889,29 @@
       R.previewTheme
     ));
     R.previewTheme(colors.get());
-    showEdit(
-      'New room',
-      "Add what you'll watch: everyone's browser downloads it ahead, so it plays without stalling. A named room stays until someone deletes it; an unnamed one goes once it's been empty a while.",
-      closeCreate
-    );
     makeEditor(
       $('wp-editor'),
-      { name: '', shows: [] },
-      {
-        action: 'Create room',
-        access: true,
-        colors: colors,
-        fold: true,
-        onCancel: closeCreate,
-        onSave: function (v, whole) {
-          return roomsApi('POST', '/rooms', v).then(function (r) {
-            R.freshRoom(r.id);
-            R.setPrefOf(r.id, 'wp_room_theme', R.keptColors(v.theme)); // (it opens in them)
-            Object.keys(whole).forEach(function (id) {
-              if (whole[id]) R.setPrefOf(r.id, 'wp_lc_whole:' + id, 'on');
-            });
-            location.href = BASE + '/room/' + r.id;
+      colors,
+      function (v, whole) {
+        return roomsApi('POST', '/rooms', v).then(function (r) {
+          R.freshRoom(r.id);
+          R.setPrefOf(r.id, 'wp_room_theme', R.keptColors(v.theme)); // (it opens in them)
+          Object.keys(whole).forEach(function (id) {
+            if (whole[id]) R.setPrefOf(r.id, 'wp_lc_whole:' + id, 'on');
           });
-        }
-      }
+          location.href = BASE + '/room/' + r.id;
+        });
+      },
+      closeCreate
     );
+    $('wp-edit').hidden = false;
     $('wp-home').inert = true;
     $('wp-editor').querySelector('.wp-ed-name').focus();
   }
   function closeCreate() {
     newColors.end();
-    closeEdit();
+    $('wp-edit').hidden = true;
+    $('wp-editor').innerHTML = '';
     R.previewTheme(undefined);
     $('wp-home').inert = false;
     $('wp-newroom').focus();
@@ -1703,6 +1543,27 @@
     me.nickAsked = n;
     saveProfile({ nick: n }, 'name');
   }
+  // A name's field (yours, the room's): saved on Enter or on leaving it. Escape puts back what it had
+  // (was()), and Settings stays up until the next one.
+  function nameField(field, commit, was) {
+    field.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return; // the IME's own Enter / Escape
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commit();
+        field.blur();
+      } else if (e.key === 'Escape' && field.value !== was()) {
+        field.value = was();
+        e.preventDefault();
+      }
+    });
+    field.addEventListener('change', commit);
+  }
+  // (closing Settings, or another part of it, is leaving the field)
+  function leaveNames() {
+    commitNick();
+    commitName();
+  }
   // The picture: a file the viewer picks, placed in a circle (drag, the arrow keys, the zoom slider or the
   // wheel), then saved as the 256 px JPEG square this page draws of it: the file itself never leaves the
   // browser (nor where a phone's photo was taken, which is written in it). profiles.py keeps it.
@@ -1953,19 +1814,9 @@
     meQ('setcolor0').addEventListener('click', function () {
       pickColor('');
     });
-    var nick = meQ('setnick');
-    nick.addEventListener('keydown', function (e) {
-      if (e.isComposing || e.keyCode === 229) return; // the IME's own Enter / Escape
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitNick();
-        nick.blur();
-      } else if (e.key === 'Escape' && nick.value !== me.nick) {
-        nick.value = me.nick; // (the name as it was; Settings stays up until the next Escape)
-        e.preventDefault();
-      }
+    nameField(meQ('setnick'), commitNick, function () {
+      return me.nick;
     });
-    nick.addEventListener('change', commitNick);
     startPicture();
     me.user = (R.A && R.A.name) || ''; // (until the server says who it takes this sign-in for)
     renderProfile();
@@ -1991,7 +1842,6 @@
 
   R.face = face;
   R.isAdmin = isAdmin;
-  R.openEdit = openEdit;
   R.roomsApi = roomsApi;
   R.renderRoomName = renderRoomName;
   R.renderRoomSet = renderRoomSet;
@@ -2000,6 +1850,9 @@
     startNav(true);
   };
   R.openSettings = openSettings;
+  R.closeSettings = function () {
+    go('');
+  };
   R.settingsSlot = settingsSlot;
   R.settingsChanged = settingsChanged;
   R.ready('home');

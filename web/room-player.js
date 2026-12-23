@@ -568,7 +568,7 @@
         R.P.duration = (it.RunTimeTicks || 0) / 1e7;
         $('wp-title').textContent = itemTitle(it);
         // the room moved on to this episode: a listed show is up to it now (a page coming in, or
-        // reloading what's on, moves nothing: Edit room's choice stands)
+        // reloading what's on, moves nothing: the episode chosen in Settings stands)
         if (R.advanceTo === id) {
           R.advanceTo = null;
           if (it.Type === 'Episode' && it.SeriesId) R.advanceShow(it.SeriesId, it.Id, 0);

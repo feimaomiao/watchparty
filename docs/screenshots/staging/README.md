@@ -33,7 +33,7 @@ on 8770.
 | --- | --- |
 | `lobby.jpg` | Sam and June waiting in Friday film club before pressing play. |
 | `watching.jpg` | Sintel at 7:41 with its English subtitles, the three cameras, and the chat with reactions. |
-| `downloads.jpg` | The Shows panel: Sintel and the next Caminandes episodes downloaded in Sam's browser. |
+| `downloads.jpg` | Settings, Shows: Sintel and the next Caminandes episodes downloaded in Sam's browser. |
 | `call.jpg` | Pure call: June and Theo fill the screen, with Sam's own camera inset. |
 | `home.jpg` | Sam back on the homepage while June and Theo keep watching. |
 

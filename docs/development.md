@@ -157,7 +157,7 @@ More manual checks, for what no harness can fake:
   fake devices (mic, speaker and camera switching, echo cancellation, a saved mic that is gone).
 - `node tests/e2e_room/movie_pieces.js`: movies in pieces on the throwaway Jellyfin (its header): plays
   from parts within a small budget, played parts deleted, a seek out of the window, paced in a call,
-  a second viewer from the server's cache, the per-person panel, a listed movie downloaded ahead.
+  a second viewer from the server's cache, who holds how much (Settings, Shows), a listed movie downloaded ahead.
 - `node tests/e2e_room/room_downloads.js`: a room created on the homepage downloads its movies, in parts
   or whole (a conversion and one that plays as is; played with the server's copies cut off), and two
   rooms' settings stay apart.

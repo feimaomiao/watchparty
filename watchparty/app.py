@@ -127,7 +127,7 @@ async def emotes_json(request: web.Request) -> web.Response:
     """The resolved 7TV emote map.
 
     ETagged on the map hash so repeat page loads are a cheap 304 — the global set is ~1500 emotes. ?room=<id>:
-    that party room's map (its own sets from Edit room), else the server's.
+    that party room's map (its own sets, from its Settings), else the server's.
     """
     cache = request.app[keys.EMOTES]
     rid = request.query.get("room", "")

@@ -25,8 +25,8 @@
 //   10. (before 7) a third browser with no copies, "also while streaming" on: it downloads the next episode
 //      alongside the room's stream, and its bar shows it
 //   7. Jellyfin saw both devices; Stopped when B closes its tab
-//   11. the homepage: the rooms listed, New room (a show, a chosen start), Edit room (rename, a new
-//       start), Delete room
+//   11. the homepage: the rooms listed, New room (a show, a chosen start), Settings (rename, a
+//       new start), Delete room
 //   12. who can join: an invite-only room is hidden from and closed to others; the creator ticks someone
 //       in (they can join; no guest list or Delete for them) and off again (let go on the spot)
 // Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
@@ -940,40 +940,49 @@ async function signIn(page, token, url) {
       8000
     );
     ck("9 B's room has the show, with a start episode (A's Next Up)", !!listed, listed);
+    ck(
+      '9 ... and leads to Settings, Shows',
+      await A.evaluate(() => !!document.querySelector('#wp-set-shows.wp-set-on'))
+    );
+    await A.click('#wp-settings-close'); // (over the page)
     await B.click('#wp-showsbtn');
     const panel = await until(
       () =>
         B.evaluate(() => {
-          const t = document.getElementById('wp-showlist').innerText;
-          return /WP Show/.test(t) && /Next: S1E\d/.test(t) ? t : null;
+          const row = document.querySelector('#wp-showlist .wp-show'),
+            ep = row && row.querySelectorAll('select')[1];
+          return row && /WP Show/.test(row.textContent) && ep.value === window.__wpRoom._debug.shows()[0].next
+            ? row.innerText
+            : null;
         }),
       8000
     );
-    ck("9 B's Shows panel lists it with its next episode", !!panel, panel);
-    // A click elsewhere closes the panel; what opens it from OUTSIDE it (the bar's download chip, a
-    // show added from the search that the list already has) must leave it open, not open-then-shut.
-    const outside9 = await B.evaluate(() => {
-      const shows = document.getElementById('wp-shows'),
-        out = {};
-      document.body.click();
-      out.closed = shows.hidden;
-      document.getElementById('wp-dl').click();
-      out.chip = !shows.hidden;
-      document.body.click();
-      out.closedAgain = shows.hidden;
-      return out;
-    });
-    ck('9 a click elsewhere closes the Shows panel', outside9.closed && outside9.closedAgain, outside9);
-    ck("9 the bar's download chip opens the Shows panel (and it stays open)", outside9.chip, outside9);
+    ck("9 B's Settings, Shows lists it at its next episode", !!panel, panel);
+    // the other ways there: the bar's download chip, and a show added from the search that the list already has
+    const atShows = () => B.evaluate(() => !!document.querySelector('#wp-set-shows.wp-set-on:not([hidden])'));
+    await B.click('#wp-settings-close');
+    ck(
+      '9 closed: the keyboard is back on the Shows button',
+      (await B.evaluate(() => document.activeElement.id)) === 'wp-showsbtn'
+    );
+    await B.evaluate(() => document.getElementById('wp-dl').click());
+    ck("9 the bar's download chip leads to Shows", await atShows());
+    await B.click('#wp-copies');
+    await B.waitForSelector('.wp-lc-dlg', { timeout: 8000 });
+    await B.keyboard.press('Escape');
+    ck(
+      '9 Copies… opens over it; Escape closes the copies alone, the keyboard back on Copies…',
+      (await atShows()) &&
+        (await B.evaluate(() => !document.querySelector('.wp-lc-dlg') && document.activeElement.id === 'wp-copies'))
+    );
+    await B.click('#wp-settings-close');
     await B.fill('#wp-search', 'WP Show');
     await B.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
-    const addAgain9 = await B.evaluate(() => {
+    await B.evaluate(() => {
       const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x => /\(show\)/.test(x.textContent));
-      const b = r && r.querySelector('.wp-add');
-      if (b) b.click();
-      return !!b && !document.getElementById('wp-shows').hidden;
+      r.querySelector('.wp-add').click();
     });
-    ck('9 + Show on a show the list already has: the Shows panel opens on it', addAgain9);
+    ck('9 + Show on a show the list already has: Shows, with it', !!(await until(atShows, 3000)));
     const dl9 = await until(
       async () => {
         const s2 = await Promise.all(
@@ -1058,7 +1067,7 @@ async function signIn(page, token, url) {
         ))
     );
     await B.evaluate(() => {
-      const b = document.querySelector('#wp-showlist .wp-show-h .wp-play');
+      const b = document.querySelector('#wp-showlist .wp-show .wp-play');
       if (b) b.click();
     });
     const fromCopy = await until(async () => {
@@ -1174,7 +1183,7 @@ async function signIn(page, token, url) {
     );
     await B.click('#wp-showsbtn').catch(() => {});
     await B.evaluate(() => {
-      const b = document.querySelector('#wp-showlist .wp-show-h .wp-play');
+      const b = document.querySelector('#wp-showlist .wp-show .wp-play');
       if (b) b.click();
     });
     const back9c = await until(
@@ -1376,7 +1385,11 @@ async function signIn(page, token, url) {
     );
     ck('7 B closing its tab reported Stopped', stopped !== null);
 
-    // 11. the homepage: the rooms, New room (a show + a chosen start), Edit room, Delete room
+    // 11. the homepage: the rooms, New room (a show + a chosen start), Settings (Shows, This room), Delete room
+    const thisRoom = async p => {
+      await p.click('#wp-showsbtn');
+      await p.click('.wp-set-go[data-for="wp-set-room"]');
+    };
     const ctxE = await browser.newContext({ viewport: { width: 1300, height: 800 } });
     const E = await ctxE.newPage();
     E.on('pageerror', e => log('pageerror E', String(e).slice(0, 200)));
@@ -1433,25 +1446,25 @@ async function signIn(page, token, url) {
       { made, pick2 }
     );
     const newRoom = await E.evaluate(() => (/\/room\/([a-z0-9]+)/.exec(location.pathname) || [])[1]);
-    await E.click('#wp-editbtn');
-    await E.waitForSelector('#wp-editor .wp-ed-row select', { timeout: 8000 });
+    await E.click('#wp-showsbtn');
     await until(
       () =>
         E.evaluate(() => {
-          const x = document.querySelectorAll('#wp-editor .wp-ed-row select')[1];
+          const x = document.querySelectorAll('#wp-showlist select')[1];
           return x && x.options.length >= 5;
         }),
       10000
     );
-    await E.fill('#wp-editor .wp-ed-name', 'Movie Saturdays');
     const pick3 = await E.evaluate(() => {
-      const x = document.querySelectorAll('#wp-editor .wp-ed-row select')[1];
+      const x = document.querySelectorAll('#wp-showlist select')[1];
       const o = [...x.options].find(y => /^E3 /.test(y.textContent));
       x.value = o.value;
       x.dispatchEvent(new Event('change'));
       return o.value;
     });
-    await E.click('#wp-editor .wp-primary');
+    await E.click('.wp-set-go[data-for="wp-set-room"]');
+    await E.fill('#wp-set-roomname', 'Movie Saturdays');
+    await E.press('#wp-set-roomname', 'Enter');
     const edited = await until(
       () =>
         E.evaluate(want => {
@@ -1462,13 +1475,33 @@ async function signIn(page, token, url) {
       8000
     );
     ck(
-      '11 Edit room: renamed, and the show starts at the new episode',
+      '11 Settings: renamed, and the show starts at the new episode',
       !!edited,
       await E.evaluate(() => ({
         n: document.getElementById('wp-roomname').textContent,
         shows: window.__wpRoom._debug.shows()
       }))
     );
+    // a movie added, moved up over the show, and the show taken off (each a click, saved at once)
+    await E.click('.wp-set-go[data-for="wp-set-shows"]');
+    await E.fill('#wp-showadd input', 'WP Test A');
+    await E.click('#wp-showadd .wp-ed-res button', { timeout: 8000 });
+    const kinds = () =>
+      E.evaluate(() =>
+        window.__wpRoom._debug
+          .shows()
+          .map(x => (x.movie ? 'movie' : 'show'))
+          .join()
+      );
+    const kindsAre = want => until(async () => (await kinds()) === want, 8000);
+    ck('11 Shows: a movie added', !!(await kindsAre('show,movie')), await kinds());
+    await E.click('#wp-showlist .wp-show:nth-child(2) button[aria-label^="Earlier"]');
+    ck('11 Shows: moved up', !!(await kindsAre('movie,show')), await kinds());
+    const kept = await E.evaluate(() => window.__wpRoom._debug.shows()[1].next);
+    ck('11 Shows: ... the show still at its episode', kept === pick3, { kept, pick3 });
+    await E.click('#wp-showlist .wp-show:nth-child(1) button[aria-label^="Take it off"]');
+    ck('11 Shows: the movie taken off', !!(await kindsAre('show')), await kinds());
+    await E.click('#wp-settings-close');
     await E.click('#wp-homelink');
     const listed2 = await until(
       () =>
@@ -1480,14 +1513,13 @@ async function signIn(page, token, url) {
     );
     ck('11 the homepage shows it, with its show', !!listed2, listed2);
     await E.goto(WP + '/room/' + newRoom);
-    await E.waitForSelector('#wp-editbtn', { timeout: 10000 });
+    await E.waitForSelector('#wp-showsbtn', { timeout: 10000 });
     await until(
       () => E.evaluate(() => document.getElementById('wp-roomname').textContent === 'Movie Saturdays'),
       10000
     );
-    await E.click('#wp-editbtn');
-    await E.waitForSelector('#wp-editor .wp-danger', { timeout: 8000 });
-    await E.click('#wp-editor .wp-danger'); // (the confirm is accepted)
+    await thisRoom(E);
+    await E.click('#wp-delroom'); // (the confirm is accepted)
     await E.waitForURL(u => new URL(u).pathname === '/', { timeout: 10000 });
     const gone = await until(
       () =>
@@ -1505,7 +1537,7 @@ async function signIn(page, token, url) {
     );
 
     // 12. who can join: Alice (E) creates an invite-only room; Bob (F) can't see or enter it; she ticks
-    // him in Edit room and he can; his Edit room has no guest list or Delete; taken off, he's let go
+    // him in Settings and he can; his own has no guest list or Delete; taken off, he's let go
     await E.goto(WP + '/');
     await E.click('#wp-newroom', { timeout: 10000 });
     await E.waitForSelector('#wp-editor .wp-ed-name', { timeout: 10000 });
@@ -1560,27 +1592,19 @@ async function signIn(page, token, url) {
       15000
     );
     ck("12 its link tells Bob it's invite-only and whom to ask", !!turned && /ask wp-alice/.test(turned), turned);
-    await E.click('#wp-editbtn');
+    await thisRoom(E);
     await until(
       () =>
         E.evaluate(() =>
-          [...document.querySelectorAll('#wp-editor .wp-ed-people input')].some(c => c.value === 'wp-bob')
+          [...document.querySelectorAll('#wp-roomguests .wp-ed-people input')].some(c => c.value === 'wp-bob')
         ),
       10000
     );
     await E.evaluate(() => {
-      [...document.querySelectorAll('#wp-editor .wp-ed-people input')].find(c => c.value === 'wp-bob').click();
+      [...document.querySelectorAll('#wp-roomguests .wp-ed-people input')].find(c => c.value === 'wp-bob').click();
     });
-    await E.click('#wp-editor .wp-primary');
-    await until(
-      () =>
-        E.evaluate(() => {
-          const m = window.__wpRoom._debug;
-          return true;
-        }),
-      1000
-    );
-    await sleep(800);
+    await E.click('#wp-guests-save');
+    await until(() => E.evaluate(() => window.__wpRoomApp.roomMeta.allowed.indexOf('wp-bob') >= 0), 8000);
     await F.goto(privUrl);
     const bobIn = await until(
       () =>
@@ -1592,35 +1616,36 @@ async function signIn(page, token, url) {
       15000
     );
     ck(
-      '12 ticked in Edit room, Bob gets in',
+      '12 ticked in Settings, and saved: Bob gets in',
       !!bobIn,
       await F.evaluate(() => ({
         n: document.getElementById('wp-roomname').textContent,
         m: document.getElementById('wp-msg').innerText
       }))
     );
-    await F.click('#wp-editbtn');
-    await F.waitForSelector('#wp-editor .wp-ed-name', { timeout: 8000 });
+    await thisRoom(F);
     const bobEdit = await F.evaluate(() => ({
-      access: !!document.querySelector('#wp-editor .wp-ed-access'),
-      del: !!document.querySelector('#wp-editor .wp-danger')
+      name: document.getElementById('wp-set-roomname').value,
+      owner: document.getElementById('wp-roomowner').getClientRects().length > 0
     }));
-    ck("12 Bob's Edit room has no guest list and no Delete (the creator's)", !bobEdit.access && !bobEdit.del, bobEdit);
-    await F.evaluate(() =>
-      document.querySelector('#wp-editor .wp-ed-foot button:not(.wp-primary):not(.wp-danger)').click()
-    ); // Cancel
-    await E.click('#wp-editbtn');
+    ck(
+      "12 Bob's Settings have the name, but no guest list and no Delete (the creator's)",
+      bobEdit.name === 'Just us' && !bobEdit.owner,
+      bobEdit
+    );
     await until(
       () =>
         E.evaluate(() =>
-          [...document.querySelectorAll('#wp-editor .wp-ed-people input')].some(c => c.value === 'wp-bob' && c.checked)
+          [...document.querySelectorAll('#wp-roomguests .wp-ed-people input')].some(
+            c => c.value === 'wp-bob' && c.checked
+          )
         ),
       10000
     );
     await E.evaluate(() => {
-      [...document.querySelectorAll('#wp-editor .wp-ed-people input')].find(c => c.value === 'wp-bob').click();
+      [...document.querySelectorAll('#wp-roomguests .wp-ed-people input')].find(c => c.value === 'wp-bob').click();
     });
-    await E.click('#wp-editor .wp-primary');
+    await E.click('#wp-guests-save');
     const kicked = await until(
       () =>
         F.evaluate(() => {
@@ -1630,9 +1655,7 @@ async function signIn(page, token, url) {
       10000
     );
     ck('12 taken off again, Bob is let go on the spot', !!kicked, kicked);
-    await E.click('#wp-editbtn');
-    await E.waitForSelector('#wp-editor .wp-danger', { timeout: 8000 });
-    await E.click('#wp-editor .wp-danger');
+    await E.click('#wp-delroom');
     await E.waitForURL(u => new URL(u).pathname === '/', { timeout: 10000 });
   } catch (e) {
     ck('no exception', false, String((e && e.stack) || e).slice(0, 400));

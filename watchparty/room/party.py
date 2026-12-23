@@ -245,7 +245,7 @@ def room_meta(d: object) -> RoomMeta:
 
 
 def edit_meta(meta: RoomMeta, user: str, m: RoomMetaIn) -> RoomMeta:
-    """Edit room's room-meta frame applied to `meta`: the new meta.
+    """A room-meta frame (Settings, This room and Shows) applied to `meta`: the new meta.
 
     Anyone renames it and changes its settings (dropPause, duck, emoteSets, gifFilter, subStyle, theme); only its
     creator takes the name away (no name makes it a passing room again: wiped once empty, so a guest could get round
@@ -333,10 +333,10 @@ class PartyRoom:
         Every browser downloads the next episodes of each, from the show's `next` (the episode the room
         is up to: Next Up of whoever added it, then moved on as the room watches, or set by hand). Not
         playback: nobody's timeline changes. add (an id already there: False), next (set the episode),
-        set (the whole list at once: Edit room's Save, the only way to remove or reorder; `shows`
+        set (the whole list at once: room-meta's `shows`, the only way to remove or reorder; `shows`
         [{series, next} | {movie}], each keeping its `by` when it was already listed). A movie (`movie`
         instead of `series`) is added the same way; it has no next. False for a bad or no-op edit. A
-        show whose next changes (added, or a new next) is stamped `now` in next_at; a Save that keeps it
+        show whose next changes (added, or a new next) is stamped `now` in next_at; a set that keeps it
         keeps its stamp.
         """
         now = wire.now_ms() if now is None else now

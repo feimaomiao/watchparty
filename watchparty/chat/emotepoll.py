@@ -26,7 +26,7 @@ EMOTE_RETRY_SEC = 60  # retry interval after a failed/partial refresh cycle -- a
 
 
 async def refresh_emotes(app: web.Application) -> bool:
-    """One refresh cycle: the default sets (/admin), then every party room's own (Edit room).
+    """One refresh cycle: the default sets (/admin), then every party room's own (its settings).
 
     Persists the new default rev and tells the rooms on the default map, but only when it actually changed;
     a room with its own sets is told when its map changed. Returns whether the default did.
@@ -73,7 +73,7 @@ async def refresh_emotes(app: web.Application) -> bool:
 
 
 def room_sets(hub: Hub) -> dict[str, list[str]]:
-    """{group: its own 7TV set ids}, for every party room that has some (Edit room)."""
+    """{group: its own 7TV set ids}, for every party room that has some (its settings)."""
     return {g: list(r.party.meta["emoteSets"]) for g, r in list(hub.rooms.items()) if r.party.meta.get("emoteSets")}
 
 
@@ -89,7 +89,7 @@ async def tell_room(hub: Hub, cache: EmoteCache, group: str) -> None:
 async def refresh_room_emotes(app: web.Application, group: str) -> None:
     """Resolve a room's own sets now rather than at the next poll, and tell the room.
 
-    They just changed (Edit room, or a new room with some).
+    They just changed (in Settings, or a new room with some).
     """
     fetcher = app[keys.EMOTE_FETCH]
     if fetcher is None:
@@ -167,7 +167,7 @@ async def _emote_ctx(app: web.Application) -> AsyncIterator[None]:
     task = asyncio.create_task(_emote_poll_loop(app)) if app[keys.EMOTE_POLL] else None
     pending: set[asyncio.Task[None]] = set()
 
-    def sets_changed(group: str) -> None:  # Hub.emote_sets_changed: PartyRooms calls it (Edit room, create)
+    def sets_changed(group: str) -> None:  # Hub.emote_sets_changed: PartyRooms calls it (edit, create)
         t = asyncio.create_task(_room_refresh_logged(app, group))
         pending.add(t)
         t.add_done_callback(pending.discard)

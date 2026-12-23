@@ -3838,7 +3838,7 @@
       .catch(function () {});
   }
 
-  // A party room's map can be its own (Edit room's 7TV sets): ?room=<id>; the server falls back to its
+  // A party room's map can be its own (its 7TV sets, in Settings): ?room=<id>; the server falls back to its
   // default for a room without any. Read at call time (__wpHost).
   function emotesUrl() {
     var g = '';

@@ -7,7 +7,7 @@
 //   2. while it plays, what's held stays within the budget, and parts the room is past are deleted
 //   3. a seek far ahead plays at once (fetched from the server's cache), and the window moves there;
 //      3b. in a call, a burst is paced while plenty is here
-//   4. B joins: pieces too (the server's cache, no second conversion); the Shows panel lists who holds what
+//   4. B joins: pieces too (the server's cache, no second conversion); Settings, Shows lists who holds what
 //   5. the room's list takes the movie (+ Movie); a third browser, quiet, downloads its first window
 //      ahead, and stops once full
 //   6. a link that slows down (Chrome's network throttling), in a call: the pace follows it -- half
@@ -400,7 +400,7 @@ const setPrefs = ctx =>
       window.__wpHost.setPref('wp_lc_budget_gb', String(gb));
     }, BUDGET_GB);
 
-    // 4. B joins: pieces from the server's cache; the panel says who holds what
+    // 4. B joins: pieces from the server's cache; Settings, Shows says who holds what
     await signIn(B, tb, WP + '/room/' + room);
     const p4 = await until(
       async () => {
@@ -426,10 +426,12 @@ const setPrefs = ctx =>
       500
     );
     ck(
-      '4 the Shows panel lists who holds how much',
+      '4 Settings, Shows lists who holds how much',
       !!holders,
       holders || (await A.evaluate(() => document.getElementById('wp-holders').textContent))
     );
+
+    await A.click('#wp-settings-close');
 
     // 5. the movie on the room's list: a third browser downloads its first window while quiet
     await A.fill('#wp-search', 'WP Test C');
@@ -442,6 +444,7 @@ const setPrefs = ctx =>
     ck('5 + Movie in the search', added);
     const listed = await until(() => A.evaluate(() => (window.__wpRoom._debug.shows() || []).some(x => x.movie)), 5000);
     ck('5 the room lists it', !!listed);
+    await A.click('#wp-settings-close'); // (+ Movie leads to Settings, Shows)
     await A.click('#wp-pp'); // paused: the third page is quiet
     await signIn(C, ta, WP + '/room/' + room + '?nothing=1');
     await C.evaluate(() => {
@@ -457,9 +460,7 @@ const setPrefs = ctx =>
       1000
     );
     ck('5 the third browser downloads parts of the listed movie ahead', !!pre, pre || (await partFiles(C)));
-    await C.evaluate(() => {
-      if (document.getElementById('wp-shows').hidden) document.getElementById('wp-showsbtn').click();
-    });
+    await C.click('#wp-showsbtn');
     const rows = await until(
       async () => {
         const t = await C.evaluate(() => document.getElementById('wp-showlist').textContent);
@@ -469,7 +470,7 @@ const setPrefs = ctx =>
       500
     );
     ck(
-      '5 its panel shows the movie and how much of it is here',
+      '5 its Settings, Shows has the movie and how much of it is here',
       !!rows,
       rows || (await C.evaluate(() => document.getElementById('wp-showlist').textContent))
     );
