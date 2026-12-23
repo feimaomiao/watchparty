@@ -1,7 +1,8 @@
 #!/bin/bash
 # Retakes the five README screenshots (docs/screenshots/*.jpg) in the real app. See README.md here.
 #   ./run.sh          prepare.sh, a throwaway Jellyfin, a local watchparty, take.js, then copy the
-#                     JPGs into docs/screenshots/ and stop the watchparty (Jellyfin stays up for a retake)
+#                     JPGs into docs/screenshots/ and stop the watchparty (Jellyfin stays up to look
+#                     around in; the next run makes a new one)
 #   ./run.sh down     remove the Jellyfin container with all it holds (the downloads stay)
 # Nothing outside $WP_SHOTS_DIR (default ~/wp-shots) and the container "wp-shots" is touched. Jellyfin
 # listens on 127.0.0.1:18097 and watchparty on 127.0.0.1:8799, so neither clashes with the e2e tests'
@@ -24,14 +25,13 @@ fi
 
 "$HERE/prepare.sh"
 
-# Jellyfin: our library only (no metadata or image fetchers), and one account per person
-if ! docker ps --format '{{.Names}}' | grep -qx wp-shots; then
-  docker rm -fv wp-shots >/dev/null 2>&1 || true
-  PLATFORM=${WP_SHOTS_PLATFORM:-$(WP_SPTEST_IMAGE=$IMAGE bash "$REPO/tests/e2e_jellyfin/throwaway_jellyfin.sh" platform)}
-  docker create --name wp-shots --platform "$PLATFORM" -p 127.0.0.1:18097:8096 -e DOTNET_EnableHWIntrinsic=0 "$IMAGE" >/dev/null
-fi
+# Jellyfin: new each time, so it has the films prepare.sh laid out and no others; our library only (no metadata
+# or image fetchers), and one account per person
+docker rm -fv wp-shots >/dev/null 2>&1 || true
+PLATFORM=${WP_SHOTS_PLATFORM:-$(WP_SPTEST_IMAGE=$IMAGE bash "$REPO/tests/e2e_jellyfin/throwaway_jellyfin.sh" platform)}
+docker create --name wp-shots --platform "$PLATFORM" -p 127.0.0.1:18097:8096 -e DOTNET_EnableHWIntrinsic=0 "$IMAGE" >/dev/null
 # copied in, not mounted: Docker Desktop on Windows asks about every host folder a container mounts
-for d in media tv; do (cd "$W/jf" && MSYS_NO_PATHCONV=1 docker cp -q "$d" wp-shots:/); done
+for d in media tv; do docker cp -q "$W/jf/$d" wp-shots:/; done
 docker start wp-shots >/dev/null
 info=
 for _ in $(seq 1 180); do
@@ -42,28 +42,22 @@ done
 j() { curl -sSf -H "Content-Type: application/json" -H "Authorization: $AUTH${TOKEN:+, Token=\"$TOKEN\"}" "$@"; }
 count() { j "$JF/Items?Recursive=true&IncludeItemTypes=$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])'; }
 TOKEN=
-case "$info" in *'"StartupWizardCompleted":false'*)
-  j -X POST "$JF/Startup/Configuration" -d '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}'
-  j "$JF/Startup/User" >/dev/null
-  j -X POST "$JF/Startup/User" -d "{\"Name\":\"sam\",\"Password\":\"$PW\"}"
-  j -X POST "$JF/Startup/RemoteAccess" -d '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}'
-  j -X POST "$JF/Startup/Complete"
-  ;;
-esac
+j -X POST "$JF/Startup/Configuration" -d '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}'
+j "$JF/Startup/User" >/dev/null
+j -X POST "$JF/Startup/User" -d "{\"Name\":\"sam\",\"Password\":\"$PW\"}"
+j -X POST "$JF/Startup/RemoteAccess" -d '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}'
+j -X POST "$JF/Startup/Complete"
 TOKEN=$(j -X POST "$JF/Users/AuthenticateByName" -d "{\"Username\":\"sam\",\"Pw\":\"$PW\"}" |
   python3 -c 'import json,sys; print(json.load(sys.stdin)["AccessToken"])')
 for u in june theo; do
-  j "$JF/Users" | grep -q "\"Name\":\"$u\"" ||
-    j -X POST "$JF/Users/New" -d "{\"Name\":\"$u\",\"Password\":\"$PW\"}" >/dev/null
+  j -X POST "$JF/Users/New" -d "{\"Name\":\"$u\",\"Password\":\"$PW\"}" >/dev/null
 done
 NONE='"MetadataFetchers":[],"ImageFetchers":[]'
 OPTS='"EnableChapterImageExtraction":false,"ExtractChapterImagesDuringLibraryScan":false,"EnableTrickplayImageExtraction":false,"ExtractTrickplayImagesDuringLibraryScan":false,"SaveLocalMetadata":false'
-j "$JF/Library/VirtualFolders" | grep -q '"Name":"Movies"' ||
-  j -X POST "$JF/Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=true&paths=%2Fmedia" \
-    -d "{\"LibraryOptions\":{$OPTS,\"TypeOptions\":[{\"Type\":\"Movie\",$NONE}]}}"
-j "$JF/Library/VirtualFolders" | grep -q '"Name":"Shows"' ||
-  j -X POST "$JF/Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=true&paths=%2Ftv" \
-    -d "{\"LibraryOptions\":{$OPTS,\"TypeOptions\":[{\"Type\":\"Series\",$NONE},{\"Type\":\"Season\",$NONE},{\"Type\":\"Episode\",$NONE}]}}"
+j -X POST "$JF/Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=true&paths=%2Fmedia" \
+  -d "{\"LibraryOptions\":{$OPTS,\"TypeOptions\":[{\"Type\":\"Movie\",$NONE}]}}"
+j -X POST "$JF/Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=true&paths=%2Ftv" \
+  -d "{\"LibraryOptions\":{$OPTS,\"TypeOptions\":[{\"Type\":\"Series\",$NONE},{\"Type\":\"Season\",$NONE},{\"Type\":\"Episode\",$NONE}]}}"
 j -X POST "$JF/Library/Refresh" >/dev/null
 for _ in $(seq 1 180); do
   [ "$(count Movie)" -ge 1 ] && [ "$(count Episode)" -ge 3 ] && break

@@ -7,13 +7,13 @@ set -eu
 PW=${WP_E2E_JF_PW:-wp-e2e-test}
 URL=http://127.0.0.1:18096
 AUTH='MediaBrowser Client="wp-e2e", Device="setup", DeviceId="wp-e2e-plain", Version="1.0"'
-docker exec -i wp-sptest bash -eu -s <<'MAKE'
+bash "$(dirname "$0")/../e2e_jellyfin/throwaway_jellyfin.sh" make <<'MAKE'
 mkdir -p "/tv/WP Plain/Season 01"
 for n in 1 2; do
   f="/tv/WP Plain/Season 01/WP Plain - S01E0$n.mp4"
-  [ -s "$f" ] || /usr/lib/jellyfin-ffmpeg/ffmpeg -nostdin -hide_banner -loglevel error \
-    -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=$((500 + n * 111)):sample_rate=48000" -t 600 \
-    -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 -c:a aac -b:a 96k -movflags +faststart "$f" </dev/null
+  [ -s "$f" ] || film "$f" -f lavfi -i "testsrc2=size=640x360:rate=25" \
+    -f lavfi -i "sine=frequency=$((500 + n * 111)):sample_rate=48000" -t 600 \
+    -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 -c:a aac -b:a 96k -movflags +faststart
 done
 MAKE
 TOKEN=$(curl -sSf -X POST "$URL/Users/AuthenticateByName" -H 'Content-Type: application/json' -H "Authorization: $AUTH" \
