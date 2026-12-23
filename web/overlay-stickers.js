@@ -19,7 +19,7 @@
     facePic = O.facePic,
     emoticonList = O.emoticonList,
     filterAll = O.filterAll,
-    gifGrid = O.gifGrid,
+    gifSets = O.gifSets,
     gifAsk = O.gifAsk,
     gifGone = O.gifGone,
     attachedTokens = O.attachedTokens,
@@ -446,19 +446,12 @@
     var imgs = grid.querySelectorAll('img');
     for (var i = 0; i < imgs.length; i++) imgs[i].draggable = false;
   }
-  // The room's GIFs and the viewer's own, above the rest (chat-overlay.js gifGrid): how many the search leaves.
+  // The room's GIFs and the viewer's own, above the rest
   function trayGifs() {
-    var q = ensureTray().querySelector('[data-wp="stksearch"]').value,
-      n = 0;
-    [false, true].forEach(function (mine) {
-      var c = gifGrid('tray', mine, trayButtons),
-        some = filterAll(c, q);
-      c.el.style.display = some ? '' : 'none';
-      n += some;
-    });
+    var sets = gifSets('tray', ensureTray().querySelector('[data-wp="stksearch"]').value, trayButtons);
     // (one taken away in the middle of its drag: its button is gone, and would never hear the pointer let go)
     if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
-    return n;
+    return sets;
   }
   function renderTray(q) {
     var sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
@@ -470,10 +463,9 @@
       secs = secs.filter(function (sec) {
         return !sec.all;
       });
-    var nGifs = trayGifs();
-    sc.appendChild(gifGrid('tray', false).el);
-    sc.appendChild(gifGrid('tray', true).el);
-    if (!secs.length && !nGifs) {
+    var gifs = trayGifs();
+    sc.appendChild(gifs.el);
+    if (!secs.length && !gifs.n) {
       var e = document.createElement('div');
       e.className = 'wp-emote-empty';
       e.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
@@ -481,7 +473,7 @@
       return;
     }
     secs.forEach(function (sec) {
-      if (sec.head || nGifs) sc.appendChild(mkEmoteHead(sec.head || 'All emotes'));
+      if (sec.head || gifs.n) sc.appendChild(mkEmoteHead(sec.head || 'All emotes'));
       if (sec.all) {
         sc.appendChild(cache.grid);
         return;

@@ -1128,6 +1128,7 @@
     emoteMap: dict(), // both in one, by name (emotesChanged)
     allGrids: {},
     gifGrids: dict(),
+    gifSets: dict(),
     acItems: [],
     acIndex: -1,
     recentEmotes: [],
@@ -1572,8 +1573,7 @@
   }
   // The room's GIFs and then the viewer's own, the first sections of the picker and of the sticker tray:
   // {el, grid, items}, one per place and set, made once (build(grid) adds what is that place's own). Its cells
-  // stay the same elements as the list changes, which it can do while one is dragged or has the focus. Shown
-  // while it has something to show.
+  // stay the same elements as the list changes, which it can do while one is dragged or has the focus.
   function gifGrid(place, mine, build) {
     var key = place + (mine ? '-mine' : ''),
       list = mine ? state.myGifs : state.gifs,
@@ -1584,7 +1584,7 @@
       c.grid.className = 'wp-emote-grid wp-gif-grid';
       c.el.appendChild(mkEmoteHead(mine ? 'Your GIFs' : "This room's GIFs"));
       c.el.appendChild(c.grid);
-      build(c.grid);
+      build(c.grid, mine);
     }
     if (c.list === list) return c;
     c.list = list;
@@ -1623,31 +1623,40 @@
     b.appendChild(img);
     return b;
   }
-  // The picker's two: a click sends the GIF, and the last tile adds one (host().gifForm, room-gifs.js).
-  // -> how many the search leaves
-  function pickerGifs(q) {
-    return pickerSet(false, q) + pickerSet(true, q);
-  }
-  function pickerSet(mine, q) {
-    var c = gifGrid('picker', mine, function (grid) {
-      grid.addEventListener('click', function (ev) {
-        var hit = pickedName(ev, grid);
-        if (!hit) return;
-        ev.stopPropagation();
-        if (hit.el._wpGif) sendGif(state.panel, hit.el._wpGif);
-        else openGifForm(state.panel, mine);
-      });
-      var add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'wp-emote-pick wp-gif-pick wp-gif-add';
-      add.setAttribute('data-wp-icon', 'add_photo_alternate');
-      add.textContent = 'Add a GIF';
-      grid.appendChild(add);
+  // Both for one place, as `q` leaves them: {el, n: how many}. all: a set with none is shown too.
+  function gifSets(place, q, build, all) {
+    var el = state.gifSets[place] || (state.gifSets[place] = document.createElement('div')),
+      n = 0;
+    [false, true].forEach(function (mine) {
+      var c = gifGrid(place, mine, build),
+        some = filterAll(c, q);
+      c.el.style.display = some || all ? '' : 'none';
+      if (c.el.parentNode !== el) el.appendChild(c.el);
+      n += some;
     });
-    var n = filterAll(c, q);
-    c.grid.lastChild.style.display = q ? 'none' : '';
-    c.el.style.display = n || !q ? '' : 'none';
-    return n;
+    return { el: el, n: n };
+  }
+  // The picker's: a click sends the GIF, and the last tile adds one (host().gifForm, room-gifs.js).
+  function pickerGifs(q) {
+    var sets = gifSets('picker', q, pickerButtons, !q),
+      adds = sets.el.querySelectorAll('.wp-gif-add');
+    for (var i = 0; i < adds.length; i++) adds[i].style.display = q ? 'none' : '';
+    return sets;
+  }
+  function pickerButtons(grid, mine) {
+    grid.addEventListener('click', function (ev) {
+      var hit = pickedName(ev, grid);
+      if (!hit) return;
+      ev.stopPropagation();
+      if (hit.el._wpGif) sendGif(state.panel, hit.el._wpGif);
+      else openGifForm(state.panel, mine);
+    });
+    var add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'wp-emote-pick wp-gif-pick wp-gif-add';
+    add.setAttribute('data-wp-icon', 'add_photo_alternate');
+    add.textContent = 'Add a GIF';
+    grid.appendChild(add);
   }
   // What asks the server to attach one: it knows the rest, or refuses.
   function gifAsk(g) {
@@ -1717,10 +1726,9 @@
     });
     var nAll = filterAll(cache, q);
     var ticons = emoticonList(q, 0);
-    var nGifs = pickerGifs(q);
-    scroll.appendChild(gifGrid('picker', false).el);
-    scroll.appendChild(gifGrid('picker', true).el);
-    var headed = !q || nGifs > 0; // any section printed above "All emotes"
+    var gifs = pickerGifs(q);
+    scroll.appendChild(gifs.el);
+    var headed = !q || gifs.n > 0; // any section printed above "All emotes"
     if (!q) {
       // "Recent" only on the unfiltered view
       var recent = [];
@@ -1742,7 +1750,7 @@
     if (!nAll) {
       // Only when the whole panel would otherwise be blank — "No emotes loaded" printed
       // under a full emoticon grid reads as a contradiction.
-      if (!ticons.length && !nGifs) {
+      if (!ticons.length && !gifs.n) {
         var empty = document.createElement('div');
         empty.className = 'wp-emote-empty';
         empty.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
@@ -3818,8 +3826,8 @@
   }
   // the lists in the picker and the tray, where they have been opened
   function gifCells() {
-    if (state.gifGrids.picker) pickerGifs(state.panel.querySelector('[data-wp="emotesearch"]').value);
-    if (state.gifGrids.tray) O.trayGifs();
+    if (state.gifSets.picker) pickerGifs(state.panel.querySelector('[data-wp="emotesearch"]').value);
+    if (state.gifSets.tray) O.trayGifs();
   }
   // The server resolves 7TV sets now; the client just consumes the merged map. Config and
   // emotes are independent fetches so a slow/failed one can't hold up the other.
@@ -4080,7 +4088,7 @@
   O.dragBox = dragBox;
   O.emoticonList = emoticonList;
   O.filterAll = filterAll;
-  O.gifGrid = gifGrid;
+  O.gifSets = gifSets;
   O.gifAsk = gifAsk;
   O.gifGone = gifGone;
   O.attachedTokens = attachedTokens;
