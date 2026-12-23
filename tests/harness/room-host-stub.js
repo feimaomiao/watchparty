@@ -5,7 +5,7 @@
 // (run-tests.sh runs render-*.html).
 // No server here: the socket is a dead one (fakeSocket() makes a scriptable one), fetch answers {} and
 // beacons go nowhere; a page replaces any of these after loading this. Also for the pages, as globals:
-// fakeSocket(), callStub(snap, methods) + emit(patch), fakeStream(), and uncaught (errors thrown in a
+// fakeSocket(), callStub(snap, methods) + emit(patch), fakeStream(), tileSigns(tile), and uncaught (errors thrown in a
 // handler, which never reach a page's checks).
 var uncaught = [];
 window.addEventListener('error', function (e) {
@@ -117,6 +117,23 @@ function fakeStream() {
   g.fillStyle = '#48c';
   g.fillRect(0, 0, 320, 180);
   return c.captureStream(5);
+}
+// What a camera's tile says over its picture. The ring counts only where it is really seen: made
+// clickable for a moment, a point on the tile's top edge must hit the ring (the tile itself), not the
+// video under it. '' = no ring, else its width; and the icon before the name ('' = none).
+function tileSigns(tile) {
+  var doc = tile.ownerDocument,
+    css = doc.createElement('style'),
+    ring = getComputedStyle(tile, '::before'),
+    name = tile.querySelector('.wp-tile-name');
+  css.textContent = '.wp-tile::before { pointer-events: auto !important; }';
+  doc.head.appendChild(css);
+  tile.scrollIntoView({ block: 'nearest' });
+  var r = tile.getBoundingClientRect(),
+    onTop = doc.elementFromPoint(r.left + r.width * 0.3, r.top + 1) === tile;
+  css.remove();
+  var w = /rgb\(110, 231, 168\) 0px 0px 0px (\d+px) inset/.exec(ring.boxShadow);
+  return { ring: onTop && w ? w[1] : '', icon: name.getAttribute('data-wp-icon') || '' };
 }
 (function () {
   // the modules load their siblings from beside themselves: ../../web, as room.html's base is its own
