@@ -72,6 +72,7 @@ another process is editing.
 | --- | --- |
 | Python, Chrome and Playwright come from `tests/toolchain.js`, never from a path or a `require` of your own | `test_toolchain.py` |
 | A script that starts a server calls `portsFree()` first | `test_toolchain.py` |
+| A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | The end-to-end scripts still match the UI they drive | `e2e.yml` for the five that need no Jellyfin; you for `e2e_room/`, `e2e_sim/` and `voicegate_check.js` |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
