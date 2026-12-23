@@ -19,6 +19,7 @@ data
 profiles.json
 pictures
 gifs
+profile-gifs
 telemetry.jsonl*
 watchparty.log*
 *.log

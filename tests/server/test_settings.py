@@ -98,6 +98,7 @@ def test_the_command_line_says_where_the_state_is_and_where_to_listen():
         beside = os.path.abspath("/data/x")  # (on Windows with its drive and backslashes)
         assert settings.PROFILES_PATH == os.path.join(beside, "profiles.json")
         assert settings.PICTURES_DIR == os.path.join(beside, "pictures")
+        assert settings.PROFILE_GIFS_DIR == os.path.join(beside, "profile-gifs")
         assert settings.HISTORY_PATH == os.path.join(beside, "history.json")
         assert settings.LOG_PATH == os.path.join(beside, "watchparty.log")
     finally:

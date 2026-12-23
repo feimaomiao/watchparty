@@ -256,18 +256,20 @@ async def rooms_delete(request):
     return web.Response(status=204)
 
 
-def _profile_json(user, prof):
+def _profile_json(user, prof, **more):
     return web.json_response(
-        {"user": user, "nick": prof["nick"], "color": prof["color"], "pic": prof["pic"]},
+        {"user": user, "nick": prof["nick"], "color": prof["color"], "pic": prof["pic"], **more},
         headers={"Cache-Control": "no-store"},
     )
 
 
 async def profile_get(request):
     """The caller's own profile, for a page with no chat socket (the homepage): {user, nick, color,
-    pic}. user: the account the server takes them for; nick, color, pic (picture_get's id): "" when not set."""
+    pic, gifs}. user: the account the server takes them for; nick, color, pic (picture_get's id): "" when
+    not set; gifs: their own (mygifs.py), which no other answer has."""
     user = await _rooms_user(request)
-    return _profile_json(user, request.app["hub"].profiles.get(user))
+    profiles = request.app["hub"].profiles
+    return _profile_json(user, profiles.get(user), gifs=profiles.gifs(user))
 
 
 async def profile_post(request):

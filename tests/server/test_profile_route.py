@@ -27,7 +27,7 @@ def test_reading_and_changing_your_own_profile():
         async with aiohttp.ClientSession() as s:
             r = await s.get(base + "/profile", headers=ALICE)
             assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
-            assert await r.json() == {"user": "alice", "nick": "", "color": "", "pic": ""}
+            assert await r.json() == {"user": "alice", "nick": "", "color": "", "pic": "", "gifs": []}
             assert "alice" not in app["hub"].profiles.profiles  # (reading makes no record)
             # the frames' rules: control characters out, trimmed; a dark color lifted
             r = await s.post(base + "/profile", json={"nick": "  Al\nly\t ", "color": "#222222"}, headers=ALICE)
@@ -48,6 +48,7 @@ def test_reading_and_changing_your_own_profile():
                 "nick": "",
                 "color": "",
                 "pic": "",
+                "gifs": [],
             }
             # someone else's is their own
             await s.post(base + "/profile", json={"nick": "Bobby"}, headers={"X-Watchparty-User": "bob"})
@@ -153,7 +154,7 @@ def test_the_profile_needs_a_jellyfin_sign_in_and_is_the_tokens_own():
             )
             assert await r.json() == {"user": "alice", "nick": "Ally", "color": "", "pic": ""}
             r = await s.get(base + "/profile", headers={"X-Jellyfin-Token": OTHER})
-            assert await r.json() == {"user": "bob", "nick": "", "color": "", "pic": ""}
+            assert await r.json() == {"user": "bob", "nick": "", "color": "", "pic": "", "gifs": []}
             assert app["hub"].profiles.get("alice")["nick"] == "Ally"
         await runner.cleanup()
 

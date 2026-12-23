@@ -4,6 +4,7 @@ import json
 import re
 import time
 from aiohttp.http_exceptions import HttpProcessingError
+from watchparty.chat.gifs import clean_attached
 
 # Control chars (incl. newlines) in a client-supplied username would let it forge log lines.
 _CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -82,7 +83,9 @@ def reply_wire(room, mid):
 
     The quote is denormalized on purpose: history is a bounded deque, clients trim rows at
     400, and Room.next_id() restarts at 1 once an empty room is wiped -- so an id reference would
-    dangle in normal use and could even resolve to the WRONG message in a later sitting."""
+    dangle in normal use and could even resolve to the WRONG message in a later sitting.
+    gif: true when the parent is an attached GIF, whose name its text is: the quote is that word, not
+    whatever else goes by it."""
     if not isinstance(mid, str):
         return None
     mid = mid.strip()[:64]
@@ -97,6 +100,7 @@ def reply_wire(room, mid):
         "nick": entry.get("nick", ""),
         "color": entry.get("color", ""),
         "text": reply_excerpt(entry["text"]),
+        **({"gif": True} if entry.get("gif") else {}),
     }
 
 
@@ -113,7 +117,7 @@ def toggle_reaction(reactions, emoji, user):
 
 
 def hist_wire(entry):
-    """History entry -> JSON-safe dict (reaction sets -> sorted lists)."""
+    """History entry -> JSON-safe dict (reaction sets -> sorted lists; `gif` only when it has one)."""
     return {
         "id": entry["id"],
         "user": entry["user"],
@@ -124,6 +128,7 @@ def hist_wire(entry):
         "replyTo": entry.get("replyTo"),
         "ts": entry["ts"],
         "reactions": {e: sorted(u) for e, u in entry["reactions"].items()},
+        **({"gif": entry["gif"]} if entry.get("gif") else {}),
     }
 
 
@@ -210,6 +215,7 @@ def _restore_entry(e):
         "id": e["id"],
         "user": str(e.get("user") or "guest"),
         "text": e["text"],
+        "gif": clean_attached(e.get("gif")),
         "nick": str(e.get("nick") or ""),
         "item": str(e.get("item") or ""),
         "color": str(e.get("color") or ""),
