@@ -1200,6 +1200,7 @@
     var kind = rooms.length ? 'rooms' : 'invite';
     if (kind !== keep.kind) keep = { kind: kind, page: 0, featured: null, progY: 0 };
     lobby = rooms.length ? roomsLobby(rooms, now) : inviteLobby();
+    heroTry(lobby);
     box.innerHTML = '';
     box.appendChild(lobby.el);
     if (!drawnOnce) lobby.el.classList.add('wp-enter');
@@ -1209,6 +1210,16 @@
     if (list) list.scrollTop = keep.progY || 0;
     var back = had && box.querySelector('[data-k="' + had + '"]');
     if (back && !back.closest('[inert]')) back.focus({ preventScroll: true });
+  }
+  // PROTOTYPE wp_hero_try: how the homepage's picture is in light mode, for the user to choose. 'pale': shaded
+  // with the light page's color, dark words on it. 'dark': it and its words stay as they are in the dark, beside a
+  // light listing. Goes with the choice: this, its calls, and the block at the end of room.css.
+  function heroTry(L) {
+    if (R.pref('wp_hero_try', 'dark') !== 'dark') return;
+    L.el.classList.add('wp-try-dark');
+    [].forEach.call(L.el.children, function (x) {
+      if (!x.classList.contains('wp-prog')) x.classList.add('wp-dark');
+    });
   }
   // the picture (two layers, so a new one fades in over the old), its scrim, the words, and the row
   function lobbyFrame() {
@@ -1229,6 +1240,7 @@
     L.el.insertBefore(a, old.nextSibling);
     L.art = a;
     L.artUrl = u;
+    if (L.el.classList.contains('wp-try-dark')) heroTry(L);
     if (!L.artSet) {
       L.artSet = true;
       a.classList.add(drawnOnce ? 'wp-art-still' : 'wp-art-first');

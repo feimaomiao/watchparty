@@ -955,3 +955,20 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-edit-box h2 { margin: 0 0 10px; font: 600 18px var(--wp-serif); }
 #wp-edit-note { margin: 0 0 14px; line-height: 1.5; }
 @media (max-width: 700px) { #wp-results { width: 80vw; } #wp-shows { width: 90vw; } }
+
+/* PROTOTYPE wp_hero_try (room-home.js heroTry): in light mode, the homepage's picture and the words on it stay
+   dark; the header and the listing are light, on a page of their own beside it. Goes, or stays, with the choice. */
+@media (min-aspect-ratio: 1 / 1) and (min-width: 641px) {
+  :root[data-wp-mode="light"] .wp-hero-prog.wp-try-dark { --wp-listing: calc(clamp(300px, 31vw, 440px) + var(--wp-gut) + 24px); column-gap: 64px; }
+  :root[data-wp-mode="light"] .wp-hero-prog.wp-try-dark > :is(.wp-hero-art, .wp-hero-scrim) { right: var(--wp-listing); }
+}
+:root[data-wp-mode="light"] .wp-try-dark .wp-hero-scrim {
+  background: linear-gradient(0deg, rgba(var(--wp-base-rgb), .94) 0%, rgba(var(--wp-base-rgb), .7) 26%, rgba(var(--wp-base-rgb), 0) 60%),
+              linear-gradient(90deg, rgba(var(--wp-base-rgb), .8) 0%, rgba(var(--wp-base-rgb), .5) 36%, rgba(var(--wp-base-rgb), 0) 78%); }
+:root[data-wp-mode="light"] .wp-try-dark .wp-prog { box-sizing: border-box; background: var(--panel);
+  margin: -76px calc(-1 * var(--wp-gut)) calc(-1 * clamp(16px, 4.5vh, 48px)) -24px; padding: 76px var(--wp-gut) clamp(16px, 4.5vh, 48px) 24px; }
+:root[data-wp-mode="light"] #wp-home:has(.wp-try-dark) .wp-home-top { background: var(--panel); border-bottom: 1px solid var(--line); padding-block: 13px; }
+:root[data-wp-mode="light"] #wp-home:has(.wp-try-dark) .wp-home-top h1 { text-shadow: none; }
+@media (max-aspect-ratio: 1 / 1), (max-width: 640px) {
+  :root[data-wp-mode="light"] .wp-try-dark .wp-prog { margin-top: 0; margin-left: calc(-1 * var(--wp-gut)); padding-top: 16px; padding-left: var(--wp-gut); max-height: 48dvh; }
+}
