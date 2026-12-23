@@ -39,18 +39,17 @@
     name.title = 'A named room stays until someone deletes it';
     var list = document.createElement('div'),
       rows = [];
-    var find = document.createElement('div');
-    find.className = 'wp-ed-find';
-    var q = document.createElement('input');
-    q.type = 'search';
-    q.placeholder = 'Add a show or a movie…';
-    q.autocomplete = 'off';
-    q.setAttribute('aria-label', 'Add a show or a movie: search Jellyfin');
-    var res = document.createElement('div');
-    res.className = 'wp-ed-res';
-    res.hidden = true;
-    find.appendChild(q);
-    find.appendChild(res);
+    var find = R.showSearch(function (it) {
+      if (it.Type === 'Movie') return addMovieRow(it.Id, it);
+      R.myNextUp(it.Id).then(
+        function (n) {
+          addRow(it.Id, n, it);
+        },
+        function () {
+          addRow(it.Id, null, it);
+        }
+      );
+    });
     var note = document.createElement('div');
     note.className = 'wp-ed-note';
     note.hidden = true;
@@ -192,8 +191,13 @@
         el = document.createElement('div');
       el.className = 'wp-ed-row';
       var nm = document.createElement('b'),
-        season = document.createElement('select'),
-        ep = document.createElement('select');
+        at = R.episodePicker(
+          series,
+          function (id) {
+            r.next = id;
+          },
+          true
+        );
       nm.textContent = info ? info.Name : '…';
       var up = R.mkIconBtn('arrow_upward', 'Earlier in the list (its episodes download first)', function () {
         var k = rows.indexOf(r);
@@ -207,7 +211,7 @@
         rows.splice(rows.indexOf(r), 1);
         list.removeChild(el);
       });
-      [nm, season, ep, up, rm].forEach(function (x) {
+      [nm, at.season, at.ep, up, rm].forEach(function (x) {
         el.appendChild(x);
       });
       r.el = el;
@@ -220,133 +224,11 @@
           },
           function () {}
         );
-      function episodes(seasonId, want) {
-        ep.innerHTML = '';
-        return jf('/Shows/' + series + '/Episodes?userId=' + R.A.user + '&seasonId=' + seasonId + '&fields=').then(
-          function (j) {
-            var eps = j.Items || [],
-              pick =
-                want ||
-                (
-                  eps.filter(function (e) {
-                    return !(e.UserData && e.UserData.Played);
-                  })[0] ||
-                  eps[0] ||
-                  {}
-                ).Id;
-            eps.forEach(function (e) {
-              ep.appendChild(
-                new Option(
-                  'E' +
-                    (e.IndexNumber || '?') +
-                    ' ' +
-                    (e.Name || '') +
-                    (e.UserData && e.UserData.Played ? ' ✓' : '') +
-                    R.epWhere(e, R.TL, R.sNow()),
-                  e.Id,
-                  false,
-                  e.Id === pick
-                )
-              );
-            });
-            r.next = pick || null;
-          }
-        );
-      }
-      // the seasons and the next episode's season at once; then that season's episodes
-      var nextAt = r.next;
-      Promise.all([
-        jf('/Shows/' + series + '/Seasons?userId=' + R.A.user),
-        nextAt
-          ? R.item(nextAt).then(
-              function (it) {
-                return it.SeasonId;
-              },
-              function () {
-                return null;
-              }
-            )
-          : null
-      ]).then(
-        function (got) {
-          var seasons = got[0].Items || [],
-            sid = got[1];
-          seasons.forEach(function (x) {
-            season.appendChild(new Option(x.Name || 'Season ' + x.IndexNumber, x.Id));
-          });
-          sid = sid || (seasons[0] && seasons[0].Id);
-          if (!sid) return;
-          season.value = sid;
-          return episodes(sid, r.next);
-        },
-        function () {}
-      );
-      season.addEventListener('change', function () {
-        episodes(season.value, null);
-      });
-      ep.addEventListener('change', function () {
-        r.next = ep.value;
-      });
+      at.follow(next);
     }
     (init.shows || []).forEach(function (x) {
       if (x.movie) addMovieRow(x.movie, showInfo[x.movie]);
       else addRow(x.series, x.next, showInfo[x.series]);
-    });
-    var t = null,
-      seq = 0; // (bumped per request, pick, or clear: a slower older answer never paints over a newer one)
-    q.addEventListener('input', function () {
-      clearTimeout(t);
-      var term = q.value.trim();
-      if (term.length < 2) {
-        seq++;
-        res.hidden = true;
-        return;
-      }
-      t = setTimeout(function () {
-        var my = ++seq;
-        jf(
-          '/Items?userId=' +
-            R.A.user +
-            '&searchTerm=' +
-            encodeURIComponent(term) +
-            '&IncludeItemTypes=Series,Movie&Recursive=true&Limit=10&Fields=ProductionYear'
-        ).then(
-          function (j) {
-            if (my !== seq || q.value.trim() !== term) return;
-            res.innerHTML = '';
-            (j.Items || []).forEach(function (it) {
-              var movie = it.Type === 'Movie';
-              res.appendChild(
-                R.mkBtn(
-                  it.Name + (it.ProductionYear ? '  (' + it.ProductionYear + ')' : '') + (movie ? ' — movie' : ''),
-                  movie
-                    ? 'Add it: everyone downloads it ahead, in parts or whole'
-                    : 'Add it, starting at your Jellyfin Next Up',
-                  function () {
-                    seq++;
-                    res.hidden = true;
-                    q.value = '';
-                    if (movie) {
-                      addMovieRow(it.Id, it);
-                      return;
-                    }
-                    R.myNextUp(it.Id).then(
-                      function (n) {
-                        addRow(it.Id, n, it);
-                      },
-                      function () {
-                        addRow(it.Id, null, it);
-                      }
-                    );
-                  }
-                )
-              );
-            });
-            res.hidden = !(j.Items || []).length;
-          },
-          function () {}
-        );
-      }, 250);
     });
   }
   // The room's settings (anyone in the room changes them, like its name): party.py's dropPause, duck,

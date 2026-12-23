@@ -434,6 +434,206 @@
     });
   }
 
+  // -- the parts of New room (room-home.js) and of the Shows panel that are the same --
+  // A search of Jellyfin for a show or a movie to add. onPick(item).
+  function showSearch(onPick) {
+    var box = document.createElement('div'),
+      q = document.createElement('input'),
+      res = document.createElement('div'),
+      timer = null,
+      seq = 0; // (bumped per request, pick, or clear: a slower older answer never paints over a newer one)
+    box.className = 'wp-ed-find';
+    q.type = 'search';
+    q.placeholder = 'Add a show or a movie…';
+    q.autocomplete = 'off';
+    q.setAttribute('aria-label', 'Add a show or a movie: search Jellyfin');
+    res.className = 'wp-ed-res';
+    res.hidden = true;
+    box.appendChild(q);
+    box.appendChild(res);
+    function result(it) {
+      var movie = it.Type === 'Movie';
+      return mkBtn(
+        it.Name + (it.ProductionYear ? '  (' + it.ProductionYear + ')' : '') + (movie ? ' — movie' : ''),
+        movie ? 'Add it: everyone downloads it ahead, in parts or whole' : 'Add it, starting at your Jellyfin Next Up',
+        function () {
+          seq++;
+          res.hidden = true;
+          q.value = '';
+          q.focus(); // (the button had it, and is gone)
+          onPick(it);
+        }
+      );
+    }
+    function look(term) {
+      var my = ++seq;
+      jf(
+        '/Items?userId=' +
+          R.A.user +
+          '&searchTerm=' +
+          encodeURIComponent(term) +
+          '&IncludeItemTypes=Series,Movie&Recursive=true&Limit=10&Fields=ProductionYear'
+      ).then(
+        function (j) {
+          if (my !== seq || q.value.trim() !== term) return;
+          var items = j.Items || [];
+          res.innerHTML = '';
+          items.forEach(function (it) {
+            res.appendChild(result(it));
+          });
+          res.hidden = !items.length;
+        },
+        function () {}
+      );
+    }
+    q.addEventListener('input', function () {
+      clearTimeout(timer);
+      var term = q.value.trim();
+      if (term.length < 2) {
+        seq++;
+        res.hidden = true;
+        return;
+      }
+      timer = setTimeout(function () {
+        look(term);
+      }, 250);
+    });
+    return box;
+  }
+  // The episode a show is at, in two lists: its season, and that season's episodes. onPick(id): the viewer
+  // chose one (a season: its first one not watched yet); its false: that couldn't be done, and the lists go
+  // back. follow(next): the episode the show has now; lists in use catch up once they are left. `first`: a
+  // show with no episode takes its first one not watched yet, else it says to choose one.
+  function episodePicker(series, onPick, first) {
+    var season = document.createElement('select'),
+      ep = document.createElement('select'),
+      next, // the episode the show has,
+      shown, // and the one the lists are at
+      late = true, // the lists are behind
+      seasons = null,
+      asked = 0; // (a slower older answer never paints over a newer one)
+    season.setAttribute('aria-label', 'Season');
+    ep.setAttribute('aria-label', 'Next episode');
+    function inUse() {
+      var a = document.activeElement;
+      return ep.options.length > 0 && (a === season || a === ep);
+    }
+    function episodes(seasonId) {
+      return jf('/Shows/' + series + '/Episodes?userId=' + R.A.user + '&seasonId=' + seasonId + '&fields=').then(
+        function (j) {
+          return j.Items || [];
+        }
+      );
+    }
+    function played(e) {
+      return !!(e.UserData && e.UserData.Played);
+    }
+    function unwatched(eps) {
+      var e =
+        eps.filter(function (x) {
+          return !played(x);
+        })[0] || eps[0];
+      return e ? e.Id : null;
+    }
+    function draw(eps, at) {
+      ep.innerHTML = '';
+      eps.forEach(function (e) {
+        var text = 'E' + (e.IndexNumber || '?') + ' ' + (e.Name || '') + (played(e) ? ' ✓' : '');
+        ep.appendChild(new Option(text + R.epWhere(e, R.TL, R.sNow()), e.Id));
+      });
+      ep.value = at || '';
+      if (ep.selectedIndex >= 0) return;
+      var none = new Option('Choose an episode', '');
+      none.disabled = true;
+      ep.insertBefore(none, ep.firstChild);
+      ep.value = '';
+    }
+    function pick(id) {
+      shown = id;
+      late = onPick(id) === false;
+    }
+    function load() {
+      var my = ++asked,
+        want = next;
+      late = false;
+      // (the seasons and the episode's own season at once; then that season's episodes)
+      Promise.all([
+        seasons || jf('/Shows/' + series + '/Seasons?userId=' + R.A.user),
+        want
+          ? R.item(want).then(
+              function (it) {
+                return it.SeasonId;
+              },
+              function () {
+                return null;
+              }
+            )
+          : null
+      ])
+        .then(function (got) {
+          seasons = got[0];
+          var list = seasons.Items || [],
+            sid = got[1] || (list[0] && list[0].Id);
+          if (!sid) return;
+          return episodes(sid).then(function (eps) {
+            if (my !== asked) return;
+            if (inUse()) {
+              late = true;
+              return;
+            }
+            season.innerHTML = '';
+            list.forEach(function (x) {
+              season.appendChild(new Option(x.Name || 'Season ' + x.IndexNumber, x.Id));
+            });
+            season.value = sid;
+            var at = want || (first ? unwatched(eps) : null);
+            draw(eps, at);
+            if (at && at !== want) pick(at);
+            else shown = at;
+          });
+        })
+        .then(null, function () {
+          if (my === asked) late = true;
+        });
+    }
+    season.addEventListener('change', function () {
+      var my = ++asked;
+      ep.innerHTML = '';
+      episodes(season.value).then(
+        function (eps) {
+          if (my !== asked) return;
+          var at = unwatched(eps);
+          draw(eps, at);
+          if (at) pick(at);
+        },
+        function () {
+          if (my === asked) late = true;
+        }
+      );
+    });
+    ep.addEventListener('change', function () {
+      pick(ep.value);
+    });
+    [season, ep].forEach(function (s) {
+      s.addEventListener('blur', function () {
+        if (late) load();
+      });
+    });
+    return {
+      season: season,
+      ep: ep,
+      // again: what the lists say of each episode (watched, where it was left) may have changed too
+      follow: function (now, again) {
+        if (now !== next) {
+          next = now;
+          late = next !== shown;
+        }
+        if (again) late = true;
+        if (late && !inUse()) load();
+      }
+    };
+  }
+
   // How much of a movie this viewer downloads, in this room: in pieces as it's watched, or the whole of it
   function wholeSelect(id, on, info, fn) {
     var s = document.createElement('select'),
@@ -515,6 +715,8 @@
   R.showOf = showOf;
   R.feedCopies = feedCopies;
   R.wholeSelect = wholeSelect;
+  R.episodePicker = episodePicker;
+  R.showSearch = showSearch;
   R.mkBtn = mkBtn;
   R.mkIconBtn = mkIconBtn;
   R.myNextUp = myNextUp;
