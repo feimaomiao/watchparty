@@ -154,6 +154,8 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-msg:hover { background: rgba(var(--wp-ink-rgb), .035); }
 @keyframes wp-in { from { opacity: 0; transform: translateY(3px); } }
 
+/* a person's name in their own color (--wp-name) */
+.wp-named { color: var(--wp-name); }
 .wp-user { font-weight: 650; letter-spacing: .005em; }
 /* the author's account picture, before their name: within the line's height, so a row is no taller for it */
 .wp-user-pic { width: 18px; height: 18px; margin-right: 5px; border-radius: 50%; object-fit: cover; vertical-align: -4px; }

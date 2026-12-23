@@ -2254,9 +2254,9 @@
     }
     el.style.display = '';
     var lab = document.createElement('span');
-    lab.className = 'wp-quote-user';
+    lab.className = 'wp-quote-user wp-named';
     lab.textContent = 'Replying to ' + rt.name; // textContent — XSS-safe
-    lab.style.color = validColor(rt.color) || colorForUser(rt.user);
+    lab.style.setProperty('--wp-name', validColor(rt.color) || colorForUser(rt.user));
     var body = document.createElement('span');
     body.className = 'wp-quote-text';
     body.textContent = replyExcerpt(rt.text); // textContent — XSS-safe
@@ -2281,9 +2281,9 @@
     q.tabIndex = 0;
     q.title = 'Jump to message';
     var name = document.createElement('span');
-    name.className = 'wp-quote-user';
+    name.className = 'wp-quote-user wp-named';
     name.textContent = displayName(rt.nick, rt.user); // textContent — XSS-safe
-    name.style.color = validColor(rt.color) || colorForUser(rt.user);
+    name.style.setProperty('--wp-name', validColor(rt.color) || colorForUser(rt.user));
     var body = document.createElement('span');
     body.className = 'wp-quote-text';
     drawQuote(body, rt);
@@ -2567,9 +2567,9 @@
     row.className = 'wp-msg' + (grouped ? ' wp-msg--cont' : '') + (mention ? ' wp-msg--mention' : '');
     if (m.replyTo) row.appendChild(mkQuote(m.replyTo)); // first child: its own line, above
     var who = document.createElement('span');
-    who.className = 'wp-user';
+    who.className = 'wp-user wp-named';
     who.textContent = dn; // textContent — XSS-safe
-    who.style.color = validColor(m.color) || colorForUser(m.user); // chosen color, else hue keyed on identity
+    who.style.setProperty('--wp-name', validColor(m.color) || colorForUser(m.user)); // chosen color, else hue keyed on identity
     var txt = document.createElement('span');
     txt.className = 'wp-text';
     drawText(row, txt, m);

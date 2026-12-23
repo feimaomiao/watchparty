@@ -18,7 +18,7 @@
 </div>
 <div id="wp-navscrim"></div>
 <nav id="wp-nav" aria-label="Menu" inert>
-  <button id="wp-me" class="wp-nav-item" type="button"><span id="wp-meface"></span><b id="wp-mename"></b></button>
+  <button id="wp-me" class="wp-nav-item" type="button"><span id="wp-meface"></span><b id="wp-mename" class="wp-named"></b></button>
   <button id="wp-nav-rooms" class="wp-nav-item" type="button">Rooms</button>
   <button id="wp-nav-settings" class="wp-nav-item" type="button">Settings</button>
   <a id="wp-nav-admin" class="wp-nav-item" hidden><span>Server settings</span></a>
@@ -199,7 +199,7 @@
     var view = function () { return shown(el('wp-settings')) ? (shown(el('wp-roomlist')) ? 'settings' : 'settings without the rooms') : shown(el('wp-roomlist')) ? 'rooms' : ''; };
     var scrim = function () { return getComputedStyle(el('wp-navscrim')).pointerEvents === 'auto'; };
     var current = function (id) { return el(id).getAttribute('aria-current') === 'page'; };
-    var rgb = function (e) { return e.style.color.replace(/\s/g, ''); };
+    var rgb = function (e) { return getComputedStyle(e).color.replace(/\s/g, ''); };
     var posts = function () { return srv.calls.filter(function (x) { return x.method === 'POST'; }).map(function (x) { return x.body; }); };
     var lastPost = function () { var p = posts(); return JSON.stringify(p[p.length - 1]); };
     var change = function (e) { e.dispatchEvent(new Event('change', { bubbles: true })); };
@@ -302,7 +302,7 @@
       },
       function () {
         ck('you: the default again: nothing marked, the button off, a hue from the account name', q('setcolor0').disabled && !el('wp-you').querySelector('.wp-swatch[aria-pressed="true"]') &&
-          !sw('Any color').classList.contains('wp-swatch--on') && q('setme').style.color !== '' && q('setme').style.color === el('wp-mename').style.color, q('setme').style.color);
+          !sw('Any color').classList.contains('wp-swatch--on') && /^hsl/.test(q('setme').style.getPropertyValue('--wp-name')) && rgb(q('setme')) === rgb(el('wp-mename')), rgb(q('setme')));
         // your picture: none yet
         ck('picture: your initial in your color, and the way to upload one', q('setpic').textContent === 'A' && el('wp-meface').textContent === 'A' && shown(q('setpicpick')) &&
           /Upload/.test(q('setpicpick').textContent) && !shown(q('setpic0')) && !shown(q('setpicbox')) && q('setpicfile').accept === 'image/*');

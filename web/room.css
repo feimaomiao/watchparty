@@ -97,6 +97,14 @@
   --wp-scrim: .55;
 }
 .wp-dark { color: var(--wp-text); }      /* (inherited, it would be the light page's) */
+/* a person's name in their own color (--wp-name) */
+.wp-named { color: var(--wp-name); }
+/* ...on a light page darkened until it reads, its hue kept. The color itself is never changed, and a browser
+   without relative colors shows the plain text color. */
+:root[data-wp-mode="light"] .wp-named:not(.wp-dark .wp-named) { color: var(--wp-text); }
+@supports (color: oklch(from red l c h)) {
+  :root[data-wp-mode="light"] .wp-named:not(.wp-dark .wp-named) { color: oklch(from var(--wp-name) min(l, .44) c h); }
+}
 /* Shades derived from the two base colours. Gated because a var()-bearing declaration an old
    engine can't compute goes to `unset` rather than falling back to the plain values above. */
 @supports (color: color-mix(in srgb, red, blue)) {

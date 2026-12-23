@@ -1886,7 +1886,7 @@
     meQ('setpicpick').textContent = me.pic ? 'Change picture…' : 'Upload a picture…';
     meQ('setpic0').hidden = !me.pic;
     $('wp-mename').textContent = shown || 'You'; // textContent: a name is never markup
-    $('wp-mename').style.color = hue;
+    $('wp-mename').style.setProperty('--wp-name', hue);
     var nick = meQ('setnick');
     nick.placeholder = me.user || 'Your Jellyfin name';
     if (document.activeElement !== nick) nick.value = me.nick;
@@ -1904,7 +1904,7 @@
     own.style.background = mine ? me.color : '';
     if (document.activeElement !== ownIn) ownIn.value = me.color || '#5b9cff';
     meQ('setme').textContent = shown || 'you';
-    meQ('setme').style.color = hue;
+    meQ('setme').style.setProperty('--wp-name', hue);
     meQ('setcolor0').disabled = !me.color;
   }
   function startProfile() {
@@ -1923,7 +1923,7 @@
       '<input type="text" class="wp-set-sel" data-wp="setnick" maxlength="64" spellcheck="false" autocomplete="off" aria-label="Your name in the chat"></div>' +
       '<div class="wp-set-item"><span class="wp-set-name">Color</span>' +
       '<div class="wp-set-swatches" role="group" aria-label="Your color" data-wp="setcolors"></div></div>' +
-      '<div class="wp-set-item"><span class="wp-set-name wp-set-me">Everyone sees <b data-wp="setme"></b></span>' +
+      '<div class="wp-set-item"><span class="wp-set-name wp-set-me">Everyone sees <b class="wp-named" data-wp="setme"></b></span>' +
       '<button type="button" class="wp-set-btn" data-wp="setcolor0" title="Back to the color picked from your account name">Default color</button></div>' +
       '<div class="wp-set-note wp-set-warn" data-wp="setmenote" hidden></div>';
     var colors = meQ('setcolors');

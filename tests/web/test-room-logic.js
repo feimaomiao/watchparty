@@ -127,14 +127,57 @@ function finish() {
   for (const [k, min] of Object.entries({ accent: 7, accentRaised: 5, text: 9, dim: 4.5 }))
     eq(`themeColors: any picks stay readable: ${k} at least ${min}:1 (${least[k].toFixed(2)})`, least[k] >= min, true);
 
-  // ...and in light mode. The page as room.css mixes it: raised shades are 5% black, dim and faint text
-  // --wp-text at 72% and 66%; a chosen row, and a line that mentions you, 18% of the bright accent (your name
-  // there: 13% more).
+  // ...and in light mode. The page as room.css mixes it: raised shades are 5% black, popovers 60% white; dim and
+  // faint text --wp-text at 72% and 66%; a chosen row, and a line that
+  // mentions you, 18% of the bright accent (your name there: 13% more). A person's name as the browser draws it:
+  // their color at a lightness of .44 at most (room.css .wp-named), a channel no screen has cut off.
   const DARK_TEXT = [28, 28, 34],
     [LIVE, ALERT] = [
       [8, 107, 60],
       [181, 18, 47]
     ];
+  const nameInk = rgb => {
+    const lin = rgb.map(v => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    const by = (m, v) => m.map(row => row.reduce((sum, k, i) => sum + k * v[i], 0));
+    const lms = by(
+      [
+        [0.4122214708, 0.5363325363, 0.0514459929],
+        [0.2119034982, 0.6806995451, 0.1073969566],
+        [0.0883024619, 0.2817188376, 0.6299787005]
+      ],
+      lin
+    ).map(Math.cbrt);
+    const [L, a, b] = by(
+      [
+        [0.2104542553, 0.793617785, -0.0040720468],
+        [1.9779984951, -2.428592205, 0.4505937099],
+        [0.0259040371, 0.7827717662, -0.808675766]
+      ],
+      lms
+    );
+    const cube = by(
+      [
+        [1, 0.3963377774, 0.2158037573],
+        [1, -0.1055613458, -0.0638541728],
+        [1, -0.0894841775, -1.291485548]
+      ],
+      [Math.min(L, 0.44), a, b]
+    ).map(v => v ** 3);
+    return by(
+      [
+        [4.0767416621, -3.3077115913, 0.2309699292],
+        [-1.2684380046, 2.6097574011, -0.3413193965],
+        [-0.0041960863, -0.7034186147, 1.707614701]
+      ],
+      cube
+    ).map(v => {
+      v = Math.min(1, Math.max(0, v));
+      return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+    });
+  };
+  const names = [...grid, ...r.colorSwatches().map(c => c.hex)].map(h =>
+    nameInk([1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)))
+  );
   // [at least, the lowest seen]
   const lit = {
     'accent on the page': [6, 99],
@@ -146,9 +189,13 @@ function finish() {
     'faint on the page': [4.5, 99],
     'faint on raised': [4.5, 99],
     'live on raised': [4.5, 99],
-    'alert on raised': [4.5, 99]
+    'alert on raised': [4.5, 99],
+    'names on the page': [4.5, 99],
+    'names on raised': [4.5, 99],
+    "others' names on that line": [4.5, 99]
   };
   const saw = (k, a, b) => (lit[k][1] = Math.min(lit[k][1], contrast(a, b)));
+  const pages = new Map(); // (a name is checked on each different page once: many pairs share one)
   for (const accent of grid)
     for (const bg of [undefined, ...grid]) {
       const c = r.themeColors({ accent, bg }).light,
@@ -165,6 +212,14 @@ function finish() {
       saw('faint on raised', mix(DARK_TEXT, raised, 0.66), raised);
       saw('live on raised', LIVE, raised);
       saw('alert on raised', ALERT, raised);
+      if (!bg) pages.set(c.base + '|' + soft, [b, raised, soft]);
+      else if (!pages.has(c.base)) pages.set(c.base, [b, raised, soft]);
+    }
+  for (const [b, raised, soft] of pages.values())
+    for (const n of names) {
+      saw('names on the page', n, b);
+      saw('names on raised', n, raised);
+      saw("others' names on that line", n, soft);
     }
   for (const [k, [min, got]] of Object.entries(lit))
     eq(`light mode: any picks stay readable: ${k} at least ${min}:1 (${got.toFixed(2)})`, got >= min, true);
