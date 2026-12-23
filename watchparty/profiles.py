@@ -4,7 +4,7 @@ The store is keyed on the user a chat socket is: its Jellyfin account, verified 
 with config jellyfinAuth off, the name the client asserts -- see README Security). A
 profile is display state, never a permission.
 
-The pictures are files of their own (PictureStore, the pictures/ folder beside profiles.json); a
+The pictures are files of their own (filestore.py, the pictures/ folder beside profiles.json); a
 profile holds its picture's id. The page crops and shrinks what the viewer picked to a small JPEG
 (room-home.js), so that is all the server takes: it checks one, and never decodes it.
 """
@@ -12,8 +12,8 @@ profile holds its picture's id. The page crops and shrinks what the viewer picke
 import json
 import os
 import re
-import secrets
 import time
+from watchparty.filestore import FILE_ID_RE, FileStore
 from watchparty.jsonfile import write_json
 
 LIMIT = 500  # entries kept on disk; least-recently-seen evicted
@@ -21,8 +21,6 @@ NICK_MAX = 64
 PICTURE_MAX = 256 * 1024  # bytes; the page's own are 256 px squares, 10-60 KB
 PICTURE_SIDE_MAX = 1024  # px: a small file can still unpack into a huge picture in every viewer's tab
 _HEX = re.compile(r"^#[0-9a-f]{6}$")
-_PIC = re.compile(r"[0-9a-f]{32}")
-_PIC_FILE = re.compile(r"^[0-9a-f]{32}\.jpg(\.tmp)?$")
 _EMPTY = {"nick": "", "color": "", "pic": ""}
 
 
@@ -51,73 +49,6 @@ def picture_ok(data):
     return size is not None and max(size) <= PICTURE_SIDE_MAX
 
 
-class PictureStore:
-    """The account pictures, one <id>.jpg each in `folder` (None: in memory, for tests). Every upload
-    gets a new random id: a picture's address never changes what it shows, so browsers keep it for good,
-    and nobody can guess one."""
-
-    def __init__(self, folder):
-        self.folder = folder
-        self._mem = {}
-
-    def _path(self, pid):
-        return os.path.join(self.folder, pid + ".jpg")
-
-    def add(self, data):
-        """Keep a picture: its id. OSError when it can't be written (nothing is left behind)."""
-        pid = secrets.token_hex(16)
-        if not self.folder:
-            self._mem[pid] = data
-            return pid
-        tmp = self._path(pid) + ".tmp"
-        try:
-            os.makedirs(self.folder, exist_ok=True)
-            with open(tmp, "wb") as f:
-                f.write(data)
-            os.replace(tmp, self._path(pid))
-        except OSError:
-            self._unlink(tmp)
-            raise
-        return pid
-
-    def get(self, pid):
-        """Its bytes, or None: no such picture."""
-        if not _PIC.fullmatch(pid):
-            return None
-        if not self.folder:
-            return self._mem.get(pid)
-        try:
-            with open(self._path(pid), "rb") as f:
-                return f.read()
-        except OSError:
-            return None
-
-    def drop(self, pid):
-        if not pid or not _PIC.fullmatch(pid):
-            return
-        self._mem.pop(pid, None)
-        if self.folder:
-            self._unlink(self._path(pid))
-
-    def sweep(self, keep):
-        """Delete the pictures no profile has (`keep`: the ids that one does): a crash between writing a
-        picture and saving its profile leaves one. Only files named as this store names them."""
-        try:
-            names = os.listdir(self.folder) if self.folder else []
-        except OSError:
-            return
-        for name in names:
-            if _PIC_FILE.match(name) and (name.endswith(".tmp") or name[:32] not in keep):
-                self._unlink(os.path.join(self.folder, name))
-
-    @staticmethod
-    def _unlink(path):
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
-
-
 def _clean(rec):
     """One raw record -> {[nick], [color], [pic], seen}, or None when unusable.
 
@@ -141,7 +72,7 @@ def _clean(rec):
         if not isinstance(color, str) or (color and not _HEX.match(color)):
             return None
         out["color"] = color
-    if isinstance(rec.get("pic"), str) and _PIC.fullmatch(rec["pic"]):  # (a bad one costs the picture only)
+    if isinstance(rec.get("pic"), str) and FILE_ID_RE.fullmatch(rec["pic"]):  # (a bad one costs the picture only)
         out["pic"] = rec["pic"]
     return out
 
@@ -152,7 +83,7 @@ class ProfileStore:
 
     def __init__(self, path, pictures_dir=None):
         self.path = path
-        self.pictures = PictureStore(pictures_dir)
+        self.pictures = FileStore(pictures_dir, ("jpg",))
         self.profiles = {}
         self.dropped = 0  # malformed entries discarded at load; the caller logs the count
         self.recovered = ""  # path of the quarantined file, when one was moved aside
