@@ -1041,8 +1041,8 @@ class Hub:
 
     async def edit_picture(self, user, data):
         """Their account picture (`data`: a JPEG that is profiles.picture_ok; None: none again), saved at
-        once, and the one it replaces deleted. Every room they are in hears it: who's here (with pictures) is sent again. OSError: it can't
-        be written, and nothing changed. -> their profile now."""
+        once, and the one it replaces deleted. Every room they are in hears it: who's here (with
+        pictures) is sent again. OSError: it can't be written, and nothing changed. -> their profile now."""
         self.profiles.set_picture(user, data)
         self.flush_profiles()
         for room in self._rooms_of(user):
