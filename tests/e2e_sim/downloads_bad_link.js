@@ -14,10 +14,7 @@
 //   node tests/e2e_sim/downloads_bad_link.js [cuts|hangs|night] [conv|plain]      (lib.js has the setup)
 const L = require('./lib'),
   { flaky } = require('./flaky');
-const fs = require('fs'),
-  os = require('os'),
-  path = require('path'),
-  crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const profile = process.argv[2] || 'cuts',
   kind = process.argv[3] || 'conv',
   port = +(process.env.WP_SIM_PORT || 8831);
@@ -25,7 +22,6 @@ const profile = process.argv[2] || 'cuts',
 const RATE = kind === 'conv' ? 125000 : 500000,
   PART = kind === 'conv' ? 1048576 : 2097152,
   SLOW = kind === 'conv' ? 2 : 1;
-const TV = path.join(process.env.WP_SPTEST_DIR || path.join(os.homedir(), 'wp-sptest'), 'tv');
 (async () => {
   const SCOPE = profile === 'night' ? 'all' : 'dl';
   const pJ = await flaky(L.JF, { rate: RATE, scope: SCOPE });
@@ -233,16 +229,11 @@ const TV = path.join(process.env.WP_SPTEST_DIR || path.join(os.homedir(), 'wp-sp
           .join('');
       }, next);
       const item = await L.jf('/Items/' + next + '?userId=' + (await L.jf('/Users/Me', tb)).Id, tb);
-      const file = path.join(TV, item.Path.replace(/^\/tv\//, ''));
-      if (!fs.existsSync(file))
-        L.note("not compared with the server's file: it isn't under " + TV + ' (WP_SPTEST_DIR)');
-      else {
-        const src = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-        L.ck("the copy is byte for byte the server's file", h === src, {
-          copy: h.slice(0, 12),
-          server: src.slice(0, 12)
-        });
-      }
+      const src = String(execFileSync('docker', ['exec', 'wp-sptest', 'sha256sum', item.Path])).slice(0, 64);
+      L.ck("the copy is byte for byte the server's file", h === src, {
+        copy: h.slice(0, 12),
+        server: src.slice(0, 12)
+      });
     }
     if (profile === 'night') {
       const page = await L.state(B);

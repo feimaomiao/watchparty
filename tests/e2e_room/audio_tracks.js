@@ -10,9 +10,9 @@
 // Manual, not in run-tests.sh (needs the throwaway server; ~1 min). Run on the laptop's docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/audio_tracks.js
-// It adds "WP Tones" (Season 01) to the throwaway's /tv (WP_SPTEST_DIR, default ~/wp-sptest) with
-// the laptop's ffmpeg, and takes it out again when done, so the other e2e tests find the throwaway's
-// library as they left it. HEADED=1 shows the browser.
+// It adds "WP Tones" (Season 01) to the throwaway's /tv with the container's own ffmpeg, and takes it
+// out again when done, so the other e2e tests find the throwaway's library as they left it. HEADED=1
+// shows the browser.
 const { chromium } = require('../toolchain').playwright;
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
@@ -25,7 +25,6 @@ const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8799';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
-const TV = path.join(process.env.WP_SPTEST_DIR || path.join(os.homedir(), 'wp-sptest'), 'tv');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const t0 = Date.now();
 const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's', ...a);
@@ -86,16 +85,16 @@ async function signIn(page, token, url) {
   await page.waitForFunction(() => document.getElementById('wp-signin').hidden, null, { timeout: 15000 });
 }
 // the two-tone episode, made for the run and taken out after it (unfixture: the folder and a library scan)
-const SHOW = path.join(TV, 'WP Tones');
+const SHOW = '/tv/WP Tones';
+const inJellyfin = (...cmd) => execFileSync('docker', ['exec', 'wp-sptest', ...cmd]);
 function unfixture() {
-  fs.rmSync(SHOW, { recursive: true, force: true });
+  inJellyfin('rm', '-rf', SHOW);
 }
 function fixture() {
-  const dir = path.join(SHOW, 'Season 01'),
-    f = path.join(dir, 'WP Tones - S01E01 - Tones.mkv');
-  if (fs.existsSync(f)) return;
-  fs.mkdirSync(dir, { recursive: true });
-  execFileSync('ffmpeg', [
+  const dir = SHOW + '/Season 01';
+  inJellyfin('mkdir', '-p', dir);
+  inJellyfin(
+    '/usr/lib/jellyfin-ffmpeg/ffmpeg',
     '-v',
     'error',
     '-y',
@@ -139,8 +138,8 @@ function fixture() {
     '0',
     '-disposition:a:1',
     'default',
-    f
-  ]);
+    dir + '/WP Tones - S01E01 - Tones.mkv'
+  );
 }
 
 // the room's current <video>, through an analyser: which tone is louder (440 = track 1, 1760 = track 2)
