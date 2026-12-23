@@ -434,6 +434,8 @@
     var c = gifGrid('tray', trayButtons),
       n = filterAll(c, ensureTray().querySelector('[data-wp="stksearch"]').value);
     c.el.style.display = n ? '' : 'none';
+    // (one taken away in the middle of its drag: its button is gone, and would never hear the pointer let go)
+    if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
     return n;
   }
   function renderTray(q) {
@@ -530,7 +532,7 @@
       y0 = e.clientY,
       ghost = null,
       scale = 1;
-    var drag = (state.stkDrag = { name: name, scale: 1 });
+    var drag = (state.stkDrag = { name: name, scale: 1, btn: btn, cancel: cancel });
     function size() {
       var r = pictureRect();
       return Math.max(24, (r ? r.height : 640) * STICKER_BASE * scale);

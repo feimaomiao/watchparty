@@ -175,6 +175,16 @@
     list([WIDE, DOG], 'remove', 'cat', 'bob');
     ok('its sticker follows', !one('.wp-stk img') && one('.wp-stk .wp-stk-glyph').textContent === 'cat');
     ok('and the open tray', names(one('.wp-stktray')).join() === 'wide,party_dog' && one('.wp-stktray [data-name="wide"]') === tile);
+    // taken away in the middle of a drag: the drag ends, and nothing is stuck
+    var dog = one('.wp-stktray [data-name="party_dog"]');
+    function at(type, x) { dog.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 200, pointerId: 1, pointerType: 'mouse' })); }
+    at('pointerdown', 100);
+    at('pointermove', 200);
+    ok('a drag shows it', !!one('.wp-stk-ghost img'));
+    list([WIDE], 'remove', 'party_dog', 'bob');
+    ok('no drag is left behind', !one('.wp-stk-ghost') && !T.state.stkDrag);
+    list([WIDE, DOG], 'add', 'party_dog', 'bob');
+    ok('nor a sticker', sent('sticker').length === 1);
     O.toggleTray(false);
     // -- adding one, in the picker --
     wp('emotebtn').click();
