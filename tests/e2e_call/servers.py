@@ -20,9 +20,9 @@ from watchparty.call import calls
 # and wasm). :8810, argv "shells", is its OWN process that only redirects there: a page already open
 # survives the app being killed (the overlay reconnects to the restarted app).
 HOST = "127.0.0.1"
-SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title></head><body style="margin:0;background:#222">
+SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title><link rel="stylesheet" href="/e2e.css"></head><body>
 <video id="movie" muted></video>
-<aside id="wp-settings" hidden style="position:fixed;left:0;top:0;bottom:0;width:420px;overflow:auto;padding:0 16px;z-index:2147483062;background:#16161c;color:#e9e9ef">
+<aside id="wp-settings" hidden>
 <button id="wp-settings-close" type="button">Close</button><div id="wp-set-overlay"></div></aside>
 <script>
   window.__WATCHPARTY_BASE = location.origin;   // the app serves this page
@@ -57,6 +57,10 @@ SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</ti
 async def shell(req):
     u = req.query.get("u", "guest")
     return web.Response(text=SHELL % {"u": u, "uj": json.dumps(u)}, content_type="text/html")
+
+
+async def style(req):
+    return web.FileResponse(os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e.css"))
 
 
 # :8810/?u=X -> the app's /e2e?u=X, on the host the browser asked for
@@ -112,6 +116,7 @@ async def main():
         turn=turn,
     )
     app.router.add_get("/e2e", shell)
+    app.router.add_get("/e2e.css", style)
     r1 = web.AppRunner(app)
     await r1.setup()
     await web.TCPSite(r1, HOST, 8797).start()

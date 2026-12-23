@@ -41,6 +41,9 @@ WEB_ASSETS = (
     "room.css",
     # the viewers' guide, linked from the homepage, the room and the sign-in screen
     "help.html",
+    "help.css",
+    # /admin's and its sign-in page's (admin.py writes the HTML)
+    "admin.css",
     # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
     "hls.min.js",
     "hls-NOTICE.txt",

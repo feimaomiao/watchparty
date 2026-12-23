@@ -1,0 +1,2 @@
+/* no transitions or animations: a harness measures where things end up */
+*, *::before, *::after { transition: none !important; animation: none !important; }

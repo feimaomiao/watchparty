@@ -718,137 +718,8 @@ def _emote_status(cache):
     return " · ".join(parts)
 
 
-# The page is laid out and dressed as Jellyfin's own dashboard (measured on 10.11's: its dark theme's
-# colors, the drawer with its group titles, a page per group of settings, a label over each field and
-# its description under it, one wide Save), so an administrator coming from Jellyfin's dashboard reads
-# it the same way. The CSS and the scripts are format() VALUES (not part of the template), so their
-# braces need no doubling.
-_ADMIN_CSS = r"""
-@font-face{font-family:"Material Icons";font-style:normal;font-weight:400;font-display:block;
- src:url("material-icons.woff2") format("woff2")}
-.mi{font-family:"Material Icons";font-weight:400;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;
- text-transform:none;display:inline-block;white-space:nowrap;direction:ltr;-webkit-font-smoothing:antialiased;
- font-feature-settings:"liga";vertical-align:middle;flex:none;width:1em;overflow:hidden}
-:root{--bg:#101010;--paper:#202020;--field:#292929;--accent:#00a4dc;--accent-rgb:0,164,220;
- --text:rgba(255,255,255,.87);--body:rgba(255,255,255,.8);--dim:rgba(255,255,255,.7);--line:rgba(255,255,255,.12);
- --bad:#f2b8b5;--warn:#ffc107;--ok:#81c784;--drawer:240px}
-*{box-sizing:border-box}
-html{background:var(--bg);color:var(--body);font:14.88px/1.35 "Noto Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-body{margin:0;min-height:100vh}
-a{color:var(--accent)}
-code{font:.92em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-[hidden]{display:none!important}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-/* the drawer: Jellyfin's, a title over each group */
-.drawer{position:fixed;inset:0 auto 0 0;width:var(--drawer);background:var(--paper);overflow-y:auto;z-index:30;
- display:flex;flex-direction:column;padding-bottom:16px}
-.brand{display:flex;align-items:center;gap:14px;padding:14px 16px;color:#fff;text-decoration:none;min-height:76px}
-.brand .mi{font-size:26px;width:40px;height:40px;line-height:40px;text-align:center;border-radius:8px;
- background:rgba(var(--accent-rgb),.2);color:var(--accent)}
-.brand b{display:block;font-size:18.6px;font-weight:500;line-height:1.25;overflow-wrap:anywhere}
-.brand small{display:block;font-size:13px;color:var(--dim)}
-.sub{font-size:13px;font-weight:500;color:var(--dim);line-height:48px;padding:0 16px}
-.nav{display:flex;align-items:center;gap:12px;padding:11px 16px;color:#fff;text-decoration:none;min-height:46px}
-.nav:hover{background:rgba(255,255,255,.08)}
-.nav[aria-current="page"]{background:rgba(var(--accent-rgb),.2)}
-.nav .mi:first-child{margin-right:0}
-.nav .ext{font-size:16px;margin-left:auto;color:var(--dim)}
-.nav .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);margin-left:auto;display:none}
-.nav.changed .dot{display:block}
-.drawer .grow{flex:1}
-/* the bar over the page: back to the home page (as Jellyfin's back arrow leaves its dashboard) */
-.bar{position:sticky;top:0;z-index:20;height:48px;display:flex;align-items:center;gap:4px;padding:0 12px;
- margin-left:var(--drawer);background:var(--bg)}
-.bar .sp{flex:1}
-.ib{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;border:0;
- background:none;color:#fff;cursor:pointer;text-decoration:none}
-.ib:hover{background:rgba(255,255,255,.08)}
-#menu{display:none}
-#unsaved{font-size:13px;color:var(--warn);padding:0 8px}
-main{margin-left:var(--drawer);padding:0 24px 64px 15px}
-.page{max-width:54em}
-.page.wide{max-width:none}
-h1{font-size:26.8px;font-weight:400;line-height:1.2;margin:0 0 20px;color:var(--body)}
-h2{font-size:22.3px;font-weight:400;line-height:1.2;margin:1.6em 0 .8em;color:var(--body)}
-h3{font-size:16px;font-weight:500;margin:1.4em 0 .5em;color:var(--text)}
-.lede{color:var(--dim);margin:-10px 0 22px;max-width:54em}
-/* a field: its label over it, what it does under it (Jellyfin's inputContainer / fieldDescription) */
-.field{margin-bottom:1.8em}
-.field>label{display:block;color:var(--dim);margin-bottom:.25em}
-input[type=text],input[type=url],input[type=number],input[type=password],textarea{display:block;width:100%;font:inherit;font-size:110%;
- color:var(--body);background:var(--field);border:2px solid var(--field);border-radius:.2em;padding:.4em .25em;outline:0}
-textarea{resize:vertical;line-height:1.4;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:100%}
-input:focus,textarea:focus{border-color:var(--accent)}
-input[readonly]{background:transparent;border-color:var(--field);color:var(--dim)}
-[aria-invalid="true"]{border-color:var(--bad)!important}
-.desc{color:var(--dim);margin-top:.25em}
-.desc+.desc{margin-top:.6em}
-.err{color:var(--bad);margin-top:.35em}
-.err:empty{display:none}
-/* a checkbox: the box, its label beside it, its description under the label */
-.check{margin-bottom:1.8em}
-.check label{display:flex;align-items:center;gap:.75em;color:var(--body);cursor:pointer;min-height:1.83em}
-.check input{appearance:none;-webkit-appearance:none;flex:none;width:1.83em;height:1.83em;margin:0;cursor:pointer;
- border:.14em solid rgba(255,255,255,.8);border-radius:.14em;background:none;position:relative}
-.check input:checked{background:var(--accent);border-color:var(--accent)}
-.check input:checked::after{content:"";position:absolute;left:32%;top:10%;width:28%;height:56%;
- border:solid rgba(0,0,0,.87);border-width:0 .18em .18em 0;transform:rotate(45deg)}
-.check .desc{margin-left:2.58em}
-/* buttons: Jellyfin's Save is as wide as the form */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:700;cursor:pointer;
- border:0;border-radius:4px;padding:8px 22px;min-height:42px;background:var(--accent);color:rgba(0,0,0,.87);text-decoration:none}
-.btn:hover{filter:brightness(1.1)}
-.btn[disabled]{opacity:.5;cursor:default;filter:none}
-.btn.block{display:flex;width:100%;margin-top:.5em}
-.btn.plain{background:rgba(255,255,255,.12);color:#fff;font-weight:500;min-height:36px;padding:6px 16px}
-.btn .mi{font-size:20px}
-.note{margin-top:.6em;min-height:1.35em}
-/* a secret (a token, a password): never shown back; "Saved" while one is kept, Clear to remove it */
-.secret{display:flex;gap:8px;align-items:stretch}
-.secret input{flex:1}
-.secret .btn.plain{min-height:0}
-.kept{color:var(--ok);font-size:13px;margin-left:.5em}
-/* the rarely needed, folded away */
-details.adv{margin:0 0 1.8em}
-details.adv>summary{cursor:pointer;color:var(--dim);margin-bottom:1em}
-.note.ok{color:var(--ok)} .note.bad{color:var(--bad)}
-#jfCheck:empty{display:none}
-/* what something is doing now: Jellyfin's info alert */
-.alert{display:flex;gap:12px;align-items:flex-start;padding:10px 16px;border-radius:4px;margin:0 0 1.8em;
- background:rgba(var(--accent-rgb),.12);color:#b8e7fb}
-.alert .mi{font-size:22px;color:var(--accent)}
-.alert.warn{background:rgba(255,193,7,.12);color:#ffe9a6}
-.alert.warn .mi{color:var(--warn)}
-.alert a{color:inherit}
-.paper{background:var(--paper);border-radius:4px;padding:16px}
-.kv{display:grid;grid-template-columns:minmax(7em,11em) minmax(0,1fr);gap:10px 16px;margin:0}
-.kv dt{font-weight:700;color:var(--text)} .kv dd{margin:0;overflow-wrap:anywhere}
-#preview{font-size:22px;letter-spacing:4px;min-height:1.4em;margin-top:.3em}
-/* the calls' tables */
-#callsNow table{border-collapse:collapse;width:100%;font-size:13px}
-#callsNow th,#callsNow td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;white-space:nowrap}
-#callsNow tr:last-child td{border-bottom:0}
-#callsNow th{color:var(--dim);font-weight:500}
-#callsNow .scroll{overflow-x:auto;background:var(--paper);border-radius:4px;margin:6px 0 14px}
-#callsNow p{margin:6px 0 14px}
-#callsNow .muted{color:var(--dim)} #callsNow .bad{color:var(--bad)} #callsNow .ok{color:var(--ok)} #callsNow .warn{color:var(--warn)}
-/* saved: Jellyfin's toast */
-#toast{position:fixed;left:16px;bottom:16px;z-index:50;background:#303030;color:#fff;padding:1em 1.5em;border-radius:.15em;
- box-shadow:0 4px 12px rgba(0,0,0,.5);transform:translateY(200%);visibility:hidden;
- transition:transform .3s ease-out,visibility 0s .3s}
-#toast.on{transform:none;visibility:visible;transition:transform .3s ease-out}
-#scrim{display:none}
-@media (max-width:840px){
- .drawer{transform:translateX(-100%);visibility:hidden;transition:transform .2s ease-out,visibility 0s .2s;box-shadow:0 0 24px rgba(0,0,0,.6)}
- body.nav-open .drawer{transform:none;visibility:visible;transition:transform .2s ease-out}
- body.nav-open #scrim{display:block;position:fixed;inset:0;z-index:25;background:rgba(0,0,0,.5)}
- .bar,main{margin-left:0}
- main{padding:0 16px 64px}
- #menu{display:inline-flex}
- .kv{grid-template-columns:1fr;gap:2px 0} .kv dd{margin-bottom:10px}
-}
-@media (prefers-reduced-motion:reduce){.drawer,#toast{transition:none}}
-"""
+# The pages' look is web/admin.css. Their scripts are format() VALUES (not part of the template), so the
+# scripts' braces need no doubling.
 
 # The Dashboard page's calls: filled from /admin/calls.json every 10 s. Every name and string from
 # the data goes in with textContent (nicknames are user-controlled).
@@ -1163,19 +1034,6 @@ _ADMIN_NET = r"""
 # brings the tab back here once it is done (the wp_admin_qc mark; room.js backToAdmin). It is offered
 # where party rooms have their Jellyfin address, and not to a browser already signed in as someone
 # who is no administrator (the home page would not ask again).
-_SIGNIN_CSS = r"""
-main.signin{max-width:24em;margin:0 auto;padding:9vh 16px 48px}
-.signin .brand{padding:0;margin-bottom:30px}
-.signin h1{margin-bottom:10px}
-.signin .lede{margin:0 0 22px}
-.signin input[type=password]{display:block;width:100%;font:inherit;font-size:110%;color:var(--body);
- background:var(--field);border:2px solid var(--field);border-radius:.2em;padding:.4em .25em;outline:0}
-.signin .note{margin:0 0 1.2em}
-.signin .note:empty{display:none}
-.signin #qc{margin-top:12px}
-.signin .foot{margin-top:30px}
-"""
-
 _SIGNIN_JS = r"""
 (function(){
  var $=function(id){return document.getElementById(id)};
@@ -1246,7 +1104,7 @@ _SIGNIN_HTML = (
     + _ICON_LINK
     + """
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>{css}{signin_css}</style></head><body data-mode="{mode}" data-qc="{qc}">
+<link rel="stylesheet" href="admin.css"></head><body data-mode="{mode}" data-qc="{qc}">
 <main class="signin">
  <a class="brand" href="./"><span class="mi" aria-hidden="true">theaters</span><span><b>{name}</b><small>Watch Party server</small></span></a>
  <h1>Server settings</h1>
@@ -1269,8 +1127,6 @@ def render_signin(app):
     """The sign-in page. Nothing of the settings is on it (the server's name is public: /config.json)."""
     jellyfin = app["auth"]["login"] is not None
     return _SIGNIN_HTML.format(
-        css=_ADMIN_CSS,
-        signin_css=_SIGNIN_CSS,
         js=_SIGNIN_JS,
         name=_esc(app["config"]["instanceName"]),
         mode="jellyfin" if jellyfin else "password",
@@ -1287,7 +1143,7 @@ _ADMIN_HTML = (
     + _ICON_LINK
     + """
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>{css}</style><script>{net}</script></head><body data-name="{name}">
+<link rel="stylesheet" href="admin.css"><script>{net}</script></head><body data-name="{name}">
 <nav class="drawer" id="drawer" aria-label="Server settings">
  <a class="brand" href="#dashboard"><span class="mi" aria-hidden="true">theaters</span><span><b id="brandName">{name}</b><small>Watch Party server</small></span></a>
  <div class="sub">Server</div>
@@ -1314,7 +1170,7 @@ _ADMIN_HTML = (
 <section class="page wide" id="page-dashboard">
  <h1>Dashboard</h1>
  <div class="alert warn" id="roomsOff" hidden><span class="mi" aria-hidden="true">warning</span><span>Party rooms are off: this server has no Jellyfin address yet. <a href="#jellyfin">Set it under Jellyfin.</a></span></div>
- <dl class="paper kv" style="max-width:54em">
+ <dl class="paper kv">
   <dt>Server name</dt><dd id="sumName">{name}</dd>
   <dt>Jellyfin</dt><dd id="sumJellyfin">{jellyfin_status}</dd>
   <dt>Party rooms</dt><dd id="sumRooms"></dd>
@@ -1378,7 +1234,7 @@ _ADMIN_HTML = (
   <div class="desc" id="emotePollMinDesc">How often the sets are asked again for emotes added or removed (Refresh emotes below asks now).</div><div class="err" id="emotePollMinErr" role="alert"></div></div>
  <button class="btn block save" type="submit">Save</button><div class="note saveNote" role="alert"></div>
  <h2>Emotes loaded now</h2>
- <p class="desc" id="emoteStatus" style="margin:0 0 .8em">{status}</p>
+ <p class="desc" id="emoteStatus">{status}</p>
  <button class="btn plain" id="refreshEmotes" type="button" title="Ask 7TV now instead of waiting for the next check"><span class="mi" aria-hidden="true">refresh</span>Refresh emotes</button><div class="note" id="refreshMsg" role="status"></div>
 </section>
 <section class="page" id="page-calls" hidden>
@@ -1389,7 +1245,7 @@ _ADMIN_HTML = (
  <div class="check"><label><input id="relayProbe" type="checkbox" {probe_checked} aria-describedby="relayProbeDesc">Measure a relay through this server during calls</label>
   <div class="desc" id="relayProbeDesc">Each caller's page also sends voice-sized test packets through this server (about 64 kbps each way) and reports how late they come back, beside the call's own numbers: the Relay probe column on the Dashboard, <code>relay*</code> in telemetry. It carries no call.</div></div>
  <h2>Relay (TURN)</h2>
- <p class="lede" style="margin-top:0">Optional, and most setups need none: for the networks where two browsers can't reach each other even with STUN (some office, campus and phone networks), a TURN server carries the call between them. Handed to signed-in callers only. Either a Cloudflare Realtime TURN key, or a TURN server of your own (coturn).</p>
+ <p class="lede">Optional, and most setups need none: for the networks where two browsers can't reach each other even with STUN (some office, campus and phone networks), a TURN server carries the call between them. Handed to signed-in callers only. Either a Cloudflare Realtime TURN key, or a TURN server of your own (coturn).</p>
  <div class="field"><label for="turnKeyId">Cloudflare TURN key ID</label><input id="turnKeyId" type="text" autocomplete="off" spellcheck="false" value="{turn_key_id}" aria-describedby="turnKeyIdDesc turnKeyIdErr">
   <div class="desc" id="turnKeyIdDesc">From Cloudflare's dashboard: Realtime → TURN Server. With its API token below, it wins over a server of your own.</div><div class="err" id="turnKeyIdErr" role="alert"></div></div>
  <div class="field"><label for="turnKeyToken">Cloudflare TURN API token</label><div class="secret"><input id="turnKeyToken" type="password" autocomplete="off" data-kept="{turn_token_kept}" aria-describedby="turnKeyTokenErr"><button class="btn plain clr" type="button" data-for="turnKeyToken">Clear</button></div><div class="err" id="turnKeyTokenErr" role="alert"></div></div>
@@ -1429,7 +1285,6 @@ _ADMIN_HTML = (
 
 def render_admin(cfg, cache, ice_status="", jellyfin_status=""):
     return _ADMIN_HTML.format(
-        css=_ADMIN_CSS,
         js=_ADMIN_JS,
         net=_ADMIN_NET,
         name=_esc(cfg["instanceName"]),
