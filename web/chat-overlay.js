@@ -975,11 +975,17 @@
     if (b && f.indexOf(b + '/') === 0) return f.slice(b.length + 1).slice(0, 40);
     return null;
   }
-  // a message or stack with no URL query strings (stream URLs carry api_key, copies ?t= tickets) and
-  // blob: URLs shortened, at most max chars
-  function cleanErrText(text, max) {
+  // a message or stack with no URL query strings (stream URLs carry api_key, copies ?t= tickets), blob: URLs
+  // shortened, and of another site's URL only which site (KLIPY's have the host's key in the path); at most
+  // max chars. base: this server, whose own keep their path
+  function cleanErrText(text, max, base) {
+    var b = String(base || '').replace(/\/+$/, '');
     return String(text == null ? '' : text)
       .replace(/(blob:[^\s)'"]*)/g, 'blob:')
+      .replace(/([a-z][a-z0-9+.-]*:\/\/)([^\s\/?#)'"]*)[^\s"]*/gi, function (url, scheme, site) {
+        if (b && url.indexOf(b + '/') === 0) return url;
+        return scheme + site.split('@').pop() + /[)'\].,;:]*$/.exec(url.slice(scheme.length + site.length))[0];
+      })
       .replace(/\?[^\s)'"#]*/g, '')
       .replace(/[\u0000-\u001f]+/g, ' ')
       .slice(0, max || 200);
@@ -1000,7 +1006,7 @@
               .join('')
           );
       });
-    return cleanErrText(out.join(' | '), 600);
+    return cleanErrText(out.join(' | '), 600, base);
   }
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -4029,7 +4035,7 @@
           line: line || 0,
           col: col || 0,
           count: n,
-          msg: cleanErrText(msg, 200),
+          msg: cleanErrText(msg, 200, BASE),
           stack: errStack(stack, BASE)
         });
       });

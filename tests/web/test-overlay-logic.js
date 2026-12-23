@@ -902,8 +902,25 @@ console.log('review 2026-10-10 overlay helpers ok');
       'TypeError: no\n    at dl (' + B + '/local-copy.js:1740:12)\n    at x (https://cdn.example.net/lib.js:1:1)',
       B
     ),
-    'at dl (local-copy.js:1740:12) | at x (https://cdn.example.net/lib.js:1:1)'
+    'at dl (local-copy.js:1740:12) | at x (https://cdn.example.net)'
   );
+  // another site's address keeps no path (one of KLIPY's has the host's key in it) and no user name; this server's does
+  const K = 'https://api.klipy.com/api/v1/MADEUPkey/gifs/search';
+  [
+    ['Failed to fetch ' + K + '?q=a', 'Failed to fetch https://api.klipy.com'],
+    ["it's " + K + "?q=it's(a)b no", "it's https://api.klipy.com no"], // (encodeURIComponent leaves ' ( ) as they are)
+    [
+      '"' + K + '": (' + K + ') ' + K + ', ' + K + '.',
+      '"https://api.klipy.com": (https://api.klipy.com) https://api.klipy.com, https://api.klipy.com.'
+    ],
+    ['HTTPS://me:pw@api.klipy.com:8443/MADEUPkey', 'HTTPS://api.klipy.com:8443'],
+    ['wss://x.example/MADEUPkey', 'wss://x.example'],
+    [B + '.evil.example/MADEUPkey', B + '.evil.example'],
+    ['no ' + B + '/room/abc?t=1 there', 'no ' + B + '/room/abc there']
+  ].forEach(([said, want]) => assert.strictEqual(cleanErrText(said, 200, B), want));
+  assert.strictEqual(cleanErrText('no ' + K), 'no https://api.klipy.com');
+  const st = errStack('TypeError: x\n    at ' + K + '?q=a:1:1\n    at f (' + B + '/room.js:2:3)', B);
+  assert.strictEqual(st, 'at https://api.klipy.com | at f (room.js:2:3)');
   assert.strictEqual(errStack('', B), '');
   console.log('script errors ok');
 }
