@@ -360,8 +360,8 @@
     relayout();
     reportPop('open');
   }
-  // The room's colors, in that tab too (the dark ones: it is all pictures): it has the chat's stylesheet, and none of what this page sets on <html>
-  // (room-colors.js; 'wp-theme' as they change)
+  // The room's colors, in that tab too (the dark ones: it is all pictures): it has the chat's stylesheet, and
+  // none of what this page sets on <html> (room-colors.js; 'wp-theme' as they change)
   function popTheme() {
     var w = popWin();
     if (!w) return;

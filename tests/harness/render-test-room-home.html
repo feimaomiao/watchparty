@@ -141,6 +141,31 @@
 </script>
 <!-- The homepage: the page's real code. room.js makes a new window.__wpRoomApp (H below); the part above
      keeps the stub it was loaded with. Nothing starts by itself: the page only boots with all its parts in. -->
+<div id="wp-mode" role="radiogroup" hidden><button type="button" role="radio" data-mode="dark">Dark</button><button type="button" role="radio" data-mode="light">Light</button><button type="button" role="radio" data-mode="auto">Match my device</button></div>
+<script>
+  // a device that is set to light or dark as a check wants
+  var device = { matches: false, heard: [], addEventListener: function (type, f) { this.heard.push(f); },
+    set: function (light) { this.matches = light; this.heard.forEach(function (f) { f(); }); } };
+  var askMedia = window.matchMedia;
+  window.matchMedia = function (q) { return /color-scheme/.test(q) ? device : askMedia.call(window, q); };
+  try { localStorage.removeItem('wp_mode'); } catch (e) {}
+  // Light or dark: this viewer's choice for this browser (wp_mode; Settings, Appearance: room-colors.js), on <html>
+  // before the stylesheet is in, so nothing flashes. Dark without one. 'auto' follows the device as it changes.
+  // (the same script in room.html and help.html)
+  (function () {
+    var device = window.matchMedia && matchMedia('(prefers-color-scheme: light)');
+    function show() {
+      var mode = null;
+      try { mode = localStorage.getItem('wp_mode'); } catch (e) {}
+      if (mode === 'light' || (mode === 'auto' && device && device.matches)) document.documentElement.setAttribute('data-wp-mode', 'light');
+      else document.documentElement.removeAttribute('data-wp-mode');
+    }
+    show();
+    window.addEventListener('wp-mode', show);             // picked on this page,
+    window.addEventListener('storage', show);             // or in another tab
+    if (device && device.addEventListener) device.addEventListener('change', show);
+  })();
+</script>
 <script src="../../web/room.js"></script>
 <script>
   // what the page sends its room (there is no socket here)
@@ -494,6 +519,36 @@
         H.showTheme(null);
         el('wp-set-room').hidden = true; H.settingsChanged();
       } },
+      function () {
+        // Appearance: light or dark, this browser's
+        var pick = function (m) { el('wp-mode').querySelector('[data-mode="' + m + '"]').click(); };
+        var kept = function () { return localStorage.getItem('wp_mode'); };
+        // [what the page is, what is marked, what is kept]
+        var mode = function () { return [getComputedStyle(document.documentElement).getPropertyValue('--wp-scheme').trim(),
+          [].map.call(el('wp-mode').querySelectorAll('[aria-checked="true"]'), function (b) { return b.getAttribute('data-mode'); }).join('+'), kept()].join(); };
+        var light = function (e) { var c = getComputedStyle(e).color.match(/[\d.]+/g).map(Number); return c[0] + c[1] + c[2]; };
+        device.set(true);
+        ck('mode: no choice: dark, on a light device too', mode() === 'dark,dark,', mode());
+        got.name = el('wp-mename').style.getPropertyValue('--wp-name'); got.ink = getComputedStyle(el('wp-mename')).color; got.text = light(document.body);
+        pick('light');
+        ck('mode: Light: at once, and kept', mode() === 'light,light,light', mode());
+        ck('mode: ...the text is dark', got.text > 600 && light(document.body) < 120, [got.text, light(document.body)]);
+        ck('mode: ...a name in its color is darkened, the color itself is left alone', getComputedStyle(el('wp-mename')).color !== got.ink &&
+          el('wp-mename').style.getPropertyValue('--wp-name') === got.name, getComputedStyle(el('wp-mename')).color);
+        ck('mode: ...the room\'s background is shown as this page has it', ownBg().parentNode.style.backgroundColor === 'rgb(' + H.themeColors(null).light.base + ')', ownBg().parentNode.style.backgroundColor);
+        ck('mode: ...nobody is told', !toRoom.length);
+        pick('auto');
+        ck('mode: Match my device: a light one', mode() === 'light,auto,auto', mode());
+        device.set(false);
+        ck('mode: ...turns dark with it', mode() === 'dark,auto,auto', mode());
+        device.set(true);
+        ck('mode: ...and light again', mode() === 'light,auto,auto', mode());
+        device.set(false);
+        localStorage.setItem('wp_mode', 'light'); window.dispatchEvent(new Event('storage'));
+        ck('mode: picked in another tab: here too', mode() === 'light,light,light', mode());
+        pick('dark');
+        ck('mode: Dark again: nothing kept', mode() === 'dark,dark,' && getComputedStyle(el('wp-mename')).color === got.ink, mode());
+      },
       function () {
         srv.slowGet = 60;                                          // the answer to opening comes late...
         el('wp-navbtn').click();

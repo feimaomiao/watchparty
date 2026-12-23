@@ -3,7 +3,7 @@
    rules, one accent (projector amber, until a room picks its own), a serif for titles, tabular numerals.
    Its tokens are copied here (the homepage doesn't load the overlay); in a room chat-overlay.css loads
    after this and sets the same values, so the page and the chat are one palette (test-room-logic.js
-   holds the two together). room-colors.js sets the two base colors on <html>. No web fonts (a private
+   holds the two together). room-colors.js sets a room's colors on <html>. No web fonts (a private
    tailnet); the icons are the vendored Material Icons (web/material-icons-NOTICE.txt). */
 @font-face { font-family: "Material Icons"; font-style: normal; font-weight: 400; font-display: block;
   src: url("material-icons.woff2") format("woff2"); }

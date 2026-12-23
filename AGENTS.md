@@ -97,6 +97,7 @@ another process is editing.
 | Plain ES5-style IIFEs: no build step, bundler, UI framework or runtime npm dependency | You |
 | Read `window.__wpHost` at call time, never at module load. Split modules share a namespace on `window` (`__wpRoomApp`, `__wpOverlayApp`, `__wpCallApp`, `__wpLocalCopyApp`), and load order matters | You |
 | Maps start as `Object.create(null)` or `dict()`, above all when people choose the keys (usernames, call ids, emote and show names) | `test_browser_maps.py` (no new `{}` maps) |
+| `room.css` and `chat-overlay.css` take colors from the palette's variables, never written out, so light mode works. What lies over the picture is in a `.wp-dark` area (see [docs/architecture.md](docs/architecture.md#light-and-dark)) | `test-room-logic.js`; `render-test-layout.html` for which areas are dark |
 | Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html` and `render-test-room-home.html` for what they cover; you for the rest |
 | Helpers copied on purpose across standalone modules (`softClipCurve`, `connKind`, `ahead`, `fallbackProfile`, `directSound`, JS/Python `replyExcerpt`) change together | the Node tests |
 | `web/` is flat and holds only served files, listed in `WEB_ASSETS` (`watchparty/assets.py`), and their `*-NOTICE.txt` | `test_manifest.py` |

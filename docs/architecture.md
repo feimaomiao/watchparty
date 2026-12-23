@@ -215,14 +215,30 @@ themselves) and is listed in `WEB_ASSETS` (`watchparty/assets.py`).
 
 ### A room's colors and the `wp-theme` event
 
-Every shade of the page comes from `--wp-accent-rgb` and `--wp-base-rgb`, set on `<html>`. Before anything is
-painted, `room.html`'s first script sets the two this browser kept with its settings for the room
-(`wp_room_theme`), if there is a saved sign-in. From then on `room-colors.js` alone sets them: from the room's
-`theme`, on the homepage from the featured room's, or from a color being picked, which only this page shows
-(`R.previewTheme`) until it is sent. One that can't be sent is taken back, with a pop-up. The sign-in is always in
-the default colors (`R.resetTheme`, which also ends a pick). Each time it fires `wp-theme` on `window` (no
-`detail`). The chat follows by itself, in the same document; the call's video tab is another one, so
-`overlay-call.js` copies the two values there when it opens and at each `wp-theme`.
+Every shade of the page comes from `--wp-accent-rgb` and `--wp-base-rgb`. What is set on `<html>` is where those two
+come from, for a dark page and for a light one, always both (`room-colors.js themeVars`): `--wp-dark-accent-rgb`,
+`--wp-dark-base-rgb`, `--wp-light-accent-rgb`, `--wp-light-base-rgb` and `--wp-light-fill-rgb` (the bright accent, for
+solid buttons on a light page). Before anything is painted, `room.html`'s script sets the ones this browser kept with its
+settings for the room (`wp_room_theme`), if there is a saved sign-in. From then on `room-colors.js` alone sets them:
+from the room's `theme`, on the homepage from the featured room's, or from a color being picked, which only this page
+shows (`R.previewTheme`) until it is sent. One that can't be sent is taken back, with a pop-up. The sign-in is always in
+the default colors (`R.resetTheme`, which also ends a pick). Each time it fires `wp-theme` on `window` (no `detail`).
+The chat follows by itself, in the same document; the call's video tab is another one, always dark, so `overlay-call.js`
+copies the two dark values there when it opens and at each `wp-theme`.
+
+### Light and dark
+
+Each viewer's own choice, in one browser: `wp_mode` in `localStorage` (`light`, `auto` for the device's; none: dark).
+The first script of `room.html` and `help.html` (the same in both) puts it on `<html>` as `data-wp-mode="light"`,
+before the stylesheet is in, and again on `wp-mode` (picked here), `storage` (picked in another tab) and when the device
+changes. `room.css` alone has the light colors.
+
+What lies over the picture is always dark: the stage, the dock, call pictures, the floating chat, stickers and pop-ups.
+Such an area has the class `wp-dark`, on which both stylesheets declare the dark palette again (a custom property is
+worked out where it is declared, so the area would otherwise inherit the light page's). Two rules keep both modes right,
+checked by `test-room-logic.js`: a rule takes its colors from the palette's variables, never written out, unless it is
+for an area that is always dark; and what light mode changes is declared on `.wp-dark` too. A person's name in their
+color has the class `wp-named` and the color in `--wp-name`: a light page darkens it to be read.
 
 ### The `window.__wpHost` contract
 

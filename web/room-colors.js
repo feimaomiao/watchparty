@@ -1,7 +1,8 @@
 /* The room's colors: an accent and a background, everyone's in the room (its meta's `theme`: party.py
  * clean_theme). What the page is drawn in, and the Colors block that picks them, in Settings (This room) and
- * in New room. The two colors every shade comes from are set on <html>, over the default ones of room.css
- * and chat-overlay.css (themeColors makes the picks readable), and 'wp-theme' on window says so:
+ * in New room; and light or dark (Settings, Appearance). The colors every shade comes from are set on <html>, for
+ * a dark page and a light one, over the default ones of room.css and chat-overlay.css (themeColors makes the picks
+ * readable), and 'wp-theme' on window says so:
  * the call's video tab, a document of its own, takes them from there (overlay-call.js popTheme).
  * A part of room.js (its header says what the page does): room.html loads it after room-gifs.js, and they
  * share window.__wpRoomApp (R). ES5 only. */

@@ -328,10 +328,109 @@ function finish() {
       [amber.accent, amber.base]
     ]
   );
-  const modeScript = ['web/room.html', 'web/help.html'].map(
+  // Light mode changes the colors of <html>. An area that stays dark has its own (.wp-dark), so each one light mode
+  // changes must be there too; and a color written out in numbers there would stay as it is on a light page.
+  const block = (text, head) => new RegExp('^' + head + ' \\{([^}]*)\\}', 'm').exec(text)[1];
+  const inDark = tokens(block(css[0], ':root, \\.wp-dark'));
+  const inLight = tokens(block(css[0], ':root\\[data-wp-mode="light"\\]'));
+  eq(
+    'light mode: each color it changes, the areas that stay dark have of their own',
+    Object.keys(inLight).filter(k => !(k in inDark)),
+    []
+  );
+  eq(
+    'light mode: ...and it changes each one that is written out',
+    Object.keys(inDark).filter(k => /^(#|rgba?\(\d|\d+, \d+, \d+$)/.test(inDark[k]) && !(k in inLight)),
+    []
+  );
+  // Every other rule takes its colors from those: one written out would be the same on a light page and a dark one.
+  // Fine where the page is always dark (what lies over the picture), in a mask, and in a shadow or the shade
+  // behind a dialog that light mode makes fainter.
+  const ALWAYS_DARK =
+    /^(?:body[.\w-]* )?(?:#wp-(?:stage|video|mini|subbox|status)\b|\.wp-(?:info|btn|tile|call-leave|dock|camcol|vbox|callmenu|stk|stktray|toast|fly|pop|stage|shot)(?![a-z]))|^body\.wp-chat-?float\b/;
+  const FIXED = {
+    '.wp-badge': 'color: #fff', // on red
+    '.wp-newbar': 'color: #fff',
+    '.wp-swatch': 'box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25)', // the edge of a color to pick
+    '.wp-swatch-own': 'background: conic-gradient(' // any color
+  };
+  const written = text => {
+    const out = [],
+      open = [];
+    let from = 0;
+    text = text.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (let i = 0; i < text.length; i++) {
+      if (!'{};'.includes(text[i])) continue;
+      const bit = text.slice(from, i).trim().replace(/\s+/g, ' ');
+      from = i + 1;
+      if (text[i] === '{') {
+        open.push(bit);
+        continue;
+      }
+      const rule = open[open.length - 1] || '';
+      if (text[i] === '}') open.pop();
+      if (!/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(\s*\d|[:\s,(](?:white|black)\b(?!-)/i.test(bit)) continue;
+      if (/^(?:-webkit-)?mask-image:|var\(--wp-(?:shadow|scrim)\)/.test(bit)) continue;
+      if (/^--wp-/.test(bit) ? /^:root/.test(rule) : /^@property/.test(rule)) continue;
+      if (rule.split(/, ?/).every(sel => ALWAYS_DARK.test(sel) || (FIXED[sel] && bit.startsWith(FIXED[sel])))) continue;
+      out.push(`${rule} { ${bit} }`);
+    }
+    return out;
+  };
+  eq('light mode: no rule of the page has a color written out', written(css[0]), []);
+  eq('light mode: ...nor one of the chat', written(css[1]), []);
+  eq(
+    '(what that finds: words, a background, a shadow)',
+    written(
+      '.wp-panel { color: #fff; } .x { background: rgba(0, 0, 0, .5); } .y { box-shadow: 0 0 9px black; } .wp-tile { background: #000; } .z { white-space: nowrap; color: var(--wp-text); }'
+    ),
+    ['.wp-panel { color: #fff }', '.x { background: rgba(0, 0, 0, .5) }', '.y { box-shadow: 0 0 9px black }']
+  );
+
+  // Who chooses it: room.html's script, the same in the guide and in the harness that has the buttons
+  const modeScripts = ['web/room.html', 'web/help.html', 'tests/harness/render-test-room-home.html'].map(
     p => /\/\/ Light or dark: [\s\S]*?\}\)\(\);/.exec(read(p))[0]
   );
-  eq('light or dark: one script, the same in both pages', modeScript[0], modeScript[1]);
+  eq('light or dark: one script, the same in every page', new Set(modeScripts).size, 1);
+  // a page opened with `kept` in the browser's storage, on a device set to light or not (null: it can't say)
+  const opened = (kept, device) => {
+    const heard = Object.create(null),
+      attr = Object.create(null),
+      on = (k, f) => (heard[k] = f);
+    const media = device === null ? undefined : () => ({ matches: device, addEventListener: on });
+    const get = kept instanceof Error ? () => { throw kept; } : () => kept; // prettier-ignore
+    new Function('window', 'matchMedia', 'localStorage', 'document', modeScripts[0])(
+      { matchMedia: media, addEventListener: on },
+      media,
+      { getItem: get },
+      { documentElement: { setAttribute: (k, v) => (attr[k] = v), removeAttribute: k => delete attr[k] } }
+    );
+    return [attr['data-wp-mode'] || 'dark', Object.keys(heard).sort().join()];
+  };
+  const LISTENS = 'change,storage,wp-mode';
+  eq(
+    'light or dark, as a page opens: dark without a choice, whatever the device; the choice; or the device',
+    [
+      opened(null, true),
+      opened('light', false),
+      opened('auto', true),
+      opened('auto', false),
+      opened('dark', true),
+      opened('auto', null),
+      opened('light', null),
+      opened(new Error('storage is off'), true)
+    ],
+    [
+      ['dark', LISTENS],
+      ['light', LISTENS],
+      ['light', LISTENS],
+      ['dark', LISTENS],
+      ['dark', LISTENS],
+      ['dark', 'storage,wp-mode'],
+      ['light', 'storage,wp-mode'],
+      ['dark', LISTENS]
+    ]
+  );
   eq(
     "palette: the default accent is the server's",
     /^ACCENT = "(#[0-9a-f]{6})"/m.exec(read('watchparty/room/party.py'))[1],

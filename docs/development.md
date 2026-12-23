@@ -127,7 +127,8 @@ More manual checks, for what no harness can fake:
   and a server killed and started again. About a minute.
 - `node tests/e2e_room/room_colors.js`: a room's colors, on the same two accounts and no media: New room's own
   pick, a change seen live by the other person, two people changing one each, and a reload that keeps them,
-  with amber never drawn on the way. Under a minute.
+  with amber never drawn on the way. Then light mode for one of them: which parts are light, a reload that is light
+  from its first frame, the homepage, the guide and the sign-in, and following the device. Under a minute.
 - `node tests/e2e_room/gif_search.js`: the KLIPY search, on the same two accounts and no media. The script
   answers for KLIPY and fails on any address of KLIPY's it doesn't know; the keys are made up. A key saved in
   `/admin`, a GIF posted and one stuck, the room's filter changed by the other person, the key changed while a
