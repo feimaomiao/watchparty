@@ -35,7 +35,7 @@ const urls = item => {
     url: at('md', 'webp'),
     w: 498,
     h: 280,
-    title: 'Party Cat'
+    name: 'Party Cat'
   });
   const big = { width: 4000 };
   [
@@ -67,7 +67,7 @@ const urls = item => {
     [id({ slug: undefined }), id({ slug: 'a b' }), id({ slug: '', id: 'x_1' }), id({ slug: '../x', id: undefined })],
     ['77', '77', 'x_1', undefined]
   );
-  const title = t => gifOf({ ...cat, title: t }).gif.title;
+  const title = t => gifOf({ ...cat, title: t }).gif.name;
   assert.deepStrictEqual(
     [title('  a\n b '), title(''), title(undefined), title({}), title('x'.repeat(500)).length],
     ['a b', 'GIF', 'GIF', 'GIF', 200]

@@ -992,18 +992,6 @@
       bg: 'rgba(' + rgb(s.bg).join(', ') + ', ' + s.opacity / 100 + ')'
     };
   }
-  // What Edit room's Save sends of the settings, given the meta it opened with and the dialog's values:
-  // only what changed here, so a Save can't put back what someone else set meanwhile (hazard #10's lesson).
-  function settingsEdit(opened, v) {
-    var out = {},
-      was = duckSetting(opened);
-    if (v.dropPause !== dropPauseOn(opened)) out.dropPause = v.dropPause;
-    if (v.duck.on !== was.on || v.duck.db !== was.db) out.duck = v.duck;
-    if (v.emoteSets && v.emoteSets.join(' ') !== ((opened && opened.emoteSets) || []).join(' '))
-      out.emoteSets = v.emoteSets;
-    if (v.gifFilter && v.gifFilter !== gifFilter(opened)) out.gifFilter = v.gifFilter;
-    return out;
-  }
   // The mouse wheel over a volume slider -> {steps, acc}: +1 louder (wheel up), -1 quieter, 0 not yet.
   // One step per mouse notch (a big delta); a trackpad's run of small deltas steps every WHEEL_STEP_PX,
   // carried in `acc` (reset when the direction turns). Copied in room.js and chat-overlay.js (a test
@@ -1855,7 +1843,6 @@
     gifFilter: gifFilter,
     subStyle: subStyle,
     subStyleVars: subStyleVars,
-    settingsEdit: settingsEdit,
     parseEmoteSets: parseEmoteSets,
     wheelSteps: wheelSteps,
     dropHeld: dropHeld,
@@ -3679,7 +3666,6 @@
   R.gifFilter = gifFilter;
   R.subStyle = subStyle;
   R.subStyleVars = subStyleVars;
-  R.settingsEdit = settingsEdit;
   R.parseEmoteSets = parseEmoteSets;
   R.colorSwatches = colorSwatches;
   R.validColor = validColor;

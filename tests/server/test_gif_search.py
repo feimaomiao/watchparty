@@ -288,7 +288,7 @@ def test_the_key_is_written_nowhere_but_the_settings_file(caplog):
 # ---- a picked GIF ----
 
 URL = "https://static.klipy.com/ii/0f1e/ab/cd/party-cat.gif"
-PICK = {"kind": "klipy", "id": "party-cat-4xY_1", "url": URL, "w": 498, "h": 280, "title": "Party Cat"}
+PICK = {"kind": "klipy", "id": "party-cat-4xY_1", "url": URL, "w": 498, "h": 280, "name": "Party Cat"}
 BAD_PICKS = [
     *(
         dict(PICK, url=url)
@@ -321,8 +321,8 @@ BAD_PICKS = [
     *(dict(PICK, w=w) for w in (0, -1, 2049, True, 498.5, "498", None)),
     dict(PICK, h=0),
     *(dict(PICK, id=gid) for gid in ("", "a b", "../x", "a\n", "a" * 201, 7, None)),
-    *(dict(PICK, title=title) for title in (None, 7, ["x"])),
-    {k: v for k, v in PICK.items() if k != "title"},
+    *(dict(PICK, name=title) for title in (None, 7, ["x"])),
+    {k: v for k, v in PICK.items() if k != "name"},
     dict(PICK, kind="KLIPY"),
     dict(PICK, kind=["klipy"]),
 ]
@@ -369,9 +369,9 @@ def test_a_picked_gif_in_a_message_and_a_sticker():
 def test_its_title_is_cleaned(title, shown):
     async def scenario(srv):
         async with srv.page(ALICE) as (a, _):
-            await say(a, dict(PICK, title=title))
+            await say(a, dict(PICK, name=title))
             m = await recv_type(a, "msg")
-            assert m["text"] == m["gif"]["title"] == shown
+            assert m["text"] == m["gif"]["name"] == shown
 
     run(scenario)
 
@@ -428,7 +428,7 @@ def test_a_saved_one_goes_through_the_same_check():
         return wire.hist_wire(wire._restore_entry(json.loads(json.dumps(saved))))
 
     assert back(dict(PICK, size=9))["gif"] == PICK
-    assert back(dict(PICK, title="a\nb"))["gif"]["title"] == "a b"
+    assert back(dict(PICK, name="a\nb"))["gif"]["name"] == "a b"
     for bad in BAD_PICKS:
         got = back(bad)
         assert "gif" not in got and got["text"] == "Party Cat", bad

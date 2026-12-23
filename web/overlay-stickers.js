@@ -23,7 +23,6 @@
     gifAsk = O.gifAsk,
     gifGone = O.gifGone,
     gifKey = O.gifKey,
-    gifName = O.gifName,
     attachedTokens = O.attachedTokens,
     plainEmote = O.plainEmote,
     mentionsMe = O.mentionsMe,
@@ -132,7 +131,7 @@
     var m = st.gif
       ? attachedTokens(st.gif)[0]
       : Object.prototype.hasOwnProperty.call(state.emoteMap, st.e) && state.emoteMap[st.e];
-    var name = st.gif ? gifName(st.gif) : st.e;
+    var name = st.gif ? st.gif.name : st.e;
     if (m && m.url) {
       var img = mkEmoteImg({ name: name, url: m.url, srcset: m.srcset });
       img.className = 'wp-stk-img';
@@ -456,9 +455,12 @@
   // The room's GIFs and the viewer's own, above the rest
   function trayGifs() {
     var sets = gifSets('tray', ensureTray().querySelector('[data-wp="stksearch"]').value, trayButtons);
-    // (one taken away in the middle of its drag: its button is gone, and would never hear the pointer let go)
-    if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
+    dropLostDrag();
     return sets;
+  }
+  // One taken away in the middle of its drag: its button is gone, and would never hear the pointer let go
+  function dropLostDrag() {
+    if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
   }
   function renderTray(q) {
     var sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
@@ -700,5 +702,6 @@
   O.removeSticker = removeSticker;
   O.toggleTray = toggleTray;
   O.trayGifs = trayGifs;
+  O.dropLostDrag = dropLostDrag;
   O.ready('stk');
 })();

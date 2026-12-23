@@ -2500,18 +2500,6 @@ eq(
     [styled.bg, styled.edge],
     ['rgba(255, 226, 122, 0.75)', '#fff']
   );
-  const dlg = o => Object.assign({ dropPause: true, duck: D }, o);
-  [
-    ['nothing changed sends nothing', {}, dlg(), {}],
-    ['only the changes', { dropPause: false }, dlg({ duck: dk(true, 15) }), { dropPause: true, duck: dk(true, 15) }],
-    ['the duck on its own', { duck: dk(false, 20) }, dlg({ duck: dk(true, 20) }), { duck: dk(true, 20) }],
-    ['emote sets unchanged (none either side) send nothing', {}, dlg({ emoteSets: [] }), {}],
-    ['emote sets unchanged', { emoteSets: ['a', 'b'] }, dlg({ emoteSets: ['a', 'b'] }), {}],
-    ['emote sets reordered', { emoteSets: ['a', 'b'] }, dlg({ emoteSets: ['b', 'a'] }), { emoteSets: ['b', 'a'] }],
-    ['emote sets cleared', { emoteSets: ['a'] }, dlg({ emoteSets: [] }), { emoteSets: [] }],
-    ['the GIF filter as it was: absent is medium', {}, dlg({ gifFilter: 'medium' }), {}],
-    ['the GIF filter', { gifFilter: 'off' }, dlg({ gifFilter: 'medium' }), { gifFilter: 'medium' }]
-  ].forEach(([name, saved, d, want]) => eq('settingsEdit: ' + name, r.settingsEdit(saved, d), want));
   eq(
     'parseEmoteSets: ids and 7tv links, spaces or commas, no repeats',
     r.parseEmoteSets(

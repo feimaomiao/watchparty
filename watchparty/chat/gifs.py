@@ -148,26 +148,26 @@ def clean_gifs(kind, v):
 # `kind` says whose it is and so where its picture comes from. A room's GIF needs none of this: its name
 # draws it.
 # {"kind": "mine", name, id, ext, w, h}: one of the sender's own (GET /profile-gifs/<id>.<ext>).
-# {"kind": "klipy", id, url, w, h, title}: one picked in the GIF search (room/gifsearch.py). Every page loads
+# {"kind": "klipy", id, url, w, h, name}: one picked in the GIF search (room/gifsearch.py). Every page loads
 # `url` from KLIPY itself: its rules forbid this server to fetch or keep the picture.
 KLIPY_HOSTS = {"static.klipy.com", "static1.klipy.com", "static2.klipy.com"}  # (docs.klipy.com/network-requirements)
-KLIPY_TITLE_MAX = 100  # characters
+KLIPY_NAME_MAX = 100  # characters: a name here is KLIPY's title, any words
 _KLIPY_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,200}")
 _PLAIN_URL_RE = re.compile(r"https://[A-Za-z0-9._~:/?=&%+@-]{1,500}")  # (nothing two URL parsers read differently)
 
 
 def _klipy(v):
-    """{kind, id, url, w, h, title} of a GIF on KLIPY, or None for what its search can't have given."""
-    gid, url, title = (v.get(k) for k in ("id", "url", "title"))
-    if not (isinstance(gid, str) and _KLIPY_ID_RE.fullmatch(gid) and isinstance(title, str)):
+    """{kind, id, url, w, h, name} of a GIF on KLIPY, or None for what its search can't have given."""
+    gid, url, name = (v.get(k) for k in ("id", "url", "name"))
+    if not (isinstance(gid, str) and _KLIPY_ID_RE.fullmatch(gid) and isinstance(name, str)):
         return None
     if not (isinstance(url, str) and _PLAIN_URL_RE.fullmatch(url) and urlsplit(url).netloc in KLIPY_HOSTS):
         return None  # (the netloc has any user name and port in it: with either it is another one)
     if not (_whole(v.get("w"), GIF_SIDE_MAX) and _whole(v.get("h"), GIF_SIDE_MAX)):
         return None
-    words = "".join(c if c.isprintable() else " " for c in title).split()
-    title = " ".join(words)[:KLIPY_TITLE_MAX].strip() or "GIF"
-    return {"kind": "klipy", "id": gid, "url": url, "w": v["w"], "h": v["h"], "title": title}
+    words = "".join(c if c.isprintable() else " " for c in name).split()
+    name = " ".join(words)[:KLIPY_NAME_MAX].strip() or "GIF"
+    return {"kind": "klipy", "id": gid, "url": url, "w": v["w"], "h": v["h"], "name": name}
 
 
 def attach(asked, mine, search_on):

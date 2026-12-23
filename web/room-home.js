@@ -347,7 +347,7 @@
   // The room's settings (anyone in the room changes them, like its name): party.py's dropPause, duck,
   // emoteSets (the room's own 7TV sets; empty: the server's, from /admin) and gifFilter (while the server has
   // GIF search). set(meta) shows other values in the same fields, but for one in use: typed in, dragged, or a
-  // list that may be open.
+  // list that may be open. key(field): which setting a field is.
   function roomSettings(meta) {
     var el = document.createElement('div');
     el.className = 'wp-ed-set';
@@ -436,6 +436,9 @@
           emoteSets: R.parseEmoteSets(sets.value),
           gifFilter: filter.value
         };
+      },
+      key: function (field) {
+        return field === pause ? 'dropPause' : field === sets ? 'emoteSets' : field === filter ? 'gifFilter' : 'duck';
       }
     };
   }
@@ -978,8 +981,8 @@
   }
 
   // This room's own settings (the room editor's block: pausing when someone drops, the sound while you
-  // talk, emotes, what GIF search finds), each change sent at once as a room-meta frame with just what this
-  // viewer changed: a field in use may still show what somebody else has changed since. New as Settings opens
+  // talk, emotes, what GIF search finds), each change sent at once as a room-meta frame with that setting
+  // alone: another field in use may show what somebody else has changed since. New as Settings opens
   // (`fresh`); then its fields follow the room's meta (renderRoomName) and the server's GIF search.
   var roomSet = null;
   function renderRoomSet(fresh) {
@@ -990,24 +993,20 @@
     }
     var box = $('wp-roomset'),
       made = roomSettings(R.roomMeta),
-      shown = made.get(),
       late = false; // one in use was left as it is
     roomSet = {
       follow: function () {
         late = made.el.contains(document.activeElement);
         made.set(R.roomMeta);
-        shown = made.get();
       }
     };
     box.innerHTML = '';
     box.appendChild(made.el);
-    made.el.addEventListener('change', function () {
-      var now = made.get(),
-        set = R.settingsEdit(shown, now),
+    made.el.addEventListener('change', function (e) {
+      var k = made.key(e.target),
         frame = { type: 'room-meta' };
-      shown = now;
-      if (!Object.keys(set).length) return;
-      for (var k in set) frame[k] = set[k];
+      frame[k] = made.get()[k];
+      late = false; // (the room's answer brings the rest)
       send(frame);
     });
     made.el.addEventListener('focusout', function () {

@@ -56,7 +56,7 @@
       title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
     if (id == null || !sent) return null;
     return {
-      gif: { kind: 'klipy', id: String(id), url: sent.url, w: sent.w, h: sent.h, title: title || 'GIF' },
+      gif: { kind: 'klipy', id: String(id), url: sent.url, w: sent.w, h: sent.h, name: title || 'GIF' },
       small: small
     };
   }
@@ -89,7 +89,9 @@
     filter: "The room's GIF filter changed. Search again."
   };
   var key = '', // the host's
-    keyId = null, // which one (state.gifSearch is the server's now)
+    keyId = null, // which one
+    serverKey = null, // which one the server has now; null: no search
+    roomFilter = '',
     answers = O.dict(), // KLIPY's, for this page's life: filter, page and words -> {items, more}
     run = 0, // goes up with each search: an answer to an older one is dropped
     stop = null, // what ends the request that is out
@@ -110,7 +112,7 @@
 
   // -> {key}, or {say}: the one this page has, or the server's
   function theKey() {
-    var id = state.gifSearch;
+    var id = serverKey;
     if (!id) return Promise.resolve({ say: 'off' });
     if (key) return Promise.resolve({ key: key });
     return fetch(window.__wpBase + '/rooms/' + state.groupId.replace(/^room:/, '') + '/gif-search', {
@@ -121,7 +123,7 @@
       if (!r.ok) return { say: r.status === 404 ? 'off' : r.status === 401 ? 'signedout' : 'server' };
       return r.json().then(function (j) {
         // (it changed while this was on its way, and this is not the new one)
-        if (state.gifSearch !== id && state.gifSearch !== j.id) return theKey();
+        if (serverKey !== id && serverKey !== j.id) return theKey();
         key = j.key;
         keyId = j.id;
         return { key: key };
@@ -198,14 +200,14 @@
     if (!q || (now.say === 'busy' && now.q === q)) return;
     cancel();
     now = fresh('', q);
-    now.filter = state.gifFilter;
+    now.filter = roomFilter;
     next();
   }
   // The server's search: another key, or none (`joined`, `gif-search`)
   function gifSearchIs(id) {
-    state.gifSearch = id || null;
-    if (state.gifSearch !== keyId) forgetKey();
-    if (!state.gifSearch) {
+    serverKey = id || null;
+    if (serverKey !== keyId) forgetKey();
+    if (!serverKey) {
       cancel();
       now = fresh('off', now.q);
     } else if (now.say === 'off') now = fresh('', now.q);
@@ -214,8 +216,8 @@
   // The room's filter (`joined`, `room-meta`): what was found with another goes, and so does what is on its way
   function gifFilterIs(filter) {
     filter = filter || 'medium'; // (party.py GIF_FILTER: the default isn't sent)
-    if (filter === state.gifFilter) return;
-    state.gifFilter = filter;
+    if (filter === roomFilter) return;
+    roomFilter = filter;
     if (!now.filter) return;
     cancel();
     now = fresh('filter', now.q);
@@ -237,12 +239,12 @@
   function cell(it) {
     var b = el('button', 'wp-emote-pick wp-gif-pick'),
       img = el('img', 'wp-emote');
-    b.title = it.gif.title;
+    b.title = it.gif.name;
     b._wpGif = it.gif;
     img.loading = 'lazy';
     img.referrerPolicy = 'no-referrer';
     img.draggable = false;
-    img.alt = it.gif.title;
+    img.alt = it.gif.name;
     img.src = it.small.url;
     b.appendChild(img);
     return b;
@@ -251,8 +253,7 @@
     views.forEach(function (v) {
       v.draw();
     });
-    // (a GIF taken away in the middle of its drag: see trayGifs)
-    if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
+    O.dropLostDrag();
   }
   // Puts the search into `box`, the picker or the tray: a button in its .wp-emote-bar, there while the server has
   // the search, and the view, which hides the rest of the box while it is up. wire(grid): what a GIF picked in
@@ -307,9 +308,9 @@
       bar.querySelector('input').focus();
     }
     function drawIt() {
-      open.hidden = !state.gifSearch;
+      open.hidden = !serverKey;
       if (!up) return;
-      if (!state.gifSearch && !box.offsetWidth) return show(false); // (out of sight: it is just not there any more)
+      if (!serverKey && !box.offsetWidth) return show(false); // (out of sight: it is just not there any more)
       var inUse = grid.contains(document.activeElement),
         atMore = document.activeElement === more;
       if (drawn !== now) {

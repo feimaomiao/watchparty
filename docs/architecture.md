@@ -140,7 +140,7 @@ Every post-hello client frame dispatches through `Hub._frames` (`{type: handler}
   `joined.gifSearch` and the `gif-search` frame (`id`) carry a random id that stands for the key, or null for
   no search; a page drops its key when the id is another. `web/overlay-gifsearch.js` asks for the key at the first
   search and keeps it in a closure variable: never on `window`, in the page, in storage or in an error's text.
-  A picked GIF is sent and broadcast whole: `gif: {kind: "klipy", id, url, w, h, title}`. The server checks its
+  A picked GIF is sent and broadcast whole: `gif: {kind: "klipy", id, url, w, h, name}`. The server checks its
   shape and that `url` is on one of KLIPY's media hosts (`KLIPY_HOSTS`), and the page checks the host again
   (`klipyUrl`); neither can tell what the picture is.
 - **How strict the search is**: `gifFilter` in the room's `meta`, one of KLIPY's `content_filter` values (`high`,

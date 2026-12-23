@@ -407,6 +407,15 @@
         pick.value = 'high'; change(pick);
         ck('room: the filter, at once', sent() === '{"type":"room-meta","gifFilter":"high"}');
         pick.blur();
+        sets.focus(); sets.value = 'abc xyz';                      // (typed, and somebody changes a setting before it is left)
+        meta({ emoteSets: ['abc'], duck: { on: true, db: 20 } });
+        change(sets); sets.blur();
+        ck('room: what was typed meanwhile is sent, and stays', sent() === '{"type":"room-meta","emoteSets":["abc","xyz"]}' && sets.value === 'abc xyz', sets.value);
+        var amount = f('input[type="range"]');
+        amount.focus(); amount.value = 25;
+        meta({ emoteSets: ['abc', 'xyz'], duck: { on: true, db: 20 }, dropPause: false });
+        change(amount); amount.blur();
+        ck('room: and a slider being dragged', sent() === '{"type":"room-meta","duck":{"on":true,"db":25}}', amount.value);
         H.roomId = ''; H.roomMeta = meta0; H.gifSearch = false; set.innerHTML = '';
         el('wp-set-room').hidden = true; H.settingsChanged();
         ck('parts: the one shown taken away: the first', on() === 'you', on());

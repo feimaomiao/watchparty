@@ -9,7 +9,7 @@
   // with a stand-in for the server and for KLIPY: what each is asked, every answer that isn't GIFs, one that
   // comes too late, and what becomes of the key.
   function pick(name, more) {
-    var g = { kind: 'klipy', id: name, url: 'https://static.klipy.com/ii/' + name + '.webp', w: 498, h: 280, title: name + ' title' };
+    var g = { kind: 'klipy', id: name, url: 'https://static.klipy.com/ii/' + name + '.webp', w: 498, h: 280, name: name + ' title' };
     for (var k in more || {}) g[k] = more[k];
     return g;
   }
@@ -26,7 +26,7 @@
     }
   });
   // The server's key, by its id, and KLIPY: asks are answered in the order they came, by the harness (reply)
-  var ID1 = '1111111111111111', ID2 = '2222222222222222', KEYS = {}, keyAsks = [], asks = [], keyAnswer = null;
+  var ID1 = '1111111111111111', ID2 = '2222222222222222', KEYS = {}, keyAsks = [], asks = [], keyAnswer = null, serverKey = null;
   KEYS[ID1] = 'MADEUPkey-one'; KEYS[ID2] = 'MADEUPkey-two';
   function answer(status, body) {
     return { ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(JSON.parse(JSON.stringify(body))); } };
@@ -45,7 +45,7 @@
     }
     if (/\/gif-search$/.test(url)) {
       keyAsks.push({ url: url, opt: opt });
-      return keyAnswer ? keyAnswer() : Promise.resolve(answer(200, { key: KEYS[T.state.gifSearch], id: T.state.gifSearch }));
+      return keyAnswer ? keyAnswer() : Promise.resolve(answer(200, { key: KEYS[serverKey], id: serverKey }));
     }
     return Promise.resolve(answer(200, {}));
   };
@@ -59,9 +59,13 @@
   function ok(what, good, got) { if (!good) bad.push(what + (got === undefined ? '' : ' ' + JSON.stringify(got))); }
   function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function one(sel, root) { return (root || document).querySelector(sel); }
-  function frame(m) { window.__wpSocket.onmessage({ data: JSON.stringify(m) }); }
+  function frame(m) {
+    if (m.type === 'joined') serverKey = m.gifSearch || null;
+    if (m.type === 'gif-search') serverKey = m.id;
+    window.__wpSocket.onmessage({ data: JSON.stringify(m) });
+  }
   function say(gif, more) {
-    var m = { type: 'msg', id: n++, user: 'bob', nick: 'Bob', text: gif ? gif.title : '', gif: gif, ts: 1770000000 };
+    var m = { type: 'msg', id: n++, user: 'bob', nick: 'Bob', text: gif ? gif.name : '', gif: gif, ts: 1770000000 };
     for (var k in more || {}) m[k] = more[k];
     frame(m);
     return all('.wp-msg').pop();
@@ -130,19 +134,19 @@
     ok('quoted by its title, as words', one('.wp-quote-text', q).textContent === EVIL && !one('.wp-quote img, .wp-quote a', q));
     ok('stuck', T.state.stickers.s0.el.firstChild.src === pick('stuck').url);
     // somebody else's address, whatever the server let through
-    var no = say(pick('x', { url: 'https://evil.example/a.webp', title: EVIL })), st = stick('s1', pick('x', { url: 'https://evil.example/a.webp', title: EVIL }));
+    var no = say(pick('x', { url: 'https://evil.example/a.webp', name: EVIL })), st = stick('s1', pick('x', { url: 'https://evil.example/a.webp', name: EVIL }));
     ok('no picture from anywhere else', !one('.wp-text img', no) && one('.wp-text', no).textContent === EVIL && st().textContent === EVIL &&
       !loaded.some(function (l) { return /evil/.test(l.url); }));
-    var call = say(pick('hey', { title: 'Alice waves' }));
+    var call = say(pick('hey', { name: 'Alice waves' }));
     ok('a title calls nobody', !call.classList.contains('wp-msg--mention'));
     T.state.open = false;
-    say(pick('pop', { title: EVIL }));
+    say(pick('pop', { name: EVIL }));
     var t = all('.wp-toast').pop();
     ok('the pop-up says its title', t && one('.wp-toast-body', t).textContent === 'Bob: ' + EVIL && !one('.wp-emote', t), t && t.textContent);
     T.state.open = true;
     // one that doesn't load
-    window.dead = say(pick('dead', { title: 'A long sentence about a cat that is not there any more, and how it was' }));
-    window.deadStuck = stick('s2', pick('dead', { title: 'A long sentence about a cat that is not there any more, and how it was' }));
+    window.dead = say(pick('dead', { name: 'A long sentence about a cat that is not there any more, and how it was' }));
+    window.deadStuck = stick('s2', pick('dead', { name: 'A long sentence about a cat that is not there any more, and how it was' }));
     window.mine = say({ kind: 'mine', name: 'cat', id: new Array(33).join('a'), ext: 'gif', w: 10, h: 10 }, { text: 'cat' });
     say(pick('dead2', { id: new Array(33).join('a') }));
     return wait(300);
@@ -207,7 +211,7 @@
     wp('input').value = 'half a thought';
     found(v)[0].click();
     var m = sent('msg').pop();
-    ok('a click posts it', m && !('text' in m) && JSON.stringify(m.gif) === JSON.stringify({ kind: 'klipy', id: 'one', url: 'https://static.klipy.com/ii/one-md.webp', w: 498, h: 280, title: 'one title' }), m);
+    ok('a click posts it', m && !('text' in m) && JSON.stringify(m.gif) === JSON.stringify({ kind: 'klipy', id: 'one', url: 'https://static.klipy.com/ii/one-md.webp', w: 498, h: 280, name: 'one title' }), m);
     ok('the draft stays, the picker is as it was', wp('input').value === 'half a thought' && !seen(picker()) && document.activeElement === wp('input'));
     wp('emotebtn').click();
     ok('and opens on the emotes', seen(wp('emotescroll')) && !seen(view(picker())));
@@ -371,7 +375,7 @@
     ok('the same search in the tray', seen(v) && titles(v) === 'low1 title|low2 title' && !seen(one('[data-wp="stkscroll"]')) && box(v).placeholder === 'Search KLIPY');
     key(found(v)[0], 'Enter');
     var st = sent('sticker').pop();
-    ok('stuck with the keyboard', sent('sticker').length === s0 + 1 && !('e' in st) && st.gif.url === 'https://static.klipy.com/ii/low1-md.webp' && st.gif.title === 'low1 title', st);
+    ok('stuck with the keyboard', sent('sticker').length === s0 + 1 && !('e' in st) && st.gif.url === 'https://static.klipy.com/ii/low1-md.webp' && st.gif.name === 'low1 title', st);
     pointer(found(v)[1], 'pointerdown', 100);
     pointer(found(v)[1], 'pointermove', 250);
     ok('a drag shows it', one('.wp-stk-ghost img').src === 'https://static.klipy.com/ii/low2-md.webp');

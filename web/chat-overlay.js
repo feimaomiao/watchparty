@@ -167,7 +167,7 @@
   // The room's own (`gifs` on the chat socket: [{name, id, ext, w, h, size, by}]) are drawn by name, as emotes
   // are. A person's own (`myGifs`: the same without `by`, theirs alone) are not: two people may have one of
   // the same name, and so may the room. A message or a sticker of one carries it: `gif`, {kind: 'mine', name,
-  // id, ext, w, h}. So does one of a GIF picked on KLIPY: {kind: 'klipy', id, url, w, h, title}.
+  // id, ext, w, h}. So does one of a GIF picked on KLIPY: {kind: 'klipy', id, url, w, h, name}.
   // One's address on this server (roomgifs.py gif_get, mygifs.py my_gif_get); '' for anything else.
   function gifPath(g) {
     var id = String((g && g.id) || ''),
@@ -180,15 +180,12 @@
     var on = /^https:\/\/static[12]?\.klipy\.com\/[A-Za-z0-9._~:\/?=&%+@-]{1,500}$/;
     return typeof url === 'string' && on.test(url) ? url : '';
   }
-  // Where an attached GIF's picture is, or ''; what it is called; and what it is known by when it is gone (one
-  // from KLIPY by its address: the id is its sender's word, and could be somebody else's GIF's).
+  // Where an attached GIF's picture is, or ''; and what it is known by when it is gone (one from KLIPY by its
+  // address: the id is its sender's word, and could be somebody else's GIF's).
   function gifUrl(g, base) {
     if (g.kind === 'klipy') return klipyUrl(g.url);
     var path = gifPath(g);
     return path && (base || '') + path;
-  }
-  function gifName(g) {
-    return String(g.title || g.name || 'GIF');
   }
   function gifKey(g) {
     return g.kind === 'klipy' ? g.url : g.id;
@@ -202,8 +199,8 @@
   // What an attached GIF is drawn as: its picture, or its name when there is none (`gone`: not any more).
   function gifTokens(g, base, gone) {
     var url = gone ? '' : gifUrl(g, base);
-    if (!url) return [{ type: 'text', value: gifName(g) }];
-    return [asGif({ type: 'emote', name: gifName(g), url: url, zw: false }, g)];
+    if (!url) return [{ type: 'text', value: String(g.name || 'GIF') }];
+    return [asGif({ type: 'emote', name: g.name, url: url, zw: false }, g)];
   }
   // What a word can be drawn as: the server's 7TV map and the room's GIFs in one, a GIF winning a name
   // both have. A GIF's entry is marked, and has its size: {url, gif: true, w, h}.
@@ -1150,8 +1147,6 @@
     emotes7: dict(), // the server's 7TV map (/emotes.json)
     gifs: [], // the room's own GIFs, in the order they were added
     myGifs: [], // the viewer's own (asMine)
-    gifSearch: null, // which key the server's GIF search has now, or null: it has none (overlay-gifsearch.js)
-    gifFilter: '', // the room's filter on it
     gifView: null, // the search, in the picker
     goneGifs: dict(), // attached GIFs with no picture (any more), by gifKey: their name is drawn
     emoteMap: dict(), // both in one, by name (emotesChanged)
@@ -4137,7 +4132,6 @@
   O.gifAsk = gifAsk;
   O.gifGone = gifGone;
   O.gifKey = gifKey;
-  O.gifName = gifName;
   O.klipyUrl = klipyUrl;
   O.attachedTokens = attachedTokens;
   O.plainEmote = plainEmote;

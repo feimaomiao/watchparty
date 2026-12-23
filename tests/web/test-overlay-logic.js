@@ -1069,7 +1069,7 @@ console.log('review 2026-10-10 overlay helpers ok');
 
   // one from KLIPY: its picture is only ever KLIPY's, whatever the message says
   const at = 'https://static.klipy.com/ii/0f/party-cat.webp?x=1&y=%20';
-  const pick = { kind: 'klipy', id: 'party-cat', url: at, w: 498, h: 280, title: 'Party Cat' };
+  const pick = { kind: 'klipy', id: 'party-cat', url: at, w: 498, h: 280, name: 'Party Cat' };
   const big = o.onlyGif(o.gifTokens(pick, 'https://x.test/wp'));
   assert.deepStrictEqual([big.url, big.name, big.w, big.h], [at, 'Party Cat', 498, 280]);
   for (const host of ['static1', 'static2']) {
