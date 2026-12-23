@@ -129,10 +129,10 @@ calls** only measures what a server-relayed call would feel like ([docs/telemetr
 ## Settings
 
 Everything is in `/admin`, kept in `config.json` beside the server's other files (`profiles.json`,
-`history.json`, `telemetry.jsonl`, `watchparty.log`, `copies/`, `pictures/`, `gifs/`, `profile-gifs/`). Secrets are write-only. Only these
-are set in `config.json` by hand, read at start: `ffmpeg` (the subtitle check's ffmpeg; empty: no
-check) and `jellyfinAuth` (see [Security](#security)). Every key and its default is documented in
-[`watchparty/config.py`](watchparty/config.py).
+`history.json`, `telemetry.jsonl`, `watchparty.log`, `copies/`, `pictures/`, `gifs/`, `profile-gifs/`).
+Secrets are write-only. Only these are set in `config.json` by hand, read at start: `ffmpeg` (the
+subtitle check's ffmpeg; empty: no check) and `jellyfinAuth` (see [Security](#security)). Every key and
+its default is documented in [`watchparty/config.py`](watchparty/config.py).
 
 **Locked out of `/admin`** (Jellyfin unreachable, or no administrator can sign in): stop the server,
 set `"jellyfinAuth": false` and `"adminPassword": "<new one>"` in `config.json`, start it, sign in

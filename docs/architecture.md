@@ -67,10 +67,11 @@ One `aiohttp` application on one port, wired in `watchparty/app.py`:
 
 Subsystems by package (see [docs/development.md](development.md#file-layout) for every file):
 - `watchparty/chat/` — `Hub`, `Room`, `HistoryStore`, per-socket `Outbox`, stickers, 7TV emote
-  resolution/polling (`docs/telemetry.md#emote-sets-on-the-server`), and the rules of a set of GIFs, a room's or a person's (`gifs.py`).
+  resolution/polling (`docs/telemetry.md#emote-sets-on-the-server`), and the rules of a set of GIFs, a
+  room's or a person's (`gifs.py`).
 - `watchparty/room/` — `PartyRooms` lifecycle and HTTP (`rooms.py`), per-room state (`party.py`), the
-  rooms' GIFs (`roomgifs.py`; `Hub.gifs.add(rid, user, name, data)` adds one from server code), people's own (`mygifs.py`),
-  and the pure `Timeline` state machine (`timeline.py`).
+  rooms' GIFs (`roomgifs.py`; `Hub.gifs.add(rid, user, name, data)` adds one from server code), people's
+  own (`mygifs.py`), and the pure `Timeline` state machine (`timeline.py`).
 - `watchparty/call/` — `CallRelay` signaling and call photos (`calls.py`), the optional TCP relay
   measurement probe (`relayprobe.py`), and call telemetry summaries (`calltel.py`).
 - `watchparty/media/` — party-copy conversion slot and server copy cache (`copies.py`,
@@ -219,8 +220,8 @@ can stub it cleanly:
   `Object.create(null)` (`dict()`/`own()`) so keys like `hasOwnProperty` or `__proto__` never
   collide.
 - **One emote map**: `chat-overlay.js` keeps the server's 7TV map (`state.emotes7`) and the room's GIFs
-  (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a shared name. The viewer's own
-  (`state.myGifs`) stay out of it.
+  (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a
+  shared name. The viewer's own (`state.myGifs`) stay out of it.
 - **Node exports**: each core browser module ends with a `if (typeof module !== 'undefined')` block
   exporting pure helpers for `tests/web/test-*-logic.js`.
 - **Intentionally duplicated helpers**: because modules load independently without a bundler, a few
