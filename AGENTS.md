@@ -31,7 +31,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 ./run-tests.sh                                 # ty + pytest + Node + headless Chrome + real-time harnesses
 ./run-tests.sh --no-browser                    # fast layers only (ty + pytest + Node)
 ./run-tests.sh --coverage --no-browser         # same, with pytest-cov + c8 summaries (htmlcov/, coverage/)
-.venv/bin/ty check                             # type check watchparty/ and watchparty_server.py
+.venv/bin/ty check                             # type check every Python file, the tests too
 .venv/bin/pytest -q                            # all server tests
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
 node tests/web/test-overlay-logic.js           # one Node helper suite
@@ -73,6 +73,8 @@ another process is editing.
 | Python, Chrome and Playwright come from `tests/toolchain.js`, never from a path or a `require` of your own | `test_toolchain.py` |
 | A script that starts a server calls `portsFree()` first | `test_toolchain.py` |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
+| Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |
+| A Python docstring is one summary line that ends in a period, then an empty line and the details | `ruff` (D) |
 | The end-to-end scripts still match the UI they drive | `e2e.yml` for the five that need no Jellyfin; you for `e2e_room/`, `e2e_sim/` and `voicegate_check.js` |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
@@ -85,8 +87,9 @@ another process is editing.
 | Read values that tests monkeypatch through their home module at call time (`identity.JELLYFIN_URL`, `settings.WEB_DIR`, `wire.now_ms()`), never `from x import` by value | You |
 | Module globals a function reassigns (`global X`) are declared with their type at module level | `ty check` |
 | Shared state has a typed key in `watchparty/keys.py`: `app[keys.HUB]`, never `app["hub"]` | `ty check` for its type; `pytest` fails on a string key |
+| A message on `/ws` has its shape in `watchparty/messages.py`, its `case` in `Hub._handle_message` and its name in [docs/architecture.md](docs/architecture.md) | `ty check` for the shape and the `case`; `test_messages.py` for the docs |
 | Mutate the containers in `app[...]`; don't assign new keys after startup (`aiohttp` freezes `Application`) | You |
-| JSON state files live beside `config.json` and are written by `jsonfile.write_json` (atomic) | You |
+| JSON state files live beside `config.json`, are written by `jsonfile.write_json` (atomic), and have a type that says what is in them | You |
 | The server reads no environment variables of its own: every setting is a `config.json` key validated in `watchparty/config.py` | You |
 | A new subpackage has an `__init__.py` | `test_manifest.py` |
 

@@ -6,9 +6,21 @@ target-version = "py313"   # the Dockerfile's python:3.13-slim
 # ruff's defaults (pyflakes + the pycodestyle errors), plus the bugbear checks.
 # PLW1514: open(), read_text() and write_text() name their encoding. Windows' default is not UTF-8, and
 # four tests failed there on an emoji. A preview rule, so it is asked for by name.
-extend-select = ["B", "PLW1514"]
+# ANN: every function has types. TID251: none of them is typing.Any, which turns the type checker off for
+# whatever it touches; object, a TypedDict or jsonfile.Json says as much.
+# TC004: a name imported only for the type checker is not used at run time.
+# D: docstrings have one form (PEP 257): one summary line that ends in a period, an empty line, the details.
+extend-select = ["B", "PLW1514", "ANN", "TID251", "TC004", "D"]
+# D1: a name that says it all needs no docstring. D401: a summary may say what a thing is.
+ignore = ["D1", "D401"]
 preview = true
 explicit-preview-rules = true
+
+[lint.pydocstyle]
+convention = "pep257"
+
+[lint.flake8-tidy-imports.banned-api]
+"typing.Any".msg = "Say what it is: a TypedDict, jsonfile.Json, or object for what is only passed on."
 
 [lint.per-file-ignores]
 # tests stub with lambdas and import beside the section that uses them

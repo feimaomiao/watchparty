@@ -69,8 +69,9 @@ repository, or in a worktree without `node_modules`, runs with `node tests/toolc
 
 The layers, individually:
 
-- **ty** (`watchparty/` and the launcher, config `[tool.ty]` in `pyproject.toml`) — the type check.
-  `.venv/bin/ty check`.
+- **ty** (every Python file, config `[tool.ty]` in `pyproject.toml`) — the type check. `.venv/bin/ty check`.
+  What `json.loads` and a few `aiohttp` calls return is `Any` in their own types: give the variable a type
+  (`Json`, or the shape you checked), or nothing after it is checked.
 - **pytest** (`tests/server/`, config `[tool.pytest.ini_options]` in `pyproject.toml`) — server logic, config, profiles, emotes,
   telemetry, and the WebSocket wire protocol against a real server on port 0.
   `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
