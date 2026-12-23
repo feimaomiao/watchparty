@@ -31,6 +31,10 @@
       rs.levels = function () {
         return [];
       };
+      // a nearly full disk: what copies may use shrinks once the browser has answered, after the first draw
+      navigator.storage.estimate = function () {
+        return Promise.resolve({ quota: 5e9, usage: 1e9 });
+      };
     </script>
     <script src="../../web/local-copy.js"></script>
     <script src="../../web/local-copy-dialog.js"></script>
@@ -76,6 +80,11 @@
           button.isConnected && document.activeElement === button
         );
         check('nothing new: the list stays where it was', box.scrollTop === 200, box.scrollTop);
+        check(
+          'what copies may use is up to date all the same',
+          /may use 4\.0 GB/.test(LC.dlg.querySelector('[data-lc-total]').textContent),
+          LC.dlg.querySelector('[data-lc-total]').textContent
+        );
 
         // something did change: a new list, at the same place
         st.idx.copies[rec(31).itemId] = rec(31);
