@@ -10,13 +10,29 @@
   // room.html's '' becomes location.origin), while the prefetch's is relative, as room.html's is there.
   var MAP = { KEKW: { url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', zw: false } };
   var emoteFetches = 0;
+  // Then the pictures are fetched before anything draws them (warmEmotes): the recent ones first, a few at a
+  // time, not before the page has loaded, each once, and 300 at most. This map has 311.
+  for (var i = 0; i < 310; i++) MAP['E' + i] = { url: 'E' + i + '.webp', zw: false };
+  localStorage.setItem('wp_recent_emotes', '["E200"]');
+  var asked = [], early = 0, now = 0, most = 0;
+  window.Image = function () {
+    var img = document.createElement('img');
+    Object.defineProperty(img, 'src', { set: function (u) {
+      asked.push(u);
+      if (document.readyState !== 'complete') early++;
+      most = Math.max(most, ++now);
+      setTimeout(function () { now--; img.onload(); }, 1);
+    } });
+    return img;
+  };
+  fakeSocket();
   window.__wpEmotesPrefetch = { url: '../../web/emotes.json?room=harness1', p: Promise.resolve({
     ok: true, json: function () { return Promise.resolve({ rev: 5, emotes: MAP }); } }) };
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {
       emoteFetches++;
       return Promise.resolve({ ok: true, json: function () {
-        return Promise.resolve({ rev: 6, emotes: { KEKW: MAP.KEKW, Other: MAP.KEKW } }); } });
+        return Promise.resolve({ rev: 6, emotes: { KEKW: MAP.KEKW, Other: { url: 'Other.webp', zw: false } } }); } });
     }
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
@@ -27,10 +43,21 @@
     var T = window.__WATCHPARTY_TEST__, c = {};
     c.fetchesAtStart = emoteFetches;                         // want 0: the prefetch was used
     c.rev = T.state.emoteRev;                                // want 5
-    c.names = Object.keys(T.state.emoteMap);
+    c.names = Object.keys(T.state.emoteMap).length;          // want 311
     c.prefetchLeft = window.__wpEmotesPrefetch;              // want null: used once
-    var ok = c.fetchesAtStart === 0 && c.rev === 5 && JSON.stringify(c.names) === '["KEKW"]' && c.prefetchLeft === null;
-    document.title = ok ? 'EMOTE_PREFETCH_OK' : 'EMOTE_PREFETCH_FAIL: ' + JSON.stringify(c);
-  }, 600);
+    c.asked = asked.length;                                  // want 300
+    c.twice = asked.length - new Set(asked).size;            // want 0
+    c.first = asked[0];                                      // want E200.webp
+    c.early = early;                                         // want 0
+    c.most = most;                                           // want 3
+    window.__wpSocket.onmessage({ data: JSON.stringify({ type: 'emotes', rev: 6 }) });
+    setTimeout(function () {
+      c.added = asked.slice(c.asked);                        // want the new emote's alone
+      var ok = c.fetchesAtStart === 0 && c.rev === 5 && c.names === 311 && c.prefetchLeft === null &&
+        c.asked === 300 && c.twice === 0 && c.first === 'E200.webp' && c.early === 0 && c.most === 3 &&
+        JSON.stringify(c.added) === '["Other.webp"]';
+      document.title = ok ? 'EMOTE_PREFETCH_OK' : 'EMOTE_PREFETCH_FAIL: ' + JSON.stringify(c);
+    }, 200);
+  }, 2000);
 </script>
 </body></html>

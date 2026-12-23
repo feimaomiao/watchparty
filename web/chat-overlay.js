@@ -1112,6 +1112,8 @@
   var MAX_MSG_ROWS = 400; // cap on .wp-msg rows kept in the DOM/rowsById
   var GROUP_GAP_SEC = 300; // same author inside 5 min renders as one block
   var RECENT_CAP = 16; // emotes remembered for the picker's "Recent" row
+  var WARM_MAX = 300; // 7TV pictures fetched ahead (warmEmotes): ~40 KB each, so ~12 MB, once per browser
+  var WARM_AT_ONCE = 3; // (a few: the movie may be starting on the same connection)
 
   // ---- browser state ----
   // Three parts of this file (window.__wpOverlayApp, O): overlay-call.js (the call's UI), overlay-stickers.js
@@ -1145,6 +1147,7 @@
     panel: null,
     btn: null,
     emotes7: dict(), // the server's 7TV map (/emotes.json)
+    warmed: dict(), // 7TV picture URLs already fetched ahead, or past WARM_MAX (warmEmotes)
     gifs: [], // the room's own GIFs, in the order they were added
     myGifs: [], // the viewer's own (asMine)
     gifView: null, // the search, in the picker
@@ -3869,6 +3872,30 @@
     if (state.gifSets.picker) pickerGifs(state.panel.querySelector('[data-wp="emotesearch"]').value);
     if (state.gifSets.tray) O.trayGifs();
   }
+  // Fetches the 7TV pictures before anything draws them, the viewer's recent ones first. 7TV's servers can be
+  // 200 ms away and a first look at an emote takes four round trips, but browsers keep a picture for a year.
+  // Once the page has loaded: a picture asked for before that holds `load` back, and the tab's spinner with it.
+  function warmEmotes() {
+    if (document.readyState !== 'complete') return window.addEventListener('load', warmEmotes, { once: true });
+    var map = state.emotes7,
+      left = state.recentEmotes
+        .concat(Object.keys(map))
+        .filter(function (name) {
+          var fresh = own(map, name) && !state.warmed[map[name].url];
+          if (fresh) state.warmed[map[name].url] = true;
+          return fresh;
+        })
+        .slice(0, WARM_MAX);
+    function next() {
+      if (!left.length) return;
+      var e = map[left.shift()],
+        img = new Image();
+      img.onload = img.onerror = next;
+      if (e.srcset) img.srcset = e.srcset;
+      img.src = e.url;
+    }
+    for (var i = 0; i < WARM_AT_ONCE; i++) next();
+  }
   // The server resolves 7TV sets now; the client just consumes the merged map. Config and
   // emotes are independent fetches so a slow/failed one can't hold up the other.
   function loadEmotes() {
@@ -3938,6 +3965,7 @@
         state.emotes7 = next;
         state.emoteMapLoaded = true;
         emotesChanged();
+        warmEmotes();
       })
       .catch(function () {})
       .then(function () {
