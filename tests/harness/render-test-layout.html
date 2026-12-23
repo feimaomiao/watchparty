@@ -8,7 +8,7 @@
      independently (every combination), the camera column, chat off, the draggable chat button
      picking the sidebar's side (left/right), the floating chat (drag, resize, see-through
      slider, fading while call.js keeps re-emitting), and life
-     outside a call. window.__wpCall is a scriptable stub, as in render-test-callui.html. Needs
+     outside a call, and which areas are light in light mode. window.__wpCall is a scriptable stub, as in render-test-callui.html. Needs
      virtual time (the floating chat fades after 8 s). Title: LAYOUT_OK / LAYOUT_FAIL: <reasons>. -->
 <script src="room-host-stub.js"></script>
 <script>
@@ -51,6 +51,53 @@
            local: { stream: cam ? fakeStream() : null, mic: true, cam: !!cam },
            peers: { p0: { stream: fakeStream(), state: 'connected', name: 'Bob', user: 'Bob', hasVideo: true,
                           remoteCam: true, remoteMic: true, level: 0 } } });
+  }
+
+  // ---- 13 light mode: what is beside the picture is light, what lies over it stays dark ----
+  // room.css has light mode; as in a room, it comes before the chat's styles
+  function lightMode() {
+    var T = window.__WATCHPARTY_TEST__, p = T.state.panel, root = document.documentElement, page = document.createElement('link');
+    function lum(c) { var v = c.match(/[\d.]+/g).map(Number); return (0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]) / 255; }
+    // light or dark, by the words and the background an area gives what is in it, and by its own words
+    function side(el) {
+      if (!vis(el)) return 'not on screen ' + (el ? JSON.stringify([R(el), getComputedStyle(el).display, getComputedStyle(el).opacity]) : '');
+      var x = document.createElement('span'), box = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' ? el.parentNode : el;
+      x.style.cssText = 'color: var(--wp-text); background-color: var(--wp-bg)'; box.appendChild(x);
+      var cs = getComputedStyle(x), text = lum(cs.color), bg = lum(cs.backgroundColor), own = lum(getComputedStyle(el).color); box.removeChild(x);
+      return text < 0.2 && bg > 0.8 && own < 0.5 ? 'light' : text > 0.8 && bg < 0.2 && own > 0.4 ? 'dark' : 'mixed ' + [text, bg, own].map(function (n) { return n.toFixed(2); });
+    }
+    function look(what, areas) { Object.keys(areas).forEach(function (k) { var got = side(areas[k][0]); ck('13 ' + what + ': ' + k + ' ' + areas[k][1], got === areas[k][1], got); }); }
+    function nameLum() { return lum(getComputedStyle($$('.wp-msg .wp-user', p).pop()).color); }   // (the last one said)
+    page.rel = 'stylesheet'; page.href = '../../web/room.css';
+    page.addEventListener('load', function () { try {
+      var dock = $('.wp-dock');
+      if (!T.state.open) T.state.btn.click();
+      T.addMessage({ id: 'x13', user: 'bob', nick: 'Bob', color: '#ffe680', text: 'a pale name', ts: Date.now() / 1000 });
+      mode('chat', 'sidebar'); mode('video', 'sidebar');
+      look('no choice', { 'the chat': [p, 'dark'], 'the dock': [dock, 'dark'] });
+      root.setAttribute('data-wp-mode', 'light');
+      look('docked', { 'the chat': [p, 'light'], 'the message field': [$('[data-wp="input"]', p), 'light'], 'its cameras': [$('[data-wp="call"]'), 'dark'], 'the dock': [dock, 'dark'] });
+      ck('13 docked: a pale name is darkened', nameLum() < 0.45, nameLum());
+      window.__wpNotice.show('Bob joined', null, 'group');
+      look('docked', { 'a pop-up': [$('.wp-notices'), 'dark'] });
+      settings(true);
+      look('Settings', { 'the sheet': [$('.wp-setpanel'), 'light'] });
+      settings(false);
+      mode('chat', 'float');
+      look('floating', { 'the chat': [p, 'dark'], 'the message field': [$('[data-wp="input"]', p), 'dark'], 'the camera column': [$('.wp-camcol'), 'dark'] });
+      ck('13 floating: the pale name as it was picked', nameLum() > 0.8, nameLum());
+      mode('video', 'float');
+      // (hidden while their pictures fly there: land them)
+      $$('.wp-vbox').forEach(function (b) { b.getAnimations().forEach(function (f) { f.cancel(); }); });
+      ck('13 floating: camera windows dark', $$('.wp-vbox').length === 2 && $$('.wp-vbox').every(function (b) { return side(b) === 'dark'; }), $$('.wp-vbox').map(side));
+      mode('chat', 'sidebar');
+      look('docked again', { 'the chat': [p, 'light'] });
+      root.removeAttribute('data-wp-mode');
+      look('dark again', { 'the chat': [p, 'dark'] });
+    } catch (e) { fails.push('threw (13): ' + e.message + ' @ ' + String(e.stack).split('\n').slice(1, 3).join(' | ')); }
+      done();
+    });
+    document.head.insertBefore(page, $('link[data-wp-style]'));
   }
 
   setTimeout(function () {
@@ -247,7 +294,7 @@
             ck('12 (no styles: the dock is at the left)', R(dock).left < 20 && spot > 100, [R(dock).left, spot].join());
             css.addEventListener('load', function () {
               ck('12 the styles are in: the dock is back in its place', R(dock).left === spot, [R(dock).left, spot].join());
-              done();
+              lightMode();
             });
             css.href = href;
           });

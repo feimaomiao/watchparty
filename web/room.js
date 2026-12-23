@@ -2913,6 +2913,8 @@
     document.addEventListener('fullscreenchange', function () {
       var fs = !!document.fullscreenElement;
       document.body.classList.toggle('wp-fs', fs);
+      $('wp-top').classList.toggle('wp-dark', fs); // (over the picture then: dark on a light page too)
+      $('wp-bar').classList.toggle('wp-dark', fs);
       $('wp-fs').firstChild.textContent = fs ? 'fullscreen_exit' : 'fullscreen';
       wake();
     });

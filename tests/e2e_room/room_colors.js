@@ -9,7 +9,10 @@
 //   4. he drags a background: on his page only. She picks an accent meanwhile: his drag stays, and once he
 //      closes the picker both pages have both
 //   5. a reload keeps the colors, amber never drawn on the way
-//   6. signed out, the same address asks to sign in, in amber
+//   6. light mode, his own: Settings, Appearance; the page is light, the picture, the dock and her page stay dark, in
+//      the room's colors; a reload is light from its first frame on, so are the homepage and the guide; and it
+//      follows the device when told to
+//   7. signed out, the same address asks to sign in, in amber
 // Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/room_colors.js [screenshot-dir]
@@ -74,11 +77,15 @@ async function signIn(page, token, url) {
 // What a page is drawn in, from its first line on: every accent <html> is given, and every one a frame was
 // painted with once the body has something to see
 function watchColors() {
-  const seen = (window.__accents = []);
+  const seen = (window.__accents = []),
+    modes = (window.__modes = []);
   const note = () => {
-    const c = getComputedStyle(document.documentElement).getPropertyValue('--wp-accent-rgb').trim();
+    const now = getComputedStyle(document.documentElement),
+      c = now.getPropertyValue('--wp-accent-rgb').trim(),
+      mode = now.getPropertyValue('--wp-scheme').trim();
     const something = document.body && document.body.innerText && document.body.innerText.trim();
     if (c && something && seen[seen.length - 1] !== c) seen.push(c);
+    if (mode && something && modes[modes.length - 1] !== mode) modes.push(mode);
     requestAnimationFrame(note);
   };
   requestAnimationFrame(note);
@@ -244,11 +251,97 @@ function watchColors() {
     ck('5 the homepage: the featured room’s', (await turns(B, LEMON)) && (await back(B)) === his1, await accent(B));
     await shot(B, 'home.png');
 
-    // 6. signed out
+    // 6. light mode
+    // what an area is drawn on, light or dark, by the text color it gives what is in it
+    const areas = p =>
+      p.evaluate(() =>
+        Object.fromEntries(
+          Object.entries({
+            header: '#wp-top',
+            bar: '#wp-bar',
+            chat: '.wp-panel',
+            picture: '#wp-stage',
+            dock: '.wp-dock'
+          }).map(([k, sel]) => {
+            const [r, g, b] = getComputedStyle(document.querySelector(sel))
+              .color.match(/[\d.]+/g)
+              .map(Number);
+            return [k, r + g + b < 384 ? 'light' : 'dark'];
+          })
+        )
+      );
+    const LIGHT = JSON.stringify({ header: 'light', bar: 'light', chat: 'light', picture: 'dark', dock: 'dark' }),
+      DARK = LIGHT.replace(/light/g, 'dark');
+    const shows = async p => JSON.stringify(await areas(p));
+    const modes = p => p.evaluate(() => window.__modes.join('; '));
+    const lights = p => until(async () => /light$/.test(await modes(p)), 5000);
+    const chatOn = p => p.waitForSelector('.wp-panel [data-wp="input"]', { state: 'visible', timeout: 15000 });
+    await B.goto(url);
+    await inRoom(B);
+    await chatOn(B);
+    ck('6 no choice: dark', (await shows(B)) === DARK, await areas(B));
+    await B.evaluate(() => window.__wpHost.openSettings('appearance'));
+    await B.click('#wp-mode [data-mode="light"]');
+    ck('6 Light: his page, but for the picture and the dock', (await shows(B)) === LIGHT, await areas(B));
+    ck('6 ...not hers', (await shows(A)) === DARK, await areas(A));
+    await shot(B, 'light-settings.png');
+    const wants = await B.evaluate(() => window.__wpRoomApp.themeColors(window.__wpRoomApp.roomMeta.theme).light);
+    await B.reload();
+    await inRoom(B);
+    await chatOn(B);
+    await sleep(500);
+    ck(
+      '6 a reload: light from the first frame, in the room’s colors',
+      (await modes(B)) === 'light' && (await accents(B)).join('; ') === wants.accent && (await back(B)) === wants.base,
+      [await modes(B), await accents(B), wants]
+    );
+    await B.click('#wp-settings-close'); // (a reload keeps Settings open, and closes the chat)
+    await B.click('.wp-dock .wp-btn');
+    await A.click('#wp-settings-close');
+    for (const [p, text] of [
+      [A, 'Dark here.'],
+      [B, 'Light here.']
+    ]) {
+      await p.fill('.wp-panel [data-wp="input"]', text);
+      await p.press('.wp-panel [data-wp="input"]', 'Enter');
+      await B.waitForSelector('.wp-panel .wp-msg:has-text("' + text + '")');
+    }
+    await shot(B, 'light-room.png');
+    await B.goto(WP + '/');
+    await B.waitForSelector('.wp-hero-title:has-text("Color check")');
+    ck('6 the homepage: light', (await lights(B)) && (await modes(B)) === 'light', await modes(B));
+    await shot(B, 'light-home.png');
+    await B.click('#wp-newroom');
+    await B.click('#wp-editor .wp-ed-more > summary');
+    await shot(B, 'light-newroom.png');
+    await B.goto(WP + '/help.html');
+    ck('6 the guide: light', (await lights(B)) && (await modes(B)) === 'light', await modes(B));
+    await shot(B, 'light-help.png');
+    await B.emulateMedia({ colorScheme: 'light' });
+    await B.goto(url);
+    await inRoom(B);
+    await chatOn(B);
+    await B.evaluate(() => window.__wpHost.openSettings('appearance'));
+    await B.click('#wp-mode [data-mode="auto"]');
+    ck('6 Match my device: a light one', (await shows(B)) === LIGHT, await areas(B));
+    await B.emulateMedia({ colorScheme: 'dark' });
+    ck('6 ...and when it turns dark', !!(await until(async () => (await shows(B)) === DARK, 5000)), await areas(B));
+    await B.click('#wp-mode [data-mode="light"]');
+
+    // 7. signed out
     await B.evaluate(() => localStorage.removeItem('wp_room_auth'));
     await B.goto(url);
     await B.waitForFunction(() => !document.getElementById('wp-signin').hidden);
-    ck('6 the sign-in is amber, whatever the room’s', (await accents(B)).join('; ') === AMBER, await accents(B));
+    ck(
+      '7 the sign-in: light too, in the default colors',
+      (await modes(B)) === 'light' && (await accents(B)).join('; ') === '127, 80, 4',
+      [await modes(B), await accents(B)]
+    );
+    await shot(B, 'light-signin.png');
+    await B.evaluate(() => localStorage.removeItem('wp_mode'));
+    await B.reload();
+    await B.waitForFunction(() => !document.getElementById('wp-signin').hidden);
+    ck('7 the sign-in is amber, whatever the room’s', (await accents(B)).join('; ') === AMBER, await accents(B));
     await shot(B, 'signin.png');
   } catch (e) {
     ck('ran to the end', false, String(e).slice(0, 400));

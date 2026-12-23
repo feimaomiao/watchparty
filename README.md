@@ -47,6 +47,8 @@ posters and backgrounds here are frames from the films. The people on the call a
   fix.
 - **Chat**: reactions, replies, stickers, 7TV emotes (per room if you like), GIFs (each room's,
   each person's own for every room, and a [KLIPY](https://klipy.com) search if you set a key), mentions.
+- **Colors**: each room picks its own accent and background, live for everyone in it; light or dark is each
+  viewer's choice.
 - **Voice and video call**: browser to browser (WebRTC), encrypted end to end, with voice isolation
   and the movie turned down while someone talks.
 - **Who can join**: anyone signed in, or only the people you pick (hidden from everyone else).

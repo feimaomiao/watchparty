@@ -83,11 +83,8 @@
 
       // The quote author is tinted from THIS reply's frozen color (#ff00ff), not recomputed
       // via colorForUser('bob') — that fallback returns an hsl(...) string, never this hex.
-      var probe = document.createElement('span');
-      probe.style.color = '#ff00ff';
-      var expectFrozenColor = probe.style.color;
       var longQuoteUser = longQuote && longQuote.querySelector('.wp-quote-user');
-      res.quoteFrozenColor = !!longQuoteUser && longQuoteUser.style.color === expectFrozenColor;
+      res.quoteFrozenColor = !!longQuoteUser && getComputedStyle(longQuoteUser).color === 'rgb(255, 0, 255)';
 
       // A mention pill never renders inside quoted words, even when the quoted text
       // contains the current user's name.

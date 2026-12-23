@@ -194,6 +194,9 @@ dashboard (`#101010`, Jellyfin blue `#00a4dc`, in `watchparty/admin.py`) so a Je
 administrator feels at home. Don't restyle `/admin` into the screening room, and don't bring its
 blue into the rest.
 
+**Light mode.** The same house with the lights up, for a viewer who asks for it (Settings, Appearance; dark without a
+choice). The page around the picture turns light; the picture and all that lies over it stay dark.
+
 **Key Characteristics:**
 
 - Near-black, layered tonally, never pure black except behind video.
@@ -252,7 +255,15 @@ off-white text, and one light: projector amber, or the color a room has picked.
 - **Hairline** (8.5% white, `--wp-line`) and **Hairline Soft** (5%, `--wp-line-soft`): every
   border and rule.
 
-Chat names carry each viewer's own chosen color. That is user content, not part of the palette.
+Chat names carry each viewer's own chosen color. That is user content, not part of the palette. A light page darkens
+them to be read (`.wp-named`); the color itself is never changed.
+
+### Light mode
+
+The page is a tint of the room's color at a lightness of 96.5% (neutral, #f3f3f3, for the default). On it: ink
+`rgb(28, 28, 34)`, dim at 72% and faint at 66%; raised faces 5% black, popovers 60% white; hairlines 14% black; the
+accent as text #7f5004 by default; On-Air Green #086b3c and Tally Red #b5122f. Shadows show at 30% and the shade behind
+a dialog at 55%. The homepage's picture fades into the page, most behind the room list.
 
 ### Named Rules
 
@@ -265,9 +276,15 @@ updates both files (`test-room-logic.js` compares them); a new color is derived 
 not picked by eye. A room's own colors are these two values set on `<html>` (`room-colors.js`), so a
 literal copy of either one is a part of the page that stays amber.
 
+**The Dark Over the Picture Rule.** Light mode is a second set of values for the same tokens
+(`:root[data-wp-mode="light"]` in `room.css`), never a second set of rules. What lies over the picture (the stage, the
+dock, call pictures, the floating chat, stickers, pop-ups) has the class `wp-dark` and keeps the dark ones. A color
+written out in a rule would be the same in both, so outside those areas there are none (`test-room-logic.js`).
+
 **The One Light Rule.** One accent per room, amber by default, and it is the only hue in the chrome.
 People in a room pick its accent and background; `themeColors` in `room-colors.js` keeps any pick readable
-(the accent at least 7:1 on the background). The sign-in and the guide stay amber. Green and red are
+(the accent at least 7:1 on the background; on a light page it is darkened to 6:1 for text, and solid buttons keep
+the bright one, `--wp-fill`). The sign-in and the guide stay amber. Green and red are
 signals with fixed meanings, never decoration. If something has the accent, it is the next action or
 where you are.
 
@@ -432,7 +449,7 @@ Quiet by default, amber only for the one thing to do.
 - **Chat composer** (`.wp-input`): 8px radius, `8px 10px`, 35% black over the panel, 13.5px.
   Focus: no outline, border amber at 55% and the face deepens to 50% black.
 - Native checkboxes, radios and ranges take `accent-color: var(--accent)` under
-  `color-scheme: dark`.
+  `color-scheme: var(--wp-scheme)`.
 
 ### Navigation
 
@@ -524,8 +541,8 @@ gets an inset On-Air Green ring (2px, 3px on the main stage).
 
 - **Don't** make it a streaming-service clone: no signature red, no autoplay trailers, no endless
   carousels, no big brand mark.
-- **Don't** make it a generic SaaS dashboard: no light theme cards, no blue primary buttons, no
-  stat tiles.
+- **Don't** make it a generic SaaS dashboard: no cards on gray, no blue primary buttons, no
+  stat tiles. Light mode is this same design, not another one.
 - **Don't** put an emoji or a symbol character in the chrome; chat emoticons are user content.
 - **Don't** use pure white text (except on Tally Red) or a pure black surface outside a video
   tile; use Marquee White (#e9e9ef) and House Black (#0b0b0f).

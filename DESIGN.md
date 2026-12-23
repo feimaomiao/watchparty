@@ -176,6 +176,7 @@ Radius: control 6px, surface 8px, dialog 10px, pill 999px, circle 50%
 North Star: "The Screening Room"
 Rules:
 - The Two Bases Rule. Every neutral and amber shade comes from two `r, g, b` values:
+- The Dark Over the Picture Rule. Light mode is a second set of values for the same tokens; what lies over
 - The One Light Rule. One accent per room, amber by default, and it is the only hue in the chrome.
 - The Serif Names Things Rule. The serif is for names (rooms, shows, episodes, people, sections),
 - The Float Earns a Shadow Rule. A surface gets a shadow only when it floats over another; panels
@@ -188,7 +189,7 @@ Elevation:
 - Halo: 0 0 0 4px rgba(110, 231, 168, .18)
 Don't:
 - Don't make it a streaming-service clone: no signature red, no autoplay trailers, no endless
-- Don't make it a generic SaaS dashboard: no light theme cards, no blue primary buttons, no
+- Don't make it a generic SaaS dashboard: no cards on gray, no blue primary buttons, no
 - Don't put an emoji or a symbol character in the chrome; chat emoticons are user content.
 - Don't use pure white text (except on Tally Red) or a pure black surface outside a video
 - Don't ever put two accents on screen, or use the accent for decoration. (The swatches a color is

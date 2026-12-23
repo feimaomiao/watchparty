@@ -3659,8 +3659,8 @@
     s.textContent =
       // the manager's dialog: the page's own palette where it has one (a party room's, room.css), so the
       // dialog is of a piece with the room; above the room's panels and the chat's dock, as Edit room is
-      '.wp-lc-back{position:fixed;inset:0;z-index:2147483100;background:rgba(5,5,8,.7);display:flex;align-items:center;justify-content:center;font:14px/1.45 var(--wp-sans,system-ui,-apple-system,sans-serif);accent-color:var(--wp-accent,#00a4dc);color-scheme:dark}' +
-      '.wp-lc-dlg{background:var(--wp-bg,#1f2023);color:var(--wp-text,#e8e8e8);border:1px solid var(--wp-line,#3a3b3f);border-radius:12px;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.5)}' +
+      '.wp-lc-back{position:fixed;inset:0;z-index:2147483100;background:rgba(5,5,8,calc(.7*var(--wp-scrim,1)));display:flex;align-items:center;justify-content:center;font:14px/1.45 var(--wp-sans,system-ui,-apple-system,sans-serif);accent-color:var(--wp-accent,#00a4dc);color-scheme:var(--wp-scheme,dark)}' +
+      '.wp-lc-dlg{background:var(--wp-bg,#1f2023);color:var(--wp-text,#e8e8e8);border:1px solid var(--wp-line,#3a3b3f);border-radius:12px;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,calc(.5*var(--wp-shadow,1)))}' +
       '.wp-lc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.wp-lc-head b{font:600 18px var(--wp-serif,inherit)}' +
       '.wp-lc-x{background:none;border:0;color:var(--wp-dim,#aaa);font-size:22px;cursor:pointer;line-height:1;padding:2px 6px}.wp-lc-x:hover{color:var(--wp-text,#fff)}.wp-lc-x .material-icons{display:block;font-size:20px}' +
       // the heading over each group of settings (whose they are)
@@ -3669,9 +3669,9 @@
       '.wp-lc-dlg :focus-visible{outline:2px solid var(--wp-accent,#00a4dc);outline-offset:2px}' +
       '.wp-lc-sec{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wp-dim,#9a9ca3);margin:16px 0 6px}' +
       '.wp-lc-card{background:var(--wp-elev,#2a2b2f);border-radius:9px;padding:12px 14px}' +
-      '.wp-lc-note{font-size:12.5px;color:var(--wp-dim,#a9abb2);margin-top:4px}.wp-lc-warn{color:#f5b04c}' +
+      '.wp-lc-note{font-size:12.5px;color:var(--wp-dim,#a9abb2);margin-top:4px}.wp-lc-warn{color:var(--wp-warn,#f5b04c)}' +
       '.wp-lc-b{background:var(--wp-raised-hi,#3a3b3f);color:var(--wp-text,#eee);border:0;border-radius:6px;padding:7px 13px;cursor:pointer;font:inherit}.wp-lc-b:hover{filter:brightness(1.25)}' +
-      '.wp-lc-b.wp-lc-pri{background:var(--wp-accent,#00a4dc);color:var(--wp-on-accent,#fff);font-weight:600}.wp-lc-b.wp-lc-pri:hover{filter:brightness(1.08)}.wp-lc-b:disabled{opacity:.5;cursor:default;filter:none}' +
+      '.wp-lc-b.wp-lc-pri{background:var(--wp-fill,#00a4dc);color:var(--wp-on-accent,#fff);font-weight:600;box-shadow:inset 0 0 0 1px var(--wp-accent,#00a4dc)}.wp-lc-b.wp-lc-pri:hover{filter:brightness(1.08)}.wp-lc-b:disabled{opacity:.5;cursor:default;filter:none}' +
       '.wp-lc-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--wp-line,#34353a)}.wp-lc-row:first-child{border-top:0}' +
       '.wp-lc-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wp-lc-row small{color:var(--wp-dim,#9a9ca3);white-space:nowrap}' +
       '.wp-lc-row.wp-lc-sub{padding-left:14px}.wp-lc-row.wp-lc-grp span{font-weight:600}.wp-lc-row.wp-lc-grp.wp-lc-sub span{font-weight:500}' +

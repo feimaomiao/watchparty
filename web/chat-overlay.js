@@ -1265,7 +1265,7 @@
     var box = document.querySelector('.wp-notices');
     if (!box) {
       box = document.createElement('div');
-      box.className = 'wp-notices';
+      box.className = 'wp-notices wp-dark';
       document.body.appendChild(box);
     }
     if (!box.hasAttribute('role')) {
@@ -1924,7 +1924,7 @@
       '<span class="wp-status" data-wp="status"></span>' +
       '<button class="wp-close" data-wp="close" aria-label="Close chat" title="Close chat" data-wp-icon="close"></button></div>' +
       // Sidebar video: one section per camera. The call controls and settings live in the dock.
-      '<div class="wp-call" data-wp="call"><div class="wp-call-grid" data-wp="callgrid"></div></div>' +
+      '<div class="wp-call wp-dark" data-wp="call"><div class="wp-call-grid" data-wp="callgrid"></div></div>' +
       '<div class="wp-msgs" data-wp="msgs" role="log" aria-live="polite"></div>' +
       '<button class="wp-newbar" data-wp="newbar" style="display:none"></button>' +
       '<form class="wp-form" data-wp="form">' +
@@ -2254,9 +2254,9 @@
     }
     el.style.display = '';
     var lab = document.createElement('span');
-    lab.className = 'wp-quote-user';
+    lab.className = 'wp-quote-user wp-named';
     lab.textContent = 'Replying to ' + rt.name; // textContent — XSS-safe
-    lab.style.color = validColor(rt.color) || colorForUser(rt.user);
+    lab.style.setProperty('--wp-name', validColor(rt.color) || colorForUser(rt.user));
     var body = document.createElement('span');
     body.className = 'wp-quote-text';
     body.textContent = replyExcerpt(rt.text); // textContent — XSS-safe
@@ -2281,9 +2281,9 @@
     q.tabIndex = 0;
     q.title = 'Jump to message';
     var name = document.createElement('span');
-    name.className = 'wp-quote-user';
+    name.className = 'wp-quote-user wp-named';
     name.textContent = displayName(rt.nick, rt.user); // textContent — XSS-safe
-    name.style.color = validColor(rt.color) || colorForUser(rt.user);
+    name.style.setProperty('--wp-name', validColor(rt.color) || colorForUser(rt.user));
     var body = document.createElement('span');
     body.className = 'wp-quote-text';
     drawQuote(body, rt);
@@ -2567,9 +2567,9 @@
     row.className = 'wp-msg' + (grouped ? ' wp-msg--cont' : '') + (mention ? ' wp-msg--mention' : '');
     if (m.replyTo) row.appendChild(mkQuote(m.replyTo)); // first child: its own line, above
     var who = document.createElement('span');
-    who.className = 'wp-user';
+    who.className = 'wp-user wp-named';
     who.textContent = dn; // textContent — XSS-safe
-    who.style.color = validColor(m.color) || colorForUser(m.user); // chosen color, else hue keyed on identity
+    who.style.setProperty('--wp-name', validColor(m.color) || colorForUser(m.user)); // chosen color, else hue keyed on identity
     var txt = document.createElement('span');
     txt.className = 'wp-text';
     drawText(row, txt, m);
@@ -2836,6 +2836,7 @@
     }
     b.classList.toggle('wp-chat-off', !eff.chat);
     b.classList.toggle('wp-chatfloat', eff.chatFloat);
+    p.classList.toggle('wp-dark', eff.chatFloat); // (over the video: dark on a light page too)
     b.classList.toggle('wp-video-float', inCall && eff.videoMode === 'float' && !eff.pure);
     // pure call: the stage covers the area over the movie (shown/hidden by this class, never
     // removed: a picture-in-picture tile inside it must not be detached)
@@ -3124,7 +3125,7 @@
   function ensureDock() {
     if (state.dock && document.body.contains(state.dock)) return state.dock;
     var d = document.createElement('div');
-    d.className = 'wp-dock';
+    d.className = 'wp-dock wp-dark';
     d.setAttribute('role', 'toolbar');
     d.setAttribute('aria-label', 'Watch Party controls');
     d.innerHTML =

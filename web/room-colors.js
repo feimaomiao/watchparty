@@ -1,7 +1,8 @@
 /* The room's colors: an accent and a background, everyone's in the room (its meta's `theme`: party.py
  * clean_theme). What the page is drawn in, and the Colors block that picks them, in Settings (This room) and
- * in New room. The two colors every shade comes from are set on <html>, over the default ones of room.css
- * and chat-overlay.css (themeColors makes the picks readable), and 'wp-theme' on window says so:
+ * in New room; and light or dark (Settings, Appearance). The colors every shade comes from are set on <html>, for
+ * a dark page and a light one, over the default ones of room.css and chat-overlay.css (themeColors makes the picks
+ * readable), and 'wp-theme' on window says so:
  * the call's video tab, a document of its own, takes them from there (overlay-call.js popTheme).
  * A part of room.js (its header says what the page does): room.html loads it after room-gifs.js, and they
  * share window.__wpRoomApp (R). ES5 only. */
@@ -34,6 +35,12 @@
     BG_L_MIN = 0.15, // one that was picked: dark, but not black (raised shades and hairlines are lighter),
     BG_L_MAX = 0.24, // nor so light that text on it fades
     BG_C_MAX = 0.07,
+    LIGHT_L = 0.965, // light mode's background, always this light: with this much of the accent's color,
+    LIGHT_C_SHARE = 0.12,
+    LIGHT_C_MAX = 0.016, // and no more than this;
+    LIGHT_BG_C_MAX = 0.035, // or of a picked background's
+    LIGHT_CONTRAST = 6, // the accent as text, darkened until it has this much on it
+    LIGHT_ACCENT_L_MIN = 0.2,
     GAMUT_C_STEP = 0.004,
     GAMUT_SLACK = 0.0005; // (rounding: a color a screen has may come back this far outside 0..1)
   // a channel, 0..255, as light, 0..1; and back
@@ -92,16 +99,22 @@
       c = Math.max(0, c - GAMUT_C_STEP);
     }
   }
-  // The two colors every shade of the page comes from (--wp-accent-rgb and --wp-base-rgb, "r, g, b"): the
-  // picks, made readable. The background is held dark, or takes a little of the accent's color when nobody
-  // picked one; then the accent is made lighter until it stands out on it.
+  // The colors every shade of the page comes from, as "r, g, b": the picks, made readable, once for a dark page
+  // and once for a light one (`light`). Dark: the background is held dark, or takes a little of the accent's
+  // color when nobody picked one; then the accent is made lighter until it stands out on it.
   function themeColors(theme) {
     var pick = validColor(theme && theme.accent) || ACCENTS[0][1],
-      bg = validColor(theme && theme.bg);
-    if (!bg && pick === ACCENTS[0][1]) return { accent: THEME_DEFAULT.accent, base: THEME_DEFAULT.base };
-    var a = toLch(hexRgb(pick)),
+      bg = validColor(theme && theme.bg),
+      a = toLch(hexRgb(pick)),
       b = bg ? toLch(hexRgb(bg)) : null,
-      base = b
+      plain = !bg && pick === ACCENTS[0][1],
+      out = plain ? { accent: THEME_DEFAULT.accent, base: THEME_DEFAULT.base } : darkColors(a, b);
+    // (a neutral page for the default colors, as in the dark)
+    out.light = lightColors(a, b, plain ? 0 : LIGHT_C_SHARE);
+    return out;
+  }
+  function darkColors(a, b) {
+    var base = b
         ? fromLch(clamp(b.l, BG_L_MIN, BG_L_MAX), Math.min(b.c, BG_C_MAX), b.h)
         : fromLch(AUTO_L, Math.min(a.c * AUTO_C_SHARE, AUTO_C_MAX), a.h),
       L = Math.min(ACCENT_L_MAX, a.l),
@@ -111,6 +124,30 @@
       accent = fromLch(L, a.c, a.h);
     }
     return { accent: accent.join(', '), base: base.join(', ') };
+  }
+  // Light: the background a tint of the same hue; the accent in two: `accent`, darkened until it reads as text,
+  // and `fill`, the bright one of the dark page, for what is solid (its text is dark)
+  function lightColors(a, b, share) {
+    var base = fromLch(LIGHT_L, b ? Math.min(b.c, LIGHT_BG_C_MAX) : Math.min(a.c * share, LIGHT_C_MAX), (b || a).h),
+      L = a.l,
+      accent = fromLch(L, a.c, a.h);
+    while (contrast(accent, base) < LIGHT_CONTRAST && L > LIGHT_ACCENT_L_MIN) {
+      L -= ACCENT_L_STEP;
+      accent = fromLch(L, a.c, a.h);
+    }
+    return { accent: accent.join(', '), base: base.join(', '), fill: darkColors(a, null).accent };
+  }
+  // ...as the properties set on <html>: both sets, always. The stylesheets pick one (room.css: the dark one, and
+  // in light mode the light one, but for the areas that stay dark).
+  function themeVars(theme) {
+    var c = themeColors(theme);
+    return {
+      '--wp-dark-accent-rgb': c.accent,
+      '--wp-dark-base-rgb': c.base,
+      '--wp-light-accent-rgb': c.light.accent,
+      '--wp-light-base-rgb': c.light.base,
+      '--wp-light-fill-rgb': c.light.fill
+    };
   }
   // `theme` with one of its colors picked ('': none, the default), as party.py clean_theme keeps it: only what
   // differs from the default, and null when nothing does
@@ -122,9 +159,9 @@
     if (bg) out.bg = bg;
     return out.accent || out.bg ? out : null;
   }
-  // What wp_room_theme holds for a theme: the two colors above (null: the default ones, nothing kept)
+  // What wp_room_theme holds for a theme: those properties (null: the default colors, nothing kept)
   function keptColors(theme) {
-    return theme ? JSON.stringify(themeColors(theme)) : null;
+    return theme ? JSON.stringify(themeVars(theme)) : null;
   }
   // A new room's accent: the suggestion the fewest of these rooms (cards of /rooms.json) have, the first in
   // the list on a tie
@@ -140,6 +177,7 @@
   var parts = {
     ACCENTS: ACCENTS,
     themeColors: themeColors,
+    themeVars: themeVars,
     themeWith: themeWith,
     leastUsedAccent: leastUsedAccent,
     keptColors: keptColors
@@ -160,10 +198,8 @@
   var now = null,
     preview;
   function paint() {
-    var c = themeColors(preview === undefined ? now : preview),
-      s = document.documentElement.style;
-    s.setProperty('--wp-accent-rgb', c.accent);
-    s.setProperty('--wp-base-rgb', c.base);
+    var vars = themeVars(preview === undefined ? now : preview);
+    for (var k in vars) document.documentElement.style.setProperty(k, vars[k]);
     window.dispatchEvent(new CustomEvent('wp-theme'));
   }
   function previewTheme(theme) {
@@ -260,8 +296,10 @@
       });
       accent.el.classList.toggle('wp-swatch--on', !listed);
       accent.el.style.background = listed ? '' : hue;
-      var back = themeColors(t).base;
-      bg.el.style.background = 'rgb(' + back + ')';
+      // (as this page shows it; the picker starts from the dark one, which is what a pick is held to)
+      var c = themeColors(t),
+        back = c.base;
+      bg.el.style.background = 'rgb(' + (lightPage() ? c.light.base : back) + ')';
       bg.el.classList.toggle('wp-swatch--on', !!(t && t.bg));
       put(accent, hue, force);
       put(bg, (t && t.bg) || rgbHex(back), force);
@@ -310,6 +348,32 @@
         .join('')
     );
   }
+
+  // ---- Settings, Appearance: light or dark ----
+  // This viewer's, in this browser only (wp_mode; none: dark). room.html's first script shows it, on 'wp-mode'.
+  function lightPage() {
+    return document.documentElement.getAttribute('data-wp-mode') === 'light';
+  }
+  function modeButtons() {
+    return $('wp-mode') ? [].slice.call($('wp-mode').querySelectorAll('[data-mode]')) : [];
+  }
+  function markMode() {
+    var mode = R.pref('wp_mode', 'dark');
+    modeButtons().forEach(function (b) {
+      b.setAttribute('aria-checked', b.getAttribute('data-mode') === mode ? 'true' : 'false');
+    });
+  }
+  modeButtons().forEach(function (b) {
+    b.addEventListener('click', function () {
+      var mode = b.getAttribute('data-mode');
+      R.setPref('wp_mode', mode === 'dark' ? null : mode);
+      window.dispatchEvent(new CustomEvent('wp-mode'));
+      markMode();
+      block.set(now); // (its background swatch is the page's own color)
+    });
+  });
+  window.addEventListener('storage', markMode);
+  markMode();
 
   // Settings, This room: one block for the page's life, following what the room has. A color picked shows at
   // once, and stays while the server answers (it says nothing to one that changes nothing). One picked while
