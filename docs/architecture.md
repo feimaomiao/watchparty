@@ -51,7 +51,7 @@ One `aiohttp` application on one port, wired in `watchparty/app.py`:
   state). Server tests call `create_app()` directly rather than mocking globals.
 - **`make_app()`** is the production wiring, reading `config.json` and CLI paths from
   `watchparty/settings.py` (`beside_config()` places `profiles.json`, `history.json`,
-  `telemetry.jsonl`, `watchparty.log`, `pictures/`, `gifs/`, `copies/`, and `subsync/` next to
+  `telemetry.jsonl`, `watchparty.log`, `pictures/`, `profile-gifs/`, `gifs/`, `copies/`, and `subsync/` next to
   `config.json`).
 - **Frozen `Application` rule**: because `aiohttp` freezes `app[...]` once started, mutable runtime
   state lives inside pre-created dicts (`app["auth"]`, `app["config_state"]`, `app["admin_cache"]`,
@@ -59,16 +59,17 @@ One `aiohttp` application on one port, wired in `watchparty/app.py`:
 - **Atomic JSON persistence**: `config.py`, `profiles.py`, `HistoryStore` (`chat/hub.py`), and
   `calltel.py` persist JSON files via `watchparty/jsonfile.py:write_json` (temp file + replace).
   There is no database.
-- **Uploaded files** (`filestore.py`): account pictures and rooms' GIFs are files under random IDs, named by
-  `profiles.json` and `history.json`. A list is saved before the file it no longer names is deleted, and a
-  start sweeps the files nothing names, except the GIFs when `history.json` was missing or couldn't be read:
-  then every one would look like nobody's.
+- **Uploaded files** (`filestore.py`): files under random IDs, each folder listed by one JSON file: `pictures/`
+  (account pictures) and `profile-gifs/` (people's own GIFs) by `profiles.json`, `gifs/` (rooms' GIFs) by
+  `history.json`. A list is saved before the file it no longer names is deleted (`ProfileStore._drop`,
+  `RoomGifs.forget`), and a start sweeps the files nothing names, except when the list was missing or couldn't
+  be read: then every one would look like nobody's.
 
 Subsystems by package (see [docs/development.md](development.md#file-layout) for every file):
 - `watchparty/chat/` — `Hub`, `Room`, `HistoryStore`, per-socket `Outbox`, stickers, 7TV emote
-  resolution/polling (`docs/telemetry.md#emote-sets-on-the-server`), and what a room's GIF may be (`gifs.py`).
+  resolution/polling (`docs/telemetry.md#emote-sets-on-the-server`), and the rules of a set of GIFs, a room's or a person's (`gifs.py`).
 - `watchparty/room/` — `PartyRooms` lifecycle and HTTP (`rooms.py`), per-room state (`party.py`), the
-  rooms' GIFs (`roomgifs.py`; `Hub.gifs.add(rid, user, name, data)` adds one from server code),
+  rooms' GIFs (`roomgifs.py`; `Hub.gifs.add(rid, user, name, data)` adds one from server code), people's own (`mygifs.py`),
   and the pure `Timeline` state machine (`timeline.py`).
 - `watchparty/call/` — `CallRelay` signaling and call photos (`calls.py`), the optional TCP relay
   measurement probe (`relayprobe.py`), and call telemetry summaries (`calltel.py`).
@@ -84,8 +85,8 @@ Source of truth: route registration in `watchparty/app.py`.
 
 | Auth level | Routes | Notes |
 | --- | --- | --- |
-| **Public (no sign-in)** | `GET /healthz`, `GET /`, `GET /room`, `GET /room/{rid}`, `GET /config.json`, `GET /emotes.json`, `GET /<web asset>`, `GET /pictures/{pid}.jpg`, `GET /gifs/{gid}.{ext}`, `POST /telemetry` | `/config.json` serves only `config.public_subset` (no secrets). `/pictures/{pid}.jpg` and `/gifs/{gid}.{ext}` use unguessable random IDs (an `<img>` can't send a sign-in). Static assets are served strictly from `WEB_ASSETS` in `watchparty/assets.py`. |
-| **Jellyfin token** (`X-Jellyfin-Token`, or `X-Watchparty-User` when `jellyfinAuth: false`) | `GET /rooms.json`, `POST /rooms`, `DELETE /rooms/{rid}`, `POST /rooms/{rid}/gifs?name=`, `DELETE /rooms/{rid}/gifs/{gid}`, `GET/POST /profile`, `POST/DELETE /profile/picture`, `POST /copies/slot`, `POST /copies/rooms`, `POST /subsync` | Token is verified via `Hub.ident` against Jellyfin. The GIF routes also need an existing room that lets the user in (`PartyRoom.lets_in`), take the file itself as the body, and answer a refusal with a sentence the page shows. |
+| **Public (no sign-in)** | `GET /healthz`, `GET /`, `GET /room`, `GET /room/{rid}`, `GET /config.json`, `GET /emotes.json`, `GET /<web asset>`, `GET /pictures/{pid}.jpg`, `GET /gifs/{gid}.{ext}`, `GET /profile-gifs/{gid}.{ext}`, `POST /telemetry` | `/config.json` serves only `config.public_subset` (no secrets). `/pictures/{pid}.jpg`, `/gifs/{gid}.{ext}` and `/profile-gifs/{gid}.{ext}` use unguessable random IDs (an `<img>` can't send a sign-in). Static assets are served strictly from `WEB_ASSETS` in `watchparty/assets.py`. |
+| **Jellyfin token** (`X-Jellyfin-Token`, or `X-Watchparty-User` when `jellyfinAuth: false`) | `GET /rooms.json`, `POST /rooms`, `DELETE /rooms/{rid}`, `POST /rooms/{rid}/gifs?name=`, `DELETE /rooms/{rid}/gifs/{gid}`, `GET/POST /profile`, `POST/DELETE /profile/picture`, `POST /profile/gifs?name=`, `DELETE /profile/gifs/{gid}`, `POST /copies/slot`, `POST /copies/rooms`, `POST /subsync` | Token is verified via `Hub.ident` against Jellyfin. The GIF routes take the file itself as the body and answer a refusal with a sentence the page shows; the rooms' also need an existing room that lets the user in (`PartyRoom.lets_in`), and `/profile/gifs` only ever acts on the caller's own set. `GET /profile` alone answers with that set (`gifs`). |
 | **Short-lived ticket / opaque key** | `GET /copies/file`, `GET /copies/index`, `GET /subsync/file/{name}`, `GET /subs/{item}/{msid}/{sub}.{fmt}`, `GET /probe/ws` | Tickets are minted after Jellyfin-authenticated requests (or `call-ok` for `/probe/ws`); query-string secrets (`t=`, `access_token=`, `api_key=`) are redacted from logs by `_RedactSecrets` in `app.py`. |
 | **Jellyfin administrator** (session cookie from `/admin/session`, or HTTP Basic) | `GET/POST /admin`, `POST /admin/refresh-emotes`, `GET /admin/calls.json`, `GET/POST/DELETE /admin/session` | When `jellyfinAuth: true`, requires a Jellyfin admin token or admin credentials verified with Jellyfin. `adminPassword` (scrypt hash; plain text in `config.json` is hashed on next start) applies **only** when `jellyfinAuth: false`. Failed attempts lock out per `wire.client_ip()`. |
 
@@ -101,7 +102,8 @@ Source of truth: `Hub.handle()` and `Hub._frames` in `watchparty/chat/hub.py`.
    refused by `PartyRooms.refuse()`. With `jellyfinAuth: true`, the hello's Jellyfin token
    determines the user identity.
 3. The server replies with `{"type": "joined", ...}` containing the room's chat history, present
-   users, active stickers, subtitle offsets/synced files, `timeline`, `meta`, `shows`, `gifs`, `streamOnly`,
+   users, active stickers, subtitle offsets/synced files, `timeline`, `meta`, `shows`, `gifs`,
+   `myGifs`, `goneGifs`, `streamOnly`,
    server clock `now`, and `build` (`assets.web_build()`, so stale tabs offer a reload).
 4. Each socket writes through its own bounded `Outbox` queue so one slow reader never stalls a
    room broadcast.
@@ -122,6 +124,16 @@ Every post-hello client frame dispatches through `Hub._frames` (`{type: handler}
   (`gifs: [{name, id, ext, w, h, size, by}]`, as in `joined`) with what happened (`op` `add` or `remove`,
   `name`, `user`, `nick`). The list goes over this socket and never into `/emotes.json`, which asks for no
   sign-in. A GIF is posted as a `msg` whose text is its name, and stuck as a `sticker` whose `e` is.
+- **A person's own GIFs**: their list (`myGifs` in `joined`, a `my-gifs` frame when it changes: `[{name, id,
+  ext, w, h, size}]`) goes to that person's sockets only, in every room. Names are unique within one set, not
+  between people, so one is never found by name: a message or a sticker carries it. The client sends
+  `{"type": "msg", "gif": {"kind": "mine", "id"}}` (or `sticker`, with `x`, `y`, `s`), and the server looks the
+  ID up in the sender's own set and broadcasts `gif: {kind, name, id, ext, w, h}`; one that isn't theirs is
+  ignored (`sticker-no` for a sticker). `text` and `e` are its name, for replies, pop-ups and older tabs, and a
+  quote of it has `gif: true`: the name is only a word there. `kind` says where the picture comes from, so
+  another kind needs a case in `chat/gifs.py` (`attach`, `clean_attached`) and in `gifPath`. When one is
+  removed, the rooms whose chat or board show it get `gif-gone` (`id`), and later joiners `goneGifs`: pages draw
+  its name, which browsers that hold the picture for good would otherwise never do.
 - **Subtitles**: `suboffset`, `subfile` → room-wide offset and synced subtitle file pointers.
 - **Room metadata, shows, copies**: `room-meta`, `shows`, `copy-pref`, `copy-state` → broadcasts
   `room-meta`, `shows`, `copy-states`, `room-deleted`, or sends `copy-pref`.
@@ -197,7 +209,7 @@ can stub it cleanly:
 | `nowItem()`, `source(v)`, `stream()`, `pause()` | Current Jellyfin item metadata, rolling-pieces source info, stream bitrate stats (`pipeBps`/`contentBps`), and timeline pause |
 | `roomSetting`, `pref`, `setPref`, `streamOnly()`, `setStreamOnly(on)` | Per-room browser prefs and server-backed streaming-only flag |
 | `settingsSlot()`, `openSettings(part)`, `settingsChanged()` | Mount point and hooks for overlay tabs inside the room's Settings sheet |
-| `gifForm(box, done)` | The form that adds a GIF to the room (`room-gifs.js`), drawn into `box` for the chat's picker; `done(gif)` once saved, `done(null)` when given up |
+| `gifForm(box, mine, done)` | The form that adds a GIF, to the viewer's own set or to the room (`room-gifs.js`), drawn into `box` for the chat's picker; `done(gif)` once saved, `done(null)` when given up |
 | `callSlot()`, `infoUp()`, `picture()` | Layout handoff between the video stage, room info view, and call tiles |
 | `duckOn()`, `duck(depth)` | Audio ducking control while a call participant speaks |
 | `link()`, `linkSample(bps, src)`, `levels()` | Shared measured link speed (`wp_link`) and quality tier list |
@@ -207,7 +219,8 @@ can stub it cleanly:
   `Object.create(null)` (`dict()`/`own()`) so keys like `hasOwnProperty` or `__proto__` never
   collide.
 - **One emote map**: `chat-overlay.js` keeps the server's 7TV map (`state.emotes7`) and the room's GIFs
-  (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a shared name.
+  (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a shared name. The viewer's own
+  (`state.myGifs`) stay out of it.
 - **Node exports**: each core browser module ends with a `if (typeof module !== 'undefined')` block
   exporting pure helpers for `tests/web/test-*-logic.js`.
 - **Intentionally duplicated helpers**: because modules load independently without a bundler, a few
