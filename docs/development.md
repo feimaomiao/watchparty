@@ -336,7 +336,7 @@ web/                            # what the browser loads; nothing else lives her
   local-copy-dialog.js          # its manager dialog, loaded at the first open
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
-  admin.css                     # /admin and its sign-in page (watchparty/admin.py writes their HTML)
+  admin.css, admin.js, admin-signin.js   # /admin and its sign-in page (watchparty/admin.py writes their HTML)
   room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
   room-sync.js, room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-player.js, room-info.js   # room.js's parts, loaded in order
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)

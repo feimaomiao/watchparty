@@ -51,6 +51,8 @@ WEB_ASSETS = (
     "help.css",
     # /admin's and its sign-in page's (admin.py writes the HTML)
     "admin.css",
+    "admin.js",
+    "admin-signin.js",
     # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
     "hls.min.js",
     "hls-NOTICE.txt",

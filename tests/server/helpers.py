@@ -10,6 +10,7 @@ import asyncio
 import atexit
 import itertools
 import json
+import os
 import tempfile
 import urllib.error
 import urllib.request
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING, NotRequired, cast, get_args, get_origin, get_t
 from aiohttp import web
 
 from watchparty import config as cfgmod
+from watchparty import settings
 from watchparty.messages import CallErrorOut, CallOkOut, CallStateOut, JoinedOut, ServerMessage, message_types
 
 if TYPE_CHECKING:
@@ -31,6 +33,11 @@ if TYPE_CHECKING:
 
 _SCRATCH = tempfile.TemporaryDirectory(prefix="wp-tests-")
 atexit.register(_SCRATCH.cleanup)
+
+
+def web_file(name: str) -> str:
+    with open(os.path.join(settings.WEB_DIR, name), encoding="utf-8") as f:
+        return f.read()
 
 
 def scratch_path(name: str = "config.json") -> str:

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 import websockets
 from aiohttp import web
-from helpers import chat_ws, default_cfg, http, recv, scratch_path, serve
+from helpers import chat_ws, default_cfg, http, recv, scratch_path, serve, web_file
 from helpers import join as _join
 
 from watchparty import admin, keys, settings
@@ -401,10 +401,10 @@ def test_http_telemetry_refuses_call_types() -> None:
 def test_admin_page_has_the_calls_section_and_renders_data_as_text() -> None:
     from watchparty import app as w
 
-    html = admin.render_admin(default_cfg(), w.emotesmod.EmoteCache())
-    section = html.split("<h2>Calls</h2>")[1].split("</section>")[0]  # (the rest of the Dashboard page)
-    assert "/calls.json" in section and "textContent" in section
-    assert "innerHTML" not in section and "insertAdjacentHTML" not in section
+    assert 'id="callsNow"' in admin.render_admin(default_cfg(), w.emotesmod.EmoteCache())
+    script = web_file("admin.js")
+    assert "/calls.json" in script and "textContent" in script
+    assert "innerHTML" not in script and "insertAdjacentHTML" not in script
 
 
 def test_precompressed_siblings_are_served_to_gzip_clients_only(
