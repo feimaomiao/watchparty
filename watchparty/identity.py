@@ -184,13 +184,16 @@ class Identity:
         self._cache.clear()
         self._pending.clear()
 
-    async def whoami(self, token):
+    async def whoami(self, token, fresh=False):
         """Its account name, "" to refuse, or None when Jellyfin can't be asked -- never cached, so the
-        next try asks. Callers asking about the same token at once share one question."""
+        next try asks. Callers asking about the same token at once share one question. fresh: a question of
+        its own, whatever is cached or being asked (an account may have been disabled since)."""
         if not isinstance(token, str) or not _TOKEN_RE.match(token):
             return ""
         now = time.monotonic()
         key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        if fresh:
+            return await self._ask(token, key)
         hit = self._cache.get(key)
         if hit is not None and hit[1] > now:
             return hit[0]
@@ -233,12 +236,12 @@ class Identity:
         self._cache[key] = (name, now + (IDENTITY_CACHE_OK_S if name else IDENTITY_CACHE_BAD_S))
         return name
 
-    async def user(self, token, claimed, unnamed):
+    async def user(self, token, claimed, unnamed, fresh=False):
         """(name, None), or (None, "jellyfin") when Jellyfin can't be asked / (None, "auth") when the
         token is nobody's. With checks off, the claimed name (or `unnamed`)."""
         if self.check is None:
             return _clean_field(claimed, 64) or unnamed, None
-        name = await self.whoami(token)
+        name = await self.whoami(token, fresh)
         if name is None:
             return None, "jellyfin"
         return (name, None) if name else (None, "auth")

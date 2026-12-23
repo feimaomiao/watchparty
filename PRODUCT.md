@@ -52,7 +52,8 @@ reactions) and quick starts matter, but they give way to playback that holds tog
 - Features: party rooms (shared play/pause/seek, ready gate, pause on drop), shows and movies with
   auto-advance and Skip Intro / Recap / Credits, party copies with quality levels and a storage
   limit, subtitles (text, ASS, PGS; room-wide timing; a speech check that offers a fix), chat
-  (reactions, replies, stickers, 7TV emotes, a room's GIFs and people's own, mentions), voice/video call
+  (reactions, replies, stickers, 7TV emotes, a room's GIFs and people's own, a KLIPY search with the
+  host's key, mentions), voice/video call
   (pure call, pop-out, call photos), who-can-join lists, Quick Connect sign-in, `/admin` for every setting.
 - **Desktop Chrome and Edge first.** Phones, Safari and TVs are second-class (Safari/iOS findings are
   open, not targeted).

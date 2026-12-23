@@ -142,6 +142,11 @@
 <!-- The homepage: the page's real code. room.js makes a new window.__wpRoomApp (H below); the part above
      keeps the stub it was loaded with. Nothing starts by itself: the page only boots with all its parts in. -->
 <script src="../../web/room.js"></script>
+<script>
+  // what the page sends its room (there is no socket here)
+  var toRoom = [];
+  window.__wpRoomApp.send = function (m) { toRoom.push(JSON.stringify(m)); };
+</script>
 <script src="../../web/room-shows.js"></script>
 <script src="../../web/room-home.js"></script>
 <script>
@@ -379,6 +384,39 @@
         ck('parts: the chat overlay hears which (a mic test ends with its part)', events.indexOf('up chat') >= 0 && events[events.length - 1] === 'up room', events);
         H.settingsChanged();
         ck('parts: something else coming in leaves it there', on() === 'room', on());
+        // This room's settings follow the room in the same fields: one in use is left alone until it is left
+        var meta0 = H.roomMeta, set = el('wp-roomset'), f = function (sel) { return set.querySelector(sel); };
+        function meta(m) { H.roomMeta = m; H.renderRoomSet(); }
+        function sent() { return toRoom.splice(0).join(); }
+        H.roomId = 'harness1'; H.roomMeta = {}; H.gifSearch = false;
+        H.renderRoomSet(true);
+        var pick = f('.wp-ed-filter'), sets = f('.wp-ed-sets');
+        ck('room: no GIF filter while the server has no GIF search', !shown(pick) && shown(sets));
+        H.gifSearch = true; H.renderRoomSet();
+        ck('room: there with it, at the default', shown(pick) && pick.value === 'medium' && pick.options.length === 4, pick.value);
+        pick.focus();
+        meta({ gifFilter: 'off', duck: { on: false, db: 20 }, emoteSets: ['abc'] });
+        ck('room: a list in use is left as it is, the rest follows', f('.wp-ed-filter') === pick && document.activeElement === pick && pick.value === 'medium' && sets.value === 'abc' &&
+          !set.querySelectorAll('input[type="checkbox"]')[1].checked, [pick.value, sets.value]);
+        pick.blur();
+        ck('room: and follows once it is left', pick.value === 'off', pick.value);
+        pick.focus(); meta({ gifFilter: 'low' });
+        ck('room: still off', pick.value === 'off');
+        set.querySelector('input[type="checkbox"]').click();       // (another field changed: not the stale one sent back)
+        ck('room: a change sends itself alone', sent() === '{"type":"room-meta","dropPause":false}');
+        pick.value = 'high'; change(pick);
+        ck('room: the filter, at once', sent() === '{"type":"room-meta","gifFilter":"high"}');
+        pick.blur();
+        sets.focus(); sets.value = 'abc xyz';                      // (typed, and somebody changes a setting before it is left)
+        meta({ emoteSets: ['abc'], duck: { on: true, db: 20 } });
+        change(sets); sets.blur();
+        ck('room: what was typed meanwhile is sent, and stays', sent() === '{"type":"room-meta","emoteSets":["abc","xyz"]}' && sets.value === 'abc xyz', sets.value);
+        var amount = f('input[type="range"]');
+        amount.focus(); amount.value = 25;
+        meta({ emoteSets: ['abc', 'xyz'], duck: { on: true, db: 20 }, dropPause: false });
+        change(amount); amount.blur();
+        ck('room: and a slider being dragged', sent() === '{"type":"room-meta","duck":{"on":true,"db":25}}', amount.value);
+        H.roomId = ''; H.roomMeta = meta0; H.gifSearch = false; set.innerHTML = '';
         el('wp-set-room').hidden = true; H.settingsChanged();
         ck('parts: the one shown taken away: the first', on() === 'you', on());
         window.removeEventListener('wp-settings', hear);

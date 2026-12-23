@@ -942,6 +942,18 @@
       db = d && typeof d.db === 'number' && isFinite(d.db) ? d.db : DUCK_DB;
     return { on: !(d && d.on === false), db: clamp(Math.round(db), DUCK_DB_MIN, DUCK_DB_MAX) };
   }
+  // KLIPY's own filter on the room's GIF searches (party.py GIF_FILTERS), strictest first: [its name for one,
+  // what it lets through, by its docs: each takes what the one before does, and more].
+  var GIF_FILTERS = [
+      ['high', 'For all ages (G)'],
+      ['medium', 'Mild swearing and kissing too (PG)'],
+      ['low', 'Strong swearing and innuendo too (PG-13)'],
+      ['off', 'Graphic too, but no nudity (R)']
+    ],
+    GIF_FILTER = 'medium';
+  function gifFilter(meta) {
+    return (meta && meta.gifFilter) || GIF_FILTER;
+  }
   // How text subtitles look in the room (party.py clean_sub_style: the same names, limits and defaults,
   // and only what differs from them is stored). A font is [its name here, font-family, font-weight]:
   // ones a Mac and a PC already have.
@@ -979,17 +991,6 @@
       edge: 0.299 * t[0] + 0.587 * t[1] + 0.114 * t[2] < 110 ? '#fff' : '#000',
       bg: 'rgba(' + rgb(s.bg).join(', ') + ', ' + s.opacity / 100 + ')'
     };
-  }
-  // What Edit room's Save sends of the settings, given the meta it opened with and the dialog's values:
-  // only what changed here, so a Save can't put back what someone else set meanwhile (hazard #10's lesson).
-  function settingsEdit(opened, v) {
-    var out = {},
-      was = duckSetting(opened);
-    if (v.dropPause !== dropPauseOn(opened)) out.dropPause = v.dropPause;
-    if (v.duck.on !== was.on || v.duck.db !== was.db) out.duck = v.duck;
-    if (v.emoteSets && v.emoteSets.join(' ') !== ((opened && opened.emoteSets) || []).join(' '))
-      out.emoteSets = v.emoteSets;
-    return out;
   }
   // The mouse wheel over a volume slider -> {steps, acc}: +1 louder (wheel up), -1 quieter, 0 not yet.
   // One step per mouse notch (a big delta); a trackpad's run of small deltas steps every WHEEL_STEP_PX,
@@ -1838,9 +1839,10 @@
     duckSetting: duckSetting,
     SUB_FONTS: SUB_FONTS,
     SUB_STYLE: SUB_STYLE,
+    GIF_FILTERS: GIF_FILTERS,
+    gifFilter: gifFilter,
     subStyle: subStyle,
     subStyleVars: subStyleVars,
-    settingsEdit: settingsEdit,
     parseEmoteSets: parseEmoteSets,
     wheelSteps: wheelSteps,
     dropHeld: dropHeld,
@@ -2150,7 +2152,7 @@
   R.bitrate = null; // measured once per page (or the quality picker's choice)
   R.noteWaiting = null; // a load's chat line waiting for its title
   var showInfo = {}; // series id -> item
-  R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets, subStyle} (named: kept until deleted)
+  R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle} (named: kept until deleted)
   R.joined = false; // the room has answered (joined) at least once
   R.present = []; // who's in the room (present frames), and this viewer's name among them
   R.who = []; // the same people as [{user, name, pic}] (whoOf)
@@ -2627,6 +2629,7 @@
         R.who = whoOf(m.who, R.present);
         R.myName = m.nick || m.you; // (present lists display names)
         R.roomMeta = m.meta || {};
+        R.gifSearch = !!m.gifSearch; // (the server has it: its filter is among the room's settings)
         var took = false; // (the settings first: copies and the player read them from here on)
         try {
           took = seedRoomSettings(localStorage, R.roomId, R.roomMeta.created, +pref('wp_room_sets_at', 0), Date.now());
@@ -2681,6 +2684,9 @@
         ws.onclose = null;
         setPref(SET_KEY + R.roomId, null);
         location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
+      } else if (m.type === 'gif-search') {
+        R.gifSearch = !!m.id;
+        R.renderRoomSet();
       } else if (m.type === 'gifs') R.renderGifs(m.gifs);
       else if (m.type === 'my-gifs') R.renderMyGifs(m.gifs);
       else if (m.type === 'clock') onClock(m);
@@ -3656,9 +3662,10 @@
   R.dropPauseOn = dropPauseOn;
   R.duckSetting = duckSetting;
   R.SUB_FONTS = SUB_FONTS;
+  R.GIF_FILTERS = GIF_FILTERS;
+  R.gifFilter = gifFilter;
   R.subStyle = subStyle;
   R.subStyleVars = subStyleVars;
-  R.settingsEdit = settingsEdit;
   R.parseEmoteSets = parseEmoteSets;
   R.colorSwatches = colorSwatches;
   R.validColor = validColor;

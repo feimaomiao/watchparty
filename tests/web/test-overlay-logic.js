@@ -902,8 +902,25 @@ console.log('review 2026-10-10 overlay helpers ok');
       'TypeError: no\n    at dl (' + B + '/local-copy.js:1740:12)\n    at x (https://cdn.example.net/lib.js:1:1)',
       B
     ),
-    'at dl (local-copy.js:1740:12) | at x (https://cdn.example.net/lib.js:1:1)'
+    'at dl (local-copy.js:1740:12) | at x (https://cdn.example.net)'
   );
+  // another site's address keeps no path (one of KLIPY's has the host's key in it) and no user name; this server's does
+  const K = 'https://api.klipy.com/api/v1/MADEUPkey/gifs/search';
+  [
+    ['Failed to fetch ' + K + '?q=a', 'Failed to fetch https://api.klipy.com'],
+    ["it's " + K + "?q=it's(a)b no", "it's https://api.klipy.com no"], // (encodeURIComponent leaves ' ( ) as they are)
+    [
+      '"' + K + '": (' + K + ') ' + K + ', ' + K + '.',
+      '"https://api.klipy.com": (https://api.klipy.com) https://api.klipy.com, https://api.klipy.com.'
+    ],
+    ['HTTPS://me:pw@api.klipy.com:8443/MADEUPkey', 'HTTPS://api.klipy.com:8443'],
+    ['wss://x.example/MADEUPkey', 'wss://x.example'],
+    [B + '.evil.example/MADEUPkey', B + '.evil.example'],
+    ['no ' + B + '/room/abc?t=1 there', 'no ' + B + '/room/abc there']
+  ].forEach(([said, want]) => assert.strictEqual(cleanErrText(said, 200, B), want));
+  assert.strictEqual(cleanErrText('no ' + K), 'no https://api.klipy.com');
+  const st = errStack('TypeError: x\n    at ' + K + '?q=a:1:1\n    at f (' + B + '/room.js:2:3)', B);
+  assert.strictEqual(st, 'at https://api.klipy.com | at f (room.js:2:3)');
   assert.strictEqual(errStack('', B), '');
   console.log('script errors ok');
 }
@@ -1049,5 +1066,40 @@ console.log('review 2026-10-10 overlay helpers ok');
   // its name when there is no picture: a word, never the room's GIF of that name
   for (const t of [o.gifTokens(att, '', true), o.gifTokens(later[0], '')])
     assert.deepStrictEqual(t, [{ type: 'text', value: 'cat' }]);
+
+  // one from KLIPY: its picture is only ever KLIPY's, whatever the message says
+  const at = 'https://static.klipy.com/ii/0f/party-cat.webp?x=1&y=%20';
+  const pick = { kind: 'klipy', id: 'party-cat', url: at, w: 498, h: 280, name: 'Party Cat' };
+  const big = o.onlyGif(o.gifTokens(pick, 'https://x.test/wp'));
+  assert.deepStrictEqual([big.url, big.name, big.w, big.h], [at, 'Party Cat', 498, 280]);
+  for (const host of ['static1', 'static2']) {
+    const url = at.replace('static', host);
+    assert.strictEqual(o.klipyUrl(url), url);
+  }
+  const elsewhere = [
+    at.replace('https', 'http'),
+    at.replace('https:', ''),
+    at.replace('static', 'api'),
+    at.replace('static', 'static3'),
+    at.replace('.com', '.com.evil.example'),
+    at.replace('.com', '.com:8443'),
+    at.replace('static', 'evil.example/static'),
+    at.replace('static', 'evil@static'),
+    at.replace('.com', '.com@evil.example'),
+    at.replace('.com/', '.com\\'),
+    at + '"',
+    at + '\n',
+    at + 'a'.repeat(500),
+    'javascript:alert(1)//static.klipy.com/',
+    '',
+    undefined,
+    [at],
+    { toString: () => at }
+  ];
+  for (const url of elsewhere)
+    assert.deepStrictEqual(o.gifTokens({ ...pick, url }, ''), [{ type: 'text', value: 'Party Cat' }], String(url));
+  // gone by its address: the id is the sender's word, and could be that of somebody's own GIF
+  assert.strictEqual(o.gifKey({ ...pick, id: id(3) }), at);
+  assert.strictEqual(o.gifKey(att), id(3));
   console.log("room and people's GIFs ok");
 }

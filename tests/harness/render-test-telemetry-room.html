@@ -23,7 +23,9 @@
   window.__wpHost = {
     group: function () { return 'room:abc'; },
     user: function () { return 'alice'; },
-    apiClient: function () { return { deviceId: function () { return 'wproom-dev'; } }; },
+    apiClient: function () {                // (Jellyfin's address as an admin may type it: Chrome's entries say http://jf/)
+      return { deviceId: function () { return 'wproom-dev'; }, getUrl: function (path) { return 'http://JF:80/' + path; } };
+    },
     nowItem: function () { return { Id: ID, Name: 'Pilot', SeriesName: 'The Show', ParentIndexNumber: 1, IndexNumber: 2 }; },
     source: function (v) { return v && pieces; }
   };
@@ -40,6 +42,7 @@
     function rows(type) { return sent.filter(function (s) { return s.body.type === type; }).map(function (s) { return s.body; }); }
     function last(type) { var r = rows(type); return r[r.length - 1] || {}; }
     function entry(path, kind) { return { name: 'http://jf/' + path + '?api_key=x', initiatorType: kind, startTime: performance.now(), responseEnd: performance.now() + 5 }; }
+    function other(url) { return { name: url, initiatorType: 'fetch', startTime: performance.now(), responseEnd: performance.now() + 5 }; }
     function fake(el, prop, value) { Object.defineProperty(el, prop, { configurable: true, value: value }); }
     var stage = document.getElementById('stage');
     var v = document.createElement('video');
@@ -66,6 +69,11 @@
       tel('trace', 'room-item');
       ck('a trace opens', window.__wpPlayHealth.starting === true && rows('startup').length === 0);
       resource(entry('Items/' + ID + '/PlaybackInfo', 'fetch'));
+      resource(entry('videos/' + ID + '/hls1/main/0.mp4', 'xmlhttprequest'));
+      resource(other(new URL('/rooms/abc/gif-search', location.href).href));   // this server
+      // other sites': a GIF search has the host's key in its path, and no path of theirs may name a mark
+      resource(other('https://api.klipy.com/api/v1/MADEUPkey000/gifs/search?q=cat'));
+      resource(other('https://elsewhere.example/MADEUPkey000/Subtitles/1'));
       fire(v, 'loadstart');
       fire(v, 'canplay');
       tel('ready');
@@ -79,6 +87,9 @@
       var r = last('startup');
       ck('room-item trace ends done', rows('startup').length === 1 && r.trigger === 'room-item' && r.reason === 'done');
       ck('a room trace keeps its PlaybackInfo', r.marks && 'pbinfo_s' in r.marks && 'vload' in r.marks && 'vcan' in r.marks && 'tlready' in r.marks && 'vplay' in r.marks);
+      ck('a room trace keeps its media, on another origin than the page', r.marks && 'seg_s' in r.marks && /(^|;)seg@/.test(r.res));
+      ck('a room trace lists this server\'s requests', /\/rooms\/abc\/gif-search@/.test(r.res));
+      ck('nothing of a request to another site', JSON.stringify(r).indexOf('MADEUP') < 0 && !('subs_s' in r.marks));
       ck('user from the host', r.user === 'alice');
       ck('deviceId from the host', r.deviceId === 'wproom-dev');
       ck('item from the host, with its series', r.item === 'The Show S01E02 Pilot');

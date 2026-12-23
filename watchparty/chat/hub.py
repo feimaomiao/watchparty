@@ -19,7 +19,7 @@ from watchparty.room import timeline as tlmod
 from watchparty.call import calls
 from watchparty.identity import Identity
 from watchparty.jsonfile import write_json
-from watchparty.room import mygifs, roomgifs, rooms
+from watchparty.room import gifsearch, mygifs, roomgifs, rooms
 from watchparty.room.party import PartyRoom, room_meta, room_name
 from watchparty.chat.gifs import attach
 from watchparty.chat.stickers import (
@@ -367,6 +367,7 @@ class Hub:
         self.parties = rooms.PartyRooms(self)  # party rooms' lifecycle (rooms.py)
         self.gifs = roomgifs.RoomGifs(self, gifs_dir)  # the rooms' own GIFs (gifs_dir None: in memory, for tests)
         self.my_gifs = mygifs.MyGifs(self)  # people's own, kept with their profiles
+        self.gif_search = gifsearch.GifSearch(self)  # who gets the host's KLIPY key
         self._bg = set()  # background tasks (let_go), held so they aren't collected
 
     def _note_profile_persist(self):
@@ -540,17 +541,20 @@ class Hub:
                 room.stickers.remove(st)
                 await self._broadcast(room, {"type": "unsticker", "id": sid})
             return
-        names = self.emotes.view(room.group)[0] if self.emotes is not None else {}
-        gifs = [g["name"] for g in room.party.gifs]
         asked = m.get("gif")
-        gif = attach(asked, self.profiles.gifs(user))
-        e = m.get("e") if asked is None else gif and gif["name"]  # (the name: what a tab from before `gif` shows)
+        gif = self._attach(user, asked)
+        if asked is None:
+            names = self.emotes.view(room.group)[0] if self.emotes is not None else {}
+            e = m.get("e")
+            ok = sticker_ok(e, names, self.config.get("reactionSet", []), [g["name"] for g in room.party.gifs])
+        else:
+            # e: what a tab from before `gif` writes over the movie. KLIPY's name for one is free text: not that
+            ok, e = gif is not None, gif["name"] if gif and gif["kind"] == "mine" else "GIF"
         scale = snap_scale(m.get("s"))
 
         async def no(reason, retry_ms=0):
             await self._send(ws, json.dumps({"type": "sticker-no", "reason": reason, "retry_ms": retry_ms}))
 
-        ok = bool(gif) if asked is not None else sticker_ok(e, names, self.config.get("reactionSet", []), gifs)
         if scale is None or not ok:
             return await no("bad")
         rate = self.sticker_rate.setdefault(user, {"times": [], "until": 0.0})
@@ -962,12 +966,16 @@ class Hub:
             lat["unanswered"] += 1
             await asyncio.sleep(PLAYER_PING_S if player else WS_RTT_PING_S)
 
+    def _attach(self, user, asked):
+        """The GIF a message or a sticker of `user` carries, or None: none asked for, or refused."""
+        return attach(asked, self.profiles.gifs(user), self.gif_search.on)
+
     # ---- the frames a joined socket sends (self._frames) ----
     async def _msg_frame(self, c, m, raw):
         room, user = c.room, c.user
-        # an attached GIF is one of the sender's own, whatever else the frame says; its name is the text
+        # an attached GIF is all there is, whatever else the frame says; its name is the text
         asked = m.get("gif")
-        gif = attach(asked, self.profiles.gifs(user))
+        gif = self._attach(user, asked)
         if asked is not None and gif is None:
             return
         text = gif["name"] if gif else _clean_text(m.get("text", "")).strip()[:2000]
@@ -1193,6 +1201,7 @@ class Hub:
                         "gifs": room.party.gifs,
                         "myGifs": self.profiles.gifs(user),
                         "goneGifs": self.my_gifs.gone(room),
+                        "gifSearch": self.gif_search.id,
                         "streamOnly": user in room.party.stream_only,
                         "now": wire.now_ms(),
                     }

@@ -129,6 +129,25 @@
     p = p.replace(/[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/gi, ':id');
     return p.slice(0, 60);
   }
+  // Is `url` on the same origin as one of `bases` (absolute addresses; '' for one not known)? Asked of the
+  // whole URL, before normPath drops its host. An address is compared as the browser reads it: Jellyfin's
+  // is as an admin typed it.
+  function isFrom(url, bases) {
+    function origin(u) {
+      try {
+        return new URL(u).origin;
+      } catch (e) {
+        return '';
+      }
+    }
+    var o = origin(url);
+    return (
+      !!o &&
+      bases.some(function (b) {
+        return origin(b) === o;
+      })
+    );
+  }
   // The mark a request stands for, '' for a request worth listing but unnamed, null for noise.
   var RES_RULES = [
     [/\/PlaybackInfo$/i, 'pbinfo'],
@@ -234,6 +253,7 @@
     reachesEnd: reachesEnd,
     itemLabel: itemLabel,
     normPath: normPath,
+    isFrom: isFrom,
     resMark: resMark,
     addMark: addMark,
     traceDone: traceDone,
@@ -300,6 +320,14 @@
   function deviceId() {
     try {
       return String(window.__wpHost.apiClient().deviceId() || '').slice(0, 256);
+    } catch (e) {}
+    return '';
+  }
+
+  // Jellyfin as this browser reaches it: everything a room plays comes from there, or from this server.
+  function jellyfinUrl() {
+    try {
+      return String(window.__wpHost.apiClient().getUrl('') || '');
     } catch (e) {}
     return '';
   }
@@ -724,6 +752,9 @@
     send(rec);
   }
   function onResource(e) {
+    // Another site's request is left out whole: its path can hold a secret (a GIF search has the host's
+    // KLIPY key in it), and this row is kept on the server.
+    if (!isFrom(e.name, [BASE, jellyfinUrl()])) return;
     var path = normPath(e.name),
       m = resMark(path);
     // No request starts a trace (the room says when: 'trace'), and one seen during a trace is a

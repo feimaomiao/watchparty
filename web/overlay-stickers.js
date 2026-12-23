@@ -22,6 +22,7 @@
     gifSets = O.gifSets,
     gifAsk = O.gifAsk,
     gifGone = O.gifGone,
+    gifKey = O.gifKey,
     attachedTokens = O.attachedTokens,
     plainEmote = O.plainEmote,
     mentionsMe = O.mentionsMe,
@@ -125,24 +126,25 @@
     }, 500);
   }
   // What a sticker is -> the element that draws it. {e}: an emote's name (7TV, or one of the room's GIFs) or a
-  // glyph. {e, gif}: one of its sender's own GIFs, and its name.
+  // glyph. {e, gif}: a GIF of its own (chat-overlay.js gifTokens), one of its sender's or one from KLIPY.
   function stickerFace(st) {
     var m = st.gif
       ? attachedTokens(st.gif)[0]
       : Object.prototype.hasOwnProperty.call(state.emoteMap, st.e) && state.emoteMap[st.e];
+    var name = st.gif ? st.gif.name : st.e;
     if (m && m.url) {
-      var img = mkEmoteImg({ name: st.e, url: m.url, srcset: m.srcset });
+      var img = mkEmoteImg({ name: name, url: m.url, srcset: m.srcset });
       img.className = 'wp-stk-img';
       img.alt = '';
       if (st.gif)
         img.onerror = function () {
-          gifGone(st.gif.id);
+          gifGone(gifKey(st.gif));
         };
       return img;
     }
     var sp = document.createElement('span');
-    sp.className = 'wp-stk-glyph';
-    sp.textContent = st.e; // textContent — XSS-safe
+    sp.className = 'wp-stk-glyph' + (st.gif ? ' wp-stk-name' : '');
+    sp.textContent = name; // textContent — XSS-safe
     return sp;
   }
   // The board replays with `joined`, usually before /emotes.json lands, so an emote sticker was
@@ -264,7 +266,10 @@
       box = f.querySelector('.wp-toasts');
     var t = document.createElement('div');
     var names = myNames();
-    var mention = !!((m.replyTo && state.user && m.replyTo.user === state.user) || mentionsMe(m.text, names));
+    var mention = !!(
+      (m.replyTo && state.user && m.replyTo.user === state.user) ||
+      (!m.gif && mentionsMe(m.text, names))
+    );
     t.className = 'wp-toast' + (mention ? ' wp-toast--mention' : '');
     if (m.replyTo) {
       var q = document.createElement('div');
@@ -317,10 +322,11 @@
     t.className = 'wp-stktray';
     t.style.display = 'none';
     t.innerHTML =
-      '<input type="search" class="wp-emote-search" data-wp="stksearch" placeholder="Search GIFs and emotes" aria-label="Search GIFs and emotes">' +
+      '<div class="wp-emote-bar"><input type="search" class="wp-emote-search" data-wp="stksearch" placeholder="Search GIFs and emotes" aria-label="Search GIFs and emotes"></div>' +
       '<div class="wp-stk-hint">Drag onto the movie · scroll or +/− to resize</div>' +
       '<div class="wp-emote-scroll" data-wp="stkscroll"></div>';
-    contain(t, '[data-wp="stkscroll"]');
+    contain(t, '.wp-emote-scroll');
+    state.stk.gifView = O.gifSearchInto(t, trayButtons);
     t.querySelector('[data-wp="stksearch"]').addEventListener(
       'input',
       debounced(function (e) {
@@ -364,7 +370,7 @@
       q.value = '';
       renderTray('');
       placeTray();
-      q.focus();
+      if (!state.stk.gifView.focus()) q.focus();
     }
     renderDockLook();
   }
@@ -429,7 +435,7 @@
   // the sticker a cell of the tray makes
   function cellSticker(hit) {
     var g = hit.el._wpGif;
-    return g && g.kind ? { e: g.name, gif: g } : { e: hit.name };
+    return g && g.kind ? { gif: g } : { e: hit.name };
   }
   function trayButtons(grid) {
     grid.addEventListener('pointerdown', function (ev) {
@@ -449,9 +455,12 @@
   // The room's GIFs and the viewer's own, above the rest
   function trayGifs() {
     var sets = gifSets('tray', ensureTray().querySelector('[data-wp="stksearch"]').value, trayButtons);
-    // (one taken away in the middle of its drag: its button is gone, and would never hear the pointer let go)
-    if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
+    dropLostDrag();
     return sets;
+  }
+  // One taken away in the middle of its drag: its button is gone, and would never hear the pointer let go
+  function dropLostDrag() {
+    if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
   }
   function renderTray(q) {
     var sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
@@ -693,5 +702,6 @@
   O.removeSticker = removeSticker;
   O.toggleTray = toggleTray;
   O.trayGifs = trayGifs;
+  O.dropLostDrag = dropLostDrag;
   O.ready('stk');
 })();

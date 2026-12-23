@@ -63,6 +63,7 @@ from watchparty.room.rooms import (
     rooms_delete,
     rooms_json,
 )
+from watchparty.room.gifsearch import gif_search_post
 from watchparty.room.mygifs import my_gif_delete, my_gif_get, my_gif_post
 from watchparty.room.roomgifs import gif_delete, gif_get, gif_post
 from watchparty.room import timeline as tlmod
@@ -327,6 +328,7 @@ def create_app(
             web.post("/rooms/{rid}/gifs", gif_post),
             web.delete("/rooms/{rid}/gifs/{gid}", gif_delete),
             web.get("/gifs/{gid}.{ext}", gif_get),
+            web.post("/rooms/{rid}/gif-search", gif_search_post),
             web.get("/profile", profile_get),
             web.post("/profile", profile_post),
             web.post("/profile/picture", profile_picture_post),
@@ -438,6 +440,8 @@ def main(argv=None):
     auth = cfg["jellyfinAuth"]
     if not auth and cfg["turnKeyId"] + cfg["turnSecret"]:
         log.warning("TURN is set up but Jellyfin sign-in is off: TURN credentials are NOT handed out")
+    if not auth and cfg["klipyKey"]:
+        log.warning("a KLIPY key is set but Jellyfin sign-in is off: there is no GIF search")
     log.info(
         "watchparty server on %s:%d (config=%s, admin=%s, jellyfin=%s)",
         settings.HOST,

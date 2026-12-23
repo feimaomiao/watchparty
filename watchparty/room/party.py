@@ -14,6 +14,9 @@ ROOM_ALLOWED_MAX = 50
 DUCK_DB, DUCK_DB_MIN, DUCK_DB_MAX = 12, 3, 30  # how far the movie drops while your partner talks
 STREAM_ONLY_MAX = 200
 SHOWS_MAX = 30
+# KLIPY's content_filter: what it leaves out of a room's GIF searches (docs.klipy.com/content-filtering). The
+# pages ask KLIPY and say this (web/overlay-gifsearch.js); room.js GIF_FILTERS has the same ones.
+GIF_FILTERS, GIF_FILTER = ("high", "medium", "low", "off"), "medium"
 EMOTE_SETS_MAX = 5  # a room's own 7TV emote sets (in place of the server's, from /admin)
 _EMOTE_SET_RE = re.compile(r"^[0-9A-Za-z]{1,40}$")  # 7TV ids (and "global"): they go into a 7tv.io URL
 
@@ -92,11 +95,12 @@ def clean_sub_style(v):
 
 
 def room_meta(d):
-    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, subStyle}, each only when set. A name keeps the room
-    until it's deleted; `by` (its creator) and who may join don't depend on it (review R1: clearing the
-    name once dropped the creator and the guest list, so any guest could take an invite-only room).
+    """A party room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle},
+    each only when set. A name keeps the room until it's deleted; `by` (its creator) and who may join don't
+    depend on it (review R1: clearing the name once dropped the creator and the guest list, so any guest
+    could take an invite-only room).
     access "list": only `by` and the names in `allowed` may join (10-31); else anyone signed in.
-    dropPause is stored only as False, duck and subStyle only when they aren't the default (spec
+    dropPause is stored only as False, duck, gifFilter and subStyle only when they aren't the default (spec
     2026-11-06), emoteSets only when the room has its own (else it uses the server's)."""
     if not isinstance(d, dict):
         return {}
@@ -116,6 +120,8 @@ def room_meta(d):
     sets = clean_emote_sets(d.get("emoteSets"))
     if sets:
         m["emoteSets"] = sets
+    if d.get("gifFilter") in GIF_FILTERS and d["gifFilter"] != GIF_FILTER:
+        m["gifFilter"] = d["gifFilter"]
     style = clean_sub_style(d.get("subStyle"))
     if style is not None:
         m["subStyle"] = style
@@ -124,8 +130,9 @@ def room_meta(d):
 
 def edit_meta(meta, user, m):
     """Edit room's room-meta frame applied to `meta`: the new meta. Anyone renames it and changes its
-    settings (dropPause, duck, emoteSets, subStyle); only its creator takes the name away (no name makes it a passing room
-    again: wiped once empty, so a guest could get round creator-only delete) or changes who may join.
+    settings (dropPause, duck, emoteSets, gifFilter, subStyle); only its creator takes the name away (no
+    name makes it a passing room again: wiped once empty, so a guest could get round creator-only delete)
+    or changes who may join.
     Its creator (`by`) is set before anyone can edit it: by create, or by the hello that made it."""
     meta = dict(meta)
     creator = meta.get("by", "")
@@ -133,7 +140,7 @@ def edit_meta(meta, user, m):
         name = room_name(m.get("name"))
         if name or user == creator:
             meta["name"] = name
-    for k in ("dropPause", "duck", "emoteSets", "subStyle"):
+    for k in ("dropPause", "duck", "emoteSets", "gifFilter", "subStyle"):
         if k in m:
             meta[k] = m[k]
     if "access" in m and user == creator:
