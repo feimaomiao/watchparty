@@ -27,13 +27,13 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const { PY, CHROME, portsFree } = require('../toolchain');
+const { ROLL_URGENT_S } = require('../../web/local-copy-roll.js');
 const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8799';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
 const PART = 4 * 1048576,
-  BUDGET_GB = 0.03, // 32 MB: 7 parts and a bit
-  URGENT_S = 120; // ROLL_URGENT_S (local-copy-roll.js)
+  BUDGET_GB = 0.03; // 32 MB: 7 parts and a bit
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const t0 = Date.now();
 const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's', ...a);
@@ -139,8 +139,7 @@ const recordParts = p =>
         l = x && x.roll && x.roll.last;
       if (!l || l === last) return;
       last = l;
-      const rate = Math.round((l.bytes / Math.max(1, l.ms)) * 1000);
-      window.__parts.push({ ...l, rate, call: !!window.__wpCall?.inCall?.() });
+      window.__parts.push({ ...l, rate: Math.round((l.bytes / Math.max(1, l.ms)) * 1000) });
     });
   });
 const partsIn = p => p.evaluate(() => window.__parts);
@@ -268,11 +267,7 @@ const setPrefs = ctx =>
       { files2, at2 }
     );
     // seek to 200 s: 120 s behind it is ~ byte 14.7 MB, part 3 -- parts 0-2 go
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 200) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
+    await seekTo(A, 200);
     const moved = await until(
       async () => {
         const f = await partFiles(A);
@@ -350,11 +345,7 @@ const setPrefs = ctx =>
 
     // 3. a seek far out of the window: plays at once (the server's cache), the window follows
     const t3 = Date.now();
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 520) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
+    await seekTo(A, 520);
     const p3 = await until(
       async () => {
         const x = await player(A);
@@ -393,18 +384,19 @@ const setPrefs = ctx =>
       window.__wpCall = Object.assign(window.__wpCall || {}, { inCall: () => window.__parts.length > 0 });
     });
     await seekTo(A, 300);
-    await until(
+    const filled = await until(
       async () => {
         const r = (await player(A)).roll;
-        return !r.fetching && !r.win.want.length && r.aheadS > 250;
+        return !r.fetching && !r.win.want.length && r.aheadS > 250 ? r : null;
       },
       60000,
       200
     );
+    ck('3b the window there came in', !!filled, filled || (await player(A)));
     const seen = await partsIn(A),
-      inCall = seen.filter(x => x.call),
-      plenty = inCall.filter(x => x.ahead0 >= URGENT_S),
-      nearlyOut = inCall.filter(x => x.ahead0 < URGENT_S);
+      inCall = seen.slice(1), // (the call began once the first was here)
+      plenty = inCall.filter(x => x.ahead0 >= ROLL_URGENT_S),
+      nearlyOut = inCall.filter(x => x.ahead0 < ROLL_URGENT_S);
     ck(
       '3b in a call, with plenty here: paced (<= ~2 MB/s)',
       plenty.length > 0 && plenty.every(x => x.paced && x.rate < 2.4e6),
@@ -553,11 +545,7 @@ const setPrefs = ctx =>
     }, BUDGET_GB);
 
     // 7. D (Smaller: a re-encode) joins the playing room; then the room seeks past what its conversion has
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 40) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
+    await seekTo(A, 40);
     if (await A.evaluate(() => document.querySelector('#wp-video video').paused)) await A.click('#wp-pp');
     await signIn(D, ta, WP + '/room/' + room);
     const d7 = await until(
@@ -574,11 +562,7 @@ const setPrefs = ctx =>
       '7 D is ' +
         (d7 && d7.roll ? 'in pieces, its conversion ' + (conv7 ? 'at ' + d7.roll.frontS + ' s' : 'done') : 'streaming')
     );
-    await A.evaluate(() => {
-      const s = document.getElementById('wp-seek');
-      s.value = String(Math.round((1000 * 570) / 600));
-      s.dispatchEvent(new Event('change'));
-    });
+    await seekTo(A, 570);
     const d7b = await until(
       async () => {
         const x = await player(D);

@@ -4,7 +4,8 @@
     <meta charset="utf-8" />
     <!-- The downloads dialog and the download settings (the real local-copy.js and local-copy-dialog.js), redrawn
      again and again under somebody using them. Both are asked to draw every few seconds and on every change:
-     nothing that is in use may be replaced (a select closes, a click on a replaced button is lost, the list jumps). -->
+     nothing that is in use may be replaced (a select closes, a click on a replaced button is lost, the list jumps).
+     And whether a call is on, which slows downloads down: known at once. -->
     <meta name="virtual-time-budget" content="40000" />
     <title>running</title>
     <link rel="stylesheet" href="render-test-downloads.css" />
@@ -58,7 +59,7 @@
         st.idx = { v: 1, copies: {} };
         for (var n = 1; n <= 30; n++) st.idx.copies[rec(n).itemId] = rec(n);
 
-        // a call that begins between two chunks of a download holds back the very next one
+        // whether a call is on is asked for every chunk of a download: the answer is never an old one
         var inCall = false;
         window.__wpCall = {
           inCall: function () {
