@@ -2013,18 +2013,15 @@
   var CALL_PACE_MAX = 2e6,
     CALL_PACE_SHARE = 0.5,
     CALL_PACE_FLOOR = 2.5e5; // bytes/s
-  var peakBps = 0,
-    callSeen = { at: 0, on: false };
+  var peakBps = 0;
+  // (asked for every chunk, not kept for a while: a fast link brings 100 MB in one second)
   function callOn() {
-    var now = Date.now();
-    if (now - callSeen.at < 1000) return callSeen.on;
-    var c = window.__wpCall,
-      on = false;
+    var c = window.__wpCall;
     try {
-      on = !!(c && c.inCall()); // (no call.js yet: no call either)
-    } catch (e) {}
-    callSeen = { at: now, on: on };
-    return on;
+      return !!(c && c.inCall()); // (no call.js yet: no call either)
+    } catch (e) {
+      return false;
+    }
   }
   function paceRate() {
     return Math.max(CALL_PACE_FLOOR, Math.min(CALL_PACE_MAX, peakBps ? peakBps * CALL_PACE_SHARE : CALL_PACE_MAX));
