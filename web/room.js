@@ -2377,7 +2377,7 @@
     } catch (e) {}
     jf('/Sessions/Logout', { method: 'POST' }).then(done, done); // the token dies in Jellyfin too
   }
-  // /admin's sign-in page sends a browser here for Quick Connect (its "Use Quick Connect": admin.py)
+  // /admin's sign-in page sends a browser here for Quick Connect (its "Use Quick Connect": admin-signin.js)
   // and leaves a mark in the tab; signed in, the tab goes back there, where that sign-in opens the
   // page. The mark is a time and the page of /admin that was asked for, and is good for a while only.
   var ADMIN_QC_MS = 15 * 60 * 1000;

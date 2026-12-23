@@ -46,12 +46,13 @@ if [ -n "$browser" ]; then
   HERE=$(node -p 'require("url").pathToFileURL(process.cwd()).href') # Chrome on Windows takes no relative path
   # Each harness sets document.title to *_OK or *_FAIL. --virtual-time-budget is required:
   # the harnesses wait out the overlay's timers (render-test-layout.html: the floating chat fading
-  # after 8 s) in compressed virtual time.
+  # after 8 s) in compressed virtual time. --use-mock-keychain: on a Mac, Chrome reads its cookie key from
+  # the login keychain, and a page that reads document.cookie hangs for as long as the keychain doesn't answer.
   for t in tests/harness/render-*.html; do
     # a harness can ask for more virtual time: <meta name="virtual-time-budget" content="ms">
     budget=$(grep -o 'name="virtual-time-budget" content="[0-9]*' "$t" | grep -o '[0-9]*$')
-    title=$("$CHROME" --headless --disable-gpu --no-sandbox --virtual-time-budget="${budget:-15000}" \
-      --dump-dom "$HERE/$t" 2>/dev/null | grep -oE "<title>[^<]*</title>" | head -1)
+    title=$("$CHROME" --headless --disable-gpu --no-sandbox --use-mock-keychain \
+      --virtual-time-budget="${budget:-15000}" --dump-dom "$HERE/$t" 2>/dev/null | grep -oE "<title>[^<]*</title>" | head -1)
     # the whole title: a failing harness lists its reasons there (X_FAIL: a; b; ...)
     case "$title" in *_OK\</title\>) ;; *) echo "FAIL $t ${title:-(no title)}"; fail=1 ;; esac
   done

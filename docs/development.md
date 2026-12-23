@@ -112,6 +112,8 @@ More manual checks, for what no harness can fake:
   the probe on, two Chromes in a call: each caller's `call-stats` rows carry the probe's numbers
   beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
   a half; the same ports as `e2e_call.js`.
+- `node tests/e2e_call/admin_check.js`: `/admin` and its sign-in page in a real browser, entered with the admin
+  password: the pages, a save, a value the server refuses, a secret, the calls table. A few seconds; port 8797.
 - `.venv/bin/python tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
   against a real Jellyfin (the throwaway one below; `WP_SPTEST_URL` for another): an administrator
   gets in, a viewer and a wrong password don't, a Jellyfin that is down is a 503 and no wrong
@@ -236,7 +238,7 @@ too (`windows` job):
     `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
 
 `.github/workflows/e2e.yml` runs the end-to-end scripts that need no Jellyfin and no macOS (`e2e_call.js`
-without its WebKit page, `relayprobe_check.js`, `devices_check.js`, `weak_link.js`, `stream_restart.js`)
+without its WebKit page, `relayprobe_check.js`, `devices_check.js`, `weak_link.js`, `admin_check.js`, `stream_restart.js`)
 on pull requests that touch `web/`, `watchparty/` or the scripts, and by hand (*Run workflow*).
 
 CI does not run the other manual checks above (they need a real Jellyfin, a live server or a real
@@ -300,7 +302,8 @@ watchparty/                     # the server (aiohttp)
   keys.py                       # the shared state: one typed key for each part of `app[...]`
   messages.py                   # the messages on /ws: a type for each one a page or the server sends
   filestore.py                  # uploaded pictures as files under random ids: account pictures, GIFs
-  admin.py                      # /admin, for Jellyfin's administrators: sessions, the sign-in page, the page
+  admin.py                      # /admin, for Jellyfin's administrators: sessions, the settings saved, its pages filled in
+  pages/                        # the HTML of /admin and of its sign-in page, with {names} admin.py fills in
   telemetry.py                  # telemetry sink, the chat socket's RTT
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
@@ -334,7 +337,7 @@ web/                            # what the browser loads; nothing else lives her
   local-copy-dialog.js          # its manager dialog, loaded at the first open
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
-  admin.css                     # /admin and its sign-in page (watchparty/admin.py writes their HTML)
+  admin.css, admin.js, admin-signin.js   # /admin and its sign-in page (their HTML: watchparty/pages/)
   room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
   room-sync.js, room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-player.js, room-info.js   # room.js's parts, loaded in order
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)

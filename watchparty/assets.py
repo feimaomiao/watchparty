@@ -49,8 +49,10 @@ WEB_ASSETS = (
     # the viewers' guide, linked from the homepage, the room and the sign-in screen
     "help.html",
     "help.css",
-    # /admin's and its sign-in page's (admin.py writes the HTML)
+    # /admin's and its sign-in page's (their HTML is in watchparty/pages/)
     "admin.css",
+    "admin.js",
+    "admin-signin.js",
     # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
     "hls.min.js",
     "hls-NOTICE.txt",

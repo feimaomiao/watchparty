@@ -38,11 +38,11 @@ COMPRESSED = (".js", ".css", ".html", ".wasm")  # what the Dockerfile's gzip lin
 
 
 def server_files() -> set[str]:
-    """The launcher and every module of the watchparty package, as paths from the repo root."""
+    """The launcher, and every module and page of the watchparty package, as paths from the repo root."""
     out = {"watchparty_server.py"}
     for d, dirs, names in os.walk(os.path.join(ROOT, "watchparty")):
         dirs[:] = [x for x in dirs if x != "__pycache__"]
-        out |= {os.path.relpath(os.path.join(d, n), ROOT) for n in names if n.endswith(".py")}
+        out |= {os.path.relpath(os.path.join(d, n), ROOT) for n in names if n.endswith((".py", ".html"))}
     return out
 
 
@@ -57,7 +57,8 @@ def dockerfile() -> str:
 def test_every_package_of_the_server_is_importable_and_goes_into_the_image() -> None:
     for d, dirs, names in os.walk(os.path.join(ROOT, "watchparty")):
         dirs[:] = [x for x in dirs if x != "__pycache__"]
-        assert "__init__.py" in names, "%s is not a package (no __init__.py)" % os.path.relpath(d, ROOT)
+        if any(n.endswith(".py") for n in names):
+            assert "__init__.py" in names, "%s is not a package (no __init__.py)" % os.path.relpath(d, ROOT)
     copies = [ln.split()[1:] for ln in dockerfile().splitlines() if ln.startswith("COPY ") and "--from" not in ln]
     assert ["watchparty", "./watchparty"] in copies and ["watchparty_server.py", "./"] in copies
 
