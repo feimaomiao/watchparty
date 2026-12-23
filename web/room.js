@@ -1914,6 +1914,13 @@
     return u + (u.indexOf('?') < 0 ? '?' : '&') + 'ApiKey=' + token;
   }
   helpers.keyedUrl = keyedUrl;
+  // Is a Jellyfin version ("10.8.13") below `min` ("10.9")? Not known: no.
+  function tooOld(version, min) {
+    var v = /^(\d+)\.(\d+)/.exec(version || ''),
+      m = /^(\d+)\.(\d+)/.exec(min || '');
+    return !!v && !!m && (+v[1] - +m[1] || +v[2] - +m[2]) < 0;
+  }
+  helpers.tooOld = tooOld;
   // -- a viewer's settings for a room: this browser's, and that room's only --
   // Each room keeps its own (2026-11-24; before that every room in a browser shared one value of each):
   // {at, v: {key: value}} under wp_room_set:<id>, by the keys those values had before. What's about the
@@ -2144,6 +2151,7 @@
   var clock = { samples: [], offset: 0, rtt: null };
   R.suboffsets = {};
   R.subfiles = {}; // item -> {sub, key, fmt}: a subtitle the room plays synced to the sound (subsync.py)
+  R.jfMin = ''; // config.json jellyfinMin: the oldest Jellyfin that works here
   R.subsyncOn = false; // config.json subsync: this server can check subtitles against the sound
   R.sentReadyRev = -1;
   R.sentEndedRev = -1;
@@ -2474,11 +2482,24 @@
         })();
       })
       .catch(function (e) {
-        note.textContent =
-          e.code === 'qc-off'
-            ? 'Quick Connect is off in this Jellyfin (Dashboard → General). Ask its admin to turn it on.'
-            : "Can't reach Jellyfin at " + R.JF + '. Retrying…';
-        if (e.code !== 'qc-off') setTimeout(signIn, 5000);
+        if (e.code === 'qc-off') {
+          note.textContent =
+            'Quick Connect is off in this Jellyfin (Dashboard → General). Ask its admin to turn it on.';
+          return;
+        }
+        note.textContent = "Can't reach Jellyfin at " + R.JF + '. Retrying…';
+        function retry() {
+          setTimeout(signIn, 5000);
+        }
+        jf('/System/Info/Public').then(function (i) {
+          if (!i || !tooOld(i.Version, R.jfMin)) return retry();
+          note.textContent =
+            'This Jellyfin is too old (' +
+            i.Version +
+            '): party rooms need ' +
+            R.jfMin +
+            ' or newer. Ask its admin to update it.';
+        }, retry);
       });
   }
 
@@ -3534,6 +3555,7 @@
       .then(function (cfg) {
         R.JF = String(cfg.jellyfinPublicUrl || '').replace(/\/+$/, '');
         R.subsyncOn = !!cfg.subsync;
+        R.jfMin = cfg.jellyfinMin;
         if (cfg.instanceName) {
           R.appName = cfg.instanceName;
           $('wp-home-title').textContent = R.appName;

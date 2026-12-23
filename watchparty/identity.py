@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 # Where this server reaches Jellyfin now: set by JellyfinFinder (below) from the settings, and read at
 # call time (tests set it). Who each chat socket is, and who is an administrator, are asked of it.
 JELLYFIN_URL: str = "http://127.0.0.1:8096"
+# The oldest Jellyfin rooms work with: before it, Quick Connect starts with a GET, not a POST (405).
+JELLYFIN_MIN = "10.9"
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{8,256}$")  # a Jellyfin access token's shape
 IDENTITY_CACHE_OK_S = 60  # a verified token's account name is reused this long
 IDENTITY_CACHE_BAD_S = 15
@@ -343,6 +345,13 @@ async def jellyfin_public_info(url: str) -> JellyfinInfo | None:
         "name": _clean_field(str(data.get("ServerName") or ""), 64),
         "version": _clean_field(str(data.get("Version") or ""), 32),
     }
+
+
+def jellyfin_too_old(version: str) -> bool:
+    """Whether a Jellyfin's version is below JELLYFIN_MIN (False for one that can't be read)."""
+    got = re.match(r"(\d+)\.(\d+)", version)
+    major, minor = JELLYFIN_MIN.split(".")
+    return got is not None and (int(got[1]), int(got[2])) < (int(major), int(minor))
 
 
 def jellyfin_candidates(cfg: Config) -> list[str]:

@@ -2902,6 +2902,18 @@ eq(
   ].forEach(([name, u, want]) => eq('keyedUrl: ' + name, r.keyedUrl(u, JF, 'tok'), want));
 }
 
+// ---- a Jellyfin below the oldest that works ----
+[
+  ['10.8.13', true],
+  ['9.99.0', true],
+  ['10.9.0', false],
+  ['10.11.11', false],
+  ['12.4.0', false],
+  ['', false],
+  [undefined, false]
+].forEach(([v, want]) => eq('tooOld: ' + v, r.tooOld(v, '10.9'), want));
+eq('tooOld: no minimum known', r.tooOld('10.8.13', undefined), false);
+
 // ---- a viewer who dropped ----
 {
   const held = { item: 'i', phase: 'waiting', why: 'dropped', by: 'bob', byNick: 'Bob', pos: 61 };

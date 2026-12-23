@@ -39,6 +39,7 @@ from watchparty.chat import emotes as emotesmod
 from watchparty.chat.emotepoll import _emote_ctx
 from watchparty.chat.hub import HistoryStore, Hub, _close_sockets, ws_handler
 from watchparty.identity import (
+    JELLYFIN_MIN,
     JellyfinFinder,
     _jellyfin_ctx,
     jellyfin_admin_login,
@@ -120,6 +121,7 @@ async def config_json(request: web.Request) -> web.Response:
         request.app[keys.SUBSYNC]["sync"] is not None
     )  # the party room can line subtitles up with the sound
     pub["build"] = request.app[keys.HUB].build
+    pub["jellyfinMin"] = JELLYFIN_MIN
     return web.json_response(pub, headers={"Cache-Control": "private, no-cache"})
 
 

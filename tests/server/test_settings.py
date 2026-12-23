@@ -324,6 +324,22 @@ def test_finding_jellyfin() -> None:
     asyncio.run(scenario())
 
 
+def test_admin_says_when_jellyfin_is_too_old(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(identity, "JELLYFIN_URL", identity.JELLYFIN_URL)  # (look() moves it)
+
+    async def note(version: str) -> str:
+        async def info(url: str) -> identity.JellyfinInfo | None:
+            return {"id": JF_ID, "name": "Home", "version": version}
+
+        cfg = default_cfg() | {"jellyfinPublicUrl": "https://jf.example.ts.net"}
+        finder = identity.JellyfinFinder(cfg, info)
+        await finder.look()
+        return admin.jellyfin_status(create_app(cfg, scratch_path(), "pw", jellyfin_finder=finder, admin_login=_login))
+
+    old = {v: "too old" in asyncio.run(note(v)) for v in ("10.7.7", "10.8.13", "10.9.0", "10.11.11", "12.4.0", "")}
+    assert old == {"10.7.7": True, "10.8.13": True, "10.9.0": False, "10.11.11": False, "12.4.0": False, "": False}
+
+
 def test_the_finder_follows_jellyfin_and_admin_says_where() -> None:
     async def scenario() -> None:
         keep = identity.JELLYFIN_URL
