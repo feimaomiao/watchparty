@@ -26,7 +26,7 @@ package = false
 
 [tool.pytest.ini_options]
 # Bare `pytest` (not just `python -m pytest`) must import the watchparty package at the repo root.
-pythonpath = ["."]
+pythonpath = [".", "tests"]
 testpaths = ["tests/server"]
 filterwarnings = [
     # the shared state's keys are typed (watchparty/keys.py): app["..."] with a string is a mistake
