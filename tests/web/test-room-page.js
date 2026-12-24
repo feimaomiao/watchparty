@@ -54,7 +54,59 @@ async function quality() {
   assert.strictEqual(shown(await open(page.kept)), '0', '"undefined" is Auto');
 }
 
-quality().then(
+/** A page left open while its server was updated, or put back to an older build. */
+async function otherServer() {
+  // (the page's objects are of a realm of its own)
+  const same = (x, y, why) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, why);
+  const calls = [];
+  const note = name => [name, (...a) => void calls.push([name, ...a])];
+  const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')] });
+  const heard =
+    'onTimeline onWaiting onShows heardStates rejoined notice renderShows renderInfo renderGifs renderMyGifs';
+  await page.start({
+    ...NO_PARTS,
+    ...Object.fromEntries((heard + ' renderSubStyle renderRoomName renderRoomSet showTheme').split(' ').map(note)),
+    keptColors: theme => (theme ? JSON.stringify(theme) : null)
+  });
+  const called = name => calls.filter(c => c[0] === name).map(c => c.slice(1));
+  const overlay = [];
+  const channel = page.window.__wpHost.socket();
+  Object.assign(channel, {
+    onopen: () => channel.send('{"type":"hello"}'),
+    onmessage: e => overlay.push(JSON.parse(e.data).type)
+  });
+
+  const [ws] = page.sockets;
+  ws.open();
+  const timeline = { rev: 3, item: 'i1', phase: 'paused', pos: 12 };
+  const joined = { type: 'joined', you: 'alice', now: page.now, shows: [], timeline };
+  ws.say({ ...joined, meta: { name: 7, allowed: 'bob', created: 'x', duck: 3, subStyle: [], theme: { accent: 1 } } });
+  await page.pass(0);
+  same(called('onTimeline'), [[timeline, true]], 'settings of another kind: the room goes on');
+  same([page.R.joined, page.R.roomMeta], [true, { theme: {} }]);
+  same([page.R.present, page.R.HOLDERS], [[], []], 'and so it does without what came later');
+
+  ws.say({
+    type: 'room-meta',
+    user: 'bob',
+    meta: { name: 'Friday', theme: { bg: '#101014', glow: 2 }, lights: 'low' }
+  });
+  same(page.R.roomMeta, { name: 'Friday', theme: { bg: '#101014', glow: 2 }, lights: 'low' });
+  same(called('notice'), [['bob named the room "Friday"', 'edit']]);
+  ws.say({ type: 'room-meta', user: 'bob', meta: null });
+  same(page.R.roomMeta, {}, 'no settings at all');
+
+  for (const junk of ['{', '7', 'null', '[]', { type: 'fireworks', at: 1 }, { kind: 'x' }]) ws.say(junk);
+  ws.say({ type: 'timeline', ...timeline, rev: 4 });
+  assert.strictEqual(called('onTimeline').length, 2, "frames it doesn't know are passed over");
+  assert.ok(overlay.includes('fireworks'), 'by the room: the overlay hears them all the same');
+  assert.deepStrictEqual([overlay[0], overlay.at(-1)], ['joined', 'timeline']);
+}
+
+(async () => {
+  await quality();
+  await otherServer();
+})().then(
   () => console.log('all room page tests passed'),
   e => {
     console.error(e);

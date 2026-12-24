@@ -1,5 +1,5 @@
-// The party room's page, for the scripts beside it (window.__wpHost): room.js makes it before any of them loads, and
-// they read it when they need it, never as they load.
+// The party room's page, for the scripts beside it (window.__wpHost, made in page-host.ts): room.js sets it before any
+// of them loads, and they read it when they need it, never as they load.
 import type { Item } from '../shared/jellyfin.ts';
 
 /** The connection to the server, as this browser measured it: bits/s, 0 where nothing was. */
@@ -38,7 +38,7 @@ export interface Channel {
   close(): void;
 }
 
-export type SettingsPart = 'chat' | 'call' | 'devices' | 'downloads' | 'room' | 'you';
+export type SettingsPart = 'chat' | 'call' | 'devices' | 'downloads' | 'room' | 'shows' | 'you';
 
 export interface Host {
   /** The server's /config.json, as it came: whoever reads it checks it. */

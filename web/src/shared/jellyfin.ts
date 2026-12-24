@@ -49,6 +49,7 @@ export const readItem = shape(
   {
     Name: text,
     Type: text, // 'Movie' | 'Episode' | 'Series' | ...
+    IsFolder: flag,
     SeriesId: text,
     SeriesName: text,
     ParentIndexNumber: number, // the season
@@ -63,7 +64,7 @@ export const readItem = shape(
     Genres: listOf(text),
     UserData: readUserData,
     MediaSources: listOf(readMediaSource),
-    // its pictures' tags (room.js infoArt)
+    // its pictures' tags (room/info.ts infoArt)
     ImageTags: shape({}, { Primary: text, Thumb: text, Logo: text }),
     BackdropImageTags: listOf(text),
     ParentBackdropItemId: text,

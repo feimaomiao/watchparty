@@ -1,10 +1,19 @@
-// Pure-helper tests for room.js (the party room page). Run: node tests/web/test-room-logic.js
+// Tests of the party room's logic (web/src/room/), and of its parts on a stub of the page.
+// Run: node tests/web/test-room-logic.js
 'use strict';
-const r = require('../../web/room.js');
+const { WEB_DIST } = require('../toolchain');
+const fs = require('fs'),
+  path = require('path');
+const from = (dir, names) =>
+  Object.assign({}, ...names.split(' ').map(name => require(`../../web/src/${dir}/${name}.ts`)));
+// everything the room's parts take from R, and what only the room's own modules use
+const r = {
+  ...from('shared', 'buffer clip-curve jellyfin person room-settings wheel'),
+  ...from('room', 'home info jellyfin-address kept link loading numbers play-row player-health settings shows'),
+  ...from('room', 'socket-health status-line subtitles timeline tracks true-time up-next words')
+};
+const { PIECES_SAFE_S } = r;
 const colors = require('../../web/room-colors.js');
-// what the scripts have in common (test-shared-logic.js): room.js still carries copies of its own
-const { bufferAhead, PIECES_SAFE_S } = require('../../web/src/shared/buffer.ts');
-const { directSound, fallbackProfile } = require('../../web/src/shared/jellyfin.ts');
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -484,14 +493,13 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
     ['wp_lc_ahead', 'wp_lc_lang:x', 'wp_room_vol', 'wp_lc_budget_gb', 'wp_lc_ahead2'].map(r.roomSetting),
     [true, true, false, false, false]
   );
-  const { roomSetting } = require('../../web/src/shared/room-settings.ts');
-  const keys =
-    'wp_lc_ahead wp_lc_ahead2 wp_lc_stream_share wp_lc_quality wp_lc_play wp_lc_lang:x wp_lc_whole:x wp_lc_store xwp_lc_play'
-      .split(' ')
-      .concat(
-        'wp_room_bitrate wp_room_bitrate2 wp_room_theme wp_room_audio_1 wp_room_sub_1 wp_room_vol wp_link'.split(' ')
-      );
-  eq('room settings: copy agrees with shared/room-settings.ts', keys.map(r.roomSetting), keys.map(roomSetting));
+  const the = 'wp_lc_stream_share wp_lc_quality wp_lc_play wp_lc_whole:x wp_room_bitrate wp_room_theme',
+    not = 'wp_lc_store xwp_lc_play wp_room_bitrate2 wp_link';
+  eq(
+    'room settings: each of them, and what only looks like one',
+    [(the + ' wp_room_audio_1 wp_room_sub_1').split(' ').every(r.roomSetting), not.split(' ').some(r.roomSetting)],
+    [true, false]
+  );
   const ls = mk();
   r.roomSettingPut(ls, 'aaaaaa', 'wp_lc_ahead', '5', 1);
   eq(
@@ -860,7 +868,7 @@ eq(
     [{ state: 'stalled', eta: 6, name: 'Bob' }, null, 'ok', null]
   );
 
-  const W = (states, sinceMs) => ({ states, sinceMs: sinceMs || 0 });
+  const W = (states, sinceMs) => ({ states: new Map(Object.entries(states)), sinceMs: sinceMs || 0 });
   const wait = { item: 'i', phase: 'waiting', why: 'buffering', by: 'bob', byNick: 'Bob' };
   const start = { item: 'i', phase: 'starting', waitingFor: [{ user: 'bob', name: 'Bob' }] };
   const both = Object.assign({}, start, {
@@ -889,7 +897,8 @@ eq(
     ['from an older page: as before', start, undefined, 'Starting when Bob is ready…']
   ].forEach(([n, tl, w, want]) => eq('statusLine: ' + n, r.statusLine(tl, 'alice', w), want));
 
-  const T = (states, ms) => r.troubleLine(states, 'alice', { bob: ms === undefined ? 5000 : ms });
+  const T = (states, ms) =>
+    r.troubleLine(new Map(Object.entries(states)), 'alice', new Map([['bob', ms === undefined ? 5000 : ms]]));
   eq(
     'troubleLine: while the room plays',
     [
@@ -978,9 +987,9 @@ const twoRanges = ranges([
   [40, 50]
 ]);
 eq(
-  'ahead: copy agrees with shared/buffer.ts',
+  'ahead: in one of two ranges, between them, past them',
   [5, 35, 45, 60].map(t => r.bufferAhead(twoRanges, t)),
-  [5, 35, 45, 60].map(t => bufferAhead(twoRanges, t))
+  [25, 0, 5, 0]
 );
 
 // ---- ready at a start whose buffer begins a little late (2026-11-10: Chrome plays across the gap; the room never called it ready) ----
@@ -1120,7 +1129,10 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   };
   const piece = (...t) => ab([...box('moof', ...t), ...box('mdat', zeros(4))]);
   const tracks = r.pieceTracks(init);
-  eq('pieceTracks', tracks, { 1: { scale: 24000, sound: false }, 2: { scale: 48000, sound: true } });
+  eq('pieceTracks', Object.fromEntries(tracks), {
+    1: { scale: 24000, sound: false },
+    2: { scale: 48000, sound: true }
+  });
   eq('pieceTracks: not an init', [r.pieceTracks(ab(zeros(4))), r.pieceTracks(piece())], [null, null]);
   eq('pieceTime: by its sound', r.pieceTime(piece(traf(1, 24000 * 2891), traf(2, 48000 * 2890.5)), tracks), 2890.5);
   eq('pieceTime: no sound, by its picture', r.pieceTime(piece(traf(1, 24000 * 2891)), tracks), 2891);
@@ -1288,7 +1300,6 @@ eq('vtt: hours', r.parseVtt('WEBVTT\n\n01:00:00.000 --> 01:00:01.000\nH\n')[0].s
 
 // ---- the device profile ----
 const can = { hevc: true, vp9: true, av1: false, mkv: true };
-eq('profile: fallbackProfile copy agrees with shared/jellyfin.ts', r.fallbackProfile(can), fallbackProfile(can));
 const p = r.roomProfile(can, false, 8e6);
 eq('profile: bitrate cap', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [8e6, 8e6]);
 eq('profile: HEVC stays in HLS', p.TranscodingProfiles[0].VideoCodec.split(',').indexOf('hevc') >= 0, true);
@@ -1313,8 +1324,6 @@ eq(
     [true, true, true, true]
   );
   eq('clip: symmetric', +(at(1.2) + at(-1.2)).toFixed(6), 0);
-  const { clipCurve } = require('../../web/src/shared/clip-curve.ts');
-  eq('clip: copy agrees with shared/clip-curve.ts', Array.from(c), Array.from(clipCurve(1.5)));
 }
 
 // ---- subtitle sync (subsync.py's answers) ----
@@ -1485,15 +1494,6 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [1, 1, 2, 1]
   );
   eq('direct sound: no sound at all', [idx({ MediaStreams: [v] }), idx({})], [null, null]);
-  const all = [mixed, agree, none, one, ext, { MediaStreams: [v] }];
-  eq(
-    'direct sound: copy agrees with shared/jellyfin.ts',
-    all.map(idx),
-    all.map(ms => {
-      const t = directSound(ms);
-      return t ? t.Index : null;
-    })
-  );
   eq("direct sound: the dual-audio file isn't played as is", r.directSoundOk(mixed, p), false);
   eq(
     "profile: Jellyfin streams a file's other sound tracks (jellyfin-web's rule)",
@@ -1902,43 +1902,21 @@ eq(
   ]
 );
 
-// ---- room-sync.js itself, on a stub of the page: what the viewer's socket really carried ----
+// ---- room-sync.js as it is served, on a stub of the page: what the viewer's socket really carried ----
 {
+  const runSync = new Function('window', 'document', fs.readFileSync(path.join(WEB_DIST, 'room-sync.js'), 'utf8'));
+  const noDocument = { hidden: false, addEventListener() {}, removeEventListener() {} };
   const load = over => {
     const sent = [];
     const R = Object.assign(
       {
-        bufferAhead: r.bufferAhead,
-        driftAction: r.driftAction,
-        err: (c, m) => new Error(m),
-        itemTitle: r.itemTitle,
+        ...r,
         jf: () => Promise.resolve({}),
         item: () => Promise.resolve({}),
-        startAhead: r.startAhead,
-        resumeDue: r.resumeDue,
-        seekStuck: r.seekStuck,
         msg() {},
-        reachable: r.reachable,
-        readyEnough: r.readyEnough,
-        stallOver: r.stallOver,
-        needAhead: r.needAhead,
-        bankWant: r.bankWant,
-        BANK_FOR_MS: 120000,
-        READY_AHEAD_S: 2,
-        STALL_OVER_S: 1,
-        fillRate: r.fillRate,
-        RATE_WINDOW_MS: 15000,
-        playerState: r.playerState,
-        stateDue: r.stateDue,
-        stateOf: r.stateOf,
-        troubleLine: r.troubleLine,
         sendCopyState() {},
         sNow: () => 100000,
         status() {},
-        statusLine: r.statusLine,
-        targetPos: r.targetPos,
-        timelineNote: r.timelineNote,
-        dropHeld: r.dropHeld,
         $: () => ({ hidden: true, textContent: '' }),
         renderBar() {},
         ready() {},
@@ -1954,11 +1932,9 @@ eq(
         sentNextRev: -1,
         waitOn: false,
         me: 'alice',
-        parseSegments: r.parseSegments,
-        skipAction: r.skipAction,
-        upNextArm: r.upNextArm,
-        upNextStart: r.upNextStart,
-        upNextView: r.upNextView,
+        HOLDERS: [],
+        usualLoadMs: () => 0,
+        infoState() {},
         aheadTick() {},
         dropAhead() {},
         infoShown: () => false,
@@ -1971,10 +1947,7 @@ eq(
       },
       over
     );
-    global.window = { __wpRoomApp: R };
-    delete require.cache[require.resolve('../../web/room-sync.js')];
-    require('../../web/room-sync.js');
-    delete global.window;
+    runSync({ __wpRoomApp: R }, global.document ?? noDocument);
     return { R, sent };
   };
   const stalled = () => ({ currentTime: 50, duration: 100, readyState: 2, paused: false, buffered: ranges([]) });
@@ -2215,7 +2188,6 @@ eq(
       const { R } = load({
         TL: { item: 'i', phase: 'paused', pos: target, at: 0, rev: 9 },
         P: Object.assign({ v, meta: true, duration: 6000 }, P),
-        farSeek: r.farSeek,
         reloadAt: (t, why) => reloads.push([t, why])
       });
       R.apply();
@@ -2250,11 +2222,7 @@ eq(
       global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
       const { R } = load({
         TL: { item: 'i', phase: 'starting', pos: 0, at: 0, rev: 5 },
-        P: Object.assign({ v, meta: true, duration: 6000 }, P),
-        readyStuck: r.readyStuck,
-        atHole: () => false,
-        visibleMs: () => ms,
-        curPos: () => 0,
+        P: Object.assign({ v, meta: true, duration: 6000, stuckFor: { ms, at: 0, rev: 5 } }, P),
         reloadAt: (t, why) => reloads.push([t, why])
       });
       R.tick();
@@ -2286,11 +2254,7 @@ eq(
       global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
       const { R } = load({
         TL: { item: 'i', phase: 'waiting', pos: 2938.1, at: 0, rev: 5 },
-        P: Object.assign({ v, item: 'i', meta: true, duration: 6000 }, P),
-        readyStuck: () => false,
-        atHole: r.atHole,
-        HOLE_STUCK_MS: r.HOLE_STUCK_MS,
-        visibleMs: () => ms,
+        P: Object.assign({ v, item: 'i', meta: true, duration: 6000, holeFor: { ms, at: 0 } }, P),
         reloadAt: (t, why) => reloads.push(why)
       });
       R.tick();
@@ -2425,6 +2389,7 @@ eq(
         listeners: () => (ls.click || []).length + (ls.keydown || []).length
       });
     };
+    const realNavigator = global.navigator;
     const refuse = answer(false, 'NotAllowedError');
     const types = t => t.sent.map(f => f.type);
     try {
@@ -2522,7 +2487,7 @@ eq(
       eq('sound: any failure but a refusal: ready', [types(t), t.said], [['tl-ready'], []]);
     } finally {
       delete global.document;
-      delete global.navigator;
+      Object.defineProperty(global, 'navigator', { value: realNavigator, configurable: true });
       delete global.Audio;
     }
   }
@@ -2821,6 +2786,28 @@ eq(
     ['junk on and db', { duck: { on: 0, db: NaN } }, D],
     ['junk db, on', { duck: { on: true, db: 'x' } }, D]
   ].forEach(([name, m, want]) => eq('duckSetting: ' + name, r.duckSetting(m), want));
+  // a page left open while its server changes hears settings it doesn't know, or of another kind
+  eq(
+    'readRoomMeta: what is not of its kind is as if nobody had set it',
+    r.readRoomMeta({
+      name: 5,
+      created: 'x',
+      allowed: ['bob', 7, null],
+      dropPause: 'no',
+      duck: { on: 1, db: '20' },
+      emoteSets: 'abc',
+      gifFilter: null,
+      subStyle: { font: 3, size: '120', color: 'red', bg: '#123456', opacity: null },
+      theme: { accent: 'url(x)', bg: '#101014' }
+    }),
+    { allowed: ['bob'], duck: {}, subStyle: { bg: '#123456' }, theme: { bg: '#101014' } }
+  );
+  eq(
+    "readRoomMeta: what this page doesn't know stays: a newer server's setting, access or filter",
+    r.readRoomMeta({ access: 'friends', gifFilter: 'pg-13', lights: { on: true }, duck: { db: 9, curve: 'log' } }),
+    { access: 'friends', gifFilter: 'pg-13', lights: { on: true }, duck: { db: 9, curve: 'log' } }
+  );
+  eq('readRoomMeta: no settings at all', [null, undefined, 'x', []].map(r.readRoomMeta), [{}, {}, {}, {}]);
   // the subtitles' look: party.py stores only what differs, so the two sides' defaults have to agree
   const py = require('fs').readFileSync(require('path').join(__dirname, '../../watchparty/room/party.py'), 'utf8');
   const num = k => +new RegExp('"' + k + '": \\((\\d+), ').exec(py)[1],
@@ -3996,8 +3983,7 @@ const noCopyHere = (why, extra) =>
   }
   // the real room-shows.js and room-sync.js: the queue reaches the download list, and a load says what asked for it
   {
-    const vm = require('vm'),
-      fs = require('fs');
+    const vm = require('vm');
     const items = {
       q1: { Id: 'q1', Type: 'Episode', Name: 'One' },
       q2: { Id: 'q2', Type: 'Movie', Name: 'Two' },
@@ -4037,6 +4023,8 @@ const noCopyHere = (why, extra) =>
       stopItem() {},
       dropAhead() {},
       dropFrame() {},
+      infoState() {},
+      HOLDERS: [],
       infoShown: () => false,
       itemInfo: () => null,
       askItem() {}
@@ -4052,7 +4040,7 @@ const noCopyHere = (why, extra) =>
       Math,
       Date
     };
-    vm.runInNewContext(fs.readFileSync(__dirname + '/../../web/room-sync.js', 'utf8'), ctx);
+    vm.runInNewContext(fs.readFileSync(path.join(WEB_DIST, 'room-sync.js'), 'utf8'), ctx);
     vm.runInNewContext(fs.readFileSync(__dirname + '/../../web/room-shows.js', 'utf8'), ctx);
     const settle = async () => {
       for (let i = 0; i < 10; i++) await new Promise(d => setImmediate(d));
@@ -4117,7 +4105,9 @@ const noCopyHere = (why, extra) =>
     ['merge: a 1 s gap', gap(1), 300, ['Outro Skip Credits 100 260']],
     ['merge: exactly 2 s', gap(2), 300, ['Outro Skip Credits 100 260']],
     ['merge: a 3 s gap', gap(3), 300, ['Outro Skip Credits 100 200', 'Preview Skip Preview 203 260']]
-  ].forEach(([name, l, end, want]) => eq('segments: ' + name, brief(r.parseSegments(l, end)), want));
+  ].forEach(([name, l, end, want]) =>
+    eq('segments: ' + name, brief(r.parseSegments(r.readSegments({ Items: l })?.Items, end)), want)
+  );
 
   const early = r.parseSegments([seg('Outro', 1300, 1400)], END),
     longIntro = r.parseSegments([seg('Intro', 1400, 1452)], END),

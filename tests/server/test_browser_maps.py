@@ -24,8 +24,6 @@ LEFT = {
     "room-info.js": 2,
     "room-player.js": 1,
     "room-shows.js": 3,
-    "room-sync.js": 1,
-    "room.js": 13,
 }
 
 

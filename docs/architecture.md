@@ -242,7 +242,7 @@ its arguments: a bundler can rename what is outside it.
    room URLs (`window.__wpEmotesPrefetch`), and loads the room scripts in order (`async = false`):
    `room.js` → `room-sync.js` → `room-shows.js` → `room-home.js` → `room-gifs.js` → `room-colors.js` →
    `room-player.js` → `room-info.js`. They share `window.__wpRoomApp` (`R`).
-2. After Jellyfin sign-in (`afterSignIn()` in `web/room.js`), `room.js` populates
+2. After Jellyfin sign-in (`afterSignIn()` in `web/src/room.ts`), `room.js` populates
    `window.__wpHost`, opens the room WebSocket, and loads siblings via `loadScriptOnce`:
    - `stall-telemetry.js` (exposes `window.__wpPlayHealth`)
    - `chat-overlay.js` → loads `overlay-call.js`, `overlay-stickers.js` and `overlay-gifsearch.js` (shared
@@ -336,7 +336,7 @@ can stub it cleanly:
   `web/local-copy-roll.js` patches fragments in place (same byte length, replacing the offset with
   `default-base-is-moof` and an 8-byte `free` box).
 - **HLS timestamp shifts across encode restarts**: when Jellyfin restarts a transcode mid-stream,
-  segment timestamps can diverge from playlist offsets. `trueTimeLoader()` in `web/room.js` places
+  segment timestamps can diverge from playlist offsets. `trueTimeLoader()` in `web/src/room/true-time.ts` places
   each fragment at its true media time (`tests/e2e_hls/stream_restart.js` verifies this).
 - **Hidden tabs in Chrome load no `<video>`**: a background tab that has never played cannot
   decode/verify a finished downloaded copy itself, and Playwright pages are always reported as

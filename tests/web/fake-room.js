@@ -21,11 +21,19 @@ function storage(kept = new Map()) {
   };
 }
 
+class Node {}
+class Element extends Node {}
+class HTMLElement extends Element {}
+class HTMLInputElement extends HTMLElement {}
+class HTMLSelectElement extends HTMLElement {}
+const DOM = { Node, Element, HTMLElement, HTMLInputElement, HTMLSelectElement };
+const KINDS = { input: HTMLInputElement, select: HTMLSelectElement };
+
 /** An element that keeps what is done to it. fire(type, event) calls its listeners. */
 function element(tag = 'div') {
   const heard = new Map();
   const classes = new Set();
-  const el = {
+  const el = Object.assign(new (KINDS[tag] ?? HTMLElement)(), {
     tagName: tag.toUpperCase(),
     children: [],
     options: [],
@@ -53,17 +61,25 @@ function element(tag = 'div') {
     appendChild(c) {
       el.children.push(c);
       if (c.isOption) el.options.push(c);
-      c.parentNode = el;
+      c.parentNode = c.parentElement = el;
       return c;
     },
+    append: (...all) => all.forEach(c => el.appendChild(typeof c === 'string' ? { text: c } : c)),
     contains: () => false,
     querySelectorAll: () => [],
     setAttribute() {},
     getAttribute: () => null,
     focus() {}
-  };
+  });
   return el;
 }
+
+// what room.html has, by id: its tags
+const TAGS = new Map(
+  [
+    ...fs.readFileSync(path.join(__dirname, '../../web/room.html'), 'utf8').matchAll(/<([a-z]+)\b[^>]*?\sid="([^"]+)"/g)
+  ].map(m => [m[2], m[1]])
+);
 
 /**
  * The page at /room/<id>, signed in. o: {files: the scripts to run, in order (paths); kept: another page's storage;
@@ -78,13 +94,13 @@ function roomPage(o) {
   let ids = 1;
   const page = { now: o.now ?? 1.7e12, sockets, scripts, reported, asked: [] };
   const $ = id => {
-    if (!byId.has(id)) {
-      const el = element();
-      el.parentNode = element();
-      el.firstChild = element();
+    if (!byId.has(id) && TAGS.has(id)) {
+      const el = element(TAGS.get(id));
+      el.parentNode = el.parentElement = element();
+      el.firstChild = el.firstElementChild = element();
       byId.set(id, el);
     }
-    return byId.get(id);
+    return byId.get(id) ?? null;
   };
   const local = storage(o.kept);
   if (!local.getItem('wp_room_auth'))
@@ -166,6 +182,8 @@ function roomPage(o) {
     performance: { now: () => page.now },
     Date: FakeDate,
     WebSocket: FakeSocket,
+    Headers,
+    ...DOM,
     AbortController,
     URL,
     URLSearchParams,

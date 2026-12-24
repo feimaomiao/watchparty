@@ -8,7 +8,15 @@
  * share window.__wpRoomApp (R). ES5 only. */
 (function () {
   'use strict';
-  var R = typeof window === 'undefined' ? require('./room.js') : window.__wpRoomApp,
+  var R =
+      typeof window === 'undefined'
+        ? Object.assign(
+            {},
+            require('./src/room/numbers.ts'),
+            require('./src/room/settings.ts'),
+            require('./src/shared/person.ts')
+          )
+        : window.__wpRoomApp,
     clamp = R.clamp,
     hexRgb = R.hexRgb,
     validColor = R.validColor;

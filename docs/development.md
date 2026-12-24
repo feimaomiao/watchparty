@@ -98,7 +98,8 @@ The layers, individually:
   `module.exports`, or as a module of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
   downloads). Node runs the `.ts` files themselves, types stripped. It runs no `.tsx`, and no `.ts` that imports one or a stylesheet.
   A script still in `web/` has copies of the helpers in `web/src/shared/`; its test also asserts that they agree.
-  `node tests/web/test-overlay-logic.js` etc.
+  `node tests/web/test-overlay-logic.js` etc. `test-room-page.js` runs the served `room.js` whole, on a page made
+  for it (`fake-room.js`: its elements, clock, storage and socket): for what only shows once the parts work together.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
   driven by timers, the loaders. Each loads `room-host-stub.js` first: a stub `window.__wpHost` (the
   room page's contract), no server (a dead socket, `fetch` answering `{}`; `fakeSocket()` for a
@@ -461,7 +462,11 @@ web/                            # what the browser loads; nothing else lives her
                                 #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
     call/                       # the call's modules: app.ts (what its parts share), probe-worker.ts (the probe's Worker)
     copies/                     # the party copies': app.ts (what others ask them)
-    room/                       # the room page's: app.ts (what its parts share), host.ts (window.__wpHost)
+    room.ts                     # the party room page's core: Quick Connect, the socket, the bars (served at /room/<id>)
+    room-sync.ts                # a part of it: the room's timeline, followed by this page's player
+    room/                       # the room page's: app.ts (what its parts share, R), host.ts (window.__wpHost), the pure
+                                #   modules (timeline, loading, tracks, shows, ...), room.js's own (core.ts makes R:
+                                #   heard, socket, controls, ...) and room-sync.js's own (sync/)
     telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
   chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
@@ -474,8 +479,8 @@ web/                            # what the browser loads; nothing else lives her
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   admin.css, admin.js, admin-signin.js   # /admin and its sign-in page (their HTML: watchparty/pages/)
-  room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
-  room-sync.js, room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-player.js, room-info.js   # room.js's parts, loaded in order
+  room.html, room.css           # the party room page
+  room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-player.js, room-info.js   # its other parts, loaded in order after src/room-sync.ts
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)

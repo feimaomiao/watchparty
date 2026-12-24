@@ -147,7 +147,7 @@ class PlayerRow(TypedDict, total=False):
     stalls: float
     waitMs: float  # copy: time spent waiting between a cut and its resume (not downloading)
     # copy / play: the level (a copy's cap, a stream's; 0: the original), and the connection to this
-    # server as the browser usually measures it (web/room.js linkSummary), kbps
+    # server as the browser usually measures it (web/src/room/link.ts linkSummary), kbps
     levelKbps: float
     linkKbps: float
     # stall: was it a freeze (time paused inside it, playhead / frames moved, buffer at the
