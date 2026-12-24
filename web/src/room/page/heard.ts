@@ -95,6 +95,7 @@ function joined(m: JoinedOut): void {
   R.me = m.you;
   R.suboffsets = m.suboffsets ?? dict();
   R.subfiles = m.subfiles ?? dict();
+  R.applyOffset(); // (a player from before the socket went: the timing may have changed since)
   R.present = m.present ?? [];
   R.who = whoOf(m.who, R.present);
   R.myName = m.nick || m.you; // (present lists display names)

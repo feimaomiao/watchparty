@@ -4,7 +4,7 @@ import { endsAt } from '../timeline.ts';
 import { fmtTime } from '../words.ts';
 import { R } from './from-room.ts';
 import { renderCc } from './menus.ts';
-import { applyOffset } from './sub-timing.ts';
+import { renderOffset } from './sub-timing.ts';
 
 function setText(e: HTMLElement, t: string): void {
   if (e.textContent !== t) e.textContent = t;
@@ -18,7 +18,7 @@ export function renderBar(): void {
   renderEnds(tl?.item ? R.itemEnd() : 0);
   if (!R.dragging && dur) input('wp-seek').value = String(Math.round((1000 * pos) / dur));
   renderNextBtn();
-  applyOffset();
+  renderOffset();
   renderCc();
 }
 // "Ends at 10:42 PM", by this browser's clock: where the room is, not this player (one catching up

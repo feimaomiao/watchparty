@@ -3516,6 +3516,21 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.settle();
     eq('subtitles: put on twice while they load, one is drawn', made.length, 2);
   }
+  // the bar says the timing there is; what draws the subtitles hears of it from whoever changed it
+  {
+    const t = playerPage();
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    t.R.P.octo = { timeOffset: 0, dispose() {} };
+    t.R.P.pgs = { timeOffset: 0, dispose() {} };
+    const now = () => [t.R.$('wp-offv').textContent, t.R.P.octo.timeOffset, t.R.P.pgs.timeOffset];
+    t.R.suboffsets = { i1: 1.5 };
+    t.R.renderBar();
+    eq('subtitle timing: drawing the bar only draws', now(), ['+1.5 s', 0, 0]);
+    t.R.suboffsets = { i1: -2 };
+    t.R.applyOffset();
+    eq('subtitle timing: changed, it is said and used at once', now(), ['-2.0 s', -2, -2]);
+  }
   // what draws them doesn't load (there is no libpgs.js to import here), or the file itself
   {
     const t = playerPage(),

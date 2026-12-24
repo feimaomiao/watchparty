@@ -21,14 +21,18 @@ let shown = '', // what the row and the chip say
 
 /** Seconds the room shows this item's subtitles earlier. */
 export const subOffset = (): number => (R.P && R.suboffsets[R.P.item]) || 0;
-export function applyOffset(): void {
+/** What the popover says of it. */
+export function renderOffset(): void {
   const off = subOffset(),
     offv = el('wp-offv'),
     t = (off > 0 ? '+' : '') + off.toFixed(1) + ' s';
   if (offv.textContent !== t) offv.textContent = t; // (4×/s from renderBar: skip writes that change nothing)
   renderSync();
-  if (R.P?.octo) R.P.octo.timeOffset = off;
-  if (R.P?.pgs) R.P.pgs.timeOffset = off;
+}
+/** The room's offsets changed: said, and told to what draws the subtitle that is on (one put on later asks subOffset). */
+export function applyOffset(): void {
+  renderOffset();
+  for (const drawer of [R.P?.octo, R.P?.pgs]) if (drawer) drawer.timeOffset = subOffset();
 }
 
 /** The kind of file the server lines up for it, null for one it can't. */

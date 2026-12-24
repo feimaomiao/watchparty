@@ -8,7 +8,7 @@ const { roomPage } = require('./fake-room.js');
 
 // what the page calls of its parts as it starts, and here has no use for
 const NO_PARTS = Object.fromEntries(
-  'tick applyVolume wireSubStyle wireShows sendCopyState startRoomNav resetTheme togglePlay playNext pressSkip cancelNext toggleFullscreen'
+  'tick applyVolume applyOffset wireSubStyle wireShows sendCopyState startRoomNav resetTheme togglePlay playNext pressSkip cancelNext toggleFullscreen'
     .split(' ')
     .map(name => [name, () => {}])
 );
@@ -158,7 +158,7 @@ async function signedOutConnecting() {
 /** A player that gave up counts for the room's start again however it is brought back (with the real room-sync.js). */
 async function playerBack() {
   const noop =
-    'applyVolume wireSubStyle wireShows sendCopyState startRoomNav resetTheme toggleFullscreen duckLease renderBar ' +
+    'applyVolume applyOffset wireSubStyle wireShows sendCopyState startRoomNav resetTheme toggleFullscreen duckLease renderBar ' +
     'renderInfo renderShows renderGifs renderMyGifs renderSubStyle renderRoomName renderRoomSet showTheme feedCopies ' +
     'askItem onShows infoState';
   const on = (item, rev) => ({ type: 'timeline', rev, item, phase: 'paused', pos: 12 });
@@ -195,6 +195,26 @@ async function playerBack() {
     assert.deepStrictEqual([said, done], [heard, does], way);
     assert.deepStrictEqual([page.R.failed, page.$('wp-msg').innerHTML], [false, ''], way);
   }
+}
+
+/** The subtitles' timing, changed by the room or while this page was away, reaches what draws them. */
+async function subtitleTiming() {
+  const page = roomPage({ files: [path.join(WEB_DIST, 'room.js'), path.join(WEB_DIST, 'room-player.js')] });
+  const noop =
+    'tick wireShows sendCopyState startRoomNav resetTheme wireSubStyle renderSubStyle renderGifs renderMyGifs ' +
+    'renderRoomName renderRoomSet showTheme rejoined onShows onTimeline notice';
+  await page.start({ ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])), keptColors: () => null });
+  const ass = { timeOffset: 0 };
+  page.R.P = { item: 'i1', octo: ass };
+  const joined = suboffsets => ({ type: 'joined', you: 'alice', now: page.now, shows: [], timeline: null, suboffsets });
+  const [ws] = page.sockets;
+  ws.open();
+  ws.say(joined({ i1: 1 }));
+  assert.strictEqual(ass.timeOffset, 1, 'as the page came in');
+  ws.say({ type: 'suboffset', item: 'i1', s: 1.5, user: 'bob' });
+  assert.strictEqual(ass.timeOffset, 1.5, 'a change');
+  ws.say(joined({}));
+  assert.strictEqual(ass.timeOffset, 0, 'put back while the socket was gone');
 }
 
 /** Another sound, another quality (with the real room-player.js): the item loaded again as it was, but for the pick. */
@@ -281,6 +301,7 @@ async function loadedAgain() {
 (async () => {
   await quality();
   await loadedAgain();
+  await subtitleTiming();
   await otherServer();
   await signedOut();
   await signedOutConnecting();

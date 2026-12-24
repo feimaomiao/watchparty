@@ -68,6 +68,7 @@ function element(tag = 'div') {
     contains: () => false,
     querySelectorAll: () => [],
     setAttribute() {},
+    toggleAttribute() {},
     getAttribute: () => null,
     focus() {}
   });
