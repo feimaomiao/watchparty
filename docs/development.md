@@ -395,13 +395,18 @@ web/                            # what the browser loads; nothing else lives her
   dist/                         # what is served, made by `npm run build`; not in git
   src/                          # TypeScript: each file directly in it is an entry, built into the .js of its name
     call-relayprobe.ts          # a part of call.js, loaded when needed: the relay probe
+    stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
     css.d.ts                    # lets an entry import a stylesheet
+    shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
+                                #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
     call/                       # the call's modules: app.ts (what its parts share), probe-worker.ts (the probe's Worker)
+    copies/                     # the party copies': app.ts (what others ask them)
+    room/                       # the room page's: app.ts (what its parts share), host.ts (window.__wpHost)
+    telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
   chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
   overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
   chat-overlay.css              # panel + button styles
-  stall-telemetry.js            # player telemetry: stalls, errors, periodic samples -> /telemetry
   call.js                       # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
   call-photos.js                # a part of it, loaded when needed: call photos
   local-copy.js                 # party copies: download ahead, play the copy (OPFS/folder store)
@@ -434,6 +439,7 @@ tests/
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
+  gen_protocol.py               # writes web/src/shared/protocol.gen.ts from watchparty/messages.py
 run-tests.sh                    # every automated check (see above); --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image

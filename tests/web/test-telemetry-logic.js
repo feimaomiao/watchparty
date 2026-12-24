@@ -1,6 +1,12 @@
-// Pure-helper tests for stall-telemetry.js. Run: node tests/web/test-telemetry-logic.js
+// Pure-helper tests for web/src/stall-telemetry.ts. Run: node tests/web/test-telemetry-logic.js
 'use strict';
-const t = require('../../web/stall-telemetry.js');
+const t = {
+  ...require('../../web/src/telemetry/stall.ts'),
+  ...require('../../web/src/telemetry/trace.ts'),
+  ...require('../../web/src/shared/buffer.ts'),
+  ...require('../../web/src/shared/connection.ts'),
+  ...require('../../web/src/shared/movie-video.ts')
+};
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -261,26 +267,7 @@ eq('item: episode', t.itemLabel(ep), 'The Mentalist S05E01 Pilot');
 eq('item: movie', t.itemLabel({ Name: 'Red Listed' }), 'Red Listed');
 eq('item: null', t.itemLabel(null), '');
 
-// Each module is loaded standalone into the page, so some helpers are duplicated on purpose;
-// the copies must agree.
-// bufferAhead: local-copy.js has one (downloads alongside a stream)
-{
-  const lc = require('../../web/local-copy.js');
-  [
-    [
-      [
-        [0, 10],
-        [12, 40]
-      ],
-      20
-    ],
-    [[[0, 10]], 10.1],
-    [[[5, 9]], 4.8],
-    [[], 3]
-  ].forEach(([r, at]) =>
-    eq(`bufferAhead copies agree @${at}`, lc.bufferAhead(ranges(r), at), t.bufferAhead(ranges(r), at))
-  );
-}
+// A script still in web/ has copies of its own, which must agree. (bufferAhead's: local-copy.js's test.)
 // movieVideo: chat-overlay.js has one; both skip our panel's videos
 {
   const ov = require('../../web/chat-overlay.js');
