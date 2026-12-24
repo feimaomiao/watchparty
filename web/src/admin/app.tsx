@@ -5,14 +5,15 @@ import { Button } from '../ui/button.tsx';
 import { Dialog, DialogClose } from '../ui/dialog.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { Boundary, toTop } from '../ui/page.tsx';
-import type { Store } from '../ui/store.ts';
+import type { Readable } from '../ui/store.ts';
 import { Tooltip } from '../ui/tooltip.tsx';
 import { Brand } from './brand.tsx';
-import { CallsView, type CallsState } from './calls-view.tsx';
+import { CallsView } from './calls-view.tsx';
 import { unsaved, type Admin } from './model.ts';
 import { Sheets } from './pages.tsx';
 import { AdminProvider, Heading, Notice, Sheet, useAdmin, useAdminState } from './parts.tsx';
 import { isPage, type Page } from './settings.ts';
+import type { CallsState } from './watch-calls.ts';
 
 const NAV: Readonly<Record<Page, { title: string; icon: string }>> = {
   dashboard: { title: 'Dashboard', icon: 'dashboard' },
@@ -168,7 +169,7 @@ function Summary({ status }: { status: { emotes: string; calls: string; jellyfin
   );
 }
 
-function Dashboard({ shown, calls }: { shown: Page; calls: Pick<Store<CallsState>, 'get' | 'subscribe'> }) {
+function Dashboard({ shown, calls }: { shown: Page; calls: Readable<CallsState> }) {
   const status = useAdminState(s => s.status),
     off = useAdminState(s => !s.saved.jellyfinPublicUrl);
   return (
@@ -205,7 +206,7 @@ function Toast() {
   );
 }
 
-function Shell({ calls }: { calls: Pick<Store<CallsState>, 'get' | 'subscribe'> }) {
+function Shell({ calls }: { calls: Readable<CallsState> }) {
   const admin = useAdmin();
   const shown = useWindowValue('hashchange', window, pageNow),
     isWide = useWindowValue('change', wide, () => wide.matches),
@@ -295,7 +296,7 @@ function Shell({ calls }: { calls: Pick<Store<CallsState>, 'get' | 'subscribe'> 
   );
 }
 
-export const App = ({ admin, calls }: { admin: Admin; calls: Pick<Store<CallsState>, 'get' | 'subscribe'> }) => (
+export const App = ({ admin, calls }: { admin: Admin; calls: Readable<CallsState> }) => (
   <AdminProvider value={admin}>
     <Shell calls={calls} />
   </AdminProvider>

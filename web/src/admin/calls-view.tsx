@@ -1,51 +1,20 @@
-// The Dashboard's calls, asked for again every 10 s while the page is open.
+// The Dashboard's calls.
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
-import { thrown } from '../shared/errors.ts';
-import { createStore, type Store } from '../ui/store.ts';
+import type { Readable } from '../ui/store.ts';
 import { useStore } from '../ui/use-store.ts';
 import {
   eventsTable,
   layoutsTable,
   pairsTable,
-  readCalls,
   recentTable,
   rosterTable,
   running,
-  type Calls,
   type Cell,
   type Table,
   type Tone
 } from './calls.ts';
-import { adminPath } from './path.ts';
-import type { Session } from './session.ts';
-
-export interface CallsState {
-  /** null: not asked yet. */
-  readonly calls: Calls | null;
-  readonly failed: string;
-}
-type CallsStore = Pick<Store<CallsState>, 'get' | 'subscribe'>;
-
-/** Asks now and every 10 s. */
-export function watchCalls(session: Session): CallsStore {
-  const store = createStore<CallsState>({ calls: null, failed: '' });
-  async function ask() {
-    try {
-      const r = await session.fetch(adminPath() + '/calls.json', { cache: 'no-store' });
-      if (r.status === 401) throw new Error('your sign-in here ended: reload the page');
-      if (!r.ok) throw new Error(String(r.status));
-      const calls = readCalls(await r.json());
-      if (!calls) throw new Error('not what was asked for');
-      store.set({ calls, failed: '' });
-    } catch (e) {
-      store.set({ failed: thrown(e).message });
-    }
-  }
-  void ask();
-  setInterval(() => void ask(), 10000);
-  return store;
-}
+import type { CallsState } from './watch-calls.ts';
 
 const TONES: Readonly<Record<Tone | 'dim', string>> = {
   ok: 'text-live',
@@ -100,7 +69,7 @@ function CallTable({ name, table: { head, rows } }: { name: string; table: Table
   );
 }
 
-export function CallsView({ store }: { store: CallsStore }) {
+export function CallsView({ store }: { store: Readable<CallsState> }) {
   const { calls: j, failed } = useStore(store, s => s);
   if (failed) return <Said tone="bad">Could not load call data ({failed}).</Said>;
   if (!j) return <span className="text-dim">Loading…</span>;

@@ -308,12 +308,12 @@ measure anything.
 - **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those
   names, and a browser finds no package.
 - **Popups**: a `Portal` gets `container={usePopupContainer(anchor)}`, and is written `<Dialog.Portal ...>`, under no other name.
-- **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
-  and React calls that when the effect ends.
 - **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog` keeps those pressed in it.
   A new popup that takes the focus (a menu, a select) does the same at its `Popup`: `stopPropagation()` for all three key events,
   Escape too, as Base UI hears it on the same element. A button in a dialog that goes away when it is pressed
   puts the focus on something that stays (Safari leaves it on the page, where the player hears).
+- **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
+  and React calls that when the effect ends.
 - **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
   `scrollTo` as it shuts is undone where a scrollbar takes room (Windows, a mouse on a Mac).
 - **`useStore(store, pick)`**: `pick` takes something out of the store and makes no new object or list: it throws if it does.
@@ -532,8 +532,9 @@ web/                            # what the browser loads; nothing else lives her
                                 #   mount(), and what is there when a view breaks
     admin.tsx, admin-signin.tsx # /admin and its sign-in page (the HTML around them: watchparty/pages/)
     admin/                      # theirs. Without React: model.ts (what is typed, Save), settings.ts (the fields, what is
-                                #   sent), session.ts, signin.ts, calls.ts (the tables). Components: app.tsx, pages.tsx,
-                                #   parts.tsx, calls-view.tsx, signin-view.tsx, brand.tsx
+                                #   sent), session.ts, signin.ts, watch-calls.ts (asks for the calls), calls.ts (their
+                                #   tables). Components: app.tsx, pages.tsx, parts.tsx, calls-view.tsx, signin-view.tsx,
+                                #   brand.tsx
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
                                 #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
     call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's

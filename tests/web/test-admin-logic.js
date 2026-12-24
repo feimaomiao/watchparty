@@ -9,6 +9,7 @@ const { createAdmin, unsaved } = admin('model');
 const { createSession } = admin('session');
 const { createSignIn } = admin('signin');
 const calls = admin('calls');
+const { watchCalls } = admin('watch-calls');
 const { mock } = require('node:test');
 let failures = 0;
 process.exitCode = 1; // (an answer that never comes ends this early, and without a word)
@@ -448,6 +449,34 @@ eq(
   }
 
   // ---- the calls ----
+  {
+    asked = [];
+    const some = { now: 1, live: [], recent: [], events: [], layoutUsage: {} };
+    answer = () => json(200, some);
+    mock.timers.enable({ apis: ['setInterval'] });
+    const answered = () => new Promise(r => setTimeout(r));
+    const { store: seen, stop } = watchCalls(createSession('/watch/admin'));
+    await answered();
+    eq('calls: asked at once', [asked.map(a => a.url), seen.get().calls.now], [['/watch/admin/calls.json'], 1]);
+    answer = () => json(500, {});
+    mock.timers.tick(9999);
+    const before = asked.length;
+    mock.timers.tick(1);
+    await answered();
+    eq(
+      'calls: again after 10 s, and what failed is said beside what there was',
+      [before, asked.length, seen.get().failed, seen.get().calls.now],
+      [1, 2, '500', 1]
+    );
+    answer = () => json(200, { ...some, now: 2 });
+    mock.timers.tick(10000);
+    stop();
+    await answered();
+    eq('calls: stopped, an answer under way changes nothing', [asked.length, seen.get().calls.now], [3, 1]);
+    mock.timers.tick(30000);
+    eq('calls: ...and nothing is asked any more', asked.length, 3);
+    mock.timers.reset();
+  }
   const T = 1766570000;
   const j = calls.readCalls({
     now: T,
