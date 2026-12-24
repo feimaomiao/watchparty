@@ -2,17 +2,9 @@
 import { CodedError } from '../../shared/errors.ts';
 import { directSound, readPlaybackInfo } from '../../shared/jellyfin.ts';
 import type { DeviceProfile, Item, ItemSource } from '../../shared/jellyfin.ts';
-import type { LoadOptions, Player } from '../app.ts';
+import type { LoadOptions } from '../app.ts';
 import { directSoundOk, probeCan, roomProfile, roomSoundPick, roomSubPick } from '../tracks.ts';
 import { R, deviceId, jf, pref } from './from-room.ts';
-
-/** The same item, tracks and kind of stream, loaded again where the room is. */
-export const fromHere = (p: Player): LoadOptions => ({
-  audio: p.audioPick,
-  sub: p.subPick,
-  start: R.curPos(),
-  h264: p.h264
-});
 
 export interface Picks {
   audio: LoadOptions['audio'];

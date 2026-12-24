@@ -3565,6 +3565,136 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       [['/s.vtt', 'http://x/subsync/file/k.srt'], ['synced']]
     );
   }
+  // the item loaded again: what each of the ways to it keeps of the load before, and what it starts over
+  {
+    const BURNED = { Index: 2, Type: 'Subtitle', Codec: 'dvdsub' },
+      TEXT = { Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/s.vtt' },
+      HEVC = { fatal: true, type: 'm', details: 'bufferAppendError' },
+      BROKEN = { fatal: true, type: 'other', details: 'x' };
+    const pieces = {
+      loaders: () => ({}),
+      sound: () => null,
+      url: 'u',
+      at() {},
+      info: () => ({ aheadS: 300 }),
+      done: () => false,
+      front: () => 1000,
+      frontLead: 30,
+      close() {},
+      toStream() {}
+    };
+    // a player as it can stand by then: every option of its load is one a load without any wouldn't have
+    const begin = async (o, lc, ms = { SupportsDirectPlay: false, TranscodingUrl: '/hls/main.m3u8' }) => {
+      const t = playerPage();
+      t.win.__wpLocalCopy = lc ?? noCopyHere('not-listed');
+      Object.assign(t.page.ms, { MediaStreams: [BURNED, TEXT] }, ms);
+      if (lc) t.page.item = { ...t.page.item, Type: 'Movie' };
+      t.R.loadItem('i1', { audio: 1, sub: 2, start: 10, h264: true, tries: 1, trigger: 'item', ...o });
+      await t.settle();
+      return t;
+    };
+    const STREAM = { burn: 2, noDirect: true, noCopy: true, why: 'copy-failed' };
+    const took = ({ R: { P: p } }) => {
+      const { audioPick: audio, subPick: sub, startAt: start, h264, burn, noDirect, noCopy, why, trigger, tries } = p;
+      return { audio, sub, start, h264, burn, noDirect, noCopy, why, trigger, tries };
+    };
+    const loadsAgain = (name, t, want) => {
+      const all = { audio: 1, sub: 2, start: 42, h264: true, ...want },
+        got = took(t);
+      const differ = Object.keys(got).filter(k => (got[k] ?? null) !== (all[k] ?? null));
+      eq(
+        'loaded again, ' + name,
+        differ.map(k => [k, got[k]]),
+        []
+      );
+    };
+    const file = () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 });
+
+    let t = await begin(STREAM);
+    t.R.reloadAt(77, 'far-seek');
+    loadsAgain('a far jump', t, { ...STREAM, start: 77, trigger: 'far-seek', tries: 1 });
+    t = await begin({ ...STREAM, tries: 0 });
+    t.R.reloadAt(77, 'not-ready');
+    loadsAgain('never ready', t, { ...STREAM, start: 77, trigger: 'not-ready', tries: 1 });
+
+    t = await begin({ ...STREAM, tries: 0 });
+    t.page.hls.h.e(null, BROKEN);
+    t.timers.find(x => x.ms === 5000 && x.f).f();
+    loadsAgain('a stream given up on', t, { ...STREAM, trigger: 'retry', tries: 1 });
+
+    t = playerPage();
+    t.page.late = true;
+    t.R.loadItem('i1', { audio: 1, sub: 2, h264: true, trigger: 'item', ...STREAM });
+    await t.settle();
+    loadsAgain('a load that is late', t, { ...STREAM, trigger: 'retry', tries: 1 });
+
+    t = await begin({ ...STREAM, h264: false });
+    t.page.hls.h.e(null, HEVC);
+    loadsAgain('HEVC refused', t, { ...STREAM, noDirect: false, trigger: 'fallback', tries: 0 });
+
+    const over = { noDirect: false, noCopy: false, why: '', trigger: 'track', tries: 0 };
+    t = await begin(STREAM);
+    t.R.setSub(3);
+    loadsAgain('no burned-in subtitle any more', t, { ...over, sub: 3 });
+    t = await begin({ ...STREAM, burn: null });
+    t.R.setSub(2);
+    loadsAgain('a burned-in subtitle', t, { ...over, burn: 2 });
+
+    const noFile = { SupportsDirectPlay: true, TranscodingUrl: '/hls/main.m3u8' };
+    t = await begin({ noCopy: true, why: 'copy-failed' }, null, noFile);
+    t.last().error = { code: 4 };
+    t.last().fire('error');
+    loadsAgain('its file refused', t, {
+      noDirect: true,
+      noCopy: true,
+      why: 'copy-failed',
+      trigger: 'fallback',
+      tries: 0
+    });
+
+    t = await begin({ noDirect: true }, hasCopy({ copyFor: file }));
+    t.last().error = { code: 4 };
+    t.last().fire('error');
+    loadsAgain('a copy refused', t, {
+      noDirect: false,
+      noCopy: true,
+      why: 'copy-failed',
+      trigger: 'fallback',
+      tries: 1
+    });
+    t = await begin({ noDirect: true }, hasCopy({ copyFor: file, status: () => ({ state: 'none' }) }));
+    t.R.copyCheck();
+    loadsAgain('a copy deleted', t, {
+      noDirect: false,
+      noCopy: false,
+      why: 'copy-gone',
+      trigger: 'fallback',
+      tries: 0
+    });
+
+    const rolls = noCopyHere('queued', { roll: async () => pieces, rollSound: async () => 1 });
+    const streamed = { noDirect: false, noCopy: true, trigger: 'fallback', tries: 0 };
+    t = await begin({ noDirect: true }, rolls);
+    t.R.curPos = () => 990;
+    t.last().fire('seeking');
+    loadsAgain('past the pieces', t, { ...streamed, start: 990, why: 'past-converted' });
+    t = await begin({ noDirect: true }, rolls);
+    t.page.hls.h.e(null, BROKEN);
+    loadsAgain('its pieces refused', t, { ...streamed, why: 'pieces-failed' });
+
+    // (without the subtitle, the fallback's <video> found it missing and loaded a third time)
+    t = await begin({ burn: 2, h264: false, tries: 0 });
+    const asked = t.pi.length;
+    t.page.hls.h.e(null, HEVC);
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    await t.settle();
+    eq(
+      'HEVC refused with a burned-in subtitle on: one load, with the subtitle',
+      [t.pi.slice(asked).map(b => b.SubtitleStreamIndex), t.R.P.subNow, t.R.P.h264],
+      [[2], 2, true]
+    );
+  }
   // the next item made ready while this one ends (aheadTick), and what its load takes of it
   {
     const start = async (lc, over) => {

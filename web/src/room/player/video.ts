@@ -1,6 +1,5 @@
 // What the <video> says while its load is the room's player.
 import type { Player } from '../app.ts';
-import { fromHere } from './asks.ts';
 import { toggleFullscreen } from './bar.ts';
 import { copyGone } from './copies.ts';
 import { dropFrame } from './frame.ts';
@@ -67,14 +66,13 @@ function refused(me: Player, code: number | undefined): void {
     playDone('failed');
     // (deleted here meanwhile: the movie's pieces, if it has any, before a stream)
     const noCopy = !copyGone(me);
-    R.loadItem(me.item, { ...fromHere(me), noCopy, why: 'copy-failed', trigger: 'fallback', tries: me.tries });
+    R.loadAgain(me, { noDirect: false, noCopy, why: 'copy-failed', trigger: 'fallback' });
     return;
   }
   // a file played directly that won't load (refused cross-origin, a format it can't take): once more as a stream
   if (me.method === 'DirectPlay' && !me.noDirect) {
     playDone('failed');
-    const { noCopy, why } = me;
-    R.loadItem(me.item, { ...fromHere(me), noDirect: true, noCopy, why, trigger: 'fallback' });
+    R.loadAgain(me, { noDirect: true, trigger: 'fallback', tries: 0 });
     return;
   }
   failed('Playback failed (error ' + code + ').');

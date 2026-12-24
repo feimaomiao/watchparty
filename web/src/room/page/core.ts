@@ -80,6 +80,7 @@ const noParts: RoomSync & RoomPlayer & RoomParts = {
   skipKey: missing,
 
   loadItem: missing,
+  loadAgain: missing,
   reloadAt: missing,
   stopItem: missing,
   dropFrame: missing,

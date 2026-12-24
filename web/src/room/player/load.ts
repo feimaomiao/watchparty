@@ -2,7 +2,7 @@
 import type { RollSession } from '../../copies/app.ts';
 import { codeOf, thrown } from '../../shared/errors.ts';
 import type { Item } from '../../shared/jellyfin.ts';
-import type { LoadOptions, Player } from '../app.ts';
+import type { LoadOptions, Player, Reload } from '../app.ts';
 import { el } from '../dom.ts';
 import { LOAD_TIMEOUT_MS, lateLoad, visibleMs } from '../loading.ts';
 import { copyGate, piecesSound } from '../play-row.ts';
@@ -10,7 +10,7 @@ import { forgetSaid } from '../said.ts';
 import { timelineNote } from '../status-line.ts';
 import { itemTitle } from '../words.ts';
 import { dropVideo, takeAhead } from './ahead.ts';
-import { fromHere, picksOf, playInfo } from './asks.ts';
+import { picksOf, playInfo } from './asks.ts';
 import type { PlayAnswer } from './asks.ts';
 import { holdFrame } from './frame.ts';
 import { R, msg, send, setPref } from './from-room.ts';
@@ -106,6 +106,15 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
     else failed("Can't play this here: " + (thrown(e).message || String(e)) + '.');
   });
 }
+/**
+ * Its item loaded again where the room is, asked for as it was but for the changes: what a caller leaves out stays, so
+ * what is to start over (`tries`, a file or a copy that failed) is named. (Retry, page/stage.ts, is a load of the
+ * timeline instead: nothing of the player that failed.)
+ */
+export function loadAgain(p: Player, changes: Reload): void {
+  const { audioPick: audio, subPick: sub, h264, burn, noDirect, noCopy, why, tries } = p;
+  loadItem(p.item, { audio, sub, start: R.curPos(), h264, burn, noDirect, noCopy, why, tries, ...changes });
+}
 // Once more, as a stream if it was the copy that didn't come (its storage or its server's answer
 // went quiet); a second time, the player gives up: Retry, and the others aren't held.
 function late(me: Player): void {
@@ -117,15 +126,8 @@ function late(me: Player): void {
     return;
   }
   const noCopy = me.noCopy || me.stage === 'copy';
-  loadItem(me.item, {
-    ...fromHere(me),
-    burn: me.burn,
-    noDirect: me.noDirect,
-    noCopy,
-    why: noCopy ? me.why || 'load-timeout' : '',
-    trigger: 'retry',
-    tries: me.tries + 1
-  });
+  const why = noCopy ? me.why || 'load-timeout' : '';
+  loadAgain(me, { noCopy, why, trigger: 'retry', tries: me.tries + 1 });
 }
 /**
  * This item loaded again at t, now (room-sync.ts: a far jump on a Jellyfin stream, loading.ts farSeek;
@@ -142,16 +144,7 @@ export function reloadAt(t: number, action: string): void {
     failed("This didn't get ready to play.");
     return;
   }
-  loadItem(p.item, {
-    ...fromHere(p),
-    start: Math.max(0, t),
-    burn: p.burn,
-    noDirect: p.noDirect,
-    noCopy: p.noCopy,
-    why: p.why,
-    trigger: action,
-    tries: p.tries + (stuck ? 1 : 0)
-  });
+  loadAgain(p, { start: Math.max(0, t), trigger: action, tries: p.tries + (stuck ? 1 : 0) });
 }
 
 /** What the item is and how Jellyfin would play it, from what was made ready or asked now; then it plays. */

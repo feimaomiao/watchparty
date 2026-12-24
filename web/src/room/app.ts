@@ -53,6 +53,8 @@ export interface LoadOptions {
   trigger?: string;
   tries?: number;
 }
+/** What a load of the item that is on changes of the one before it (player/load.ts loadAgain): it says why it is there. */
+export type Reload = LoadOptions & { trigger: string };
 
 /** The player of the item that is on (R.P): player/load.ts makes it, and it is filled in as the load goes on. */
 export interface Player {
@@ -247,6 +249,7 @@ export interface RoomSync {
 /** What room-player.ts puts on R. */
 export interface RoomPlayer {
   loadItem: (id: string, o?: LoadOptions) => void;
+  loadAgain: (p: Player, changes: Reload) => void;
   reloadAt: (t: number, action: string) => void;
   stopItem: () => void;
   dropFrame: () => void;

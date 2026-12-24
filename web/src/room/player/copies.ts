@@ -1,6 +1,5 @@
 // The whole copies on this browser, as the player that plays one sees them.
 import type { Player } from '../app.ts';
-import { fromHere } from './asks.ts';
 import { R } from './from-room.ts';
 import { playDone } from './play-row.ts';
 
@@ -20,5 +19,5 @@ export function copyCheck(): void {
   const p = R.P;
   if (!p || p.loading || !copyGone(p)) return;
   playDone('failed', p);
-  R.loadItem(p.item, { ...fromHere(p), why: 'copy-gone', trigger: 'fallback' });
+  R.loadAgain(p, { noDirect: false, why: 'copy-gone', trigger: 'fallback', tries: 0 });
 }

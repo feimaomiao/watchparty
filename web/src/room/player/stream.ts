@@ -5,7 +5,7 @@ import type { Player } from '../app.ts';
 import { hlsRecovery, lateLoad } from '../loading.ts';
 import { streamSoundOk } from '../tracks.ts';
 import { loadFrom, trueTimeLoader } from '../true-time.ts';
-import { directUrl, fromHere } from './asks.ts';
+import { directUrl } from './asks.ts';
 import type { PlayAnswer } from './asks.ts';
 import { copyHere } from './copies.ts';
 import { R, abs, msg } from './from-room.ts';
@@ -74,8 +74,7 @@ async function converted(me: Player, v: HTMLVideoElement, url: string): Promise<
     // the browser refused this stream's video (HEVC in fMP4): the same item again as H.264
     if (d.details === 'bufferAppendError' && !me.h264) {
       playDone('failed');
-      const { noCopy, why } = me;
-      R.loadItem(me.item, { ...fromHere(me), h264: true, noCopy, why, trigger: 'fallback' });
+      R.loadAgain(me, { h264: true, noDirect: false, trigger: 'fallback', tries: 0 });
       return;
     }
     // (the playlist itself didn't come: loading on can't fetch it again, only a fresh load can)
@@ -121,13 +120,9 @@ function giveUp(me: Player, text: string, why: string): void {
   msg('Reconnecting to the stream…');
   me.retryT = setTimeout(() => {
     if (R.P !== me || R.failed) return;
-    R.loadItem(me.item, {
-      ...fromHere(me),
-      burn: me.burn,
-      noDirect: me.noDirect,
+    R.loadAgain(me, {
       // (a copy that failed and is still here stays out of it: it would fail again)
       noCopy: me.noCopy && !(me.why === 'copy-failed' && !copyHere(me.item)),
-      why: me.why,
       trigger: 'retry',
       tries: me.tries + 1
     });

@@ -17,7 +17,7 @@ async function quality() {
   const open = async kept => {
     const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')], kept });
     const loads = [];
-    await page.start({ ...NO_PARTS, curPos: () => 61, loadItem: (id, o) => loads.push([id, o.start, page.R.bitrate]) });
+    await page.start({ ...NO_PARTS, loadAgain: p => loads.push([p.item, page.R.bitrate]) });
     page.R.P = { item: 'i1' };
     return Object.assign(page, { loads });
   };
@@ -37,7 +37,7 @@ async function quality() {
   pick(page, '4000000');
   assert.deepStrictEqual(kept(page), { wp_room_bitrate: '4000000' }, 'the level picked is kept, for this room');
   assert.strictEqual(shown(page), '4000000', 'and shown');
-  assert.deepStrictEqual(page.loads, [['i1', 61, null]], 'the stream is loaded again where it is, at the new level');
+  assert.deepStrictEqual(page.loads, [['i1', null]], 'the stream is loaded again, at the new level');
   page.$('wp-search').value = 'ab';
   page.$('wp-search').fire('input'); // (a search under way counts its requests)
   await page.pass(300);
@@ -197,8 +197,90 @@ async function playerBack() {
   }
 }
 
+/** Another sound, another quality (with the real room-player.js): the item loaded again as it was, but for the pick. */
+async function loadedAgain() {
+  const asked = []; // what Jellyfin was asked, how it would play the item
+  const source = {
+    Id: 'm1',
+    SupportsDirectPlay: false,
+    TranscodingUrl: '/hls/main.m3u8',
+    MediaStreams: [
+      { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'jpn' },
+      { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'eng' },
+      { Index: 4, Type: 'Subtitle', Codec: 'dvdsub', Language: 'eng' }
+    ]
+  };
+  const page = roomPage({
+    files: [path.join(WEB_DIST, 'room.js'), path.join(WEB_DIST, 'room-player.js')],
+    answers: (url, { body }) => {
+      if (!url.includes('/PlaybackInfo')) return { Id: 'i1', Name: 'Film', Type: 'Movie', MediaSources: [source] };
+      asked.push(JSON.parse(body));
+      return { MediaSources: [source], PlaySessionId: 'ps' };
+    }
+  });
+  const make = page.document.createElement;
+  page.document.createElement = tag =>
+    Object.assign(make(tag), { canPlayType: () => '', remove() {}, removeAttribute() {}, load() {} });
+  const { R } = page;
+  const noop =
+    'tick wireShows sendCopyState startRoomNav resetTheme wireSubStyle togglePlay playNext infoPlayed apply checkReady';
+  await page.start({
+    ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])),
+    curPos: () => 61,
+    infoShown: () => false,
+    bitrate: 8e6
+  });
+  R.loadItem('i1', {
+    audio: 1,
+    sub: 4,
+    burn: 4,
+    h264: true,
+    noDirect: true,
+    noCopy: true,
+    why: 'copy-failed',
+    tries: 1
+  });
+  await page.settle();
+  const pick = async (menu, value) => {
+    asked.length = 0;
+    page.$(menu).value = value;
+    page.$(menu).fire('change');
+    const { audioPick, subPick, startAt, h264, noDirect, noCopy, why, trigger, tries } = R.P;
+    await page.settle();
+    R.P.v.fire('loadedmetadata'); // (its subtitle goes on)
+    await page.settle();
+    return {
+      asked: asked.map(b => [b.AudioStreamIndex, b.SubtitleStreamIndex]),
+      load: [audioPick, subPick, startAt, h264, noDirect, noCopy, why, trigger, tries]
+    };
+  };
+  const afresh = [61, true, false, false, '', 'track', 0]; // (from the room's place; what failed before may work now)
+  assert.deepStrictEqual(
+    await pick('wp-audio', '2'),
+    { asked: [[2, 4]], load: [2, 4, ...afresh] },
+    'another sound: one load, with the burned-in subtitle that is on'
+  );
+  R.loadItem('i1', {
+    audio: 1,
+    sub: 4,
+    burn: 4,
+    h264: true,
+    noDirect: true,
+    noCopy: true,
+    why: 'copy-failed',
+    tries: 1
+  });
+  await page.settle();
+  assert.deepStrictEqual(
+    await pick('wp-quality', '4000000'),
+    { asked: [[1, 4]], load: [1, 4, ...afresh] },
+    'another quality: the same'
+  );
+}
+
 (async () => {
   await quality();
+  await loadedAgain();
   await otherServer();
   await signedOut();
   await signedOutConnecting();

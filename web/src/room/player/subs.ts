@@ -2,10 +2,10 @@
 // the picture is another load.
 import type { Player } from '../app.ts';
 import { el } from '../dom.ts';
+import { AFRESH } from '../loading.ts';
 import { cuesAt, parseVtt } from '../subtitles.ts';
 import type { Cue } from '../subtitles.ts';
 import { streamsOf, subtitleKind } from '../tracks.ts';
-import { fromHere } from './asks.ts';
 import { R, msg, withKey } from './from-room.ts';
 import { subChanged } from './menus.ts';
 import { here, loadOctopus, loadPgs } from './renderers.ts';
@@ -45,7 +45,7 @@ export function setSub(index: number): void {
   // one drawn into the picture comes and goes with a load
   const burn = kind === 'burn' ? index : undefined;
   if ((p.burn ?? undefined) !== burn) {
-    R.loadItem(p.item, { ...fromHere(p), sub: index, burn, trigger: 'track' });
+    R.loadAgain(p, { ...AFRESH, sub: index, burn, trigger: 'track' });
     return;
   }
   if (!s || kind === 'burn') return;

@@ -4,13 +4,16 @@
 import type { RollSession } from '../../copies/app.ts';
 import type { Player } from '../app.ts';
 import { hlsRecovery } from '../loading.ts';
-import { fromHere } from './asks.ts';
 import { R } from './from-room.ts';
 import { errorKind, loadHls } from './hls.ts';
 import { clearSrc } from './media-src.ts';
 import { playDone } from './play-row.ts';
 
 const LOOK_MS = 1000;
+
+/** The same place, streamed. */
+const streamed = (me: Player, why: string): void =>
+  R.loadAgain(me, { noDirect: false, noCopy: true, why, trigger: 'fallback', tries: 0 });
 
 export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): void {
   clearSrc(me, v);
@@ -27,7 +30,7 @@ export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): vo
     if (roll.done() || !(at > roll.front() - roll.frontLead)) return false;
     roll.toStream();
     me.roll = null;
-    R.loadItem(me.item, { ...fromHere(me), start: at, noCopy: true, why: 'past-converted', trigger: 'fallback' });
+    streamed(me, 'past-converted');
     return true;
   };
   v.addEventListener('timeupdate', () => {
@@ -43,15 +46,15 @@ export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): vo
   void play(me, v, roll);
 }
 async function play(me: Player, v: HTMLVideoElement, roll: RollSession): Promise<void> {
-  // it won't play (its video refused, the server's file gone, no hls.js, no MediaSource): the same place, streamed
-  const streamed = (): void => {
+  // it won't play: its video refused, the server's file gone, no hls.js, no MediaSource
+  const refused = (): void => {
     playDone('failed');
-    R.loadItem(me.item, { ...fromHere(me), noCopy: true, why: 'pieces-failed', trigger: 'fallback' });
+    streamed(me, 'pieces-failed');
   };
   const Hls = await loadHls().catch(() => null);
   if (R.P !== me) return;
   if (!Hls?.isSupported()) {
-    streamed();
+    refused();
     return;
   }
   // a small buffer: the window on disk is the bank, and a fragment not here comes from the server
@@ -68,7 +71,7 @@ async function play(me: Player, v: HTMLVideoElement, roll: RollSession): Promise
     const act = hlsRecovery(recovered, errorKind(d, Hls), v.currentTime);
     if (act === 'net') hls.startLoad();
     else if (act === 'media') hls.recoverMediaError();
-    else streamed();
+    else refused();
   });
   hls.loadSource(roll.url);
   hls.attachMedia(v);

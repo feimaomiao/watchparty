@@ -1,8 +1,11 @@
 // A player that loads: when it has enough to start or to go on, and what to do for one that doesn't get there.
 import { bufferAhead } from '../shared/buffer.ts';
 import type { Phase } from '../shared/protocol.gen.ts';
-import type { Seen } from './app.ts';
+import type { LoadOptions, Seen } from './app.ts';
 import { clamp } from './numbers.ts';
+
+/** A viewer's own pick (a track, a quality): what failed in the load before is tried again, and may fail once more. */
+export const AFRESH: Readonly<LoadOptions> = { noDirect: false, noCopy: false, why: '', tries: 0 };
 
 export const READY_AHEAD_S = 2; // buffered ahead of the start position before tl-ready (a stream)
 export const STALL_OVER_S = 1; // buffered ahead again before a stall of ours is over (a stream)

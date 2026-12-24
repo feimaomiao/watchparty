@@ -7,7 +7,7 @@ import { copyCheck } from './room/player/copies.ts';
 import { dropFrame } from './room/player/frame.ts';
 import { R } from './room/player/from-room.ts';
 import { usualLoadMs } from './room/player/load-time.ts';
-import { loadItem, reloadAt, stopItem } from './room/player/load.ts';
+import { loadAgain, loadItem, reloadAt, stopItem } from './room/player/load.ts';
 import { toggleCc } from './room/player/menus.ts';
 import { report } from './room/player/session.ts';
 import { renderSubStyle, wireSubStyle } from './room/player/sub-style.ts';
@@ -17,6 +17,7 @@ import { applyVolume, duckLease, duckTo, setVolume, toggleMute } from './room/pl
 
 const player: RoomPlayer = {
   loadItem,
+  loadAgain,
   reloadAt,
   stopItem,
   dropFrame,

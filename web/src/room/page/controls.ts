@@ -1,11 +1,11 @@
 // The room's bars: what their controls do.
 import type { CopyJob } from '../../copies/app.ts';
 import { wheelSteps } from '../../shared/wheel.ts';
-import type { LoadOptions } from '../app.ts';
 import { BASE, R } from './core.ts';
 import { around, el, input, onClick, select, setIcon } from '../dom.ts';
 import { wake, wireFullscreen } from '../fullscreen.ts';
 import { wireKeys } from './keys.ts';
+import { AFRESH } from '../loading.ts';
 import { setPref } from './prefs.ts';
 import { qualityMenu } from './quality.ts';
 import { wireSearch } from './search.ts';
@@ -89,11 +89,6 @@ function wireSeek(): void {
   });
 }
 
-/** The item loaded again where the room is, for another of its tracks or another quality. */
-function loadAgain(o: LoadOptions): void {
-  const p = R.P;
-  if (p) R.loadItem(p.item, { sub: p.subPick, start: R.curPos(), h264: p.h264, trigger: 'track', ...o });
-}
 function wireSound(): void {
   const audio = select('wp-audio'),
     vol = input('wp-vol');
@@ -103,7 +98,7 @@ function wireSound(): void {
     if (!p) return;
     setPref('wp_room_audio_' + p.show, roomSoundSave(p.ms, index)); // (by language: episodes number tracks differently)
     if (p.show) window.__wpLocalCopy?.soundPick(p.show, p.ms, index); // (the show's next copies carry it)
-    loadAgain({ audio: index });
+    R.loadAgain(p, { ...AFRESH, audio: index, trigger: 'track' });
   });
   vol.addEventListener('input', () => R.setVolume(+vol.value / 100));
   let turned = 0; // the wheel over the volume: 5% a step (Shift: 1%), like the arrow keys
@@ -151,7 +146,7 @@ function wireQuality(): void {
   quality.addEventListener('change', () => {
     setPref('wp_room_bitrate', quality.value === '0' ? null : quality.value);
     R.bitrate = null;
-    loadAgain({ audio: R.P?.audioPick, burn: R.P?.burn });
+    if (R.P) R.loadAgain(R.P, { ...AFRESH, trigger: 'track' });
   });
 }
 
