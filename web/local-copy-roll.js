@@ -20,14 +20,14 @@
 (function () {
   'use strict';
 
-  var ROLL_BACK_S = 120; // kept behind the room: a rewind or a late joiner needn't fetch
-  var ROLL_URGENT_S = 120; // less than this here, ahead of the room: fetched at full speed
-  var ROLL_LOW = 0.25; // a full window refills once this share of it is missing
+  const ROLL_BACK_S = 120; // kept behind the room: a rewind or a late joiner needn't fetch
+  const ROLL_URGENT_S = 120; // less than this here, ahead of the room: fetched at full speed
+  const ROLL_LOW = 0.25; // a full window refills once this share of it is missing
   // what the server has converted must be this far past the room, or the player streams instead
   // (playing at its edge, hls.js would wait at the end of what it's told, and the room take it for
   // the movie's end); at the start, it waits this long for the conversion to get there (as is ~80x
   // real time, Smaller ~7x)
-  var ROLL_FRONT_S = 30,
+  const ROLL_FRONT_S = 30,
     ROLL_FRONT_WAIT_MS = 15000;
 
   // ---- pure helpers (node-tested in test-localcopy-roll-logic.js) ----
@@ -38,12 +38,12 @@
   // offset moves by (base - the moof's own file offset), 0 for Jellyfin's. buf: an ArrayBuffer whose
   // byte 0 is at file offset off. -> trafs patched.
   function mseFix(buf, off) {
-    var u = new Uint8Array(buf),
-      dv = new DataView(buf),
-      n = 0;
+    const u = new Uint8Array(buf),
+      dv = new DataView(buf);
+    let n = 0;
     function each(s, e, fn) {
       while (s + 8 <= e) {
-        var sz = dv.getUint32(s);
+        const sz = dv.getUint32(s);
         if (sz < 8 || s + sz > e) return;
         fn(String.fromCharCode(u[s + 4], u[s + 5], u[s + 6], u[s + 7]), s, sz);
         s += sz;
@@ -53,17 +53,17 @@
       if (t !== 'moof') return;
       each(ms + 8, ms + msz, function (t2, ts, tsz) {
         if (t2 !== 'traf') return;
-        var tf = -1,
-          runs = [];
+        let tf = -1;
+        const runs = [];
         each(ts + 8, ts + tsz, function (t3, s3) {
           if (t3 === 'tfhd') tf = s3;
           else if (t3 === 'trun') runs.push(s3);
         });
         if (tf < 0) return;
-        var vf = dv.getUint32(tf + 8),
+        const vf = dv.getUint32(tf + 8),
           flags = vf & 0xffffff;
         if (!(flags & 1)) return;
-        var sz = dv.getUint32(tf),
+        const sz = dv.getUint32(tf),
           base = dv.getUint32(tf + 16) * 4294967296 + dv.getUint32(tf + 20),
           delta = base - (off + ms);
         u.copyWithin(tf + 16, tf + 24, tf + sz);
@@ -85,11 +85,11 @@
 
   // the fragment playing at t s: the last one starting at or before it (-1: none yet)
   function fragAt(frags, t) {
-    var lo = 0,
+    let lo = 0,
       hi = frags.length - 1,
       k = -1;
     while (lo <= hi) {
-      var mid = (lo + hi) >> 1;
+      const mid = (lo + hi) >> 1;
       if (frags[mid][2] <= t + 0.001) {
         k = mid;
         lo = mid + 1;
@@ -102,7 +102,7 @@
   // one byte range per fragment of `url` (never fetched: the loaders read the ranges). Not done yet:
   // EVENT, which hls.js reloads and which only grows; done: VOD (ENDLIST).
   function playlist(ix, url) {
-    var max = 1,
+    let max = 1,
       out;
     ix.frags.forEach(function (f) {
       if (f[3] > max) max = f[3];
@@ -125,22 +125,22 @@
 
   // whether part i is here whole: held[i] bytes from i*part on, the part's full size or up to the end
   function partFull(held, i, part, size) {
-    var n = held[i];
+    const n = held[i];
     return !!n && (n >= part || (size > 0 && i * part + n >= size));
   }
   // whether all of it is here (rec: a rolls record; size: the whole conversion's, once the server has it)
   function allHere(rec, part) {
-    var n = rec && rec.size > 0 ? Math.ceil(rec.size / part) : 0;
-    for (var i = 0; i < n; i++) if (!partFull(rec.parts || {}, i, part, rec.size)) return false;
+    const n = rec && rec.size > 0 ? Math.ceil(rec.size / part) : 0;
+    for (let i = 0; i < n; i++) if (!partFull(rec.parts || {}, i, part, rec.size)) return false;
     return n > 0;
   }
   // the whole copy's record (idx.copies) a movie in pieces becomes, all of it here: rec.copy is what its
   // plan said, its parts stay where they are, under their own names (pre)
   function wholeRec(rec, part, now) {
-    var parts = [],
+    const parts = [],
       n = Math.ceil(rec.size / part),
       out = {};
-    for (var i = 0; i < n; i++) parts.push(rec.parts[i]);
+    for (let i = 0; i < n; i++) parts.push(rec.parts[i]);
     Object.keys(rec.copy || {}).forEach(function (k) {
       out[k] = rec.copy[k];
     });
@@ -163,8 +163,8 @@
   }
   // whether bytes [a, b) are all here
   function rangeHere(held, a, b, part) {
-    for (var i = Math.floor(a / part); i * part < b; i++) {
-      var n = held[i];
+    for (let i = Math.floor(a / part); i * part < b; i++) {
+      const n = held[i];
       if (!n || i * part + n < Math.min(b, (i + 1) * part)) return false;
     }
     return true;
@@ -179,29 +179,29 @@
   //     unbroken, from pos), frontS (s the server has converted, Infinity once done), whole (it's after
   //     all of it: nothing dropped, the parts behind the room fetched last), need (bytes of all of it)}
   function rollPlan(o) {
-    var P = o.part,
+    const P = o.part,
       ix = o.ix,
       frags = ix.frags || [],
       k = fragAt(frags, o.pos);
-    var kb = fragAt(frags, Math.max(0, o.pos - o.backS));
-    var at = Math.floor((k >= 0 ? frags[k][0] : 0) / P),
+    const kb = fragAt(frags, Math.max(0, o.pos - o.backS));
+    const at = Math.floor((k >= 0 ? frags[k][0] : 0) / P),
       back = Math.floor((kb >= 0 ? frags[kb][0] : 0) / P);
-    var room = Math.max(3, Math.floor(o.budget / P));
-    var from = Math.max(back, at - (room - 3)),
+    const room = Math.max(3, Math.floor(o.budget / P));
+    let from = Math.max(back, at - (room - 3)),
       to = from + room - 1;
-    var total = ix.done && ix.size > 0 ? Math.ceil(ix.size / P) - 1 : Infinity;
+    const total = ix.done && ix.size > 0 ? Math.ceil(ix.size / P) - 1 : Infinity;
     to = Math.min(to, total);
-    var fetchable = ix.done ? total : Math.floor((ix.end || 0) / P) - 1;
-    var need = ix.done ? ix.size : Math.max(o.estimate || 0, ix.end || 0),
+    const fetchable = ix.done ? total : Math.floor((ix.end || 0) / P) - 1;
+    const need = ix.done ? ix.size : Math.max(o.estimate || 0, ix.end || 0),
       whole = !!o.whole && need <= o.budget;
     if (whole) {
       from = 0;
       to = fetchable;
     }
-    var want = [],
-      missing = 0,
-      drop = [],
-      i;
+    const want = [];
+    let missing = 0;
+    const drop = [];
+    let i;
     for (i = at; i <= to; i++) {
       if (partFull(o.held, i, P, ix.done ? ix.size : 0)) continue;
       missing++;
@@ -214,21 +214,21 @@
       }
     if (!whole)
       Object.keys(o.held).forEach(function (s) {
-        var j = +s;
+        const j = +s;
         if (j < from || j > to) drop.push(j);
       });
     drop.sort(function (a, b) {
       return a - b;
     });
-    var aheadS = 0;
+    let aheadS = 0;
     if (k >= 0) {
       for (i = k; i < frags.length; i++) {
-        var f = frags[i];
+        const f = frags[i];
         if (!rangeHere(o.held, f[0], f[0] + f[1], P)) break;
         aheadS = f[2] + f[3] - o.pos;
       }
     }
-    var last = frags.length ? frags[frags.length - 1] : null;
+    const last = frags.length ? frags[frags.length - 1] : null;
     return {
       at: at,
       from: from,
@@ -259,7 +259,7 @@
     return Math.max(3 * part, budget - others);
   }
   // why open() gave the player no session: the `reason` of the room's play row, from what stopped it
-  var ROLL_WHY = {
+  const ROLL_WHY = {
     asis: 'as-is',
     slot: 'slot-busy',
     slotdown: 'slot-error',
@@ -276,15 +276,15 @@
   // slept) left the player stalled and the room waiting for it, with no end (2026-11-10 review). No
   // answer, or no more of the body, for quietMs: stopped, as code 'timeout'. signal: the player's own
   // stop. What's asked for is in the index, so the server has it: it never waits for the conversion.
-  var READ_QUIET_MS = 15000;
+  const READ_QUIET_MS = 15000;
   function coded(code) {
-    var e = new Error(code);
+    const e = new Error(code);
     e.code = code;
     return e;
   }
   function quietRead(url, signal, quietMs, fetchFn) {
-    var ctrl = new AbortController(),
-      late = false,
+    const ctrl = new AbortController();
+    let late = false,
       t = null;
     function arm() {
       clearTimeout(t);
@@ -311,9 +311,9 @@
         if (r.status !== 206) throw coded('http' + r.status);
         arm();
         if (!r.body || !r.body.getReader) return r.arrayBuffer(); // (nothing to watch: the one wait is for all of it)
-        var reader = r.body.getReader(),
-          chunks = [],
-          n = 0;
+        const reader = r.body.getReader(),
+          chunks = [];
+        let n = 0;
         function step() {
           return reader.read().then(function (x) {
             if (x.done) return null;
@@ -324,8 +324,8 @@
           });
         }
         return step().then(function () {
-          var out = new Uint8Array(n),
-            at = 0;
+          const out = new Uint8Array(n);
+          let at = 0;
           chunks.forEach(function (c) {
             out.set(c, at);
             at += c.length;
@@ -345,7 +345,7 @@
       );
   }
 
-  var helpers = {
+  const helpers = {
     mseFix: mseFix,
     fragAt: fragAt,
     playlist: playlist,
@@ -370,8 +370,8 @@
   if (typeof window === 'undefined' || !window.__wpLocalCopyApp) return;
 
   // ---- browser half ----
-  var LC = window.__wpLocalCopyApp;
-  var BASE = LC.BASE,
+  const LC = window.__wpLocalCopyApp;
+  const BASE = LC.BASE,
     bookSlot = LC.bookSlot,
     callOn = LC.callOn,
     emit = LC.emit,
@@ -392,15 +392,15 @@
     streamOnly = LC.streamOnly,
     toast = LC.toast,
     usedBytes = LC.usedBytes;
-  var PART = LC.partSize(),
+  const PART = LC.partSize(),
     FAKE_URL = 'https://wp-copy.invalid/movie.mp4';
-  var cur = null; // the movie held in pieces now (one at a time): see open()
+  let cur = null; // the movie held in pieces now (one at a time): see open()
 
   function rolls() {
     return st.idx ? (st.idx.rolls = st.idx.rolls || {}) : {};
   }
   function heldBytes(rec) {
-    var t = 0;
+    let t = 0;
     Object.keys(rec.parts || {}).forEach(function (k) {
       t += rec.parts[k];
     });
@@ -412,13 +412,13 @@
   // conversion to cut), the server's slot busy, or its cache full (then nothing can come in pieces).
   function open(itemId, o) {
     o = o || {};
-    var id = String(itemId || '').toLowerCase();
+    const id = String(itemId || '').toLowerCase();
     if (o.play) LC.rollWhy = ''; // (only the player's: a fill ahead has no play row)
     function none(why) {
       if (o.play) LC.rollWhy = why;
       return resolved(null);
     }
-    var off = !st.enabled
+    const off = !st.enabled
       ? 'off'
       : !st.idx
         ? 'not-ready'
@@ -442,7 +442,7 @@
     }
     if (cur && !cur.play) close(cur); // (filling another movie ahead: this one comes first)
     if (cur && !cur.closed) return none('roll-busy');
-    var s = (cur = {
+    const s = (cur = {
       itemId: id,
       play: !!o.play,
       now: !!o.now,
@@ -485,7 +485,7 @@
       })
       .then(function () {
         if (!s.root || s.closed) return null;
-        var prev = rolls()[id];
+        let prev = rolls()[id];
         if (s.owner && prev && prev.ver !== s.job.ver) {
           // another fetch of the conversion: not the same bytes
           s.root.removeEntry(prev.dir, { recursive: true }).catch(function () {});
@@ -506,7 +506,7 @@
         };
         if (s.owner) {
           s.rec.used = Date.now();
-          var p = s.plan;
+          const p = s.plan;
           s.rec.copy = {
             msId: p.msId,
             cap: p.cap ? p.cap.bps : 0,
@@ -567,11 +567,11 @@
   // its own: one that went quiet would leave the room's player on "Loading…", and this movie's
   // session open for good (nothing else could come in pieces after it). Past ROLL_OPEN_MS it's
   // closed and the movie streams; a fill ahead (not o.play) holds nobody up and just waits.
-  var ROLL_OPEN_MS = 30000;
+  const ROLL_OPEN_MS = 30000;
   function inTime(s, o) {
     if (!o.play) return s.ready;
     return new Promise(function (res) {
-      var t = setTimeout(function () {
+      const t = setTimeout(function () {
         s.late = true;
         LC.rollWhy = 'slow';
         close(s, 'slow', true);
@@ -634,7 +634,7 @@
     if (s.fetch) s.fetch.ctrl.abort();
     if (s.unlock) s.unlock();
     if (keep && s.job.lease && s.job.file && !(s.ix && s.ix.done)) {
-      var t0 = Date.now();
+      const t0 = Date.now();
       s.ixP = null;
       lingering[s.itemId] = s;
       s.linger = setInterval(function () {
@@ -670,16 +670,16 @@
   // file, whole, stands (cacheVouches: the index as it was when the server had all of it). Every part is
   // looked at once more; one that isn't what the record says is fetched again. -> whether it's under way
   // (settling[id]: its promise)
-  var settling = {};
+  const settling = {};
   function settle(itemId) {
-    var id = String(itemId || '').toLowerCase(),
+    const id = String(itemId || '').toLowerCase(),
       r = rolls()[id];
     if (!r || settling[id] || !r.copy || !r.ix || !LC.wantWhole(id) || !allHere(r, PART)) return false;
     if ((cur && cur.itemId === id && !cur.closed) || (st.job && st.job.itemId === id) || LC.savedHere(id)) return false;
-    var c = wholeRec(r, PART, Date.now());
+    const c = wholeRec(r, PART, Date.now());
     if (!LC.cacheVouches(r.ix, c, (r.runTicks || 0) / 1e7)) return false;
     settling[id] = LC.withLockIfFree('wp-lc-roll:' + id, function () {
-      var dir;
+      let dir;
       return root(false)
         .then(function (d) {
           dir = d;
@@ -704,7 +704,7 @@
             })
           ).then(function (ok) {
             if (rolls()[id] !== r || (cur && cur.itemId === id && !cur.closed)) return;
-            var bad = false;
+            let bad = false;
             ok.forEach(function (x, i) {
               if (!x) {
                 bad = true;
@@ -715,7 +715,7 @@
               delete r.full;
               return saveIndex();
             }
-            var prev = st.idx.copies[id]; // (part of a whole copy, from before: not needed)
+            const prev = st.idx.copies[id]; // (part of a whole copy, from before: not needed)
             if (prev && prev.dir && prev.dir !== c.dir)
               dir.removeEntry(prev.dir, { recursive: true }).catch(function () {});
             st.idx.copies[id] = c;
@@ -739,9 +739,9 @@
   // A booking kept for a conversion going on with nobody fetching (close's keep): the next open of that
   // movie here books it again and the server hands the fetch over (taken over). This one lets go of it
   // without a word, so the two don't each book it back from the other every renewal.
-  var lingering = {};
+  const lingering = {};
   function handOver(id) {
-    var o = lingering[id];
+    const o = lingering[id];
     if (!o) return;
     delete lingering[id];
     clearInterval(o.linger);
@@ -754,13 +754,13 @@
   // the server's index, what's new of it (one ask at a time: the playlist's reloads and the timer share it)
   function refreshIx(s) {
     if (s.ixP) return s.ixP;
-    var n = s.ix ? s.ix.frags.length : 0;
+    const n = s.ix ? s.ix.frags.length : 0;
     // (stopped when it goes quiet: s.ixP would stand for every later ask, and the index never move again)
-    var ctrl = new AbortController(),
+    const ctrl = new AbortController(),
       quietT = setTimeout(function () {
         ctrl.abort();
       }, READ_QUIET_MS);
-    var p = (s.ixP = fetch(ticketUrl(s, '/copies/index') + '&from=' + n, { cache: 'no-store', signal: ctrl.signal })
+    const p = (s.ixP = fetch(ticketUrl(s, '/copies/index') + '&from=' + n, { cache: 'no-store', signal: ctrl.signal })
       .then(function (r) {
         if (r.status === 403 || r.status === 404) throw err('gone');
         return r.json();
@@ -769,8 +769,8 @@
         if (s.closed || !j || !j.ok) return;
         if (j.ver !== s.rec.ver) throw err('gone');
         if (j.bad) throw err('notfmp4', j.bad);
-        var frags = (s.ix ? s.ix.frags.slice(0, j.from) : []).concat(j.frags || []);
-        var last = frags.length ? frags[frags.length - 1] : null;
+        const frags = (s.ix ? s.ix.frags.slice(0, j.from) : []).concat(j.frags || []);
+        const last = frags.length ? frags[frags.length - 1] : null;
         s.ix = {
           init: j.init,
           frags: frags,
@@ -810,7 +810,7 @@
     if (seek) loop(s, true);
   }
   function plan(s) {
-    var share = shareOf(s.rec),
+    const share = shareOf(s.rec),
       p = rollPlan({
         pos: s.pos,
         ix: s.ix,
@@ -835,12 +835,12 @@
   // longer belongs (a seek far away), start the next one when it's time.
   function loop(s, seeked) {
     if (s.closed || !s.ix || !s.owner) return;
-    var p = (s.last = plan(s));
+    const p = (s.last = plan(s));
     p.drop.forEach(function (i) {
       if (!(s.fetch && s.fetch.i === i)) dropPart(s, i);
     });
     if (s.fetch) {
-      var f = s.fetch.i; // (the init, -1: always finished)
+      const f = s.fetch.i; // (the init, -1: always finished)
       if (f >= 0 && held(s)) {
         s.fetch.ctrl.abort();
         return;
@@ -872,7 +872,7 @@
     emit();
   }
   function fetchInit(s) {
-    var ctrl = new AbortController();
+    const ctrl = new AbortController();
     s.fetch = { i: -1, ctrl: ctrl };
     quietRead(
       ticketUrl(s, '/copies/file') + '&from=0&to=' + s.ix.init + '&ver=' + encodeURIComponent(s.rec.ver),
@@ -906,26 +906,26 @@
   }
   // part i, whole, written to its file (p<i>) as it comes, committed only when all of it is here
   function fetchPart(s, i) {
-    var ctrl = new AbortController(),
+    const ctrl = new AbortController(),
       a = i * PART,
       b = s.ix.done ? Math.min((i + 1) * PART, s.ix.size) : (i + 1) * PART;
     // (whether the movie needs this part at once is decided as it starts: one judged per chunk flapped
     // in and out of the pace while what's here hovered round ROLL_URGENT_S)
-    var job = (s.fetch = {
-        i: i,
-        ctrl: ctrl,
-        got: 0,
-        t0: Date.now(),
-        paced: false,
-        ahead0: s.last ? s.last.aheadS : 0
-      }),
-      w = null;
+    const job = (s.fetch = {
+      i: i,
+      ctrl: ctrl,
+      got: 0,
+      t0: Date.now(),
+      paced: false,
+      ahead0: s.last ? s.last.aheadS : 0
+    });
+    let w = null;
     s.samples = [];
     // Nothing of it for ROLL_PART_QUIET_MS (the answer, then each read): stopped, and tried again later
     // (failed). Without it one part that went quiet stood for the session's life: no part after it, and
     // rollBusy() true, so no episode downloaded ahead either. Long, as the server may be waiting for
     // the conversion to reach this part.
-    var quietT = null,
+    let quietT = null,
       late = false;
     function arm() {
       clearTimeout(quietT);
@@ -947,30 +947,30 @@
           })
           .then(function (wr) {
             w = wr;
-            var reader = LC.feed(job, {
-                from: a,
-                to: b,
-                // a burst in a call is held to the call's pace, unless the movie was nearly out of parts
-                // when this one started
-                limit: function () {
-                  return rollPace(job.ahead0, callOn(), paceRate());
-                },
-                ask: function (x, y) {
-                  return fetch(
-                    ticketUrl(s, '/copies/file') + '&from=' + x + '&to=' + y + '&ver=' + encodeURIComponent(s.rec.ver),
-                    { signal: ctrl.signal, cache: 'no-store' }
-                  ).then(function (r) {
-                    if (r.status === 409 || r.status === 403 || r.status === 404) throw err('gone');
-                    if (r.status !== 206 || !r.body) throw err('http' + r.status);
-                    return r;
-                  });
-                }
-              }),
-              buf = [],
+            const reader = LC.feed(job, {
+              from: a,
+              to: b,
+              // a burst in a call is held to the call's pace, unless the movie was nearly out of parts
+              // when this one started
+              limit: function () {
+                return rollPace(job.ahead0, callOn(), paceRate());
+              },
+              ask: function (x, y) {
+                return fetch(
+                  ticketUrl(s, '/copies/file') + '&from=' + x + '&to=' + y + '&ver=' + encodeURIComponent(s.rec.ver),
+                  { signal: ctrl.signal, cache: 'no-store' }
+                ).then(function (r) {
+                  if (r.status === 409 || r.status === 403 || r.status === 404) throw err('gone');
+                  if (r.status !== 206 || !r.body) throw err('http' + r.status);
+                  return r;
+                });
+              }
+            });
+            let buf = [],
               bufN = 0;
             function flush() {
               if (!bufN) return resolved();
-              var bl = new Blob(buf);
+              const bl = new Blob(buf);
               buf = [];
               bufN = 0;
               return w.write(bl);
@@ -996,7 +996,7 @@
           w = null;
           s.rec.parts[i] = job.got;
           delete s.files[i];
-          var rate = (job.got / Math.max(1, Date.now() - job.t0)) * 1000;
+          const rate = (job.got / Math.max(1, Date.now() - job.t0)) * 1000;
           // a part at full speed, already converted when asked for: the connection (room.js linkSample)
           if (!job.paced && rate > 0 && Date.now() - (s.linkAt || 0) >= 30000) {
             s.linkAt = Date.now();
@@ -1035,10 +1035,10 @@
   // A part or the init that didn't come: the server's copy gone, or this browser's storage full (no
   // more parts, the player reads the rest from the server); anything else again, later each time
   // (5 s, 10 s, ... 2 min), and after ROLL_FAILS in a row no more fetching for this movie.
-  var ROLL_FAILS = 8,
+  const ROLL_FAILS = 8,
     ROLL_PART_QUIET_MS = 90000;
   function failed(s, e) {
-    var code = e && (e.code || e.name);
+    const code = e && (e.code || e.name);
     if (code === 'gone') {
       close(s, 'gone');
       return;
@@ -1059,7 +1059,7 @@
     s.retryAt = Date.now() + Math.min(120000, 5000 * Math.pow(2, s.fails - 1));
   }
   // bytes the browser lets this site still use (null: unknown, or a folder store)
-  var freeAt = 0,
+  let freeAt = 0,
     freeLast = null;
   function freeHere() {
     if (Date.now() - freeAt < 30000) return resolved(freeLast);
@@ -1075,10 +1075,10 @@
     );
   }
   function speed(s, n) {
-    var now = Date.now();
+    const now = Date.now();
     s.samples.push([now, n]);
     while (s.samples.length > 2 && now - s.samples[0][0] > 8000) s.samples.shift();
-    var t = 0;
+    let t = 0;
     s.samples.forEach(function (x) {
       t += x[1];
     });
@@ -1086,7 +1086,7 @@
   }
   // -- reading for the player --
   function partFile(s, i) {
-    var name = i === 'init' ? 'init' : 'p' + i;
+    const name = i === 'init' ? 'init' : 'p' + i;
     if (s.files[i]) return resolved(s.files[i]);
     return s.dir
       .getFileHandle(name)
@@ -1100,15 +1100,15 @@
   }
   // bytes [a, b) of the conversion: from the parts here when they hold all of it, else from the server
   function readRange(s, a, b, signal) {
-    var rec = (!s.owner && rolls()[s.itemId]) || s.rec,
-      rd; // (another tab holds it: its record as last saved)
+    const rec = (!s.owner && rolls()[s.itemId]) || s.rec;
+    let rd; // (another tab holds it: its record as last saved)
     if (a === 0 && b === s.ix.init && rec.init === b)
       rd = partFile(s, 'init').then(function (f) {
         return f.slice(0, b).arrayBuffer();
       });
     else if (rangeHere(rec.parts, a, b, PART)) {
-      var ps = [];
-      for (var i = Math.floor(a / PART); i * PART < b; i++) ps.push(i);
+      const ps = [];
+      for (let i = Math.floor(a / PART); i * PART < b; i++) ps.push(i);
       rd = Promise.all(
         ps.map(function (j) {
           return partFile(s, j).then(function (f) {
@@ -1135,7 +1135,7 @@
     );
   }
   function stats() {
-    var t = performance.now();
+    const t = performance.now();
     return {
       aborted: false,
       loaded: 0,
@@ -1163,7 +1163,7 @@
       this.abort();
     };
     function done(self, ctx, cb, data, n) {
-      var t = performance.now();
+      const t = performance.now();
       self.stats.loaded = self.stats.total = n;
       self.stats.loading.first = self.stats.loading.end = t;
       cb.onSuccess({ url: ctx.url, data: data }, self.stats, ctx, null);
@@ -1173,13 +1173,13 @@
     }
     PLoader.prototype = Object.create(Loader.prototype);
     PLoader.prototype.load = function (ctx, cfg, cb) {
-      var self = this;
+      const self = this;
       self.context = ctx;
       self.stats = stats();
       (s.ix.done ? resolved() : refreshIx(s)).then(
         function () {
           if (self.stats.aborted) return;
-          var txt = playlist(s.ix, FAKE_URL);
+          const txt = playlist(s.ix, FAKE_URL);
           done(self, ctx, cb, txt, txt.length);
         },
         function (e) {
@@ -1192,7 +1192,7 @@
     }
     FLoader.prototype = Object.create(Loader.prototype);
     FLoader.prototype.load = function (ctx, cfg, cb) {
-      var self = this,
+      const self = this,
         a = ctx.rangeStart || 0,
         b = ctx.rangeEnd || 0,
         init = ctx.frag && ctx.frag.sn === 'initSegment';
@@ -1222,7 +1222,7 @@
 
   // what the room reports and shows: {ahead s here past the room, held bytes, budget, front s, done, fetching}
   function info(s) {
-    var p = s.last || (s.ix && s.rec ? plan(s) : null);
+    const p = s.last || (s.ix && s.rec ? plan(s) : null);
     return {
       item: s.itemId,
       aheadS: p ? Math.round(p.aheadS) : 0,
@@ -1283,14 +1283,14 @@
   // A movie that can't come in pieces here (Jellyfin plays it as is, the server's slot or cache busy)
   // isn't asked again for PREFETCH_RETRY_MS, nor one filled lately for PREFETCH_AGAIN_MS: either
   // would hold the room's other movies and episodes back, and book the server's slot every tick.
-  var PREFETCH_RETRY_MS = 10 * 60000,
-    PREFETCH_AGAIN_MS = 60 * 60000,
-    tried = {},
-    noCache = {};
+  const PREFETCH_RETRY_MS = 10 * 60000,
+    PREFETCH_AGAIN_MS = 60 * 60000;
+  let tried = {};
+  const noCache = {};
   function prefetch(item, pos) {
     if (cur && !cur.closed) return !!(cur.fetch || cur.bursting);
     if (!item || item.Type !== 'Movie' || !playCopies() || streamOnly()) return false;
-    var id = String(item.Id).toLowerCase(),
+    const id = String(item.Id).toLowerCase(),
       now = Date.now();
     if (st.idx.done && st.idx.done[id] > 0) return false; // (deleted here: not by itself again)
     if (settle(id)) return true;
@@ -1302,7 +1302,7 @@
   // what was wanted of it came in lately: all of it, the window, or (all of it wanted) as much as the
   // storage takes -- which, changed since, may take the rest
   function filled(id) {
-    var r = rolls()[id];
+    const r = rolls()[id];
     if (!r || !r.full) return false;
     if (LC.wantWhole(id) && !allHere(r, PART)) return r.nofit > shareOf(r);
     return Date.now() - r.full < PREFETCH_AGAIN_MS;
@@ -1310,11 +1310,11 @@
   // -> null once it's coming in, or the code of what stopped it
   function fill(id, pos, now) {
     tried[id] = Date.now();
-    var p = open(id, { pos: pos || 0, now: now }),
+    const p = open(id, { pos: pos || 0, now: now }),
       s = cur && cur.itemId === id ? cur : null;
     return p.then(function (sx) {
       if (!sx) {
-        var e = s && s.error,
+        const e = s && s.error,
           code = (e && e.code) || 'error';
         if (code === 'nocache') noCache[id] = true;
         if (now && code !== 'slot')
@@ -1327,7 +1327,7 @@
       return null;
     });
   }
-  var fillT = null;
+  let fillT = null;
   function watchFill(id) {
     clearInterval(fillT);
     fillT = setInterval(function () {
@@ -1353,7 +1353,7 @@
   }
   // Download now: at once, while streaming too -> null, or the code of what stopped it ('slot': the server's busy)
   function fillNow(item, pos) {
-    var id = String(item.Id).toLowerCase();
+    const id = String(item.Id).toLowerCase();
     if (cur && !cur.closed && cur.itemId === id) {
       cur.now = true;
       if (cur.ix) loop(cur);
@@ -1367,7 +1367,7 @@
   function forget(id) {
     if (id) delete tried[id];
     else tried = {};
-    var n = 0;
+    let n = 0;
     Object.keys(rolls()).forEach(function (k) {
       if ((!id || k === id) && rolls()[k].full) {
         delete rolls()[k].full;
@@ -1380,10 +1380,10 @@
   }
   // the movie's state for Settings, Shows: {held bytes, pct of it here, aheadS (when open), open}
   function status(itemId) {
-    var id = String(itemId || '').toLowerCase(),
+    const id = String(itemId || '').toLowerCase(),
       r = rolls()[id];
     if (cur && cur.itemId === id && !cur.closed) {
-      var i = info(cur);
+      const i = info(cur);
       return {
         held: i.held,
         aheadS: i.aheadS,
@@ -1409,11 +1409,11 @@
       : null;
   }
   // Rolling copies of movies not opened for ROLL_KEEP_DAYS go (a movie half-watched long ago).
-  var ROLL_KEEP_MS = 14 * 86400000;
+  const ROLL_KEEP_MS = 14 * 86400000;
   function sweep() {
     if (!st.idx) return;
-    var gone = Object.keys(rolls()).filter(function (k) {
-      var r = rolls()[k];
+    const gone = Object.keys(rolls()).filter(function (k) {
+      const r = rolls()[k];
       return !(cur && cur.itemId === k) && Date.now() - (r.used || r.added || 0) > ROLL_KEEP_MS;
     });
     if (!gone.length) return;
@@ -1431,7 +1431,7 @@
   }
   // a movie in pieces deleted here (the copies dialog's Delete: LC.removeRoll)
   function removeRoll(itemId) {
-    var id = String(itemId || '').toLowerCase(),
+    const id = String(itemId || '').toLowerCase(),
       r = rolls()[id];
     if (cur && cur.itemId === id) close(cur, 'stopped');
     if (!r) return resolved();
