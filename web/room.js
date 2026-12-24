@@ -2989,11 +2989,11 @@
       });
     });
     R.wireSubStyle();
-    var q = $('wp-quality');
+    const quality = $('wp-quality');
     R.qualityMenu();
-    q.addEventListener('focus', R.qualityMenu); // (what's measured may have changed since)
-    q.addEventListener('change', function () {
-      setPref('wp_room_bitrate', q.value === '0' ? null : q.value);
+    quality.addEventListener('focus', R.qualityMenu); // (what's measured may have changed since)
+    quality.addEventListener('change', function () {
+      setPref('wp_room_bitrate', quality.value === '0' ? null : quality.value);
       R.bitrate = null;
       if (R.P)
         R.loadItem(R.P.item, {
@@ -3056,9 +3056,9 @@
           ': ' +
           j.text;
     }, 1000);
-    var search = $('wp-search'),
-      results = $('wp-results'),
-      timer = null,
+    const search = $('wp-search'),
+      results = $('wp-results');
+    let timer = null,
       q = 0; // (bumped per request, pick, or clear: a slower older answer never paints over a newer one)
     search.addEventListener('input', function () {
       clearTimeout(timer);
