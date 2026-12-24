@@ -16,7 +16,7 @@
 //      of an HLS episode; 6c. ▶ on a finished movie starts it over; 6d. a failed player doesn't hold
 //      the start, and Retry brings it back; 6e. chat, who-did-what lines, a call and pure call's
 //      pause, all inside the room (chat-overlay.js in room mode), and the movie ducking under a voice
-//   6f. (before 7; UNRUN: written with the feature, it has never been run) Skip and up next, in a second
+//   6f. (before 7) Skip and up next, in a second
 //      room, with Jellyfin's MediaSegments stubbed: Skip Intro, the countdown on both, Cancel, Play next;
 //      then auto at 95/120 marks the episode Played for both
 //   9. (before 7) the room's shows: + Show from search, both browsers download its next episodes while
@@ -29,7 +29,7 @@
 //       new start), Delete room
 //   12. who can join: an invite-only room is hidden from and closed to others; the creator ticks someone
 //       in (they can join; no guest list or Delete for them) and off again (let go on the spot)
-// Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~4 min). By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/room.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.
@@ -741,7 +741,7 @@ async function signIn(page, token, url) {
     await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat.png') });
     log('screenshot', path.join(os.tmpdir(), 'wp-room-chat.png'));
 
-    // 6f. UNRUN (see the header). Skip and up next on the 120 s WP Show episodes, in a second room on pages
+    // 6f. Skip and up next on the 120 s WP Show episodes, in a second room on pages
     // of their own: a page keeps an item's segments for its life, and A and B already asked Jellyfin (none).
     // The throwaway's MinResumeDurationSeconds goes to 0 for it: Jellyfin marks anything under it (300 s)
     // Played at any stop past 5%, so with the default these episodes come out Played with or without

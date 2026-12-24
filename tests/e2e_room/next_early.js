@@ -8,7 +8,7 @@
 //   5. a jump back, then Next: nothing stale plays
 //   All along: until the change Jellyfin sees the episode that's on, and nothing else, and no page errors.
 // Prints how long each change took (the room's frame -> the new picture moving) and each load's own time.
-// Manual, not in run-tests.sh (~6 min). Needs the throwaway Jellyfin with WP Plain (tests/e2e_sim/plain_show.sh):
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~4 min). By hand, with the throwaway Jellyfin (see room.js's header):
 //   node tests/e2e_room/next_early.js        HEADED=1 shows the browsers
 const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');

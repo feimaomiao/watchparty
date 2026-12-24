@@ -1,7 +1,7 @@
 // Local end-to-end for the voice/video call — the one check that runs the REAL server, overlay,
 // call.js and UI together (every harness stubs one side). 2x Chrome + 1x WebKit (Safari stand-in),
 // fake camera/mic; clicks the real Call + camera buttons, then kills and restarts the server
-// mid-call. Manual, not in run-tests.sh (needs ports 8797/8810 free and ~40 s).
+// mid-call. Not in run-tests.sh: .github/workflows/e2e.yml runs it (needs ports 8797/8810 free and ~40 s).
 // Usage (repo root): node tests/e2e_call/e2e_call.js [screenshot-dir]
 //   WP_E2E_TURN=1: the server hands out STUN/TURN (servers.py); checks each pair got it. With
 //   WP_E2E_TURN_URLS + WP_E2E_TURN_SECRET for a real coturn (use-auth-secret, listening on a LAN

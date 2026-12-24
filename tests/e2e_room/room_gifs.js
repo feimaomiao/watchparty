@@ -12,7 +12,7 @@
 //   6. a restart keeps them all. He removes his: her chat, open all along and then reloaded, shows its name,
 //      and the room's of that name is still drawn
 //   7. the room's removed is gone from the server, and its message shows its name again
-// Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/room_gifs.js [screenshot-dir]
 const { chromium } = require('../toolchain').playwright;
@@ -334,7 +334,7 @@ function gif(w, h, frames, hue) {
       [hersSee, hisSee]
     );
     await shot(A, 'chat-both.png');
-    await until(() => A.evaluate(() => !document.querySelector('.wp-stk')), 16000); // (the first one, faded)
+    for (const p of pages) await until(() => p.evaluate(() => !document.querySelector('.wp-stk')), 16000); // (the first one, faded)
     await B.evaluate(() => document.querySelector('[data-wp="stickbtn"]').click());
     await B.waitForSelector('.wp-stktray .wp-gif-pick', { timeout: 5000 });
     await shot(B, 'tray.png');

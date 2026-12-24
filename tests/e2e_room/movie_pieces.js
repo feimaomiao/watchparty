@@ -15,7 +15,7 @@
 //   7. Smaller (a re-encode, ~7x real time in production): a fourth browser's copy is still converting
 //      when the room seeks past it -- that browser streams the rest, the movie doesn't end, and the
 //      server goes on converting
-// Manual, not in run-tests.sh. Run on the laptop's docker:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/movie_pieces.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.

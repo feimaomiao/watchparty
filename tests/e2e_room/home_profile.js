@@ -17,7 +17,7 @@
 //      browser gets the sign-in page, where an administrator's name and password open it; the shared
 //      password opens nothing; signing out on the homepage ends her session there too; a browser
 //      signed in nowhere uses Quick Connect from /admin's sign-in page and lands on the page it asked for
-// Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/home_profile.js [screenshot-dir]
 const { chromium } = require('../toolchain').playwright;
@@ -572,7 +572,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
         }),
       15000
     );
-    const linkSeen = seen.slice(mark).filter(x => x.who === 'B' && !/calls\.json|admin\.css/.test(x.what));
+    const linkSeen = seen.slice(mark).filter(x => x.who === 'B' && !/calls\.json|\.(css|js)$/.test(x.what));
     ck(
       "4 a link from another site: in on the session the browser holds (its cookie didn't come with the link)",
       viaLink === '/admin#rooms' &&

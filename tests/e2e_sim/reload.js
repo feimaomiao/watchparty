@@ -8,8 +8,9 @@
 // page asks.
 //   1. bob reloads mid-movie            2. twice, 1.5 s apart
 //   3. while the room is paused; then alice presses play
-//   4. into a dead link (the reload itself fails; the link is back 12 s later: Chrome retries the
-//      page by itself)                  5. both reload at the same moment
+//   4. into a dead link (the reload itself fails; the link is back 45 s later: Chrome retries the page by
+//      itself, 5, 35 and 95 s in): the room plays on for DROP_GRACE_S (timeline.py), then waits for bob
+//   5. both reload at the same moment
 //   node tests/e2e_sim/reload.js [real]      (lib.js has the setup)
 const L = require('./lib'),
   { flaky } = require('./flaky');
@@ -187,12 +188,12 @@ const real = process.argv[2] === 'real',
     );
     await rescue(r3b);
     await L.sleep(4000);
-    // 4. bob's link is down when he reloads (the reload itself fails); the link is back 12 s later
+    // 4. bob's link is down when he reloads (the reload itself fails), for longer than the room plays on
     const r4 = await follow(
-      '4. bob reloads while his link is down (back after 12 s)',
-      75000,
+      '4. bob reloads while his link is down (back after 45 s)',
+      130000,
       async () => {
-        pW.down(12000, 'stall');
+        pW.down(45000, 'stall');
         await L.sleep(500);
         await B.reload();
       },
@@ -205,9 +206,9 @@ const real = process.argv[2] === 'real',
       Object.assign({ bobUrl: String(url4).slice(0, 60) }, r4)
     );
     L.ck(
-      '4. ...and while he was away the room waited (but for the ~9 s it takes to see a dead link)',
-      r4.aliceRanOnWithoutBobS < 11,
-      { aliceRanOnWithoutBobS: r4.aliceRanOnWithoutBobS }
+      '4. ...and the room played on without him for the ~9 s it takes to see a dead link and the 30 s it gives him, then waited',
+      r4.aliceRanOnWithoutBobS > 30 && r4.aliceRanOnWithoutBobS < 45 && r4.aliceStoodStillS > 20,
+      { aliceRanOnWithoutBobS: r4.aliceRanOnWithoutBobS, aliceStoodStillS: r4.aliceStoodStillS }
     );
     await rescue(r4);
     await L.sleep(4000);

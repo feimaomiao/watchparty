@@ -4,7 +4,7 @@
 // switching mic under voice isolation keeps the same processed track + running context, picking a
 // speaker moves call audio (sinkId), per-person volume/mute on this side, switching camera, and a
 // saved mic that no longer exists falls back to the default with a note.
-// Manual, not in run-tests.sh (needs ports 8797/8810 free). Usage (repo root):
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (needs ports 8797/8810 free). Usage (repo root):
 //   node tests/e2e_call/devices_check.js
 const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');

@@ -1,17 +1,17 @@
 // Simulations of what went wrong on real nights (first: 2026-11-08/09), against the REAL watchparty
 // server, the REAL throwaway Jellyfin (tests/e2e_jellyfin/throwaway_jellyfin.sh, :18096) and plain
 // headless Chrome with real tab visibility and, where asked, real autoplay rules (cdp.js) -- the two
-// things the Playwright e2e tests can't have. A bad link is flaky.js. Manual, not in run-tests.sh:
+// things the Playwright e2e tests can't have. A bad link is flaky.js. Not in run-tests.sh: .github/workflows/e2e.yml runs them. By hand:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_sim/start_hidden_tab.js [solo]      a start with a viewer's second tab in the background
 //   node tests/e2e_sim/hidden_next.js [off] [real]     the episode changing while a viewer is in another tab
 //   node tests/e2e_sim/copies_hidden_tab.js [nocache]  episodes downloading ahead in a background tab
-//   node tests/e2e_sim/downloads_bad_link.js [cuts|hangs|night] [conv|plain]   (plain: plain_show.sh first)
+//   node tests/e2e_sim/downloads_bad_link.js [cuts|hangs|night] [conv|plain]
 //   node tests/e2e_sim/socket_drops.js [late]          a viewer's room socket going quiet
 //   node tests/e2e_sim/reload.js [real]                a viewer reloading the page (real: Chrome's autoplay rules)
 //   node tests/e2e_sim/pure_popout.js [pop-first|pure-first|night]   pure call, the call's video tab closed
 //   node tests/e2e_sim/camera_glide.js [float] [dir]   the call's cameras gliding to a new place (dir: pictures)
-//   bash tests/e2e_sim/run.sh                          all of them, one after another (~20 min)
+//   bash tests/e2e_sim/run.sh                          all of them, one after another (~30 min)
 // Each prints ok/FAIL lines and exits 1 on a FAIL. WP_SIM_ROOT=<another checkout> runs that checkout's
 // server and web files instead (git worktree add --detach /tmp/old <commit>): how a failure is shown
 // to exist before its fix. One at a time: two runs converting the same episode for the same account
@@ -116,6 +116,7 @@ async function startServer(port, jfPublic, cfg) {
       stdio: ['ignore', 'pipe', 'pipe']
     }
   );
+  process.on('exit', () => proc.kill()); // a script that dies leaves no server to answer the next one
   const lines = [];
   const take = d =>
     String(d)

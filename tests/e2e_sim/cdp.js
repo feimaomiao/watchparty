@@ -80,8 +80,15 @@ class Browser {
       '--use-mock-keychain'
     ].concat(opts.headless ? ['--headless=new'] : [], opts.args || [], ['about:blank']);
     const proc = spawn(CHROME, args, { stdio: 'ignore' });
-    const f = path.join(dir, 'DevToolsActivePort');
-    for (let i = 0; i < 100 && !fs.existsSync(f); i++) await sleep(100);
+    process.on('exit', () => proc.kill());
+    // up when it has written its port there: the first start on a CI runner takes over 10 s
+    const f = path.join(dir, 'DevToolsActivePort'),
+      asked = Date.now();
+    while (!fs.existsSync(f) || !fs.readFileSync(f, 'utf8').includes('\n')) {
+      if (proc.exitCode !== null || proc.signalCode) throw new Error('Chrome ended before it was up');
+      if (Date.now() - asked > 120000) throw new Error('Chrome is not up after 2 minutes');
+      await sleep(100);
+    }
     const [port, wsPath] = fs.readFileSync(f, 'utf8').trim().split('\n');
     const br = new Browser();
     br.proc = proc;

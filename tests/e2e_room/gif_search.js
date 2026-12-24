@@ -12,7 +12,7 @@
 //   6. she saves another key while his page is offline: his next search uses that one
 //   7. the keys are in no page, storage, console, chat frame, request to this server or file but config.json
 //   8. she clears the key: the search goes from both pages, and what was posted stays
-// Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/gif_search.js [screenshot-dir]
 const { chromium } = require('../toolchain').playwright;

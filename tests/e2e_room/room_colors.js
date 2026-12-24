@@ -13,7 +13,7 @@
 //      the room's colors; a reload is light from its first frame on, so are the homepage and the guide; and it
 //      follows the device when told to
 //   7. signed out, the same address asks to sign in, in amber
-// Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/room_colors.js [screenshot-dir]
 const { chromium } = require('../toolchain').playwright;
