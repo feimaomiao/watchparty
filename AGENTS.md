@@ -85,7 +85,7 @@ another process is editing.
 | Every file of `tests/e2e_*/` has a job in `e2e.yml`, a reason in `MANUAL` why it can't, or is in `PARTS` | `test_workflows.py` |
 | An error nobody caught on a page fails the script. It is fixed in the page, never ignored in the script | `tests/toolchain.js` (`playwright`) and `tests/e2e_sim/cdp.js`, for every script and the Playwright harnesses |
 | The end-to-end scripts click as a person does (`page.click`, `tab.click`): a scripted click presses hidden buttons too | `test_real_clicks.py`; you for a value set by script (a select, a slider) |
-| The pages keep the ids, `wp-` classes, `data-*` attributes, `window.__wp*` hooks with their members, and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is in no source any more; `e2e.yml` for one on the wrong thing |
+| The pages keep the ids, `wp-` classes, `data-*` attributes, `window.__wp*` hooks with their members, and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is in no source any more (stylesheets don't count); `e2e.yml` for one on the wrong thing, and with `tsc` for a hook's members |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
 | A workflow job after a skipped one says when it runs | `test_workflows.py` |

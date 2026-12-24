@@ -217,20 +217,17 @@ what they check.
 | Hooks on `window`, with the members the tests use | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpCallApp`, `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpOverlayApp`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
 | Keys in `localStorage`, which tests set before a page loads | `wp_room_auth`, `wp_room_sets_at`, `wp_lc_partsize`, `wp_lc_room_quiet_ms` |
 
-`node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 620) and the tests that use it.
+`node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 490) and the tests that use it.
 The same file is a test: it fails, in the fast layers, on a name that is no longer in any source of the pages. It looks
-through all of our own files under `web/` and `watchparty/pages/`, so how they are laid out or built doesn't matter.
-- **A hook's member** has to be given to the hook: a key of the object it is set to (`window.__wpCall = { join, … }`, or
-  `const call = { join, … }; window.__wpCall = call;`), or set by itself (`R.join = …`),
-  also through `Object.assign` or where the hook is imported from a module (`export const LC = window.__wpLocalCopyApp`).
-  A type that declares it is not enough, nor is a stand-in in `noParts`.
-- **Any other name** only has to be written somewhere. It passes while one place still has it: `data-k` taken off the
-  room's cards alone, or an id that only the CSS still names.
+through all of our own files under `web/` and `watchparty/pages/` but the stylesheets, so how they are laid out or built
+doesn't matter.
+- **A name** only has to be written somewhere. It passes while one place still has it: `data-k` taken off the room's
+  cards alone.
+- **A hook's members** are not looked at: the scripts that call them fail without them, and `tsc` checks their types.
 - **What the tests make up themselves** (accounts, containers, ids of a harness's own) is listed in `OWN`, by whole
   name. The test fails on an entry the pages have too, and on one no test uses.
 
-It can't tell whether a name is still on the right thing, or whether the page still calls a function a script puts in
-the place of `__wpRoomApp.aheadTick` or `__wpRoomApp.link` through the hook: the end-to-end scripts can.
+It can't tell whether a name is still on the right thing: the end-to-end scripts can.
 
 ### Coverage
 
