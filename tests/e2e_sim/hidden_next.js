@@ -42,9 +42,8 @@ const off = process.argv.includes('off'),
         };
       }, off);
     }
-    if (real) await B.realClick('#wp-status');
-    if (real) await A.realClick('#wp-pp');
-    else await L.click(A, '#wp-pp');
+    if (real) await B.touch('#wp-status');
+    await A.click('#wp-pp');
     const both = async () => {
       const a = await L.state(A),
         b = await L.state(B);

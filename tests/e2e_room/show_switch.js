@@ -138,7 +138,6 @@ const buttons = p =>
 
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 820 } }),
       A = await ctx.newPage();
-    A.on('pageerror', e => log('pageerror', String(e).slice(0, 200)));
     await signIn(A, ta, WP + '/room?item=' + movie);
     const room = await until(() => A.evaluate(() => (/\/room\/([a-z0-9]+)/.exec(location.pathname) || [])[1]), 5000);
     await until(() => A.evaluate(() => window.__wpRoomApp.TL && window.__wpRoomApp.TL.item), 15000);

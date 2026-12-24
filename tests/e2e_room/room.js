@@ -188,7 +188,6 @@ async function signIn(page, token, url) {
       ['A', A],
       ['B', B]
     ]) {
-      p.on('pageerror', e => log('pageerror ' + n, String(e).slice(0, 200)));
       p.on('console', m => {
         if (m.type() === 'error' && !/Failed to load resource/.test(m.text()))
           log('console ' + n, m.text().slice(0, 200));
@@ -485,12 +484,7 @@ async function signIn(page, token, url) {
     // 6. an episode near its end moves on by itself
     await A.fill('#wp-search', 'WP Show');
     await A.waitForSelector('#wp-results button', { timeout: 8000 });
-    const first = await A.evaluate(() => {
-      const b = [...document.querySelectorAll('#wp-results button')].find(x => /E1 /.test(x.textContent));
-      if (b) b.click();
-      return !!b;
-    });
-    ck('6 picked episode 1', first);
+    await A.click('#wp-results button:has-text("E1 ")');
     await until(async () => {
       const [x, y] = await Promise.all([state(A), state(B)]);
       return /E1 /.test(x.title) && /E1 /.test(y.title) && x.rs >= 3 && y.rs >= 3;
@@ -922,15 +916,14 @@ async function signIn(page, token, url) {
       await A.click('#wp-pp');
       await until(async () => (await state(A)).paused, 8000);
     }
+    // (B's downloads get no further than their booking until 9 has used the bar's chip, there only while one is
+    // under way: here they take a second or two)
+    let onWithIt;
+    const held9 = new Promise(res => (onWithIt = res));
+    await B.route('**/copies/slot', r => held9.then(() => r.continue()));
     await A.fill('#wp-search', 'WP Show');
     await A.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
-    const addBtn = await A.evaluate(() => {
-      const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x => /\(show\)/.test(x.textContent));
-      const b = r && r.querySelector('.wp-add');
-      if (b) b.click();
-      return !!b;
-    });
-    ck('9 + Show on the series in the search', addBtn);
+    await A.click('#wp-results .wp-res:has-text("(show)") .wp-add');
     const listed = await until(
       () =>
         B.evaluate(() => {
@@ -965,8 +958,9 @@ async function signIn(page, token, url) {
       '9 closed: the keyboard is back on the Shows button',
       (await B.evaluate(() => document.activeElement.id)) === 'wp-showsbtn'
     );
-    await B.evaluate(() => document.getElementById('wp-dl').click());
+    await B.click('#wp-dl');
     ck("9 the bar's download chip leads to Shows", await atShows());
+    onWithIt();
     await B.click('#wp-copies');
     await B.waitForSelector('.wp-lc-dlg', { timeout: 8000 });
     await B.keyboard.press('Escape');
@@ -978,10 +972,7 @@ async function signIn(page, token, url) {
     await B.click('#wp-settings-close');
     await B.fill('#wp-search', 'WP Show');
     await B.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
-    await B.evaluate(() => {
-      const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x => /\(show\)/.test(x.textContent));
-      r.querySelector('.wp-add').click();
-    });
+    await B.click('#wp-results .wp-res:has-text("(show)") .wp-add');
     ck('9 + Show on a show the list already has: Shows, with it', !!(await until(atShows, 3000)));
     const dl9 = await until(
       async () => {
@@ -1066,10 +1057,7 @@ async function signIn(page, token, url) {
           nextId
         ))
     );
-    await B.evaluate(() => {
-      const b = document.querySelector('#wp-showlist .wp-show .wp-play');
-      if (b) b.click();
-    });
+    await B.click('#wp-showlist .wp-show .wp-play');
     const fromCopy = await until(async () => {
       const x = await Promise.all(
         [A, B].map(p =>
@@ -1154,18 +1142,7 @@ async function signIn(page, token, url) {
       250
     );
     await A.fill('#wp-search', 'WP Test D');
-    const picked9 = await until(
-      () =>
-        A.evaluate(() => {
-          const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x => /WP Test D/.test(x.textContent));
-          const b = r && r.querySelector('button[title="Play it for the room"]');
-          if (b) b.click();
-          return !!b;
-        }),
-      8000,
-      250
-    );
-    ck('9c the movie picked from the search', !!picked9);
+    await A.click('#wp-results .wp-res:has-text("WP Test D") button[title="Play it for the room"]');
     const left9 = await until(
       () =>
         B.evaluate(n => {
@@ -1182,10 +1159,7 @@ async function signIn(page, token, url) {
       left9 || (await B.evaluate(() => window.__wpRoom._debug.shows()))
     );
     await B.click('#wp-showsbtn').catch(() => {});
-    await B.evaluate(() => {
-      const b = document.querySelector('#wp-showlist .wp-show .wp-play');
-      if (b) b.click();
-    });
+    await B.click('#wp-showlist .wp-show .wp-play');
     const back9c = await until(
       () =>
         A.evaluate(n => {
@@ -1242,7 +1216,6 @@ async function signIn(page, token, url) {
       localStorage.setItem('wp_lc_room_quiet_ms', '600000'); // (not the paused kind)
     }, WP);
     const D = await ctxD.newPage();
-    D.on('pageerror', e => log('pageerror D', String(e).slice(0, 200)));
     // D on a ~4 Mbps link: the stream fills its bank in ~30 s, the copy takes ~30 s more
     const cdp = await ctxD.newCDPSession(D);
     await cdp.send('Network.enable');
@@ -1392,7 +1365,6 @@ async function signIn(page, token, url) {
     };
     const ctxE = await browser.newContext({ viewport: { width: 1300, height: 800 } });
     const E = await ctxE.newPage();
-    E.on('pageerror', e => log('pageerror E', String(e).slice(0, 200)));
     E.on('dialog', d => d.accept());
     await signIn(E, ta, WP + '/');
     const homeList = await until(
@@ -1543,12 +1515,8 @@ async function signIn(page, token, url) {
     await E.waitForSelector('#wp-editor .wp-ed-name', { timeout: 10000 });
     await E.fill('#wp-editor .wp-ed-name', 'Just us');
     await until(() => E.evaluate(() => document.querySelectorAll('#wp-editor .wp-ed-people input').length > 0), 10000);
-    await E.evaluate(() => {
-      const r = [...document.querySelectorAll('#wp-editor .wp-ed-access input[type=radio]')].find(
-        x => x.value === 'list'
-      );
-      r.click();
-    });
+    await E.click('#wp-editor .wp-ed-more > summary');
+    await E.click('#wp-editor .wp-ed-access input[value="list"]');
     await E.click('#wp-editor .wp-primary');
     await E.waitForURL(/\/room\/[a-z0-9]+$/, { timeout: 10000 });
     const privUrl = E.url();
@@ -1571,7 +1539,6 @@ async function signIn(page, token, url) {
     });
     const ctxF = await browser.newContext({ viewport: { width: 1200, height: 760 } });
     const F = await ctxF.newPage();
-    F.on('pageerror', e => log('pageerror F', String(e).slice(0, 200)));
     await signIn(F, bobTok.AccessToken, WP + '/');
     const bobList = await until(
       () =>
@@ -1600,9 +1567,7 @@ async function signIn(page, token, url) {
         ),
       10000
     );
-    await E.evaluate(() => {
-      [...document.querySelectorAll('#wp-roomguests .wp-ed-people input')].find(c => c.value === 'wp-bob').click();
-    });
+    await E.click('#wp-roomguests .wp-ed-people input[value="wp-bob"]');
     await E.click('#wp-guests-save');
     await until(() => E.evaluate(() => window.__wpRoomApp.roomMeta.allowed.indexOf('wp-bob') >= 0), 8000);
     await F.goto(privUrl);
@@ -1642,9 +1607,7 @@ async function signIn(page, token, url) {
         ),
       10000
     );
-    await E.evaluate(() => {
-      [...document.querySelectorAll('#wp-roomguests .wp-ed-people input')].find(c => c.value === 'wp-bob').click();
-    });
+    await E.click('#wp-roomguests .wp-ed-people input[value="wp-bob"]');
     await E.click('#wp-guests-save');
     const kicked = await until(
       () =>

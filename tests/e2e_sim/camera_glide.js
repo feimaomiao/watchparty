@@ -80,7 +80,7 @@ const watch = () => {
         return v.length === 2 && v.every(x => x.readyState >= 2 && !x.paused);
       });
     L.ck('both cameras are up', !!(await L.until(live, 25000)));
-    await L.click(A, '#wp-pp');
+    await A.click('#wp-pp');
     await L.until(async () => !(await L.state(A)).paused, 30000);
     await L.sleep(2500);
 
@@ -150,9 +150,9 @@ const watch = () => {
         L.ck(name + ': ' + w + ' is never blank', r[w].blank === 0, r[w]);
         L.ck(name + ': ' + w + ' moves in steps', r[w].flew > 5 && r[w].jump < r[w].way * 0.5, r[w]);
       });
-    const pure = () => A.realClick('[data-wp="callpure"]'),
+    const pure = () => A.click('[data-wp="callpure"]'),
       home = () => A.eval(() => window.__wpRoomApp.goHome()),
-      back = () => L.click(A, '#wp-mini');
+      back = () => A.click('#wp-mini');
     const base = mode === 'float' ? /wp-vbox/ : /^callgrid$/;
     const way = [
       ['side to pure', pure, /^stage$/],
@@ -175,7 +175,7 @@ const watch = () => {
     L.ck('on and off again: never blank', r.bob.blank === 0 && r.self.blank === 0, r);
     L.ck('on and off again: back from where they had got to', r.bob.flew > 12 && r.bob.jump < 545, r); // (1090 apart)
     // a camera turned on its side (the tile's Rotate) glides on its side
-    await L.click(A, '[data-wp="turn"]');
+    await A.click('[data-wp="turn"]');
     await L.sleep(500);
     for (const [name, act, want] of [
       ['turned, side to pure', pure, /^stage$/],
@@ -185,14 +185,14 @@ const watch = () => {
       glided(name, s);
       L.ck(name + ': bob is on his side, you are not', s.bob.shape === 'tall' && s.self.shape === 'wide', s);
     }
-    for (let i = 0; i < 3; i++) await L.click(A, '[data-wp="turn"]');
+    for (let i = 0; i < 3; i++) await A.click('[data-wp="turn"]');
     await L.sleep(500);
     // the switches in the Settings sheet: the cameras move behind it, never over it
     await A.eval(() => window.__wpHost.openSettings('call'));
     await L.sleep(800);
     const other = mode === 'float' ? 'sidebar' : 'float',
-      sit = m => () => A.eval(x => document.querySelector('[data-wp="setvideo"] [data-mode="' + x + '"]').click(), m),
-      swap = () => L.click(A, '[data-wp="setpure"]');
+      sit = m => () => A.click('[data-wp="setvideo"] [data-mode="' + m + '"]'),
+      swap = () => A.click('[data-wp="setpure"]');
     for (const [name, act, want] of [
       ['Settings pure on', swap, /^stage$/],
       ['Settings pure off', swap, base],
@@ -212,7 +212,7 @@ const watch = () => {
       return { fly, sheet };
     });
     L.ck('the Settings sheet is above a camera on its way', z.sheet > z.fly, z);
-    await L.click(A, '#wp-settings-close');
+    await A.click('#wp-settings-close');
     await L.sleep(800);
     await A.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     const q = await go('reduced motion', pure, /^stage$/);

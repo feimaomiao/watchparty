@@ -146,6 +146,7 @@ const partsIn = p => p.evaluate(() => window.__parts);
 const setPrefs = ctx =>
   ctx.addInitScript(
     ([part, gb]) => {
+      if (location.origin === 'null') return; // (a new page's about:blank has no storage)
       // (the rooms' settings are each room's own: seeded from these, as for a room from before that)
       localStorage.setItem('wp_room_sets_at', '9e15');
       localStorage.setItem('wp_lc_partsize', String(part));
@@ -201,6 +202,7 @@ const setPrefs = ctx =>
     const ctxD = await browser.newContext({ viewport: { width: 1200, height: 760 } });
     await setPrefs(ctxD);
     await ctxD.addInitScript(() => {
+      if (location.origin === 'null') return;
       localStorage.setItem('wp_lc_quality', 'small');
       localStorage.setItem('wp_lc_cap', '150000');
     });
@@ -211,7 +213,6 @@ const setPrefs = ctx =>
       ['C', C],
       ['D', D]
     ]) {
-      p.on('pageerror', e => log('pageerror ' + n, String(e).slice(0, 300)));
       p.on('console', m => {
         if (m.type() === 'error' && !/Failed to load resource/.test(m.text()))
           log('console ' + n, m.text().slice(0, 300));
@@ -448,12 +449,7 @@ const setPrefs = ctx =>
     // 5. the movie on the room's list: a third browser downloads its first window while quiet
     await A.fill('#wp-search', 'WP Test C');
     await A.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
-    const added = await A.evaluate(() => {
-      const b = [...document.querySelectorAll('#wp-results .wp-add')].find(x => x.textContent === '+ Movie');
-      if (b) b.click();
-      return !!b;
-    });
-    ck('5 + Movie in the search', added);
+    await A.click('#wp-results .wp-add:text-is("+ Movie")');
     const listed = await until(() => A.evaluate(() => (window.__wpRoom._debug.shows() || []).some(x => x.movie)), 5000);
     ck('5 the room lists it', !!listed);
     await A.click('#wp-settings-close'); // (+ Movie leads to Settings, Shows)

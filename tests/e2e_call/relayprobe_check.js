@@ -46,7 +46,6 @@ async function open(browser, user) {
     };
   });
   const p = await ctx.newPage();
-  p.on('pageerror', e => console.log(user, 'pageerror', e.message));
   await p.goto('http://127.0.0.1:8810/?u=' + encodeURIComponent(user));
   await p.waitForSelector('.wp-btn', { timeout: 15000 });
   await p.click('.wp-btn');

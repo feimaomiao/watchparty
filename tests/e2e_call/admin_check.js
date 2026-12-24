@@ -34,8 +34,6 @@ const answers = async () => {
     browser = await playwright.chromium.launch({ executablePath: CHROME });
     const p = await (await browser.newContext({ viewport: { width: 1100, height: 800 } })).newPage();
     p.setDefaultTimeout(10000);
-    const errors = [];
-    p.on('pageerror', e => errors.push(e.message));
     const text = sel => p.textContent(sel);
     const saved = () =>
       p.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/admin');
@@ -107,7 +105,6 @@ const answers = async () => {
         (await p.inputValue('#instanceName')) === 'Film <b>club</b>' &&
         (await p.isVisible('.clr[data-for="klipyKey"]'))
     );
-    ck('no script error', !errors.length, errors);
   } catch (e) {
     ck('ran to the end', false, String(e && e.message).split('\n')[0]);
   } finally {

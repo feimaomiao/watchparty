@@ -147,7 +147,6 @@ const seekTo = (p, s) => R(p, t => window.__wpRoomApp.seekRoom(t), s);
     const open = async () => {
       const c = await browser.newContext({ viewport: { width: 1200, height: 760 } });
       const p = await c.newPage();
-      p.on('pageerror', e => ck('no page error', false, String(e).slice(0, 300)));
       const cdp = await c.newCDPSession(p);
       await cdp.send('Network.enable');
       await cdp.send('Network.emulateNetworkConditions', {

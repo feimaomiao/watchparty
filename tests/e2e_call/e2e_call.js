@@ -77,7 +77,6 @@ async function open(browser, user, i) {
       };
     });
   const p = await ctx.newPage();
-  p.on('pageerror', e => console.log(user, 'pageerror', e.message));
   await p.goto('http://127.0.0.1:8810/?u=' + encodeURIComponent(user));
   await p.waitForFunction(
     () => {
@@ -444,7 +443,12 @@ const ck = (n, c, info) => {
   // ...and in the Floating layout (what both real viewers use): a healthy call heals nothing,
   // a paused tile is healed. Then back to the sidebar for the rest of the run.
   const healsBefore = (await calls()).events.filter(e => e.ev === 'tile-heal').length;
-  await A.evaluate(() => document.querySelector('[data-wp="setvideo"] [data-mode="float"]').click());
+  const layout = async mode => {
+    await A.click('[data-wp="settings"]');
+    await A.click(`[data-wp="setvideo"] [data-mode="${mode}"]`);
+    await A.click('#wp-settings-close');
+  };
+  await layout('float');
   await sleep(13000);
   const fl = await A.evaluate(() =>
     [...document.querySelectorAll('.wp-tile:not(.wp-tile--self)')].map(t => {
@@ -497,7 +501,7 @@ const ck = (n, c, info) => {
     pipEv = (await calls()).events.find(e => e.ev === 'tile-heal' && /pip-stale/.test(e.detail || ''));
   }
   ck('float: the stale pop-out is in the call telemetry', !!pipEv, pipEv);
-  await A.evaluate(() => document.querySelector('[data-wp="setvideo"] [data-mode="sidebar"]').click());
+  await layout('sidebar');
   await sleep(1500);
   // priority: Cameras first is per viewer, persisted, and reaches the snapshot
   ck(
@@ -1127,8 +1131,8 @@ const ck = (n, c, info) => {
       out
     );
     const shoot = async name => {
-      const btn = await A.$(`.wp-tile:not(.wp-tile--self):has(.wp-tile-name:text-is("${name}")) [data-wp="shot"]`);
-      const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 25000 }), btn.click()]);
+      const btn = `.wp-tile:not(.wp-tile--self):has(.wp-tile-name:text-is("${name}")) [data-wp="shot"]`;
+      const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 25000 }), A.click(btn)]);
       const file = await dl.path();
       return { name: dl.suggestedFilename(), size: jpegSize(require('fs').readFileSync(file)) };
     };

@@ -188,7 +188,6 @@ function late() { // how far behind its own clock the picture is, s
     args: ['--autoplay-policy=no-user-gesture-required']
   });
   const page = await browser.newPage();
-  page.on('pageerror', e => check('no page error', false, e.message));
   await page.goto('http://127.0.0.1:' + srv.address().port + '/');
 
   const ready = async (what, ms) => {

@@ -40,8 +40,8 @@ const real = process.argv[2] === 'real',
       };
     };
     const inStep = s => s.a.paused === false && s.b.paused === false && Math.abs(s.a.t - s.b.t) < 0.5;
-    if (real) await B.realClick('#wp-video'); // bob has clicked in his page once, as anyone has by now
-    await A.realClick('#wp-pp');
+    if (real) await B.touch('#wp-video'); // bob has clicked in his page once, as anyone has by now
+    await A.click('#wp-pp');
     const st0 = await L.until(
       async () => {
         const s = await both();
@@ -97,7 +97,7 @@ const real = process.argv[2] === 'real',
         ) {
           clicked = now - t0;
           lines.push(((now - t0) / 1000).toFixed(1) + 's   (bob clicks in his page)');
-          await B.realClick('#wp-video');
+          await B.touch('#wp-video');
         }
         if (s.a.paused) aStopped += dt;
         else if (s.b.paused !== false) aRanAlone += dt; // alice's picture moving while bob's isn't
@@ -147,7 +147,7 @@ const real = process.argv[2] === 'real',
       if (r.backInStepAfterS === null) {
         await B.goto(pW.url + '/room/' + room);
         await L.sleep(3000);
-        await B.realClick('#wp-video');
+        await B.touch('#wp-video');
         await L.until(async () => inStep(await both()), 15000, 250);
       }
     };
@@ -168,7 +168,7 @@ const real = process.argv[2] === 'real',
     await rescue(r2);
     await L.sleep(4000);
     // 3. the room is paused; bob reloads; then alice presses play
-    await A.realClick('#wp-pp');
+    await A.click('#wp-pp');
     await L.until(async () => {
       const s = await both();
       return s.a.paused && s.b.paused;
@@ -178,7 +178,7 @@ const real = process.argv[2] === 'real',
     const r3b = await follow(
       '3b. ...then alice presses play',
       25000,
-      () => A.realClick('#wp-pp'),
+      () => A.click('#wp-pp'),
       real ? { clickAfter: 4000 } : {}
     );
     L.ck(
@@ -220,7 +220,7 @@ const real = process.argv[2] === 'real',
         await Promise.all([A.reload(), B.reload()]);
         if (real) {
           await L.sleep(6000);
-          await A.realClick('#wp-video');
+          await A.touch('#wp-video');
         }
       },
       real ? { clickAfter: 9000 } : {}

@@ -115,7 +115,6 @@ function watchColors() {
       const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } }),
         p = await ctx.newPage();
       p.setDefaultTimeout(10000);
-      p.on('pageerror', e => ck('no error on page ' + n, false, String(e).slice(0, 200)));
       await p.addInitScript(watchColors);
       pages.push(p);
     }

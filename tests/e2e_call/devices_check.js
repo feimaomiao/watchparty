@@ -42,7 +42,6 @@ const ck = (n, c, info) => {
     });
     if (init) await ctx.addInitScript(init);
     const p = await ctx.newPage();
-    p.on('pageerror', e => console.log(user, 'pageerror', e.message));
     await p.goto('http://127.0.0.1:8810/?u=' + user);
     await p.waitForSelector('.wp-dock [data-wp="callbtn"]:not([hidden])', { timeout: 15000 });
     return p;

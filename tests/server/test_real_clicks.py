@@ -1,0 +1,51 @@
+"""The end-to-end scripts click as a person does.
+
+`element.click()` inside the page presses a button that is hidden, or under something else, as well as any other:
+with the GIFs' sticker tray button at `display: none`, room_gifs.js still passed. Playwright's `page.click(...)`, and
+`tab.click(...)` of tests/e2e_sim/cdp.js, wait until the thing can be clicked and fail when it can't.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+TESTS = Path(__file__).resolve().parents[1]
+# (a locator's own `.click()` is awaited, and is on the line of its `locator(`)
+SCRIPTED = re.compile(r"\.click\(\)|\bclick\(.*force: *true|dispatchEvent\([^)]*['\"]click|\.dispatchEvent\(['\"]click")
+LOCATOR = re.compile(r"await \w+\.(locator|getBy\w+)\([^;]*\)\.click\(\)")
+REASON = "// clicked by script: "
+
+
+def scripted(code: str) -> list[int]:
+    """The lines with a click made by a script, and no reason beside it."""
+    return [
+        n
+        for n, line in enumerate(code.splitlines(), 1)
+        if SCRIPTED.search(re.sub(r"(^|\s)//.*", "", line)) and not LOCATOR.search(line) and REASON not in line
+    ]
+
+
+def test_the_end_to_end_scripts_click_like_a_person() -> None:
+    files = [f for f in TESTS.glob("e2e_*/**/*") if f.suffix in (".js", ".mjs", ".cjs", ".ts", ".py")]
+    assert len(files) > 25
+    bad = [f"{f.relative_to(TESTS)}:{n}" for f in files for n in scripted(f.read_text(encoding="utf-8"))]
+    assert not bad, (
+        f"a hidden button would be pressed too: use `page.click(selector)` (`tab.click` in e2e_sim). Where a person "
+        f"couldn't click by design, say why on the line: `{REASON}<why>`. At {bad}"
+    )
+
+
+def test_what_counts() -> None:
+    code = """
+      await p.click('#wp-pp');
+      await B.locator('.wp-gif-pick').nth(1).click();
+      await A.click(() => document.querySelector('.wp-add'));
+      await p.evaluate(() => document.querySelector('#x').click());
+        if (b) b.click();
+      await p.click('#x', { force: true });
+      e.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      b.click(); // clicked by script: the tab is hidden
+      await p.locator('#x').evaluate(e => e.click());
+    """
+    assert scripted(code) == [5, 6, 7, 8, 10]

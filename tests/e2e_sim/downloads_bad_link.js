@@ -50,18 +50,12 @@ const RATE = kind === 'conv' ? 125000 : 500000,
       i.value = q;
       i.dispatchEvent(new Event('input', { bubbles: true }));
     }, term);
-    await L.until(
-      () =>
-        B.eval(q => {
-          const r = [...document.querySelectorAll('#wp-results .wp-res')].find(
-            x => x.textContent.indexOf(q) >= 0 && /\(show\)/.test(x.textContent)
-          );
-          const b = r && r.querySelector('.wp-add');
-          if (b) b.click();
-          return !!b;
-        }, term),
-      10000
-    );
+    await B.click(q => {
+      const r = [...document.querySelectorAll('#wp-results .wp-res')].find(
+        x => x.textContent.indexOf(q) >= 0 && /\(show\)/.test(x.textContent)
+      );
+      return r && r.querySelector('.wp-add');
+    }, term);
     const next = await L.until(
       () =>
         B.eval(() => {

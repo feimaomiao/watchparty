@@ -8,6 +8,8 @@
 //   node tests/toolchain.js python|chrome|modules      prints the path (run-tests.sh uses it)
 //   node tests/toolchain.js run <script.js|.py> [...]   runs a script kept anywhere, a scratch folder
 //       included, with web/dist/ built, Playwright, the .venv's Python and PY / CHROME in place
+// An error nobody caught, on any page of a browser started with `playwright` or tests/e2e_sim/cdp.js, fails the
+// script, whatever it checked: a script has nothing to do for it.
 // PY and CHROME in the environment win.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
@@ -79,6 +81,44 @@ function builtWeb() {
   built = true;
 }
 
+// An uncaught error on a page: printed the first time, and the script then ends with 1, however it ends
+const pageErrors = new Map();
+function pageError(url, text) {
+  if (!pageErrors.size)
+    process.on('exit', () => {
+      const all = [...pageErrors].map(([what, times]) => '  ' + times + ' x ' + what.split('\n')[0]);
+      console.log('FAILED: errors nobody caught on the pages:\n' + all.join('\n'));
+      process.exitCode = process.exitCode || 1;
+    });
+  if (!pageErrors.has(text)) console.log('PAGE ERROR at ' + url + ': ' + text);
+  pageErrors.set(text, (pageErrors.get(text) || 0) + 1);
+}
+
+// Playwright, with that listener in every context of every browser it starts (popups and workers are in one too)
+let watching = false;
+function watched(playwright) {
+  if (watching) return playwright;
+  watching = true;
+  const listen = browser => {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async options => {
+      const context = await newContext(options);
+      context.on('weberror', e => {
+        const err = e.error();
+        pageError(e.page() ? e.page().url() : '(a page that is gone)', String((err && err.stack) || err));
+      });
+      return context;
+    };
+    return browser;
+  };
+  for (const type of [playwright.chromium, playwright.webkit, playwright.firefox].filter(Boolean))
+    for (const how of ['launch', 'connect']) {
+      const start = type[how].bind(type);
+      type[how] = async (...args) => listen(await start(...args));
+    }
+  return playwright;
+}
+
 const COMMANDS = { tsc: ['typescript', 'bin/tsc'], eslint: ['eslint', 'bin/eslint.js'] };
 
 function chromePlaces(env, platform) {
@@ -106,13 +146,14 @@ module.exports = {
   modules,
   portsFree,
   buildWeb,
+  pageError,
   get PY() {
     return need('.venv', python(), 'run uv sync');
   },
   get playwright() {
     const dir = pkg('playwright');
     builtWeb();
-    return require(dir);
+    return watched(require(dir));
   },
   get WEB_DIST() {
     builtWeb();

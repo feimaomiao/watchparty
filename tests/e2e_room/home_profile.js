@@ -154,7 +154,6 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       ['A', A],
       ['B', B]
     ]) {
-      p.on('pageerror', e => console.log('pageerror ' + n, String(e).slice(0, 200)));
       p.on('response', r => {
         if (/\/rooms\.json/.test(r.url()) && r.ok()) roomsAnswers[n]++;
       });
@@ -265,7 +264,6 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     const made = await wp('/rooms', ta, { name: 'profile check', shows: [] });
     const A2 = await ctxA.newPage(),
       B2 = await ctxB.newPage();
-    A2.on('pageerror', e => console.log('pageerror A2', String(e).slice(0, 200)));
     await A2.goto(WP + '/room/' + made.id);
     await B2.goto(WP + '/room/' + made.id);
     const inRoom = p => until(() => p.evaluate(() => !!document.querySelector('.wp-panel [data-wp="input"]')), 15000);
@@ -402,7 +400,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     // /admin for her, none for him; the guide is the room's ? at the top
     const serverSec = async (p, shot) => {
       await p.bringToFront();
-      await p.evaluate(() => document.querySelector('[data-wp="settings"]').click());
+      await p.click('[data-wp="settings"]');
       await until(
         () =>
           p.evaluate(() => !document.getElementById('wp-settings').hidden && !!document.getElementById('wp-set-chat')),
@@ -594,7 +592,6 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       adminA.evaluate(() => fetch(location.pathname + '/session', { cache: 'no-store' }).then(r => r.status));
     const before = await live();
     const homeA = await ctxA.newPage(); // (the homepage again, beside /admin)
-    homeA.on('pageerror', e => console.log('pageerror home A', String(e).slice(0, 200)));
     await homeA.goto(WP + '/');
     await homeA.click('#wp-navbtn');
     await homeA.click('#wp-home-signout');
@@ -614,7 +611,6 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     // a browser signed in nowhere, at /admin#calls: Use Quick Connect (the home page's sign-in), and back
     const ctxC = await browser.newContext({ viewport: { width: 1200, height: 760 } }),
       C = await ctxC.newPage();
-    C.on('pageerror', e => console.log('pageerror C', String(e).slice(0, 200)));
     await C.goto(WP + '/admin#calls');
     const offered = await until(
       () =>

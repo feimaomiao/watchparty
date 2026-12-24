@@ -221,12 +221,6 @@ const state = tab =>
       sent: sent
     };
   });
-const click = (tab, sel) =>
-  tab.eval(s => {
-    const e = document.querySelector(s);
-    if (e) e.click();
-    return !!e;
-  }, sel);
 function summary(name) {
   const bad = results.filter(r => !r[1]).map(r => r[0]);
   console.log(
@@ -255,7 +249,6 @@ module.exports = {
   openRoom,
   setting,
   state,
-  click,
   summary,
   results
 };

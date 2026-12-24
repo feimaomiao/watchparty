@@ -196,7 +196,6 @@ async function klipy(route, who) {
       });
       const p = await ctx.newPage();
       p.setDefaultTimeout(10000);
-      p.on('pageerror', e => ck('no error on page ' + n, false, String(e).slice(0, 200)));
       p.on('console', m => told.console.push(m.text()));
       pages.push(p);
     }
@@ -258,7 +257,6 @@ async function klipy(route, who) {
     // 1. the key
     ck('1 no key: no search', (await offered()) === 'false,false');
     const admin = await A.context().newPage();
-    admin.on('pageerror', e => ck('no error on /admin', false, String(e).slice(0, 200)));
     await admin.goto(WP + '/admin#chat');
     const saveKey = async k => {
       await admin.bringToFront();
@@ -325,7 +323,7 @@ async function klipy(route, who) {
 
     // 3. from the tray
     await B.bringToFront();
-    await B.evaluate(() => document.querySelector('[data-wp="stickbtn"]').click());
+    await B.click('[data-wp="stickbtn"]');
     await B.click('.wp-stktray ' + OPEN);
     const s3 = await search(B, '.wp-stktray', 'cat');
     await until(async () => (await drawn(B, '.wp-stktray .wp-gs .wp-gif-pick img')).length >= 4, 8000);
@@ -358,7 +356,7 @@ async function klipy(route, who) {
     ck('4 she changes the filter: what he had found goes', !!gone);
     await A.locator('.wp-ed-filter').scrollIntoViewIfNeeded();
     await shot(A, 'settings.png');
-    await A.evaluate(() => document.querySelector('#wp-settings-close').click());
+    await A.click('#wp-settings-close');
     await shot(B, 'filter-changed.png');
     const s4 = await search(B, '.wp-stktray', 'cat');
     ck('4 his next search carries it', s4.asks.length === 1 && s4.asks[0].filter === 'high', s4.asks[0].filter);

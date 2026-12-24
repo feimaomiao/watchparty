@@ -8,7 +8,20 @@ const fs = require('fs'),
   os = require('os'),
   path = require('path');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const { CHROME } = require('../toolchain');
+const { CHROME, pageError } = require('../toolchain');
+
+// Where a person would click on an element, or why they couldn't. Runs in the page.
+const place = e => {
+  if (!e) return { why: 'is not on the page' };
+  e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  const b = e.getBoundingClientRect(),
+    at = { x: b.left + b.width / 2, y: b.top + b.height / 2 },
+    hit = document.elementFromPoint(at.x, at.y);
+  if (!b.width || !b.height) return { why: 'is hidden' };
+  if (e.disabled) return { why: 'is disabled' };
+  if (!e.contains(hit)) return { why: 'is under ' + (hit ? hit.cloneNode().outerHTML : 'nothing: off the screen') };
+  return at;
+};
 
 class Tab {
   constructor(br, targetId, sessionId) {
@@ -41,18 +54,35 @@ class Tab {
   reload() {
     return this.send('Page.reload', {});
   }
-  // a real click (a user gesture, as far as the page and Chrome's autoplay rules can tell)
-  async realClick(sel) {
-    const r = await this.eval(s => {
-      const e = s ? document.querySelector(s) : document.body;
-      if (!e) return null;
-      const b = e.getBoundingClientRect();
+  // A click as a person makes it, on what a selector or a function finds in the page (with `arg`): waited for,
+  // and an error when it can't be clicked, because it is hidden, say, or something lies over it
+  async click(target, arg) {
+    const find = typeof target === 'string' ? s => document.querySelector(s) : target,
+      look = '(' + place + ')((' + find + ')(' + JSON.stringify(find === target ? arg : target) + '))',
+      end = Date.now() + 10000;
+    for (;;) {
+      const at = await this.eval(look);
+      if (!at.why) return this.mouse(at);
+      if (Date.now() > end) throw new Error('no click: ' + target + ' ' + at.why);
+      await sleep(100);
+    }
+  }
+  // Only a sign of life for Chrome's autoplay rules: in the middle of `sel`, on whatever is there
+  async touch(sel) {
+    const at = await this.eval(s => {
+      const b = document.querySelector(s).getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-    }, sel || '');
-    if (!r) return false;
+    }, sel);
+    await this.mouse(at);
+  }
+  async press(key) {
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+  }
+  async mouse({ x, y }) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     for (const type of ['mousePressed', 'mouseReleased'])
-      await this.send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 });
-    return true;
+      await this.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   }
 }
 
@@ -97,6 +127,14 @@ class Browser {
     br.id = 0;
     br.pending = new Map();
     br.handlers = [];
+    br.on(m => {
+      if (m.method === 'Runtime.exceptionThrown') {
+        const d = m.params.exceptionDetails;
+        pageError(d.url || '?', (d.exception && d.exception.description) || d.text);
+      }
+      // (a page's workers are targets of their own)
+      if (m.method === 'Target.attachedToTarget') br.send('Runtime.enable', {}, m.params.sessionId).catch(() => {});
+    });
     br.ws = new WebSocket('ws://127.0.0.1:' + port + wsPath);
     await new Promise((res, rej) => {
       br.ws.onopen = res;
@@ -128,10 +166,15 @@ class Browser {
       url: url || 'about:blank',
       background: !!background
     });
+    return this.attach(targetId);
+  }
+  // a tab that is there already: one a page opened
+  async attach(targetId) {
     const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
     const t = new Tab(this, targetId, sessionId);
     await t.send('Runtime.enable');
     await t.send('Page.enable');
+    await t.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
     return t;
   }
   async close() {

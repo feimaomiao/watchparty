@@ -36,18 +36,12 @@ const nocache = process.argv[2] === 'nocache',
       i.value = 'WP Show';
       i.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await L.until(
-      () =>
-        A.eval(() => {
-          const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x =>
-            /WP Show.*\(show\)/.test(x.textContent)
-          );
-          const b = r && r.querySelector('.wp-add');
-          if (b) b.click();
-          return !!b;
-        }),
-      10000
-    );
+    await A.click(() => {
+      const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x =>
+        /WP Show.*\(show\)/.test(x.textContent)
+      );
+      return r && r.querySelector('.wp-add');
+    });
     const next = await L.until(
       () =>
         A.eval(() => {

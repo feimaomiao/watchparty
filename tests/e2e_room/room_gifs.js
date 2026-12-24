@@ -137,7 +137,6 @@ function gif(w, h, frames, hue) {
       const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } }),
         p = await ctx.newPage();
       p.setDefaultTimeout(10000);
-      p.on('pageerror', e => ck('no error on page ' + n, false, String(e).slice(0, 200)));
       pages.push(p);
     }
     const [A, B] = pages;
@@ -227,7 +226,7 @@ function gif(w, h, frames, hue) {
 
     // 3. as a sticker
     await B.bringToFront();
-    await B.evaluate(() => document.querySelector('[data-wp="stickbtn"]').click());
+    await B.click('[data-wp="stickbtn"]');
     await B.waitForSelector('.wp-stktray .wp-gif-pick[data-name="xqcVibe"]', { timeout: 5000 });
     const from = await B.locator('.wp-stktray .wp-gif-pick[data-name="xqcVibe"]').boundingBox();
     await B.mouse.move(from.x + 20, from.y + 20);
@@ -295,7 +294,7 @@ function gif(w, h, frames, hue) {
     );
 
     // 5. his own, from the homepage
-    await A.evaluate(() => document.querySelector('#wp-settings-close').click());
+    await A.click('#wp-settings-close');
     await B.goto(WP + '/');
     await B.click('#wp-navbtn');
     await B.click('#wp-nav-settings');
@@ -335,7 +334,7 @@ function gif(w, h, frames, hue) {
     );
     await shot(A, 'chat-both.png');
     for (const p of pages) await until(() => p.evaluate(() => !document.querySelector('.wp-stk')), 16000); // (the first one, faded)
-    await B.evaluate(() => document.querySelector('[data-wp="stickbtn"]').click());
+    await B.click('[data-wp="stickbtn"]');
     await B.waitForSelector('.wp-stktray .wp-gif-pick', { timeout: 5000 });
     await shot(B, 'tray.png');
     await B.locator('.wp-stktray .wp-gif-pick[data-name="xqcVibe"]').nth(1).press('Enter');

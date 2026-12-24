@@ -14,6 +14,8 @@ import socket
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 OWNER = "tests/toolchain.js"
 HARD_CODED = re.compile(
@@ -54,7 +56,7 @@ def test_no_script_finds_its_own_python_chrome_playwright_or_pages() -> None:
 
 def test_every_e2e_script_looks_for_a_leftover_server_first() -> None:
     """One left on the port answered in place of the script's own, and its checks ran on old code."""
-    e2e = [f for f in scripts() if f.startswith("tests/e2e_") and f.endswith(".js")]
+    e2e = [f for f in scripts() if f.startswith("tests/e2e_") and not f.endswith(".sh")]
     bad = []
     for f in e2e:
         with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
@@ -145,6 +147,30 @@ def test_a_build_that_fails_stops_the_script(tmp_path: Path) -> None:
         assert (got.returncode, got.stdout) == (1, "") and "web/dist" in got.stderr, name
     got = node(repo, OWNER, "run", "scratch.js")
     assert (got.returncode, got.stdout) == (1, "")
+
+
+FAKE_PLAYWRIGHT = """
+const { EventEmitter } = require('events');
+const newContext = async () => new EventEmitter();
+module.exports = { chromium: { launch: async () => ({ newContext }), connect: async () => ({ newContext }) } };
+"""
+
+
+@pytest.mark.parametrize("start", ["launch", "connect"])
+def test_an_error_on_a_page_fails_the_script(tmp_path: Path, start: str) -> None:
+    """Scripts passed, or only logged it, with a ReferenceError every second in room.js."""
+    repo = checkout(tmp_path)
+    (repo / "node_modules/playwright/index.js").write_text(FAKE_PLAYWRIGHT, encoding="utf-8")
+    js = """
+      (async () => {
+        const context = await (await require('./tests/toolchain').playwright.chromium[process.argv[1]]()).newContext();
+        const err = { page: () => null, error: () => new ReferenceError('nope is not defined') };
+        for (let i = 0; i < +process.argv[2]; i++) context.emit('weberror', err);
+        process.exit(0);
+      })();
+    """
+    assert (node(repo, "-e", js, start, "0").returncode, node(repo, "-e", js, start, "2").returncode) == (0, 1)
+    assert "2 x ReferenceError: nope is not defined" in node(repo, "-e", js, start, "2").stdout
 
 
 def test_the_python_it_finds_runs_the_server() -> None:

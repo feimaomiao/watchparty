@@ -95,6 +95,7 @@ async function signIn(page, token, url) {
 const knobs = (ctx, quiet) =>
   ctx.addInitScript(
     ([part, q]) => {
+      if (location.origin === 'null') return; // (a new page's about:blank has no storage)
       localStorage.setItem('wp_lc_partsize', String(part));
       if (localStorage.getItem('wp_lc_room_quiet_ms') === null) localStorage.setItem('wp_lc_room_quiet_ms', String(q));
     },
@@ -166,7 +167,7 @@ const withDownloads = async (p, fn, arg) => {
   await p.waitForSelector('#wp-dlsettings [name="wp-lc-ahead"]', { timeout: 15000 });
   const r = await p.evaluate(fn, arg);
   if (shows) await openPanel(p);
-  else await p.evaluate(() => document.getElementById('wp-settings-close').click());
+  else await p.click('#wp-settings-close');
   return r;
 };
 const controls = p =>
@@ -247,10 +248,6 @@ const shot = async (p, n) => {
       const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
       await knobs(ctx, quiet);
       const p = await ctx.newPage();
-      p.on('pageerror', e => {
-        log('pageerror ' + n, String(e).slice(0, 300));
-        fails.push('pageerror ' + n);
-      });
       p.on('console', m => {
         if (m.type() === 'error' && !/Failed to load resource/.test(m.text()))
           log('console ' + n, m.text().slice(0, 300));
