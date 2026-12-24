@@ -29,7 +29,7 @@ export function Tooltip({
         {...(names ? { 'aria-label': text } : { 'aria-description': text })}
       />
       <BaseTooltip.Portal {...usePopupPlace(trigger)}>
-        <BaseTooltip.Positioner side={side} sideOffset={6} collisionPadding={8} className="z-(--wp-z-pop)">
+        <BaseTooltip.Positioner side={side} sideOffset={6} collisionPadding={8} className="z-(--wp-z-ui)">
           <BaseTooltip.Popup
             data-slot="tooltip"
             className={cn('max-w-72 rounded-md bg-elev-2 px-2.5 py-1.5 text-xs text-text shadow-pop', className)}

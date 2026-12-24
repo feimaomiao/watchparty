@@ -35,7 +35,7 @@
   --wp-serif: var(--wp-sans);
   --wp-shadow: 1;
   --wp-scrim: 1;
-  --wp-z-pop: 60;
+  --wp-z-ui: 60;
   --wp-bg: rgb(var(--wp-base-rgb));
   --wp-elev: #202020;
   --wp-elev-2: #303030;

@@ -277,7 +277,9 @@ What it would have done for our components is done for `[data-slot]` alone, in `
 **Popups lie over the whole window.** Not beside what they belong to: most `.wp-dark` areas of the room cut off, move or fade what
 is in them (the floating chat, the docked one, the dock, the bars in fullscreen). `ui/container.ts` puts one in the body of
 the window its anchor is in, or in what is in fullscreen there without the body (the room puts the whole page in fullscreen), and
-the popup is a `.wp-dark` area itself when its anchor is in one.
+the popup is a `.wp-dark` area itself when its anchor is in one. `--wp-z-ui` is over all but sign-in and `.wp-lc-toast`, which was
+over the copies window before and takes no click. Once the chat is in, a toast is one of its notices, and those lie under every
+dialog: what came of a button in a dialog is said in the dialog.
 
 **What breaks stays small.** `mount()` and `Boundary` (`ui/page.tsx`) take a part that throws while it draws off the page,
 say so with **Try again** and **Reload the page**, and hand the error to `window` (`reportError`), where telemetry

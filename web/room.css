@@ -22,6 +22,9 @@
   --wp-serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
   /* above the overlay's dock (2147483002) and panels, below New room (…100) and sign-in (…200) */
   --wp-z-pop: 2147483050;
+  /* the React views' popups (web/src/ui/): over Settings and the older dialogs (…100), under sign-in (…200) and
+     .wp-lc-toast (…160), which has no other place until the chat's notices are in: those lie under every dialog */
+  --wp-z-ui: 2147483150;
 }
 /* The dark page's colors, and those of what stays dark on a light one (.wp-dark: the stage, what floats over
    it, the dock). Every shade is declared on both: a custom property is worked out where it is declared, so a
@@ -1033,6 +1036,6 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-lc-b.wp-lc-sm { padding: 4px 9px; font-size: 12.5px; }
 .wp-lc-b.wp-lc-danger { background: #b3402f; color: #fff; }
 /* its pop-ups until the chat's (window.__wpNotice) are in */
-.wp-lc-toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 2147483101;
+.wp-lc-toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 2147483160;
   background: rgba(20, 21, 24, .92); color: #fff; padding: 8px 14px; border-radius: 18px; font: 13px system-ui, sans-serif;
   pointer-events: none; transition: opacity .4s; }

@@ -326,7 +326,7 @@ measure anything.
   `tests/web/test-view-classes.js` names it. A name for the tests alone goes on its short list.
 - **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those
   names, and a browser finds no package.
-- **Popups**: a `Portal` is written `<Dialog.Portal {...usePopupPlace(anchor)}>`, under no other name.
+- **Popups**: a `Portal` is written `<Dialog.Portal {...usePopupPlace(anchor)}>`, under no other name, and what is in it has `z-(--wp-z-ui)`.
 - **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog` keeps those pressed in it.
   A new popup that takes the focus (a menu, a select) does the same at its `Popup`: `stopPropagation()` for all three key events,
   Escape too, as Base UI hears it on the same element. A button in a dialog that goes away when it is pressed

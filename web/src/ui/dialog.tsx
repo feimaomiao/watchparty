@@ -37,7 +37,7 @@ export function Dialog({
       <BaseDialog.Portal {...usePopupPlace(from)}>
         <BaseDialog.Backdrop
           data-slot="dialog-backdrop"
-          className="fixed inset-0 z-(--wp-z-pop) bg-scrim"
+          className="fixed inset-0 z-(--wp-z-ui) bg-scrim"
           onMouseDown={e => e.preventDefault()} // (a right click would take the focus out, and the keys go with it)
         />
         <BaseDialog.Popup
@@ -48,7 +48,7 @@ export function Dialog({
           onKeyDown={keep}
           onKeyPress={keep}
           onKeyUp={keep}
-          className={cn('fixed z-(--wp-z-pop) overflow-y-auto bg-page text-text shadow-pop outline-0', className)}
+          className={cn('fixed z-(--wp-z-ui) overflow-y-auto bg-page text-text shadow-pop outline-0', className)}
         >
           {children}
         </BaseDialog.Popup>

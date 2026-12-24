@@ -140,6 +140,22 @@
         inDialog.hidden = true;
         dialog().append(inDialog);
         ok('hidden: in a popup', look(inDialog).display === 'none', look(inDialog).display);
+        // ---- over what ----
+        const height = (id, name) => {
+          const e = document.createElement('div');
+          e[name || 'id'] = id;
+          document.body.append(e);
+          const z = +look(e).zIndex;
+          e.remove();
+          return z;
+        };
+        const z = [dialog(), document.querySelector('[data-slot=dialog-backdrop]')].map(e => +look(e).zIndex);
+        const under = ['wp-navscrim', 'wp-nav', 'wp-settings', 'wp-edit'].map(id => height(id));
+        under.push(height('wp-lc-back', 'className'));
+        const over = [height('wp-signin'), height('wp-lc-toast', 'className')];
+        ok('a dialog: over the menu, Settings and the older dialogs', Math.max(...under) < Math.min(...z), [z, under]);
+        ok('a dialog: under the sign-in, and what a toast says', Math.max(...z) < Math.min(...over), [z, over]);
+
         const first = press('Escape');
         ok('keys: Escape does nothing else', !first.length, first);
         await wait(0); // (drawn again, and not off the page yet)
