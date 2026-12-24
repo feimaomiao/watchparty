@@ -182,7 +182,7 @@ a.wp-helplink:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
 #wp-video, #wp-video video { position: absolute; inset: 0; width: 100%; height: 100%; }
 #wp-video video { object-fit: contain; background: #000; }
 #wp-video canvas { pointer-events: none; }
-/* the last frame, held until the next picture (room-player.js holdFrame) */
+/* the last frame, held until the next picture (room/player/frame.ts) */
 #wp-video .wp-frame { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: contain; transition: opacity .5s ease; }
 #wp-video .wp-frame.wp-out { opacity: 0; }
 /* The room's home while an item is on (room-info.js goHome): the picture plays on in a small window at
@@ -200,7 +200,7 @@ body.wp-mini #wp-mini { position: absolute; z-index: 6; display: flex; align-ite
   border: 0; border-radius: 8px; background: transparent; color: #fff; cursor: pointer; opacity: 0; transition: opacity .15s, background .15s; }
 body.wp-mini #wp-mini:hover, body.wp-mini #wp-mini:focus-visible { opacity: 1; background: rgba(0, 0, 0, .35); }
 body.wp-mini #wp-mini .material-icons { font-size: 32px; }
-/* text subtitles, in the room's style (room-player.js applySubStyle sets the --wp-sub-* and wp-boxed; the
+/* text subtitles, in the room's style (room/player/sub-style.ts sets the --wp-sub-* and wp-boxed; the
    fallbacks are the look of a room that has none) */
 #wp-subbox { position: absolute; left: 5%; right: 5%; bottom: var(--wp-sub-pos, 6%); text-align: center; pointer-events: none; z-index: 5;
   font-family: var(--wp-sub-font, inherit); font-weight: var(--wp-sub-weight, inherit); color: var(--wp-sub-color, inherit);

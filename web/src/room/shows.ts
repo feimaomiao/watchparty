@@ -64,7 +64,7 @@ export function healNext(
   return next ? { id: next.Id } : { after: last.Id };
 }
 // Where an episode was left (s; 0: not started): the room's place in it when it's the room's item,
-// else this viewer's Jellyfin resume point (each page reports its place: room-player.js report).
+// else this viewer's Jellyfin resume point (each page reports its place: player/session.ts report).
 export function resumeAt(ep: Item | null | undefined, tl: On, now: number): number {
   if (!ep) return 0;
   const s =

@@ -1,0 +1,156 @@
+// The subtitle that is on, drawn here: text by this page, ASS by libass, pictures by libpgs. One Jellyfin draws into
+// the picture is another load.
+import type { ItemStream } from '../../shared/jellyfin.ts';
+import type { Player } from '../app.ts';
+import { el } from '../dom.ts';
+import { cuesAt, parseVtt } from '../subtitles.ts';
+import type { Cue } from '../subtitles.ts';
+import { streamsOf, subtitleKind } from '../tracks.ts';
+import { fromHere } from './asks.ts';
+import { R, msg, withKey } from './from-room.ts';
+import { subChanged } from './menus.ts';
+import { here, loadOctopus, loadPgs } from './renderers.ts';
+import { scheduleSync, subOffset, syncFmt } from './sub-timing.ts';
+
+const FAILED = 'These subtitles failed to load.';
+
+export function dropSubs(p: Player): void {
+  for (const r of [p.octo, p.pgs])
+    try {
+      r?.dispose();
+    } catch {}
+  p.octo = null;
+  p.pgs = null;
+  p.cues = null;
+  el('wp-textsubs').textContent = '';
+}
+/** Puts a subtitle on, by its index; -1: none. */
+export function setSub(index: number): void {
+  const p = R.P,
+    ms = p?.ms;
+  if (!p || !ms) return;
+  dropSubs(p);
+  p.subNow = index;
+  subChanged(p, index);
+  const s = streamsOf(ms, 'Subtitle').find(x => x.Index === index),
+    kind = s ? subtitleKind(s.Codec) : null;
+  el('wp-off').hidden = !s; // the room's subtitle timing: only with a subtitle on
+  el('wp-substyle').hidden = kind !== 'text'; // (ASS brings its own look, and PGS is pictures)
+  scheduleSync(p, s ? index : null, kind);
+  // one drawn into the picture comes and goes with a load
+  const burn = kind === 'burn' ? index : undefined;
+  if ((p.burn ?? undefined) !== burn) {
+    R.loadItem(p.item, { ...fromHere(p), sub: index, burn, trigger: 'track' });
+    return;
+  }
+  if (!s || kind === 'burn') return;
+  // the room's synced copy of this subtitle (a fix that changes speed: subsync.py), else Jellyfin's
+  const sf = R.subfiles[p.item],
+    synced = sf && sf.sub === index && sf.fmt === syncFmt(kind) ? here('subsync/file/' + sf.key + '.' + sf.fmt) : null,
+    url = synced ?? (s.DeliveryUrl ? withKey(s.DeliveryUrl) : null);
+  if (url === null) return;
+  if (kind === 'text') void showText(p, index, url);
+  else if (kind === 'ass') void showAss(p, index, url, !!synced);
+  else if (kind === 'pgs') void showPgs(p, index, url);
+}
+const isOn = (p: Player, index: ItemStream['Index']): boolean => R.P === p && p.subNow === index;
+
+// -- text --
+async function getText(url: string, headers?: Record<string, string>): Promise<string> {
+  const r = await fetch(url, { headers });
+  if (!r.ok) throw new Error('subs ' + r.status);
+  return r.text();
+}
+async function showText(p: Player, index: number, url: string): Promise<void> {
+  try {
+    const cues = parseVtt(await getText(url));
+    if (!isOn(p, index)) return;
+    p.cues = cues;
+    startText();
+  } catch {
+    if (isOn(p, index)) msg(FAILED);
+  }
+}
+// A text track's lines, drawn each frame -- only while one is loaded (startText; dropSubs clears the
+// line), and looked up again only when the time moved or the offset changed (not while paused)
+const drawn: { on: boolean; cues: Cue[] | null; t: number } = { on: false, cues: null, t: NaN };
+function drawText(): void {
+  const p = R.P;
+  if (!p?.cues || !p.v) {
+    drawn.on = false;
+    drawn.cues = null;
+    return;
+  }
+  const t = p.v.currentTime + subOffset();
+  if (p.cues !== drawn.cues || t !== drawn.t) {
+    drawn.cues = p.cues;
+    drawn.t = t;
+    const s = cuesAt(p.cues, t),
+      line = el('wp-textsubs');
+    if (line.textContent !== s) line.textContent = s;
+  }
+  requestAnimationFrame(drawText);
+}
+function startText(): void {
+  if (drawn.on) return;
+  drawn.on = true;
+  requestAnimationFrame(drawText);
+}
+
+// -- ASS --
+// Its text comes from our server (subsync.py /subs: Jellyfin's, gzipped; or a synced copy), kept for
+// the last few tracks: Jellyfin sends Stream.ass whole, uncompressed and uncached, and Show A S2's are
+// 17 MB (2026-11-10: they showed up late, refetched on every load). null when it can't be had: the
+// caller falls back to Jellyfin's URL.
+const ASS_KEEP = 3;
+let assKept: { url: string; text: Promise<string | null> }[] = [];
+function assText(url: string): Promise<string | null> {
+  const was = assKept.find(k => k.url === url);
+  if (was) return was.text;
+  const text = getText(url, { 'X-WP-Token': R.A?.token ?? '' }).catch(() => {
+    assKept = assKept.filter(k => k.url !== url); // (not kept: asked again next time)
+    return null;
+  });
+  assKept = [{ url, text }, ...assKept].slice(0, ASS_KEEP);
+  return text;
+}
+async function showAss(p: Player, index: number, url: string, synced: boolean): Promise<void> {
+  const { ms, v } = p,
+    ours = synced ? url : here('subs/' + p.item + '/' + ms?.Id + '/' + index + '.ass'),
+    off = subOffset();
+  const [Octopus, text] = await Promise.all([loadOctopus(), assText(ours)]);
+  if (!isOn(p, index) || !v) return;
+  const fonts = (ms?.MediaAttachments ?? []).flatMap(a =>
+    a.DeliveryUrl && /font|ttf|otf/i.test((a.MimeType || '') + (a.FileName || '')) ? [withKey(a.DeliveryUrl)] : []
+  );
+  const worker = here('subtitles-octopus-worker.js');
+  p.octo = new Octopus({
+    video: v,
+    fonts,
+    fallbackFont: here('libass-default.woff2'),
+    workerUrl: worker,
+    legacyWorkerUrl: worker,
+    timeOffset: off,
+    ...(text === null ? { subUrl: url } : { subContent: text }), // (ours failed: Jellyfin's, whole)
+    onError: () => msg(FAILED),
+    // libass hears the time only from the video's timeupdate / seeking / playing: turned on while
+    // the room is paused, it drew nothing until someone played or seeked. Told once it's up.
+    onReady: () => {
+      if (R.P === p && p.octo && v.paused) p.octo.setCurrentTime(v.currentTime + p.octo.timeOffset);
+    }
+  });
+}
+
+// -- pictures --
+async function showPgs(p: Player, index: number, url: string): Promise<void> {
+  const off = subOffset(),
+    Pgs = await loadPgs();
+  if (!isOn(p, index) || !p.v) return;
+  p.pgs = new Pgs({
+    video: p.v,
+    subUrl: url,
+    workerUrl: here('libpgs.worker.js'),
+    timeOffset: off,
+    aspectRatio: 'contain'
+  });
+}

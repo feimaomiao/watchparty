@@ -1,6 +1,6 @@
 // R as room.ts begins it: the state, and what says so when it is called before its part has loaded. This folder
 // is room.js's alone (test_web_lint.py): a part has a bundle of its own, and takes R from the page (app.ts roomApp).
-import type { RoomParts, RoomState, RoomSync } from '../app.ts';
+import type { RoomParts, RoomPlayer, RoomState, RoomSync } from '../app.ts';
 import { dict } from '../../shared/dict.ts';
 
 export const BASE = window.__WATCHPARTY_BASE || '';
@@ -39,12 +39,8 @@ const state: RoomState = {
   sentEndedRev: -1,
   sentNextRev: -1,
   waitOn: false,
-  rewaitAt: 0,
   playTimer: undefined,
   seeking: false,
-  seekAt: 0,
-  holeAt: null,
-  focusAt: 0,
   dragging: false
 };
 
@@ -56,7 +52,7 @@ const missing = (): never => {
  * R's functions before their parts have loaded. R starts with these, so that it is whole for tsc from the start, and
  * each part writes its own over them. Nothing calls one before R.ready has counted every part in.
  */
-const noParts: RoomSync & RoomParts = {
+const noParts: RoomSync & RoomPlayer & RoomParts = {
   onTimeline: missing,
   onWaiting: missing,
   heardStates: missing,
@@ -107,9 +103,11 @@ const noParts: RoomSync & RoomParts = {
   duckTo: missing,
   duckLease: missing,
   toggleFullscreen: missing,
+
   renderInfo: missing,
   infoState: missing,
   infoShown: missing,
+  infoPlayed: missing,
   infoSlot: missing,
   askItem: missing,
   itemInfo: missing,
@@ -138,4 +136,4 @@ const noParts: RoomSync & RoomParts = {
   keptColors: missing
 };
 
-export const R: RoomState & RoomSync & RoomParts = Object.assign(state, noParts);
+export const R: RoomState & RoomSync & RoomPlayer & RoomParts = Object.assign(state, noParts);

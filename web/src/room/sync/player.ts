@@ -40,6 +40,7 @@ export function seekRoom(pos: number): void {
   send({ type: 'tl-cmd', op: 'seek', pos: Math.max(0, end ? Math.min(pos, end - 1) : pos), rev: R.TL.rev });
 }
 
+let seekAt = 0; // when the seek under way (R.seeking) began
 // asked: to where the room stands (a jump, a pause), not the drift loop's
 function seekTo(t: number, asked = false): void {
   const p = R.P,
@@ -51,7 +52,7 @@ function seekTo(t: number, asked = false): void {
     return;
   }
   R.seeking = true;
-  R.seekAt = Date.now(); // (tick lets a flag go whose 'seeked' never came)
+  seekAt = Date.now(); // (tick lets a flag go whose 'seeked' never came)
   try {
     v.currentTime = Math.max(0, t);
   } catch {}
@@ -137,19 +138,20 @@ function stuckCheck(p: Player, v: HTMLVideoElement, tl: Timeline): void {
     look = { phase: tl.phase, sent, stuck, stream: true, needGesture: !!p.needGesture, failed: R.failed, ms };
   if (readyStuck(look)) R.reloadAt(curPos(), 'not-ready');
 }
+let holeAt: { item: string; pos: number } | null = null; // the last hole a load was tried for
 // A player standing at a hole in a Jellyfin stream while the room isn't playing (loading.ts atHole):
 // loaded again there. One try per place: a hole still there after a fresh load is the stream's own,
 // and the ready backstop above has it.
 function holeCheck(p: Player, v: HTMLVideoElement): void {
   const at = p.jf && p.kind === 'hls' && v.paused && !nearEnd() && atHole(v.buffered, v.currentTime),
-    tried = !!R.holeAt && R.holeAt.item === p.item && Math.abs(R.holeAt.pos - v.currentTime) < 1;
+    tried = !!holeAt && holeAt.item === p.item && Math.abs(holeAt.pos - v.currentTime) < 1;
   if (!at || R.failed || tried) {
     p.holeFor = null;
     return;
   }
   p.holeFor ??= { ms: 0, at: 0 };
   if (visibleMs(p.holeFor, Date.now(), document.hidden) < HOLE_STUCK_MS) return;
-  R.holeAt = { item: p.item, pos: v.currentTime };
+  holeAt = { item: p.item, pos: v.currentTime };
   R.reloadAt(curPos(), 'hole');
 }
 
@@ -179,10 +181,16 @@ export function wantAhead(want: number): number {
   return bankWant(want, n, n ? now - (at.at(-1) ?? now) : 0);
 }
 
+let rewaitAt = 0;
+/** A player stalled across a reconnect: its 'waiting' won't fire again, so it is looked at again a moment on. */
+export function lookAgain(): void {
+  rewaitAt = R.P?.v ? Date.now() + 1000 : 0;
+}
+
 // every 250 ms, before anything of up next: a seek that never landed, the ready check, a player that is stuck.
 // -> whether the player is still the one it was: a check may have loaded it again
 export function checkPlayer(p: Player, v: HTMLVideoElement, tl: Timeline): boolean {
-  if (seekStuck(R.seeking, v.seeking, Date.now() - R.seekAt)) R.seeking = false;
+  if (seekStuck(R.seeking, v.seeking, Date.now() - seekAt)) R.seeking = false;
   checkReady();
   stuckCheck(p, v, tl);
   if (R.P?.v === v) holeCheck(R.P, v);
@@ -190,8 +198,8 @@ export function checkPlayer(p: Player, v: HTMLVideoElement, tl: Timeline): boole
 }
 // and after it: a stall that cleared, the item's end, the drift
 export function keepStep(p: Player, v: HTMLVideoElement, tl: Timeline): void {
-  if (R.rewaitAt && Date.now() >= R.rewaitAt) {
-    R.rewaitAt = 0;
+  if (rewaitAt && Date.now() >= rewaitAt) {
+    rewaitAt = 0;
     sayStalled(v);
   }
   if (R.waitOn) {

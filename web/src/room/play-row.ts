@@ -11,7 +11,7 @@ export function piecesHere(i: RollInfo | null | undefined, pos: number, end: num
   const here = i?.aheadS || 0;
   return i?.done && end > 0 && pos + here >= end - 1 ? PIECES_SAFE_S : here;
 }
-// -- a load of the room's player, as telemetry (room-player.js posts one `play` row per load) --
+// -- a load of the room's player, as telemetry (player/play-row.ts posts one `play` row per load) --
 // why this load won't ask for a copy at all ('': it asks). o: loadItem's; lc: local-copy.js has answered
 export function copyGate(o: Pick<LoadOptions, 'noCopy' | 'why' | 'burn'>, lc: unknown): string {
   return o.noCopy ? o.why || 'error' : !lc ? 'not-ready' : o.burn != null ? 'burned-subs' : '';
@@ -22,7 +22,7 @@ export function copyGate(o: Pick<LoadOptions, 'noCopy' | 'why' | 'burn'>, lc: un
 export function piecesSound(want: number | null | undefined, sound: number | null | undefined): boolean {
   return want == null || want < 0 || (sound != null && want === sound);
 }
-const KINDS = { DirectPlay: 'direct', DirectStream: 'remux', Transcode: 'transcode' };
+const KINDS = { DirectPlay: 'direct', DirectStream: 'remux', Transcode: 'transcode' } as const;
 export function srcKindOf(p: Pick<Player, 'copy' | 'kind' | 'method'>): string {
   if (p.copy) return p.kind === 'file' ? 'copy' : 'pieces';
   return (p.method && KINDS[p.method]) ?? '';
@@ -76,7 +76,7 @@ export function playRow(
     linkKbps: o.link && o.link > 0 ? Math.round(o.link / 1000) : undefined,
     levelKbps: o.level && o.level > 0 ? Math.round(o.level / 1000) : undefined,
     detail: p.failWhy || undefined
-  }; // (what stopped a stream: room-player.js hlsWhy)
+  }; // (what stopped a stream: player/hls.ts hlsWhy)
 }
 function num(v: number | null | undefined): number | undefined {
   return typeof v === 'number' && isFinite(v) ? v : undefined;

@@ -1,4 +1,4 @@
-// End-to-end: the next episode made ready while the one before it ends (room-player.js aheadTick, 2026-12-16).
+// End-to-end: the next episode made ready while the one before it ends (room/player/ahead.ts, 2026-12-16).
 // REAL watchparty (:8796, its own origin) and the REAL throwaway Jellyfin (:18096), two headless Chromes
 // (wp-alice, wp-bob), each request 80 ms away at 60 Mbps. The same change of episode with it off, then on:
 //   1. a file played directly: ready before the change on both pages, and the change is quicker

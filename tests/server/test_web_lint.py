@@ -270,7 +270,7 @@ def test_a_folder_of_the_room_is_one_entrys(tmp_path: Path) -> None:
         text = (src / name).read_text(encoding="utf-8")
         (src / name).write_text(f"{line}\n{text}", encoding="utf-8")
         assert from_anothers_folder(src) == [f"{name}: {module}"]
-        assert f"{held} (room-sync.ts, room.ts)" in state_held_twice(src)
+        assert held in [found.split(" (")[0] for found in state_held_twice(src)]
         (src / name).write_text(text, encoding="utf-8")
     (src / "room-new.ts").write_text(
         "import { msg } from './room/page/stage.ts';\nimport { R } from './room/sync/from-room.ts';\n", encoding="utf-8"

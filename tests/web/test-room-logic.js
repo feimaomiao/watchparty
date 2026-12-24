@@ -2,6 +2,7 @@
 // Run: node tests/web/test-room-logic.js
 'use strict';
 const { WEB_DIST } = require('../toolchain');
+const { DOM, roomElement } = require('./fake-room.js');
 const fs = require('fs'),
   path = require('path');
 const from = (dir, names) =>
@@ -1948,8 +1949,20 @@ eq(
       },
       over
     );
-    runSync({ __wpRoomApp: R }, global.document ?? noDocument);
-    return { R, sent };
+    const window = { __wpRoomApp: R, addEventListener: (type, f) => type === 'focus' && (focused = f) };
+    let focused;
+    runSync(window, global.document ?? noDocument);
+    return { R, sent, focus: () => focused() };
+  };
+  /** `does`, with the clock `ms` on. */
+  const later = (ms, does) => {
+    const now = Date.now;
+    Date.now = () => now() + ms;
+    try {
+      does();
+    } finally {
+      Date.now = now;
+    }
   };
   const stalled = () => ({ currentTime: 50, duration: 100, readyState: 2, paused: false, buffered: ranges([]) });
   const TL = { item: 'i', phase: 'playing', pos: 0, at: 1000, rev: 7 };
@@ -2142,7 +2155,7 @@ eq(
   {
     // a seek whose 'seeked' never came no longer holds tl-ready
     const v = {
-      currentTime: 50,
+      currentTime: 10,
       duration: 100,
       readyState: 4,
       paused: true,
@@ -2152,11 +2165,10 @@ eq(
     };
     const { R, sent } = load({
       TL: { item: 'i', phase: 'starting', pos: 50, at: 0, rev: 4 },
-      P: { v, meta: true, duration: 100, kind: 'file' },
-      seeking: true,
-      seekAt: Date.now() - 5000
+      P: { v: { ...v }, meta: true, duration: 100, kind: 'file' }
     });
-    R.tick();
+    R.apply(); // seeks to 50
+    later(5000, R.tick);
     eq(
       'stuck seek flag: let go, and the start hears ready',
       [R.seeking, sent.filter(f => f.type === 'tl-ready').length],
@@ -2165,11 +2177,10 @@ eq(
     const u = Object.assign({}, v, { seeking: true });
     const busy = load({
       TL: { item: 'i', phase: 'starting', pos: 50, at: 0, rev: 4 },
-      P: { v: u, meta: true, duration: 100, kind: 'file' },
-      seeking: true,
-      seekAt: Date.now() - 5000
+      P: { v: u, meta: true, duration: 100, kind: 'file' }
     });
-    busy.R.tick();
+    busy.R.apply();
+    later(5000, busy.R.tick);
     eq('a seek the player is still in: the flag stays', [busy.R.seeking, busy.sent.length], [true, 0]);
   }
   // 2026-12-09: a paused jump from 4:24 back to 0:00 on a Jellyfin stream loads it again at 0:00, and
@@ -2300,8 +2311,7 @@ eq(
       { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, waitOn: true, sentEndedRev: 7, sentReadyRev: 7 });
     R.rejoined();
     eq('#26: joined resets every latch', [R.waitOn, R.sentEndedRev, R.sentReadyRev], [false, -1, -1]);
-    R.rewaitAt = 1;
-    R.tick();
+    later(1000, R.tick);
     eq('#26: still stalled after the reset, tl-wait on again', sent, [{ type: 'tl-wait', rev: 7, on: true }]);
     R.tick();
     eq('#26: once', sent.length, 1);
@@ -2310,14 +2320,15 @@ eq(
     const v = Object.assign(stalled(), { readyState: 4 }),
       { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, waitOn: true });
     R.rejoined();
-    R.rewaitAt = 1;
-    R.tick();
+    later(1000, R.tick);
     eq('#26: recovered meanwhile, nothing to say', sent, []);
   }
   {
     const { R, sent } = load({ TL, P: null });
     R.rejoined();
-    eq('#26: no player at the reconnect, nothing to check later', [R.rewaitAt, sent], [0, []]);
+    R.P = { v: stalled(), meta: true, duration: 100 };
+    later(1000, R.tick);
+    eq('#26: no player at the reconnect, nothing to check later', sent, []);
   }
   // a start waits for a page the browser won't let start sound yet (2026-11-09: a reloaded page said
   // ready, the room played on, and the viewer sat on "Click anywhere")
@@ -2739,14 +2750,15 @@ eq(
       ],
       ['', 'pause media', 'play media', '', 'pause media', 'play media']
     );
-    const clicked = focusAt => {
-      const x = load({ TL, P: { item: 'i', v: stalled(), meta: true }, focusAt });
+    const clicked = focuses => {
+      const x = load({ TL, P: { item: 'i', v: stalled(), meta: true } });
+      if (focuses) x.focus();
       x.R.togglePlay({ currentTarget: { tagName: 'VIDEO' } });
       return x.sent[0].via;
     };
     eq(
       'togglePlay: says a click that also focused the window',
-      [clicked(0), clicked(Date.now())],
+      [clicked(false), clicked(true)],
       ['picture', 'refocus']
     );
   }
@@ -3126,7 +3138,7 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   ].forEach(([name, l, now, s, want]) => eq('leftShow: ' + name, r.leftShow(l, now, s), want));
 }
 
-// ---- the real room-player.js, with a stub page: which source a load picks, its row, the fallbacks ----
+// ---- room-player.js as it is served, with a stub page: which source a load picks, its row, the fallbacks ----
 function playerPage() {
   const vm = require('vm');
   const videos = [],
@@ -3150,11 +3162,15 @@ function playerPage() {
       c.parentNode = this;
       return c;
     },
-    removeChild() {},
+    remove() {},
     addEventListener() {},
     setAttribute() {}
   });
-  const els = {};
+  const els = new Map();
+  const $ = id => {
+    if (!els.has(id)) els.set(id, roomElement(id));
+    return els.get(id);
+  };
   const mkVideo = () => {
     const l = {},
       v = Object.assign(mkEl(), {
@@ -3190,14 +3206,12 @@ function playerPage() {
     hls: null
   };
   const R = Object.assign({}, r, {
-    $: id => els[id] || (els[id] = mkEl()),
-    clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
+    $,
     BASE: '',
     JF: 'http://jf',
     abs: x => x,
     authHeader: () => 'a',
     deviceId: () => 'dev',
-    err: (c, m) => Object.assign(new Error(m || c), { code: c }),
     A: { user: 'u', token: 't', name: 'alice' },
     loadScriptOnce: () => Promise.resolve(),
     msg() {},
@@ -3227,6 +3241,8 @@ function playerPage() {
     link: () => ({ usual: 9e6, now: 0, n: 3, fits: 6e6, auto: 5e6 }),
     linkSample() {},
     qualityMenu() {},
+    avEmpty() {},
+    itemInfo: () => null,
     TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' },
     jf: (path, o) => {
       const rep = /\/Sessions\/Playing(?:\/(\w+))?$/.exec(path);
@@ -3256,7 +3272,7 @@ function playerPage() {
     page.hls = this;
     this.h = {};
   };
-  Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b' };
+  Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b', INIT_PTS_FOUND: 'p' };
   Hls.ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
   Hls.DefaultConfig = { loader: function () {} };
   Hls.prototype = {
@@ -3270,7 +3286,9 @@ function playerPage() {
     recoverMediaError() {}
   };
   win.Hls = Hls;
-  vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/room-player.js', 'utf8'), {
+  vm.runInNewContext(fs.readFileSync(path.join(WEB_DIST, 'room-player.js'), 'utf8'), {
+    ...DOM,
+    MediaError: { MEDIA_ERR_DECODE: 3 },
     window: win,
     console,
     Promise,
@@ -3283,7 +3301,11 @@ function playerPage() {
     Date,
     parseInt,
     isFinite,
-    document: { createElement: t => (t === 'video' ? mkVideo() : mkEl()), addEventListener() {}, documentElement: {} },
+    document: {
+      getElementById: $,
+      createElement: t => (t === 'video' ? mkVideo() : mkEl()),
+      addEventListener() {}
+    },
     navigator: {
       sendBeacon: (u, b) => {
         rows.push(JSON.parse(b));
@@ -3309,18 +3331,21 @@ function playerPage() {
   };
   return { R, page, win, videos, rows, failed, timers, sent, pi, settle, last: () => videos[videos.length - 1] };
 }
-const hasCopy = extra =>
-  Object.assign(
-    {
-      copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }),
-      copyBad(id) {
-        this.bad = id;
-      }
-    },
-    extra
-  );
-const noCopyHere = (why, extra) =>
-  Object.assign({ copyFor: () => Promise.resolve({ url: null, why, pct: null }) }, extra);
+// local-copy.js, as much of it as the player asks (copies/app.ts)
+const hasCopy = extra => ({
+  copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }),
+  copyBad(id) {
+    this.bad = id;
+  },
+  status: () => null,
+  makeWay() {},
+  roll: () => Promise.resolve(null),
+  rollWhy: () => '',
+  rollSound: () => Promise.resolve(null),
+  rollStatus: () => null,
+  ...extra
+});
+const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ url: null, why, pct: null }), ...extra });
 
 (async () => {
   {
@@ -3348,6 +3373,14 @@ const noCopyHere = (why, extra) =>
     t.last().fire('canplay');
     t.R.stopItem();
     eq('copy: one row per load', t.rows.length, 1);
+  }
+  // an item left while it was still asking its questions: it has no <video> yet to take away
+  {
+    const t = playerPage();
+    t.R.loadItem('i1', { trigger: 'item' });
+    t.R.loadItem('i2', { trigger: 'item' });
+    await t.settle();
+    eq('stopped before its video: the next one loads', [t.R.P?.item, t.R.P?.loading, t.failed], ['i2', false, []]);
   }
   // the next item made ready while this one ends (aheadTick), and what its load takes of it
   {
@@ -3400,10 +3433,13 @@ const noCopyHere = (why, extra) =>
     );
     eq('ahead: its row says so', [t.rows[rows].action, t.rows[rows].itemId, t.rows[rows].early], ['ok', 'i2', 'media']);
 
+    const copyOfEach = hasCopy({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
     // a copy: no link needed, and not yet on screen for the copies
     const calls = [];
     const c = await start(
-      { copyFor: (id, ms, a, early) => (calls.push([id, !!early]), Promise.resolve({ url: 'blob:' + id, why: '' })) },
+      hasCopy({
+        copyFor: (id, ms, a, early) => (calls.push([id, !!early]), Promise.resolve({ url: 'blob:' + id, why: '' }))
+      }),
       { link: { usual: 0, now: 0 } }
     );
     await c.tick();
@@ -3426,7 +3462,7 @@ const noCopyHere = (why, extra) =>
     );
 
     // what the load wants has changed: never the wrong file
-    const other = await start({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    const other = await start(copyOfEach);
     await other.tick();
     await other.tick();
     const ov = other.last();
@@ -3473,7 +3509,7 @@ const noCopyHere = (why, extra) =>
     // Jellyfin hears the last one stopped before it hears this one play, however quick it is
     const said = [];
     let answer;
-    const ord = await start({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    const ord = await start(copyOfEach);
     ord.R.P.reported = true;
     Object.assign(ord.page, { said, stopped: () => new Promise(d => (answer = d)) });
     await ord.tick();
@@ -3486,7 +3522,7 @@ const noCopyHere = (why, extra) =>
     eq('ahead: then it goes', said, ['Stopped i1', 'Playing i2']);
 
     // the room goes back, or the queue changes: let go
-    const back = await start({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    const back = await start(copyOfEach);
     await back.tick();
     await back.tick();
     const bv = back.last();
@@ -3754,6 +3790,7 @@ const noCopyHere = (why, extra) =>
       Object.assign(
         {
           loaders: () => ({}),
+          sound: () => null,
           url: 'u',
           at() {},
           info: () => ({ aheadS: 300, held: 50 }),
@@ -3915,7 +3952,7 @@ const noCopyHere = (why, extra) =>
       t.R.$('wp-audio')
         .children.slice(-2)
         .filter(o => o.selected)
-        .map(o => o.value);
+        .map(o => +o.value);
     const heard = t => [
       t.R.P.method === 'DirectPlay' ? 'file' : /AudioStreamIndex=(\d+)/.exec(t.R.P.ms.TranscodingUrl)[1] | 0,
       t.R.P.sound,
@@ -3977,7 +4014,9 @@ const noCopyHere = (why, extra) =>
     // a copy: the menu says the copy's own track
     t = playerPage();
     jellyfin(t, mixed, 2);
-    t.win.__wpLocalCopy = { copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100, sound: 1 }) };
+    t.win.__wpLocalCopy = hasCopy({
+      copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100, sound: 1 })
+    });
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     eq('sound: a copy shows the track it plays', [t.R.P.copy, t.R.P.sound, menu(t)], [true, 1, [1]]);
@@ -4031,7 +4070,7 @@ const noCopyHere = (why, extra) =>
       askItem() {}
     });
     const ctx = {
-      window: { __wpRoomApp: R, __wpLocalCopy: lcStub },
+      window: { __wpRoomApp: R, __wpLocalCopy: lcStub, addEventListener() {} },
       console,
       Promise,
       document: {},

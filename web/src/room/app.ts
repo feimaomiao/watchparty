@@ -1,9 +1,9 @@
 // What the party room's scripts share on the page (window.__wpRoomApp, R): room.ts makes it, each part puts its own
 // functions on it, and R.ready starts the page once the last one has. State any part changes lives on R. A part calls
 // the others' functions through R, when it needs them: they are there once the page has started, not as it loads.
-import type { RollSession } from '../copies/app.ts';
+import type { CopyAnswer, RollSession } from '../copies/app.ts';
 import type { CodedError } from '../shared/errors.ts';
-import type { Item, ItemSource } from '../shared/jellyfin.ts';
+import type { DeviceProfile, Item, ItemSource } from '../shared/jellyfin.ts';
 import type {
   CopyUser,
   Gif,
@@ -19,8 +19,12 @@ import type {
 import type { helpers } from './helpers.ts';
 import type { Host, Link, SettingsPart } from './host.ts';
 import type { Health } from './player-health.ts';
+import type { AssRenderer, PgsRenderer } from './player/renderers.ts';
+import type { Boost } from './player/volume.ts';
+import type { HlsPlayer } from './player/hls.ts';
 import type { Meta } from './settings.ts';
 import type { Left } from './shows.ts';
+import type { Cue, SyncAnswer } from './subtitles.ts';
 
 /** The timeline, as its last frame said (R.TL). */
 export type Timeline = JoinedTimeline;
@@ -31,7 +35,12 @@ export interface Seen {
   at: number;
 }
 
-/** What a load asks for: room-player.js says what each means. A track is Jellyfin's index, a subtitle -1 for none. */
+/**
+ * What a load asks for. A track is Jellyfin's index, a subtitle -1 for none: those the room asked for, and `start`,
+ * where. Then the fallbacks; `why`: why a load with noCopy has none; `trigger`: what asked for this load, for its play
+ * row: item, join, track, fallback, retry (one that doesn't say is a reload, never an item start); `tries`: loads of
+ * this that took too long before it.
+ */
 export interface LoadOptions {
   audio?: number | null;
   sub?: number | null;
@@ -45,49 +54,68 @@ export interface LoadOptions {
   tries?: number;
 }
 
-/**
- * The player of the item that is on (R.P). room-player.js makes it, and fills it in as the load goes on: it keeps more
- * there than this, which is what TypeScript uses.
- */
+/** The player of the item that is on (R.P): player/load.ts makes it, and it is filled in as the load goes on. */
 export interface Player {
   item: string;
-  loading: boolean;
-  meta: boolean; // its <video> knows how long it is
-  kind: 'hls' | 'file';
+  // what was asked
+  audioPick: number | null | undefined;
+  subPick: number | null | undefined;
+  startAt: number; // s
+  h264: boolean; // as H.264 alone
+  burn: number | null | undefined; // the subtitle Jellyfin draws into the picture
+  noDirect: boolean;
+  noCopy: boolean;
+  trigger: string; // what asked for this load
+  tries: number; // loads of this before it that took too long
+  // how the load goes
   t0: number;
-  startAt?: number; // where it was asked to start, s
-  why?: string; // what this load is for, when it isn't the first
-  trigger?: string;
-  hidden0?: boolean; // begun in a hidden tab
-  early?: string; // made ready while the item before played
-  failWhy?: string;
-  sound?: number | null; // the track heard, as far as it is known
-  tries: number;
-  audioPick?: number | null;
-  subPick?: number | null;
-  burn?: number | null;
-  subNow?: number;
-  h264?: boolean; // asked for as H.264 alone
-  v?: HTMLVideoElement;
+  hidden0: boolean; // begun in a hidden tab
+  loading: boolean;
+  stage: 'info' | 'copy' | 'media'; // what it waits for
+  meta: boolean; // its <video> knows how long it is
+  early?: 'info' | 'media'; // made ready while the item before played: its details, or its file too
+  srcSet?: string; // the file its <video> was loading already
+  why: string; // why it isn't a copy
+  failWhy?: string; // what stopped it
+  played?: string; // how it went, once its play row is out
+  hadPicture?: boolean;
+  playT?: number; // its timers
+  loadT?: number;
+  retryT?: number;
+  progress?: number;
+  // what plays
   info?: Item;
   show?: string; // the series, or the movie itself: what its choices are kept under
-  ms?: ItemSource;
   duration?: number;
+  profile?: DeviceProfile; // what Jellyfin was asked with
+  ms?: ItemSource;
+  psid?: string; // Jellyfin's PlaySessionId
+  v?: HTMLVideoElement;
+  kind: 'hls' | 'file';
   method?: 'DirectPlay' | 'DirectStream' | 'Transcode';
   jf?: boolean; // Jellyfin's own stream
   copy?: boolean; // from this browser's disk, whole or in pieces
+  pct?: CopyAnswer['pct'];
   roll?: RollSession | null; // in pieces
+  hls?: HlsPlayer;
   abr?: { tp: { t: number; bps: number; shared: boolean }[]; frags: { bytes: number; dur: number; at: number }[] };
-  ptsShift?: number;
+  ptsShift?: number; // how late hls.js puts the picture, s, the last time it timed it
+  sound?: number | null; // the track heard, as far as it is known
+  boost?: Boost | null;
   needGesture?: boolean;
-  hadPicture?: boolean;
-  reported?: boolean;
-  done?: boolean;
-  octo?: object | null; // the ASS subtitles' renderer
-  pgs?: object | null; // the picture subtitles'
-  cues?: { start: number; end: number; text: string }[] | null;
+  reported?: boolean; // Jellyfin's session knows of it
+  done?: boolean; // the room moved on from it
   stuckFor?: (Seen & { rev: number }) | null;
   holeFor?: Seen | null;
+  // its subtitles
+  subNow?: number;
+  octo?: AssRenderer | null; // what draws ASS
+  pgs?: PgsRenderer | null; // and pictures
+  cues?: Cue[] | null;
+  syncFor?: string | null; // the check against the sound: of which subtitle and sound (none was asked for yet: undefined)
+  syncT?: number;
+  sync?: SyncAnswer | null;
+  syncPrev?: number | null; // the room's offset before Apply
 }
 
 /** This browser's sign-in at Jellyfin (Quick Connect). */
@@ -126,20 +154,16 @@ export interface RoomState {
   P: Player | null; // the player for the current item
   failed: boolean; // it can't play the item: it doesn't count for the room's start gate (tl-player off)
   bitrate: number | null; // measured once per page (or the Quality picked), bits/s
-  advanceTo: string | null; // the item the room just moved on to (room-player.js: a listed show follows)
+  advanceTo: string | null; // the item the room just moved on to (player/load.ts: a listed show follows)
   leftItem: Left | null; // the episode it left for that, until the next one is known
   noteWaiting: Timeline | null; // a load's pop-up waiting for its title
-  // what of this rev has been said to the room
+  // what of this rev has been said to the room (said.ts forgetSaid)
   sentReadyRev: number;
   sentEndedRev: number;
   sentNextRev: number;
   waitOn: boolean;
-  rewaitAt: number; // when to look again at a player stalled across a reconnect
   playTimer: number | undefined;
-  seeking: boolean; // a seek of ours is under way, since seekAt
-  seekAt: number;
-  holeAt: { item: string; pos: number } | null; // the last hole a load was tried for
-  focusAt: number; // when the window last came to the front
+  seeking: boolean; // a seek of ours is under way
   dragging: boolean; // the seek bar
 }
 
@@ -219,37 +243,41 @@ export interface RoomSync {
   skipKey: () => void;
 }
 
+/** What room-player.ts puts on R. */
+export interface RoomPlayer {
+  loadItem: (id: string, o?: LoadOptions) => void;
+  reloadAt: (t: number, action: string) => void;
+  stopItem: () => void;
+  dropFrame: () => void;
+  copyCheck: () => void;
+  aheadTick: () => void;
+  dropAhead: () => void;
+  usualLoadMs: (p: Player) => number;
+  report: (kind: 'Playing' | 'Progress' | 'Stopped', p?: Player | null) => Promise<unknown>;
+  renderBar: () => void;
+  setSub: (index: number) => void;
+  subOffset: () => number;
+  applyOffset: () => void;
+  applySync: () => void;
+  hideSyncChip: () => void;
+  renderSubStyle: () => void;
+  wireSubStyle: () => void;
+  toggleCc: () => void;
+  setVolume: (v: number) => void;
+  applyVolume: () => void;
+  toggleMute: () => void;
+  duckTo: (depth: number) => void;
+  duckLease: () => void;
+  toggleFullscreen: () => void;
+}
+
 /** What TypeScript uses of what the parts still in JavaScript put on R. */
 export interface RoomParts {
-  // room-player.js
-  loadItem(id: string, o?: LoadOptions): void;
-  reloadAt(t: number, action: string): void;
-  stopItem(): void;
-  dropFrame(): void;
-  copyCheck(): void;
-  aheadTick(): void;
-  dropAhead(): void;
-  usualLoadMs(p: Player): number;
-  report(kind: 'Playing' | 'Progress' | 'Stopped', p?: Player): Promise<unknown>;
-  renderBar(): void;
-  setSub(index: number): void;
-  subOffset(): number;
-  applyOffset(): void;
-  applySync(): void;
-  hideSyncChip(): void;
-  renderSubStyle(): void;
-  wireSubStyle(): void;
-  toggleCc(): void;
-  setVolume(v: number): void;
-  applyVolume(): void;
-  toggleMute(): void;
-  duckTo(depth: number): void;
-  duckLease(): void;
-  toggleFullscreen(): void;
   // room-info.js
   renderInfo(): void;
   infoState(): void;
   infoShown(): boolean;
+  infoPlayed(): void;
   infoSlot(): HTMLElement | null;
   askItem(id: string | undefined): void;
   itemInfo(id: string | undefined): Item | null;
@@ -282,7 +310,7 @@ export interface RoomParts {
   keptColors(theme: Theme | null | undefined): string | null;
 }
 
-export type RoomApp = RoomState & RoomCore & RoomSync & RoomParts & typeof helpers;
+export type RoomApp = RoomState & RoomCore & RoomSync & RoomPlayer & RoomParts & typeof helpers;
 
 declare global {
   interface Window {

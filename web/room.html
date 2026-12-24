@@ -208,7 +208,7 @@ like this</span></div>
     <span id="wp-time">0:00 / 0:00</span>
     <span id="wp-ends" title="When this ends, by your clock, if nobody pauses"></span>
     <button id="wp-dl" type="button" hidden title="This browser's party copy downloading now"></button>
-    <!-- the subtitle check's suggestion (room-player.js renderSync), only while it's worth acting on -->
+    <!-- the subtitle check's suggestion (room/player/sub-timing.ts), only while it's worth acting on -->
     <div id="wp-syncchip" role="status" hidden>
       <span class="material-icons" aria-hidden="true">subtitles</span><span id="wp-syncchip-t"></span>
       <button id="wp-syncchip-go" type="button" title="Fix the subtitle timing for everyone in the room">Apply</button>
@@ -232,7 +232,7 @@ like this</span></div>
         <div id="wp-sync" hidden title="Checked by lining the subtitles up with the speech in the sound track you picked (ffsubsync); Apply sets it for everyone in the room">
           <span id="wp-synct"></span> <button id="wp-syncbtn" type="button" hidden>Apply</button>
         </div>
-        <!-- how text subtitles look, for everyone (room-player.js renderSubStyle); only with one of those on -->
+        <!-- how text subtitles look, for everyone (room/player/sub-style.ts); only with one of those on -->
         <details id="wp-substyle" hidden>
           <summary>Subtitle style<span class="wp-ss-all">for everyone here</span></summary>
           <div class="wp-ss">

@@ -16,9 +16,6 @@ import { fmtTime } from '../words.ts';
 
 export function wireUi(): void {
   onClick('wp-pp', e => R.togglePlay(e));
-  window.addEventListener('focus', () => {
-    R.focusAt = Date.now(); // (room-sync.ts cameBy)
-  });
   onClick('wp-start', () => R.seekRoom(0));
   onClick('wp-back10', () => R.seekRoom(R.curPos() - 10));
   onClick('wp-fwd10', () => R.seekRoom(R.curPos() + 10));

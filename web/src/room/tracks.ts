@@ -1,5 +1,6 @@
 // An item's tracks and what this browser makes of them: which sound and subtitle a show's pick means in this episode,
 // and what Jellyfin is told it can play.
+import type { Player } from './app.ts';
 import { directSound, fallbackProfile } from '../shared/jellyfin.ts';
 import { parseJson } from '../shared/json.ts';
 import { flag, number, shape, text } from '../shared/shape.ts';
@@ -8,7 +9,8 @@ import type { Can, DeviceProfile, ItemSource, ItemStream } from '../shared/jelly
 type Source = ItemSource | null | undefined;
 export type SubtitleKind = 'text' | 'ass' | 'pgs' | 'burn';
 
-const streamsOf = (ms: Source, type: string): ItemStream[] => (ms?.MediaStreams ?? []).filter(s => s.Type === type);
+export const streamsOf = (ms: Source, type: string): ItemStream[] =>
+  (ms?.MediaStreams ?? []).filter(s => s.Type === type);
 /** The sound tracks inside the file itself. */
 const soundsOf = (ms: Source): ItemStream[] => streamsOf(ms, 'Audio').filter(s => !s.IsExternal);
 
@@ -83,6 +85,10 @@ export function audioPos(ms: Source, index: number | null | undefined): number {
     if (!s.IsExternal) pos++;
   }
   return -1;
+}
+/** The track a player sounds like (`sound`, set where its media is chosen), else the one asked for. */
+export function soundOf(p: Pick<Player, 'sound' | 'audioPick' | 'ms'>): number | undefined {
+  return p.sound ?? (p.audioPick != null && p.audioPick >= 0 ? p.audioPick : p.ms?.DefaultAudioStreamIndex);
 }
 type Sounds = Pick<DeviceProfile, 'DirectPlayProfiles'>;
 /** The sound codecs a browser plays, by its profile. */

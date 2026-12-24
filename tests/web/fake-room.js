@@ -81,6 +81,15 @@ const TAGS = new Map(
   ].map(m => [m[2], m[1]])
 );
 
+/** The element room.html has by this id, null when it has none. */
+function roomElement(id) {
+  if (!TAGS.has(id)) return null;
+  const el = element(TAGS.get(id));
+  el.parentNode = el.parentElement = element();
+  el.firstChild = el.firstElementChild = element();
+  return el;
+}
+
 /**
  * The page at /room/<id>, signed in. o: {files: the scripts to run, in order (paths); kept: another page's storage;
  * now: ms; parts: what the parts put on R before the page starts}.
@@ -94,13 +103,8 @@ function roomPage(o) {
   let ids = 1;
   const page = { now: o.now ?? 1.7e12, sockets, scripts, reported, asked: [] };
   const $ = id => {
-    if (!byId.has(id) && TAGS.has(id)) {
-      const el = element(TAGS.get(id));
-      el.parentNode = el.parentElement = element();
-      el.firstChild = el.firstElementChild = element();
-      byId.set(id, el);
-    }
-    return byId.get(id) ?? null;
+    if (!byId.has(id)) byId.set(id, roomElement(id));
+    return byId.get(id);
   };
   const local = storage(o.kept);
   if (!local.getItem('wp_room_auth'))
@@ -236,4 +240,4 @@ function roomPage(o) {
   return Object.assign(page, { R, $, window, document, location, kept: local.kept, pass, settle, start });
 }
 
-module.exports = { element, roomPage };
+module.exports = { DOM, roomElement, roomPage };

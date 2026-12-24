@@ -21,7 +21,6 @@ LEFT = {
     "overlay-stickers.js": 1,
     "room-home.js": 4,
     "room-info.js": 2,
-    "room-player.js": 1,
     "room-shows.js": 3,
 }
 

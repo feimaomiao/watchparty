@@ -702,7 +702,7 @@ async function signIn(page, token, url) {
           pref: localStorage.getItem('wp_room_vol')
         };
       });
-    const VOL0 = 0.6; // the movie's default volume (room-player.js VOL_DEFAULT)
+    const VOL0 = 0.6; // the movie's default volume (room/player/volume.ts VOL_DEFAULT)
     const dip = await until(
       async () => {
         const x = await duckB();

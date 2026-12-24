@@ -52,8 +52,8 @@ export function linkSummary(list: Sample[], now: number): Link {
     auto: levelFor(usual, AUTO_COPY_MAX) || AUTO_COPY_MAX
   };
 }
-// The connection a load's stream cap can be set from without a speed test first (room-player.js
-// measureBitrate), bits/s; 0: test. The last 3 minutes' if any; else, with LINK_TRUST_N samples in
+// The connection a load's stream cap can be set from without a speed test first (player/speed.ts),
+// bits/s; 0: test. The last 3 minutes' if any; else, with LINK_TRUST_N samples in
 // the last LINK_FRESH_MS, their median or the usual, whichever is lower (the 30 days' usual alone
 // could be another network's: a cap too low transcodes, one too high stalls). A test taken while a
 // stream fills its bank would measure what the stream leaves over, so none is taken in the

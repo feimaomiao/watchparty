@@ -112,7 +112,7 @@ export function upNextView(tl: On, now: number, end: number, next: Item | null |
       left <= 0 && (tl.phase === 'playing' || tl.phase === 'waiting') && !dropHeld(tl) && end - tl.nextAt >= AUTO_LEFT_S
   };
 }
-// The next item made ready before the room is on it (room-player.js, aheadTick). aheadDue: from AHEAD_S
+// The next item made ready before the room is on it (player/ahead.ts). aheadDue: from AHEAD_S
 // before the countdown to it can start; a pause there keeps what's ready but starts nothing.
 const AHEAD_S = 60;
 export function aheadDue(tl: On, pos: number, start: number | null): boolean {

@@ -322,8 +322,8 @@ What to know while typing:
 
 - **Two entries that import a module each hold a copy of it.** `call.ts` and `call-photos.ts` are two, and so are the room's
   files and the copies'. State they share stays on the namespace (`C`, `LC`, `R`), never in a module. An entry's own
-  modules, bound to its state, get a folder: `room/page/` is `room.ts`'s, `room/sync/` is `room-sync.ts`'s, and
-  `room/<part>/` is for `room-<part>.ts`. In `call/`, only `call.ts` may bring along `state.ts` and `parts.ts`, by whatever
+  modules, bound to its state, get a folder: `room/page/` is `room.ts`'s, and `room/<part>/` is `room-<part>.ts`'s
+  (`room/sync/`, `room/player/`). In `call/`, only `call.ts` may bring along `state.ts` and `parts.ts`, by whatever
   way; its parts import the pure modules. `test_web_lint.py` refuses both, and finds the plain cases of state elsewhere; a
   constant object, array or `Map` that two entries import has a `Readonly` type.
 - **What enters is checked where it enters**: `readServerMessage()` for a frame of `/ws`, `readItem()`, `readPlaybackInfo()`
@@ -478,9 +478,11 @@ web/                            # what the browser loads; nothing else lives her
     copies/                     # the party copies': app.ts (what others ask them)
     room.ts                     # the party room page's core: Quick Connect, the socket, the bars (served at /room/<id>)
     room-sync.ts                # a part of it: the room's timeline, followed by this page's player
+    room-player.ts              # another: that player, its tracks and subtitles, the bar
     room/                       # the room page's: app.ts (what its parts share, R), host.ts (window.__wpHost), the pure
                                 #   modules (timeline, loading, tracks, shows, ...), room.js's own (page/: core.ts makes
-                                #   R; heard, socket, controls, ...) and room-sync.js's own (sync/)
+                                #   R; heard, socket, controls, ...), room-sync.js's own (sync/) and room-player.js's (player/:
+                                #   load.ts loads an item, from stream.ts, pieces.ts or a copy)
     telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
   chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
@@ -492,7 +494,7 @@ web/                            # what the browser loads; nothing else lives her
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   admin.css, admin.js, admin-signin.js   # /admin and its sign-in page (their HTML: watchparty/pages/)
   room.html, room.css           # the party room page
-  room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-player.js, room-info.js   # its other parts, loaded in order after src/room-sync.ts
+  room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-info.js   # its other parts, loaded in the order room.html has
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)

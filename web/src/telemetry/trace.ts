@@ -55,7 +55,7 @@ const RES_RULES = [
   [/\/hls1\/.*\/-?\d+\.(mp4|m4s|ts)$/i, 'seg'],
   [/\/Videos\/:id\/stream(\.\w+)?$/i, 'stream'],
   [/\/MediaSegments\//i, 'mseg'],
-  // what PlaybackInfo waits on (room-player.js loadItem): the item, and the page's first speed test
+  // what PlaybackInfo waits on (room/player/load.ts): the item, and the page's first speed test
   [/\/Users\/:id\/Items\/:id$/i, 'item'],
   [/\/Playback\/BitrateTest$/i, 'btest'],
   [/\/Subtitles\//i, 'subs'],

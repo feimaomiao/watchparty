@@ -8,10 +8,10 @@ import type { Shaped } from '../shared/shape.ts';
 export function toRoomOffset(x: number): number {
   return Math.round(-x * 100) / 100 + 0;
 }
-/** The server's answer about a subtitle's timing (subsync.py). */
+/** The server's answer about a subtitle's timing (subsync.py). A refusal has an `error` and no `state`. */
 export const readSyncAnswer = shape(
-  { state: text },
-  { error: text, scale: number, offset: number, key: text, fmt: text, sub: number }
+  {},
+  { state: text, error: text, scale: number, offset: number, key: text, fmt: text, sub: number }
 );
 export type SyncAnswer = Shaped<typeof readSyncAnswer>;
 

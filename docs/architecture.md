@@ -347,5 +347,5 @@ can stub it cleanly:
   older `X-Emby-Token` and `api_key=` unless its `EnableLegacyAuthorization` is on
   (`tests/server/test_jellyfin_auth.py` keeps them out).
 - **Jellyfin 10.11 track selection**: `PlaybackInfo` only honors `AudioStreamIndex` when
-  `MediaSourceId` is included in the request (`web/room-player.js`, `web/local-copy.js`); otherwise
+  `MediaSourceId` is included in the request (`web/src/room/player/asks.ts`, `web/local-copy.js`); otherwise
   Jellyfin falls back to the account's last remembered track.

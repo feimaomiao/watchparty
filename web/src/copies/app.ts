@@ -29,8 +29,26 @@ export interface RollInfo {
 
 /** A movie in pieces as the player holds it (R.P.roll). */
 export interface RollSession {
+  url: string; // its playlist, for hls.js with these loaders
+  loaders(): { pLoader: object; fLoader: object };
+  /** The room is at t; `seek`: it jumped there. */
+  at(t: number, seek?: boolean): void;
   info(): RollInfo;
+  sound(): number | null; // the track it carries (Jellyfin's index)
   done(): boolean;
+  front(): number; // how far the server has converted it, s
+  frontLead: number; // this close to it, s, the player is past it
+  close(): void;
+  /** The player streams the rest: the server goes on converting it for the others. */
+  toStream(): void;
+}
+
+/** What the player plays of an item from this browser. */
+export interface CopyAnswer {
+  url: string | null; // a whole copy's
+  why: string; // the `reason` of its play row, when there is none
+  pct: number | null; // how much of a copy is here
+  sound?: number | null; // the track the copy carries
 }
 
 export interface LocalCopy {
@@ -39,6 +57,19 @@ export interface LocalCopy {
   /** A movie's pieces are coming in: job() doesn't say. */
   rollBusy(): boolean;
   rollStatus(itemId: string): RollStatus | null;
+  /** `source`: the item's, with its tracks; `early`: asked while the item before it plays. */
+  copyFor(itemId: string, source: unknown, audio: number | null | undefined, early?: boolean): Promise<CopyAnswer>;
+  /** This copy won't decode. */
+  copyBad(itemId: string): void;
+  /** What is here of an item: 'done' is a whole copy. */
+  status(itemId: string): { state: string } | null;
+  /** The player begins to load this item: a download stands aside. */
+  makeWay(itemId: string): void;
+  /** A movie in pieces from `pos`, s; null when it can't come that way (rollWhy says why). */
+  roll(itemId: string, o: { pos: number }): Promise<RollSession | null>;
+  rollWhy(): string;
+  /** The sound track roll() would carry, null when it doesn't say. */
+  rollSound(itemId: string): Promise<number | null>;
   onChange(heard: () => void): void;
   /** This user's Streaming only for the room came in. */
   prefChanged(): void;

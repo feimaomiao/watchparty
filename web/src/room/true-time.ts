@@ -99,7 +99,7 @@ interface Callbacks {
 interface Loader {
   load: (context: { frag?: Frag | null }, config: unknown, callbacks: Callbacks) => void;
 }
-type LoaderClass = new (config: unknown) => Loader;
+export type LoaderClass = new (config: unknown) => Loader;
 
 // hls.js's own loader (an fLoader for one stream), with each piece put at its real time
 export function trueTimeLoader(Base: LoaderClass): LoaderClass {

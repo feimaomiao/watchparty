@@ -4,6 +4,7 @@
 import type { Item } from './shared/jellyfin.ts';
 import type { TlWaitingOut } from './shared/protocol.gen.ts';
 import type { RoomSync, Timeline } from './room/app.ts';
+import { forgetSaid } from './room/said.ts';
 import { leftShow } from './room/shows.ts';
 import { timelineNote } from './room/status-line.ts';
 import { dropHeld, targetPos } from './room/timeline.ts';
@@ -18,6 +19,7 @@ import {
   curPos,
   itemEnd,
   keepStep,
+  lookAgain,
   sayStalled,
   seekRoom,
   sendEnded
@@ -84,7 +86,7 @@ function onTimeline(tl: (Timeline & { type?: string }) | null, quiet = false): v
 }
 // The room left the episode on screen for another item, or for nothing: where it left it, so the
 // show moves on past an episode watched to the line (shows.ts leftShow). Settled once the next item is
-// known (room-player.js: same show or not), or now, with nothing on.
+// known (player/load.ts: same show or not), or now, with nothing on.
 function noteLeft(prev: Timeline | null, tl: Timeline | null, quiet: boolean): void {
   if (quiet || !prev?.item || tl?.item === prev.item) return;
   const p = R.P?.item === prev.item ? R.P : null,
@@ -126,11 +128,8 @@ function renderDrop(): void {
 // frame lost, or the old socket's waiter gone with it) is looked at again a moment on.
 function rejoined(): void {
   R.offline = false;
-  R.sentReadyRev = -1;
-  R.sentEndedRev = -1;
-  R.waitOn = false;
-  R.sentNextRev = -1;
-  R.rewaitAt = R.P?.v ? Date.now() + 1000 : 0;
+  forgetSaid(R);
+  lookAgain();
   forgetStates();
 }
 // every 250 ms: the drift loop, the ready check, a stall that cleared
@@ -153,11 +152,15 @@ function tick(): void {
 // from: what asked, for the server's log (who pressed what, on a night of quick pauses): its name, or the
 // click itself: on the picture, 'refocus' when that click also brought this window to the front
 const REFOCUS_MS = 500;
+let focusAt = 0; // when the window last came to the front
+window.addEventListener('focus', () => {
+  focusAt = Date.now();
+});
 function cameBy(from: string | Event | undefined): string {
   if (typeof from === 'string') return from;
   const on = from?.currentTarget;
   if (!on || !('tagName' in on) || on.tagName !== 'VIDEO') return 'button';
-  return Date.now() - (R.focusAt || 0) < REFOCUS_MS ? 'refocus' : 'picture';
+  return Date.now() - focusAt < REFOCUS_MS ? 'refocus' : 'picture';
 }
 function togglePlay(from?: string | Event): void {
   const via = cameBy(from),

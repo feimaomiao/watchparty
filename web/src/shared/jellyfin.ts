@@ -16,7 +16,8 @@ export const readMediaStream = shape(
     IsDefault: flag,
     IsForced: flag,
     IsHearingImpaired: flag,
-    IsExternal: flag
+    IsExternal: flag,
+    DeliveryUrl: text // a subtitle's, as its own file
   }
 );
 export type ItemStream = Shaped<typeof readMediaStream>;
@@ -29,8 +30,12 @@ export const readMediaSource = shape(
     Bitrate: number,
     RunTimeTicks: number,
     MediaStreams: listOf(readMediaStream),
+    MediaAttachments: listOf(shape({}, { MimeType: text, FileName: text, DeliveryUrl: text })), // fonts, mostly
     DefaultAudioStreamIndex: number,
+    DefaultSubtitleStreamIndex: number,
+    ETag: text,
     SupportsDirectPlay: flag,
+    SupportsDirectStream: flag,
     TranscodingUrl: text,
     TranscodingSubProtocol: text
   }

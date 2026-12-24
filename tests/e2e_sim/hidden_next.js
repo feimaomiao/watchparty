@@ -1,5 +1,5 @@
 // The episode changes while a viewer is in another tab (over the credits, say): the next one is made ready in a
-// <video> created in a hidden tab (room-player.js aheadTick, 2026-12-16), and Chrome loads no media in a hidden
+// <video> created in a hidden tab (room/player/ahead.ts, 2026-12-16), and Chrome loads no media in a hidden
 // tab that never played any (2026-11-09). The room must start the next episode with them still away.
 //   1. both play; bob goes to another tab before anything is made ready, and stays there
 //   2. near the end, alice presses Next: it starts for both, bob's tab hidden all along

@@ -46,12 +46,12 @@ export function duckSetting(meta: Set<'duck'>): Duck {
 // KLIPY's own filter on the room's GIF searches (party.py GIF_FILTERS), strictest first: [its name for one,
 // what it lets through, by its docs: each takes what the one before does, and more].
 export const GIF_FILTERS = [
-    ['high', 'For all ages (G)'],
-    ['medium', 'Mild swearing and kissing too (PG)'],
-    ['low', 'Strong swearing and innuendo too (PG-13)'],
-    ['off', 'Graphic too, but no nudity (R)']
-  ],
-  GIF_FILTER = 'medium';
+  ['high', 'For all ages (G)'],
+  ['medium', 'Mild swearing and kissing too (PG)'],
+  ['low', 'Strong swearing and innuendo too (PG-13)'],
+  ['off', 'Graphic too, but no nudity (R)']
+] as const;
+const GIF_FILTER = 'medium';
 export function gifFilter(meta: Set<'gifFilter'>): string {
   return meta?.gifFilter || GIF_FILTER;
 }
@@ -73,7 +73,14 @@ export const SUB_FONTS = {
 type Font = keyof typeof SUB_FONTS;
 const isFont = (f: string | undefined): f is Font => f !== undefined && Object.hasOwn(SUB_FONTS, f);
 export type Look = Required<SubStyle> & { font: Font };
-export const SUB_STYLE: Look = { font: 'sans', size: 100, color: '#ffffff', bg: '#000000', opacity: 0, pos: 6 };
+export const SUB_STYLE: Readonly<Look> = {
+  font: 'sans',
+  size: 100,
+  color: '#ffffff',
+  bg: '#000000',
+  opacity: 0,
+  pos: 6
+};
 export function subStyle(meta: { subStyle?: unknown } | null | undefined): Look {
   const { font, size, color, bg, opacity, pos } = { ...SUB_STYLE, ...readSubStyle(meta?.subStyle) };
   return { font: isFont(font) ? font : SUB_STYLE.font, size, color, bg, opacity, pos };
