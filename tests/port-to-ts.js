@@ -20,6 +20,16 @@ function parse(code) {
   return linter.getSourceCode();
 }
 
+/** Every node in `node`, itself first; not what is in one `visit` says false to. */
+function each(source, node, visit) {
+  if (visit(node) === false) return;
+  for (const key of source.visitorKeys[node.type]) for (const n of [node[key]].flat()) if (n) each(source, n, visit);
+}
+function memo(make) {
+  const made = new WeakMap();
+  return key => made.get(key) ?? made.set(key, make(key)).get(key);
+}
+
 const isFunction = n => /Function/.test(n.type);
 function* above(node) {
   for (let n = node.parent; n; n = n.parent) yield n;
@@ -29,9 +39,12 @@ const within = (inner, outer) => inner.range[0] >= outer.range[0] && inner.range
 
 /** The (function () { ... })() a script is: its body, and the scope its names are in. */
 function wrapper(source) {
-  const call = source.ast.body.map(s => s.expression).find(e => e?.type === 'CallExpression' && isFunction(e.callee));
-  if (!call) throw new Error('no (function () { ... })() in it');
-  return { fn: call.callee, body: call.callee.body.body, scope: source.scopeManager.acquire(call.callee) };
+  const statement = source.ast.body.find(
+    s => s.expression?.type === 'CallExpression' && isFunction(s.expression.callee)
+  );
+  if (!statement) throw new Error('no (function () { ... })() in it');
+  const call = statement.expression;
+  return { statement, fn: call.callee, body: call.callee.body.body, scope: source.scopeManager.acquire(call.callee) };
 }
 
 // ---- vars ----
@@ -73,61 +86,122 @@ const RULES = {
 };
 const fixed = code => new Linter().verifyAndFix(code, { languageOptions: LANGUAGE, ...RULES }).output;
 
-/**
- * The functions of the script that run while it loads, before position `at`, each with the one that calls it. Counts too
- * many (a listener's too) rather than too few. A name that is only put somewhere (`C.log = log`) isn't called.
- */
-function reachedBefore(source, at) {
-  const { fn, scope } = wrapper(source);
-  const made = new Map(); // the function a name stands for
-  for (const v of scope.variables) {
-    const d = v.defs[0]?.node;
-    const f = d?.type === 'FunctionDeclaration' ? d : d?.init && isFunction(d.init) ? d.init : null;
-    if (f) made.set(v, f);
+const keyOf = n => (n.type === 'MemberExpression' ? keyIn(n, n.property) : null);
+const keyIn = (n, key) => (!n.computed ? (key.name ?? key.value) : key.type === 'Literal' ? key.value : null);
+
+/** Where a value is only put, not run: the names (Identifier) and the keys (`.log`) it has from then on. */
+function putIn(value) {
+  let n = value;
+  const out = [];
+  for (; ; n = n.parent) {
+    const by = n.parent;
+    if ((by.type === 'ConditionalExpression' && by.test !== n) || by.type === 'LogicalExpression') continue;
+    const to =
+      by.type === 'AssignmentExpression' && by.right === n
+        ? by.left
+        : by.type === 'VariableDeclarator' && by.init === n
+          ? by.id
+          : null;
+    if (to?.type === 'Identifier') out.push(to);
+    else if (to && keyOf(to) !== null) out.push('.' + keyOf(to));
+    else if (by.type === 'Property' && by.value === n && by.kind === 'init' && keyIn(by, by.key) !== null)
+      out.push('.' + keyIn(by, by.key));
+    if (by.type !== 'AssignmentExpression') return out;
   }
-  const stored = id =>
-    (id.parent.type === 'Property' && id.parent.value === id) ||
-    (id.parent.type === 'AssignmentExpression' && id.parent.right === id) ||
-    (id.parent.type === 'VariableDeclarator' && id.parent.init === id);
-  const runsAtLoad = id => {
-    for (const n of above(id)) {
-      if (n === fn) return true;
-      if (isFunction(n) && !(n.parent.type === 'CallExpression')) return false;
+}
+
+// what takes a function and never runs it before it returns
+const LATER =
+  /^(addEventListener|setTimeout|setInterval|requestAnimationFrame|requestIdleCallback|queueMicrotask|then|catch|finally)$/;
+const runsLater = n =>
+  n.parent.type === 'CallExpression' &&
+  n.parent.callee !== n &&
+  LATER.test(n.parent.callee.name ?? keyOf(n.parent.callee) ?? '');
+
+/** What each identifier stands for, and which functions (or names of one) are put under a name or a key. */
+const namesOf = memo(source => {
+  const variable = new Map(),
+    read = new Set(),
+    under = new Map();
+  for (const scope of source.scopeManager.scopes)
+    for (const v of scope.variables) {
+      for (const r of v.references) {
+        variable.set(r.identifier, v);
+        if (r.isRead()) read.add(r.identifier);
+      }
+      for (const d of v.defs) {
+        variable.set(d.name, v);
+        if (d.type === 'FunctionName') under.set(v, [d.node]);
+      }
     }
-    return false;
+  const put = (value, to) => {
+    const key = typeof to === 'string' ? to : variable.get(to);
+    if (key) under.set(key, [...(under.get(key) ?? []), value]);
   };
-  const reached = new Map();
-  const todo = [];
-  const reach = (v, by) => {
-    if (!made.has(v) || reached.has(v)) return;
-    reached.set(v, by);
-    todo.push(v);
+  each(source, source.ast, n => {
+    if ((isFunction(n) && n.type !== 'FunctionDeclaration') || read.has(n)) putIn(n).forEach(to => put(n, to));
+  });
+  return { variable, read, under };
+});
+
+/**
+ * Who reads the variable before its line is through: what of `root`, the function it is in, runs before, and all that calls.
+ * A key is only a name (`C.log()` is any `log` put somewhere), so it finds too many rather than too few.
+ */
+function readEarly(source, v, declarator, root) {
+  const { variable, read, under } = namesOf(source);
+  const at = declarator.range[1];
+  const out = [];
+  const seen = new Set();
+  const notYet = n => n.range[1] >= at && functionOf(n) === root;
+  const reach = (key, by) => {
+    for (const n of under.get(key) ?? []) {
+      if (seen.has(n) || (n.type !== 'FunctionDeclaration' && notYet(n))) continue;
+      seen.add(n);
+      if (isFunction(n)) run(n, { name: `${key.name ?? key}()`, by: by.name });
+      else reach(variable.get(n), by);
+    }
   };
-  for (const v of made.keys())
-    for (const r of v.references)
-      if (r.identifier.range[0] < at && !r.init && !stored(r.identifier) && runsAtLoad(r.identifier)) reach(v, null);
-  while (todo.length) {
-    const by = todo.pop();
-    for (const v of made.keys())
-      if (v.references.some(r => within(r.identifier, made.get(by)) && !stored(r.identifier))) reach(v, by);
-  }
-  return [...reached].map(([v, by]) => ({ name: v.name, by: by?.name ?? 'the script itself', fn: made.get(v) }));
+  const run = (fn, by) =>
+    each(source, fn, n => {
+      if (n !== fn && isFunction(n) && (n.type === 'FunctionDeclaration' || putIn(n).length || runsLater(n)))
+        return false;
+      if (fn === root && n.range[0] >= at) return false;
+      if (n.type === 'MemberExpression' && !(n.parent.type === 'AssignmentExpression' && n.parent.left === n))
+        reach('.' + keyOf(n), by);
+      if (n.type === 'Property' && n.parent.type === 'ObjectPattern') reach('.' + keyIn(n, n.key), by);
+      if (n.type !== 'Identifier' || !variable.has(n)) return;
+      // `reasons` has a word for a function in its own value
+      if (variable.get(n) === v && functionOf(n) !== root && !(fn === root && within(n, declarator))) {
+        const inline = functionOf(n) !== fn || fn === root;
+        out.push(inline ? { name: `the function of line ${functionOf(n).loc.start.line}`, by: by.name } : by);
+      }
+      if (read.has(n) && !putIn(n).length && !runsLater(n)) reach(variable.get(n), by);
+    });
+  if (v.references.some(r => functionOf(r.identifier) !== root)) run(root, { name: 'the lines above', by: '' });
+  return [...new Set(out.map(f => `read by ${f.name} before it is there (called by ${f.by})`))];
 }
 
 /** Why a `var` can't just be a `let`; `look`: it can, if what is said holds. */
 function reasons(source, declaration) {
   const out = [];
   const block = [...above(declaration)].find(
-    n => /^(BlockStatement|Program|SwitchStatement)$/.test(n.type) || LOOP.test(n.type)
+    n => /^(BlockStatement|Program|SwitchCase)$/.test(n.type) || LOOP.test(n.type)
   );
   const loop = [...above(declaration)].find(n => LOOP.test(n.type) || isFunction(n));
-  const top = functionOf(declaration) === wrapper(source).fn;
+  const root = functionOf(declaration);
+  if (root.type === 'Program')
+    return [{ name: source.getText(declaration.declarations[0].id), why: 'outside the wrapper: it is on window too' }];
+  let known = block.type === 'SwitchCase'; // eslint leaves each of these, and what a function reads
   for (const v of variablesOf(source, declaration)) {
     const say = (why, look = false) => out.push({ name: v.name, why, look });
     const refs = v.references.map(r => r.identifier);
     if (v.defs.length > 1) say(`declared ${v.defs.length} times (lines ${v.defs.map(d => d.name.loc.start.line)})`);
     const outside = refs.filter(r => !within(r, block));
-    if (outside.length) say(`used outside its block (lines ${outside.map(r => r.loc.start.line)})`);
+    if (outside.length)
+      say(
+        `used outside its ${block.type === 'SwitchCase' ? 'case' : 'block'} (lines ${outside.map(r => r.loc.start.line)})`
+      );
     if (LOOP.test(loop?.type ?? '')) {
       if (!v.defs[0].node.init && !LOOP.test(declaration.parent.type)) say('keeps its value from one turn to the next');
       if (refs.some(r => functionOf(r) !== functionOf(declaration)))
@@ -135,15 +209,20 @@ function reasons(source, declaration) {
     }
     const early = refs.filter(r => r.range[0] < v.defs[0].node.range[1] && r !== v.defs[0].name);
     if (early.some(r => functionOf(r) === functionOf(declaration))) say('used above its line');
+    known ||= early.length > 0 || refs.some(r => functionOf(r) !== root);
     const readers = early.filter(r => functionOf(r) !== functionOf(declaration));
-    if (!readers.length) continue;
     const own = readers.filter(r => within(r, v.defs[0].node));
     if (own.length) say('its own value has a function that reads it: fine if that runs later', true);
-    if (top) {
-      const by = reachedBefore(source, declaration.range[0]).filter(f => readers.some(r => within(r, f.fn)));
-      for (const f of by) say(`read by ${f.name}() before it is there (called by ${f.by})`);
-    } else if (own.length < readers.length) say('read by a function above it: fine if that runs later', true);
+    const ran = readEarly(source, v, v.defs[0].node, root);
+    ran.forEach(why => say(why));
+    if (!ran.length && own.length < readers.length && root !== wrapper(source).fn)
+      say('read by a function above it: fine if that runs later', true);
   }
+  if (!out.length && !known)
+    out.push({
+      name: source.getText(declaration.declarations[0].id),
+      why: 'eslint leaves it, and this can not say why'
+    });
   return out;
 }
 
@@ -173,7 +252,7 @@ function vars(code) {
   code = fixed(code);
   let source = parse(code);
   const edits = [];
-  (function walk(node) {
+  each(source, source.ast, node => {
     if (node.type === 'VariableDeclaration' && node.kind === 'var') {
       const why = reasons(source, node);
       const said = why.map(w => `  ${node.loc.start.line}: ${w.name}: ${w.why}`);
@@ -182,20 +261,18 @@ function vars(code) {
         looked.push(...said);
       } else left.push(...said);
     }
-    for (const key of source.visitorKeys[node.type]) [node[key]].flat().forEach(n => n && walk(n));
-  })(source.ast);
+  });
   for (const at of edits.reverse()) code = code.slice(0, at) + 'let' + code.slice(at + 3);
   code = fixed(code);
-  // a function further down that runs before the line that makes what it reads
+  // what eslint or the lines above made a const or a let, and something that runs before its line reads
   source = parse(code);
-  for (const { node } of statementsOf(source).all) {
-    if (node.type !== 'VariableDeclaration' || node.kind === 'var') continue;
-    const reached = reachedBefore(source, node.range[0]);
-    for (const v of node.declarations.flatMap(d => variablesOf(source, d)))
-      for (const f of reached)
-        if (v.references.some(r => within(r.identifier, f.fn)))
-          left.push(`  ${node.loc.start.line}: ${v.name}: read by ${f.name}() before it is there (called by ${f.by})`);
-  }
+  each(source, source.ast, node => {
+    if (node.type !== 'VariableDeclaration' || node.kind === 'var') return;
+    for (const d of node.declarations)
+      for (const v of variablesOf(source, d))
+        for (const why of readEarly(source, v, d, functionOf(node)))
+          left.push(`  ${node.loc.start.line}: ${v.name}: ${why}`);
+  });
   return { code, looked, left };
 }
 
@@ -208,14 +285,27 @@ const PLAIN = new Set(
   TextEncoder TextDecoder URL Symbol`.split(/\s+/)
 );
 
+/** `Date.now` of `Date.now()`, without a word for anything longer. */
+const named = n => (n.type === 'MemberExpression' ? `${n.object.name}.${keyOf(n)}` : (n.name ?? ''));
+/** What a name that isn't the script's reads or does that a helper mustn't, or null. */
+function outside(id) {
+  if (!PLAIN.has(id.name)) return id.name;
+  const by = id.parent;
+  if (/^(Date\.now|Math\.random|URL\.\w+ObjectURL)$/.test(named(by))) return named(by);
+  if (id.name !== 'Date' || by.callee !== id) return null;
+  return by.type === 'CallExpression' || !by.arguments.length ? 'Date' : null;
+}
+
 const CHANGERS = /^(push|pop|shift|unshift|splice|sort|reverse|fill|set|add|delete|clear)$/;
+const FILLERS = /^Object\.(assign|define\w+|setPrototypeOf)$/;
 /** Whether something is put into what the name stands for: a `const` object that keeps the script's state. */
 const changes = v =>
   v.references.some(r => {
     let n = r.identifier;
     while (n.parent.type === 'MemberExpression' && n.parent.object === n) n = n.parent;
-    if (n === r.identifier) return false;
     const by = n.parent;
+    if (by.type === 'CallExpression' && by.arguments[0] === n && FILLERS.test(named(by.callee))) return true;
+    if (n === r.identifier) return false;
     return (
       (by.type === 'AssignmentExpression' && by.left === n) ||
       by.type === 'UpdateExpression' ||
@@ -224,19 +314,23 @@ const changes = v =>
     );
   });
 
+/** Every use of a name that isn't the script's. */
+const foreign = source => {
+  const { through, variables } = source.scopeManager.globalScope;
+  return through.concat(variables.flatMap(v => (v.defs.length ? [] : v.references))).map(r => r.identifier);
+};
+
 /** What makes a name of the script's no pure helper, for those that aren't. */
 function impure(source, { all, owner }) {
   const why = new Map();
   for (const v of wrapper(source).scope.variables)
     if (owner.get(v.name)?.node.type === 'VariableDeclaration' && changes(v)) why.set(v.name, 'it changes');
-  const page = source.scopeManager.globalScope.through.concat(
-    source.scopeManager.globalScope.variables.flatMap(v => (v.defs.length ? [] : v.references))
-  );
+  const page = foreign(source);
   for (const st of all) {
-    const out = page.find(r => within(r.identifier, st.node) && !PLAIN.has(r.identifier.name));
+    const out = page.find(id => within(id, st.node) && outside(id));
     const lets = st.node.type === 'VariableDeclaration' && st.node.kind !== 'const';
     const set = [...st.uses].find(([, sets]) => sets);
-    const reason = out ? out.identifier.name : lets ? 'it changes' : set ? `sets ${set[0]}` : null;
+    const reason = out ? outside(out) : lets ? 'it changes' : set ? `sets ${set[0]}` : null;
     if (reason) st.names.forEach(n => why.set(n, reason));
   }
   for (let more = true; more;) {
@@ -295,22 +389,67 @@ function onlyForNode(source, parts) {
   return { drop, exported, stops };
 }
 
+/** What a statement reads the moment it runs that may not be the same earlier: the page, a clock, what the script changes. */
+function readsAtLoad(source, st, parts, why) {
+  const { variable } = namesOf(source);
+  const page = new Set(foreign(source));
+  const out = new Set();
+  each(source, st.node, n => {
+    if (isFunction(n) && (n.type === 'FunctionDeclaration' || putIn(n).length)) return false;
+    if (n.type !== 'Identifier') return;
+    if (page.has(n) && outside(n)) out.add(outside(n));
+    const from = parts.owner.get(variable.get(n)?.name);
+    if (!from || from === st || variable.get(n).scope !== wrapper(source).scope || !why.has(n.name)) return;
+    if (from.node.kind === 'let' || from.node.kind === 'var' || !putIn(n).length) out.add(n.name);
+  });
+  return [...out];
+}
+
+/** The modules that import each other, in groups; the entry left out, as what needs it has its own line. */
+function circles(imports, entry) {
+  const reach = file => {
+    const got = new Set();
+    const todo = [file];
+    while (todo.length)
+      for (const to of imports.get(todo.pop()).keys()) if (to !== entry && !got.has(to)) (todo.push(to), got.add(to));
+    return got;
+  };
+  const all = new Map([...imports.keys()].filter(f => f !== entry).map(f => [f, reach(f)]));
+  const groups = [...all]
+    .filter(([f, to]) => to.has(f))
+    .map(([f, to]) => [...to].filter(o => all.get(o).has(f)).sort());
+  return [...new Map(groups.map(g => [g.join(), g])).values()];
+}
+
+/** Stops at what a module has no place for: `move` would drop it. */
+function onlyWrapper(code, source) {
+  const { statement, fn } = wrapper(source);
+  const no = (line, what) => {
+    throw new Error(`line ${line}: ${what}: put it in the wrapper first`);
+  };
+  for (const n of source.ast.body) if (n !== statement) no(n.loc.start.line, 'outside the wrapper');
+  if (code.slice(statement.range[1]).trim()) no(statement.loc.end.line, 'a comment after the wrapper');
+  if (fn.params.length || statement.expression.arguments.length) no(fn.loc.start.line, 'the wrapper has arguments');
+  if (fn.async || fn.generator) no(fn.loc.start.line, 'the wrapper is async or a generator');
+}
+
 /** The script as an entry and its modules: {files: Map(path in web/src/ -> text), left: what is for a person}. */
 function move(code, entry, plan) {
   code = code.replace(/\r\n/g, '\n');
   let source = parse(code);
+  onlyWrapper(code, source);
   const unused = []; // `catch (e) {}`
-  (function walk(node) {
+  each(source, source.ast, node => {
     if (node.type === 'CatchClause' && node.param && variablesOf(source, node).every(v => !v.references.length))
       unused.push([source.getTokenBefore(node.param).range[0], source.getTokenAfter(node.param).range[1]]);
-    for (const key of source.visitorKeys[node.type]) [node[key]].flat().forEach(n => n && walk(n));
-  })(source.ast);
+  });
   for (const [a, b] of unused.reverse()) code = code.slice(0, a).trimEnd() + ' ' + code.slice(b).trimStart();
   source = parse(code);
 
   const parts = statementsOf(source);
   const { drop, exported, stops } = onlyForNode(source, parts);
   const left = stops;
+  if (!parts.all[0]?.node.directive) left.push("no 'use strict' in the wrapper: a module is always strict");
   const fileOf = new Map();
   for (const [file, names] of Object.entries(plan))
     for (const n of names) {
@@ -337,24 +476,42 @@ function move(code, entry, plan) {
       of.set(from, (of.get(from) ?? new Set()).add(name));
     }
   }
+  const why = impure(source, parts);
+  for (const st of parts.all) {
+    const file = fileOf.get(st);
+    const reads = file === entry || drop.has(st) ? [] : readsAtLoad(source, st, parts, why);
+    if (reads.length)
+      left.push(
+        `${file}: line ${st.node.loc.start.line} now runs before all of ${entry}, and reads ${reads.join(', ')}`
+      );
+  }
+  for (const group of circles(imports, entry)) {
+    const names = group.flatMap(f => group.flatMap(from => [...(imports.get(f).get(from) ?? [])]));
+    left.push(
+      `${group.join(' and ')} import each other (${names.join(', ')}): one that needs it at load finds nothing, on the page with no error`
+    );
+  }
   for (const n of exported) if (parts.owner.has(n) && fileOf.get(parts.owner.get(n)) !== entry) exports_.add(n);
 
   // each statement with the comments above it, and one after it on its line
   const { fn } = wrapper(source);
+  const long = source.ast.tokens.filter(t => t.loc.start.line !== t.loc.end.line); // a line in a string keeps its spaces
+  const outdent = (from, to) =>
+    code.slice(from, to).replace(/\n {2}/g, (cut, i) => {
+      const inside = long.some(t => t.range[0] <= from + i && from + i < t.range[1]);
+      return inside ? cut : '\n';
+    });
   let at = fn.body.range[0] + 1;
   const text = new Map([...imports.keys()].map(f => [f, '']));
   for (const st of parts.all) {
     let end = st.node.range[1];
     end += /^[ \t]*(\/\/[^\n]*|\/\*[^\n]*\*\/[ \t]*(?=\n))?/.exec(code.slice(end))[0].length;
-    let piece = code.slice(at, end);
-    if (st.names.some(n => exports_.has(n))) {
-      const start = st.node.range[0] - at;
-      piece = piece.slice(0, start) + 'export ' + piece.slice(start);
-    }
+    const word = st.names.some(n => exports_.has(n)) ? 'export ' : '';
+    const piece = outdent(at, st.node.range[0]) + word + outdent(st.node.range[0], end);
     at = end;
     if (!drop.has(st)) text.set(fileOf.get(st), text.get(fileOf.get(st)) + piece);
   }
-  const rest = code.slice(at, fn.body.range[1] - 1);
+  const rest = outdent(at, fn.body.range[1] - 1);
   text.set(entry, text.get(entry) + rest);
 
   const files = new Map();
@@ -364,7 +521,7 @@ function move(code, entry, plan) {
       return `import { ${[...names].sort().join(', ')} } from '${rel.startsWith('.') ? rel : './' + rel}';\n`;
     });
     const head = file === entry ? code.slice(0, source.ast.body[0].range[0]) : '';
-    files.set(file, `${head}${lines.join('')}\n${body.replace(/^ {2}/gm, '').trim()}\n`);
+    files.set(file, `${head}${lines.join('')}\n${body.trim()}\n`);
   }
   return { files, left };
 }

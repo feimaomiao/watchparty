@@ -273,17 +273,23 @@ The name served stays `<name>.js`, so `WEB_ASSETS`, the pages and the load order
 `node tests/toolchain.js run tests/port-to-ts.js`.
 
 1. **`P vars web/x.js`**: `var` becomes `const` and `let`, in place. It prints what it can't decide (a name declared
-   twice, used outside its block, or read before its line by something that runs at load) and what to look at once.
+   twice, used outside its block or its `case`, made outside the wrapper, or read before its line by something that runs
+   by then) and what to look at once. It follows calls by name, through `C.log = log` and callbacks too. It doesn't see
+   a call by a computed key (`C[k]()`), one that code of others makes (`Object.values(C).forEach(...)`), or a handler
+   given to `addEventListener` or a timer that runs at once after all.
    The file is still a classic script, so everything that tests it still does. Run the full `./run-tests.sh` and commit
    this alone: the next step then changes no line it doesn't have to.
 2. **`P look web/x.js`**: each statement with its lines and `pure`, or what makes it no pure helper (the page, a clock,
-   the script's state). Choose the modules from it, in runs of statements that already stand together, and write them down:
+   the script's state). An object counts as state when something is put into it by its own name, not when a function
+   it was passed to does that. Choose the modules from it, in runs of statements that already stand together, and write them down:
    `{"copies/words.ts": ["fmtBytes", "fmtRate"], ...}`. Pure ones go in modules the Node tests read. The entry keeps
    the rest, or as much of it as reads well in one file.
 3. **`P move web/x.js plan.json`**: writes `web/src/x.ts` and the modules, with their imports and exports, one level less
    indented, the comments with what they are about, and without the part that was for Node. It prints what is left to
    decide: a module that needs something of the entry, a `let` set from another file (an import can't be set: put it in an
-   object, with what sets it), and an early `return` (a module has none).
+   object, with what sets it), an early `return` (a module has none), modules that import each other, and a statement that
+   runs at load and reads the page, a clock or something the script changes: in a module it runs before all of the entry.
+   It stops, and writes nothing, at code outside the wrapper and at a wrapper with arguments.
 4. **The types.** The state first (`S`, `st`, `R`): about half the errors are lines that read it. Then the parameters.
    Commit the move and its types together, as the commit hook runs `tsc`.
 5. **What was copied**: import it from `web/src/shared/`, delete the copy and its comparison in the test.
