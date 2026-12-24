@@ -456,7 +456,8 @@ web/                            # what the browser loads; nothing else lives her
   dist/                         # what is served, made by `npm run build`; not in git
   src/                          # TypeScript: each file directly in it is an entry, built into the .js of its name
     call.ts                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
-    call-relayprobe.ts          # a part of it, loaded when needed: the relay probe
+    call-photos.ts              # a part of it, loaded when needed: call photos
+    call-relayprobe.ts          # another: the relay probe
     stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
     css.d.ts                    # lets an entry import a stylesheet
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
@@ -466,8 +467,8 @@ web/                            # what the browser loads; nothing else lives her
                                 #   second), report.ts (its stats), devices.ts, voice-iso.ts, sound.ts, duck.ts, view.ts
                                 #   (the snapshot), api.ts (window.__wpCall), parts.ts (loads the parts), app.ts (what
                                 #   they share: their entries import only types of these). Pure: tiers.ts, pressure.ts,
-                                #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send). The
-                                #   probe's Worker: probe-worker.ts
+                                #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send). Of
+                                #   call photos: photo-channel.ts, still.ts. The probe's Worker: probe-worker.ts
     copies/                     # the party copies': app.ts (what others ask them)
     room.ts                     # the party room page's core: Quick Connect, the socket, the bars (served at /room/<id>)
     room-sync.ts                # a part of it: the room's timeline, followed by this page's player
@@ -479,7 +480,6 @@ web/                            # what the browser loads; nothing else lives her
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
   overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
   chat-overlay.css              # panel + button styles
-  call-photos.js                # a part of call.js, loaded when needed: call photos
   local-copy.js                 # party copies: download ahead, play the copy (OPFS/folder store)
   local-copy-dialog.js          # its manager dialog, loaded at the first open
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders

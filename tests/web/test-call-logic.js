@@ -7,7 +7,8 @@ const c = {
   ...require('../../web/src/call/picture.ts'),
   ...require('../../web/src/call/stats.ts'),
   ...require('../../web/src/call/voice.ts'),
-  ...require('../../web/src/call/signal.ts')
+  ...require('../../web/src/call/signal.ts'),
+  ...require('../../web/src/call/photo-channel.ts')
 };
 let failures = 0;
 function eq(name, got, want) {
@@ -982,6 +983,21 @@ eq(
     null,
     null
   ]);
+  const note = m => c.readPhotoNote(JSON.stringify(m));
+  eq('photo: what comes', note({ t: 'photo', rid: 'r1', w: 9, h: 8.5, size: 20 }), {
+    t: 'photo',
+    rid: 'r1',
+    w: 9,
+    h: 8,
+    size: 20
+  });
+  eq('photo: a size that is no number is no size', note({ t: 'photo', rid: 'r1', w: 9, h: 8, size: '20' }).size, 0);
+  eq('photo: the end', note({ t: 'end', rid: 'r1' }), { t: 'end', rid: 'r1' });
+  eq(
+    'photo: anything else is none',
+    [note({ t: 'end' }), note({ t: 'x', rid: 'r1' }), c.readPhotoNote('{')],
+    [null, null, null]
+  );
 }
 
 if (failures) {
