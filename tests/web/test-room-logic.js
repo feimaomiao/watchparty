@@ -3206,7 +3206,8 @@ function playerPage() {
     hls: null,
     gone: [], // scripts that don't load
     scripts: [], // those asked for
-    msgs: []
+    msgs: [],
+    fetch: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) })
   };
   const R = Object.assign({}, r, {
     $,
@@ -3328,7 +3329,7 @@ function playerPage() {
     },
     location: { origin: 'http://x' },
     performance: { now: () => 0 },
-    fetch: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }),
+    fetch: url => page.fetch(url),
     setTimeout: (f, ms) => {
       timers.push({ f, ms });
       return timers.length;
@@ -3465,6 +3466,34 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.suboffsets = { i1: 1.5 };
     await t.settle();
     eq('subtitles: drawn with the timing there is once they are in', made, [1.5]);
+    t.R.setSub(3);
+    t.R.setSub(3);
+    await t.settle();
+    eq('subtitles: put on twice while they load, one is drawn', made.length, 2);
+  }
+  // a text subtitle put on again, as the room's synced file for it came: the one asked for last is shown, whichever
+  // comes first
+  {
+    const t = playerPage(),
+      asked = [];
+    t.page.fetch = url => new Promise(done => asked.push({ url, done }));
+    t.page.ms.MediaStreams = [{ Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/s.vtt' }];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    asked.length = 0; // (the link's measure)
+    t.R.setSub(3);
+    t.R.subfiles = { i1: { sub: 3, fmt: 'srt', key: 'k' } };
+    t.R.setSub(3);
+    const come = ({ done }, text) => done({ ok: true, text: async () => 'WEBVTT\n\n00:01.000 --> 00:02.000\n' + text });
+    come(asked[1], 'synced');
+    await t.settle();
+    come(asked[0], 'as it was');
+    await t.settle();
+    eq(
+      'subtitles: the older file coming in late changes nothing',
+      [asked.map(a => a.url), t.R.P.cues.map(c => c.text)],
+      [['/s.vtt', 'http://x/subsync/file/k.srt'], ['synced']]
+    );
   }
   // the next item made ready while this one ends (aheadTick), and what its load takes of it
   {

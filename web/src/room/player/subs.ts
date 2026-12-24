@@ -1,6 +1,5 @@
 // The subtitle that is on, drawn here: text by this page, ASS by libass, pictures by libpgs. One Jellyfin draws into
 // the picture is another load.
-import type { ItemStream } from '../../shared/jellyfin.ts';
 import type { Player } from '../app.ts';
 import { el } from '../dom.ts';
 import { cuesAt, parseVtt } from '../subtitles.ts';
@@ -24,12 +23,15 @@ export function dropSubs(p: Player): void {
   p.cues = null;
   el('wp-textsubs').textContent = '';
 }
+let turn = 0; // counts setSub()s: what an earlier one still loads is for nothing, even for the same subtitle
 /** Puts a subtitle on, by its index; -1: none. */
 export function setSub(index: number): void {
   const p = R.P,
     ms = p?.ms;
   if (!p || !ms) return;
   dropSubs(p);
+  const mine = ++turn,
+    isOn = (): boolean => R.P === p && turn === mine;
   p.subNow = index;
   subChanged(p, index);
   const s = streamsOf(ms, 'Subtitle').find(x => x.Index === index),
@@ -49,11 +51,11 @@ export function setSub(index: number): void {
     synced = sf && sf.sub === index && sf.fmt === syncFmt(kind) ? here('subsync/file/' + sf.key + '.' + sf.fmt) : null,
     url = synced ?? (s.DeliveryUrl ? withKey(s.DeliveryUrl) : null);
   if (url === null) return;
-  if (kind === 'text') void showText(p, index, url);
-  else if (kind === 'ass') void showAss(p, index, url, !!synced);
-  else if (kind === 'pgs') void showPgs(p, index, url);
+  if (kind === 'text') void showText(p, url, isOn);
+  else if (kind === 'ass') void showAss(p, index, url, !!synced, isOn);
+  else if (kind === 'pgs') void showPgs(p, url, isOn);
 }
-const isOn = (p: Player, index: ItemStream['Index']): boolean => R.P === p && p.subNow === index;
+type IsOn = () => boolean; // it is still the subtitle that is on
 
 // -- text --
 async function getText(url: string, headers?: Record<string, string>): Promise<string> {
@@ -61,14 +63,14 @@ async function getText(url: string, headers?: Record<string, string>): Promise<s
   if (!r.ok) throw new Error('subs ' + r.status);
   return r.text();
 }
-async function showText(p: Player, index: number, url: string): Promise<void> {
+async function showText(p: Player, url: string, isOn: IsOn): Promise<void> {
   try {
     const cues = parseVtt(await getText(url));
-    if (!isOn(p, index)) return;
+    if (!isOn()) return;
     p.cues = cues;
     startText();
   } catch {
-    if (isOn(p, index)) msg(FAILED);
+    if (isOn()) msg(FAILED);
   }
 }
 // A text track's lines, drawn each frame -- only while one is loaded (startText; dropSubs clears the
@@ -114,11 +116,11 @@ function assText(url: string): Promise<string | null> {
   assKept = [{ url, text }, ...assKept].slice(0, ASS_KEEP);
   return text;
 }
-async function showAss(p: Player, index: number, url: string, synced: boolean): Promise<void> {
+async function showAss(p: Player, index: number, url: string, synced: boolean, isOn: IsOn): Promise<void> {
   const { ms, v } = p,
     ours = synced ? url : here('subs/' + p.item + '/' + ms?.Id + '/' + index + '.ass');
   const [Octopus, text] = await Promise.all([loadOctopus(), assText(ours)]);
-  if (!isOn(p, index) || !v) return;
+  if (!isOn() || !v) return;
   const fonts = (ms?.MediaAttachments ?? []).flatMap(a =>
     a.DeliveryUrl && /font|ttf|otf/i.test((a.MimeType || '') + (a.FileName || '')) ? [withKey(a.DeliveryUrl)] : []
   );
@@ -141,9 +143,9 @@ async function showAss(p: Player, index: number, url: string, synced: boolean): 
 }
 
 // -- pictures --
-async function showPgs(p: Player, index: number, url: string): Promise<void> {
+async function showPgs(p: Player, url: string, isOn: IsOn): Promise<void> {
   const Pgs = await loadPgs();
-  if (!isOn(p, index) || !p.v) return;
+  if (!isOn() || !p.v) return;
   p.pgs = new Pgs({
     video: p.v,
     subUrl: url,
