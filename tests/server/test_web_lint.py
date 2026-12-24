@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 from helpers import own_scripts
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -159,8 +160,8 @@ def imports(file: Path) -> list[Path]:
     return [(file.parent / name).resolve() for name in found]
 
 
-def state_held_twice(src: Path) -> list[str]:
-    """The modules of web/src/ that keep state and that two entries import: each entry would have its own."""
+def entries_of(src: Path) -> dict[str, set[str]]:
+    """Each module of web/src/ that an entry's bundle brings along, with the entries that do."""
     entries: dict[Path, set[str]] = {}
     for entry in [*src.glob("*.ts"), *src.glob("*.tsx")]:
         todo = [entry]
@@ -170,10 +171,15 @@ def state_held_twice(src: Path) -> list[str]:
                 continue
             entries[file].add(entry.name)
             todo += imports(file)
+    return {file.relative_to(src).as_posix(): by for file, by in entries.items()}
+
+
+def state_held_twice(src: Path) -> list[str]:
+    """The modules of web/src/ that keep state and that two entries import: each entry would have its own."""
     return sorted(
-        f"{file.relative_to(src).as_posix()} ({', '.join(sorted(by))})"
-        for file, by in entries.items()
-        if len(by) > 1 and STATE.search(file.read_text(encoding="utf-8"))
+        f"{name} ({', '.join(sorted(by))})"
+        for name, by in entries_of(src).items()
+        if len(by) > 1 and STATE.search((src / name).read_text(encoding="utf-8"))
     )
 
 
@@ -264,3 +270,17 @@ def test_a_folder_of_the_room_is_one_entrys(tmp_path: Path) -> None:
         "import { msg } from './room/page/stage.ts';\nimport { R } from './room/sync/from-room.ts';\n", encoding="utf-8"
     )
     assert from_anothers_folder(src) == ["room-new.ts: room/page/stage.ts", "room-new.ts: room/sync/from-room.ts"]
+
+
+@pytest.mark.parametrize("held", ["call/state.ts", "call/parts.ts"])
+def test_only_call_ts_brings_the_calls_state(tmp_path: Path, held: str) -> None:
+    """A part with its own S would be in no call (call/app.ts), whatever way it came to import one."""
+    src = tmp_path.resolve() / "src"
+    shutil.copytree(ROOT / "web/src", src)
+    assert entries_of(src)[held] == {"call.ts"}, "a part takes what stands on it from window.__wpCallApp"
+    for part, by_way_of in (("call-photos.ts", "still.ts"), ("call-relayprobe.ts", "probe-worker.ts")):
+        name = src / "call" / by_way_of
+        text = name.read_text(encoding="utf-8")
+        name.write_text(f"import './{Path(held).name}';\n{text}", encoding="utf-8")
+        assert entries_of(src)[held] == {"call.ts", part}
+        name.write_text(text, encoding="utf-8")

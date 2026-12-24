@@ -320,8 +320,9 @@ What to know while typing:
 - **Two entries that import a module each hold a copy of it.** `call.ts` and `call-photos.ts` are two, and so are the room's
   files and the copies'. State they share stays on the namespace (`C`, `LC`, `R`), never in a module. An entry's own
   modules, bound to its state, get a folder: `room/page/` is `room.ts`'s, `room/sync/` is `room-sync.ts`'s, and
-  `room/<part>/` is for `room-<part>.ts`. `test_web_lint.py` refuses an import from another entry's folder, and
-  finds the plain cases of state elsewhere; a constant object, array or `Map` that two entries import has a `Readonly` type.
+  `room/<part>/` is for `room-<part>.ts`. In `call/`, only `call.ts` may bring along `state.ts` and `parts.ts`, by whatever
+  way; its parts import the pure modules. `test_web_lint.py` refuses both, and finds the plain cases of state elsewhere; a
+  constant object, array or `Map` that two entries import has a `Readonly` type.
 - **What enters is checked where it enters**: `readServerMessage()` for a frame of `/ws`, `readItem()`, `readPlaybackInfo()`
   and the rest of `shared/jellyfin.ts` for Jellyfin's answers, `readConfig()` for `/config.json`, `parseJson()` and a
   `shape()` of your own for what the browser kept or another browser sent.
