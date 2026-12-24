@@ -310,12 +310,22 @@ measure anything.
   and React calls that when the effect ends.
 - **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
   `scrollTo` as it shuts is undone where a scrollbar takes room (Windows, a mouse on a Mac).
-- **`useStore(store, pick)`**: `pick` takes something out of the store and makes no new object or list, or React draws without end.
+- **`useStore(store, pick)`**: `pick` takes something out of the store and makes no new object or list: it throws if it does.
+  A list made of what is there is a `useMemo` over what was picked, or is made where the store is set. Each row has a key of
+  its own that stays with it: an id, not its place in the list, or the focus is on another row's button once one goes.
+
+  ```tsx
+  function Kept({ store }: { store: Readable<CopiesState> }) {
+    const all = useStore(store, s => s.copies); // the store's own list: the same one until it is set again
+    const kept = useMemo(() => all.filter(c => c.kept), [all]);
+    return kept.map(c => <Row key={c.id} copy={c} />);
+  }
+  ```
 - **Names**: the ids, classes and attributes the tests use stay ([The names tests hold on to](#the-names-tests-hold-on-to)). A name put together
   in a component (`nav-${page}`) is listed in `test_page_names.py`, with what must be in the source instead.
 
 It is tested in three places. **Node** (`tests/web/test-admin-logic.js`) has what the `.ts` modules decide: what is sent, what
-an answer changes. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
+an answer changes. `test-ui-logic.js` has the store of `web/src/ui/`. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
 are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.js`) has it with the
 server, a mouse, a finger and the keyboard. `tests/harness/render-test-ui.html` is for `web/src/ui/` itself: the tokens, `room.css` beside
 the utilities, the containers. In a harness:

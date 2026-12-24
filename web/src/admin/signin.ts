@@ -1,7 +1,7 @@
 // The way into /admin for a browser that isn't signed in. In order: a session it already holds (a link on another site
 // arrives without its cookie); the Jellyfin sign-in it has on this site, so an administrator signed in on the
 // home page is in at once; then the form.
-import { createStore, type Store } from '../ui/store.ts';
+import { createStore, type Readable } from '../ui/store.ts';
 import { adminPath, here } from './path.ts';
 import { forgetHomeSignIn, homeToken, openSession } from './session.ts';
 
@@ -18,7 +18,7 @@ export interface SignInState {
 }
 
 export interface SignIn {
-  readonly store: Pick<Store<SignInState>, 'get' | 'subscribe'>;
+  readonly store: Readable<SignInState>;
   /** Tries what this browser has, and asks if that isn't enough. */
   readonly start: () => Promise<void>;
   readonly submit: (name: string, password: string) => Promise<void>;
