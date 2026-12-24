@@ -98,7 +98,7 @@ The layers, individually:
   end-to-end scripts use `web/dist/`. Run by themselves, scripts build it when they take Chrome, Playwright,
   `WEB_DIST` or a port from `tests/toolchain.js`, and `pytest` stops with the command to run when it is missing or old.
 - **tsc and eslint** (`tsconfig.json`, `eslint.config.js`) — `web/src/`: strict types, no `any`, no casts, no plain
-  object as a map; in a `.tsx` also React's rules, no written-out color, and no popup without its container.
+  object as a map; in a `.tsx` also React's rules, no written-out color, and no popup without its place.
   `tests/server/test_web_lint.py` shows each rule on a file that breaks it.
   `node tests/toolchain.js tsc -p .` and `node tests/toolchain.js eslint web/src`. TypeScript stays on 6.0 until
   typescript-eslint takes a newer one.
@@ -326,7 +326,7 @@ measure anything.
   `tests/web/test-view-classes.js` names it. A name for the tests alone goes on its short list.
 - **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those
   names, and a browser finds no package.
-- **Popups**: a `Portal` gets `container={usePopupContainer(anchor)}`, and is written `<Dialog.Portal ...>`, under no other name.
+- **Popups**: a `Portal` is written `<Dialog.Portal {...usePopupPlace(anchor)}>`, under no other name.
 - **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog` keeps those pressed in it.
   A new popup that takes the focus (a menu, a select) does the same at its `Popup`: `stopPropagation()` for all three key events,
   Escape too, as Base UI hears it on the same element. A button in a dialog that goes away when it is pressed
@@ -353,7 +353,7 @@ It is tested in three places. **Node** (`tests/web/test-admin-logic.js`) has wha
 an answer changes. `test-ui-logic.js` has the store of `web/src/ui/`. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
 are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.js`) has it with the
 server, a mouse, a finger and the keyboard. `tests/harness/render-test-ui.html` is for `web/src/ui/` itself: the tokens, `room.css` beside
-the utilities, the containers, a dialog's keys, `hidden`. In a harness:
+the utilities, where a popup goes, a dialog's keys, `hidden`. In a harness:
 
 - Chrome draws next to no frames under virtual time, and Base UI waits for one before it takes a popup away:
   `admin-page.js` puts a timer behind `requestAnimationFrame`.

@@ -1,7 +1,7 @@
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { cn } from 'cn';
 import { useRef, type ReactElement } from 'react';
-import { usePopupContainer } from './use-container.ts';
+import { usePopupPlace } from './use-container.ts';
 
 /**
  * A few words over `children` (one element) while the mouse or the keyboard's focus is on it. A screen reader gets them
@@ -21,7 +21,6 @@ export function Tooltip({
   children: ReactElement;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const container = usePopupContainer(trigger);
   return (
     <BaseTooltip.Root>
       <BaseTooltip.Trigger
@@ -29,7 +28,7 @@ export function Tooltip({
         render={children}
         {...(names ? { 'aria-label': text } : { 'aria-description': text })}
       />
-      <BaseTooltip.Portal container={container}>
+      <BaseTooltip.Portal {...usePopupPlace(trigger)}>
         <BaseTooltip.Positioner side={side} sideOffset={6} collisionPadding={8} className="z-(--wp-z-pop)">
           <BaseTooltip.Popup
             data-slot="tooltip"

@@ -68,6 +68,11 @@ BAD = {
         "import { Dialog } from '@base-ui/react/dialog';\nexport const A = () => <Dialog.Portal keepMounted />;",
         "no-restricted-syntax",
     ),
+    "portal_placed.tsx": (
+        "import { Dialog } from '@base-ui/react/dialog';\n"
+        "export const A = () => <Dialog.Portal container={document.body} />;",
+        "no-restricted-syntax",
+    ),
     "portal_taken.tsx": (
         "import { Dialog } from '@base-ui/react/dialog';\nconst { Portal } = Dialog;\n"
         "export const A = () => <Portal keepMounted />;",
@@ -158,7 +163,11 @@ export function A({ page, tone }: { page: string; tone: 'bad' | 'dim' }) {
 }
 """
 GOOD_UI = """import { Dialog } from '@base-ui/react/dialog';
-export const Out = (props: Dialog.Portal.Props) => <Dialog.Portal container={null} {...props} />;
+import type { RefObject } from 'react';
+import { usePopupPlace } from './use-container.ts';
+export const Out = ({ from, ...props }: Dialog.Portal.Props & { from: RefObject<Element | null> }) => (
+  <Dialog.Portal {...props} {...usePopupPlace(from)} />
+);
 """
 
 
@@ -171,7 +180,7 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     shutil.copy(ROOT / "web/src/css.d.ts", here / "web/src")
     (part / "look.css").write_text("", encoding="utf-8")
     (part / "part.tsx").write_text(GOOD_VIEW, encoding="utf-8")
-    (here / "web/src/ui").mkdir()
+    shutil.copytree(ROOT / "web/src/ui", here / "web/src/ui")
     (here / "web/src/ui/good.tsx").write_text(GOOD_UI, encoding="utf-8")
     link_folder(here / "node_modules", ROOT / "node_modules")  # (React's types)
     (part / "ok.ts").write_text(GOOD, encoding="utf-8")

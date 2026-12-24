@@ -82,27 +82,43 @@
           arrow.focus();
           await until(() => document.querySelector('[data-slot=tooltip]'));
           const at = document.querySelector('[data-slot=tooltip]');
-          const holder = at && at.closest('[data-base-ui-portal]').parentElement;
+          const portal = at.closest('[data-base-ui-portal]');
+          const idle = ['wp-fs', 'wp-idle'];
+          document.body.classList.add(...idle);
+          const got = { inside: portal.parentElement, color: '', idle: look(at).opacity };
+          document.body.classList.remove(...idle);
+          got.color = look(at).backgroundColor;
           arrow.blur();
           await until(() => !document.querySelector('[data-slot=tooltip]'));
-          return holder;
+          return got;
         };
         let full = null;
         Object.defineProperty(document, 'fullscreenElement', { get: () => full, configurable: true });
         const inner = arrow.closest('header');
-        ok('popup: in the body', (await tip()) === document.body);
-        app.classList.add('wp-dark');
+        root.dataset.wpMode = 'light';
+        const onLight = await tip();
+        ok('popup: in the body', onLight.inside === document.body, onLight.inside.outerHTML.slice(0, 80));
         inner.classList.add('wp-dark');
-        ok('popup: in the dark area, the widest', (await tip()) === app);
-        full = inner;
-        ok('popup: in what is in fullscreen, never around it', (await tip()) === inner);
+        const onDark = await tip();
+        ok('popup: of a dark area too, which could cut it', onDark.inside === document.body, onDark.inside.id);
+        ok('popup: ...with its colors', onDark.color !== onLight.color, onDark.color);
         full = root;
-        ok('popup: in the dark area inside of that', (await tip()) === app);
-        app.classList.remove('wp-dark');
-        inner.classList.remove('wp-dark');
+        ok(
+          "popup: in the body with the whole page in fullscreen, as the room's is",
+          (await tip()).inside === document.body
+        );
         full = app;
-        ok('popup: in what is in fullscreen, with nothing dark', (await tip()) === app);
+        const inFull = await tip();
+        ok(
+          'popup: in what else is in fullscreen',
+          inFull.inside === app && inFull.color === onDark.color,
+          inFull.color
+        );
+        inner.classList.remove('wp-dark');
+        ok('popup: ...light where nothing is dark', (await tip()).color === onLight.color);
+        ok('popup: a tooltip goes with the bars over the picture', onLight.idle === '0', onLight.idle);
         full = null;
+        delete root.dataset.wpMode;
 
         // ---- a dialog's keys (ui/dialog.tsx), with the drawer: on the page, Escape leaves the party ----
         const dialog = () => document.querySelector('[data-slot=dialog]');

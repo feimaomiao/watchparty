@@ -274,9 +274,10 @@ What it would have done for our components is done for `[data-slot]` alone, in `
 `flex` holds in our views (`mount()` marks the element one is in) and in their popups, not in an older view beside them. The utilities are in no
 `@layer`, since a rule for a plain element that is in none (`room.css`'s `button { ... }`) beats any layer.
 
-**Popups have a container.** A library puts a popup in `<body>`. There it is unseen while something is in fullscreen,
-has a light page's colors over the picture, and is in the wrong window for a view in a second one. `ui/container.ts` finds the place
-from what the popup belongs to: the widest `.wp-dark` area around it, else the element in fullscreen, else the body of its own document.
+**Popups lie over the whole window.** Not beside what they belong to: most `.wp-dark` areas of the room cut off, move or fade what
+is in them (the floating chat, the docked one, the dock, the bars in fullscreen). `ui/container.ts` puts one in the body of
+the window its anchor is in, or in what is in fullscreen there without the body (the room puts the whole page in fullscreen), and
+the popup is a `.wp-dark` area itself when its anchor is in one.
 
 **What breaks stays small.** `mount()` and `Boundary` (`ui/page.tsx`) take a part that throws while it draws off the page,
 say so with **Try again** and **Reload the page**, and hand the error to `window` (`reportError`), where telemetry

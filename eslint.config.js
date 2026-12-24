@@ -66,13 +66,14 @@ const refused = [
     'React calls what an effect returns when it is over, and scrollTo() and others return something: give it braces.'
   ],
   [
-    "JSXOpeningElement[name.property.name='Portal']:not(:has(> JSXAttribute[name.name='container']))",
-    'In the body a popup is unseen in fullscreen, and light over the picture: usePopupContainer() has its container.'
+    "JSXOpeningElement[name.property.name='Portal']:matches(:has(> JSXAttribute[name.name='container']), " +
+      ":not(:has(> JSXSpreadAttribute[argument.callee.name='usePopupPlace'])))",
+    'A popup lies over the whole window, in fullscreen too, and is dark over the picture: {...usePopupPlace(anchor)}.'
   ],
   // (under another name, the line above wouldn't know it; `X.Portal` in a type is none)
   [
     "Identifier[name='Portal']:not(TSQualifiedName > Identifier), Literal[value='Portal']",
-    'Write it where it is drawn: <Dialog.Portal container={...}>.'
+    'Write it where it is drawn: <Dialog.Portal {...usePopupPlace(anchor)}>.'
   ],
   [
     "ImportExpression[source.type='TemplateLiteral'], ImportExpression[source.value=/^[^.\\u002f]/]",

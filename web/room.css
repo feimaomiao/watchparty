@@ -463,6 +463,7 @@ body.wp-fs #wp-top, body.wp-fs #wp-bar { position: absolute; left: 0; right: 0; 
 body.wp-fs #wp-top { top: 0; }
 body.wp-fs #wp-bar { bottom: 0; }
 body.wp-fs.wp-idle #wp-top, body.wp-fs.wp-idle #wp-bar { opacity: 0; pointer-events: none; }
+body.wp-fs.wp-idle [data-slot="tooltip"] { opacity: 0; }   /* (of a button in them: it lies in the body) */
 body.wp-fs.wp-idle { cursor: none; }
 body.wp-fs:not(.wp-idle) #wp-subbox { bottom: max(var(--wp-sub-pos, 6%), calc(6% + 64px)); }
 body.wp-fs:not(.wp-idle) #wp-status { bottom: 74px; }

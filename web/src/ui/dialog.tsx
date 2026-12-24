@@ -4,7 +4,7 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from 'cn';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import { Button, type ButtonProps } from './button.tsx';
-import { usePopupContainer } from './use-container.ts';
+import { usePopupPlace } from './use-container.ts';
 
 /**
  * The page has keys of its own (the room's player: Space, k, Escape to leave), and one pressed in here is none of them.
@@ -32,10 +32,9 @@ export function Dialog({
   className?: string;
   children: ReactNode;
 }) {
-  const container = usePopupContainer(from);
   return (
     <BaseDialog.Root open={open} onOpenChange={now => now || onClose()}>
-      <BaseDialog.Portal container={container}>
+      <BaseDialog.Portal {...usePopupPlace(from)}>
         <BaseDialog.Backdrop
           data-slot="dialog-backdrop"
           className="fixed inset-0 z-(--wp-z-pop) bg-scrim"
