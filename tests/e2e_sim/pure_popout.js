@@ -79,7 +79,6 @@ const onStage = w => w.pure && w.tiles.some(t => /^cam@stage /.test(t)) && w.til
       8000
     );
     L.ck('↗ opened the video tab', !!pop);
-    await brA.attach(pop.targetId); // so an error on it counts too
     await L.sleep(1500);
     L.note('alice with the video tab in front', await where(A));
     if (order === 'pop-first' || order === 'night') {

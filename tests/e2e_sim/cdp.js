@@ -8,7 +8,7 @@ const fs = require('fs'),
   os = require('os'),
   path = require('path');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const { CHROME, pageError } = require('../toolchain');
+const { CHROME, notFound, pageError } = require('../toolchain');
 
 // Where a person would click on an element, or why they couldn't. Runs in the page.
 const place = e => {
@@ -22,6 +22,9 @@ const place = e => {
   if (!e.contains(hit)) return { why: 'is under ' + (hit ? hit.cloneNode().outerHTML : 'nothing: off the screen') };
   return at;
 };
+
+// every tab a script or a page opens, and every worker of one, is listened to by itself
+const EVERY = ['Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }];
 
 class Tab {
   constructor(br, targetId, sessionId) {
@@ -127,13 +130,23 @@ class Browser {
     br.id = 0;
     br.pending = new Map();
     br.handlers = [];
+    br.sessions = new Map(); // each tab's, by its targetId
     br.on(m => {
       if (m.method === 'Runtime.exceptionThrown') {
         const d = m.params.exceptionDetails;
         pageError(d.url || '?', (d.exception && d.exception.description) || d.text);
       }
-      // (a page's workers are targets of their own)
-      if (m.method === 'Target.attachedToTarget') br.send('Runtime.enable', {}, m.params.sessionId).catch(() => {});
+      const entry = m.method === 'Log.entryAdded' && m.params.entry;
+      if (entry && entry.source === 'network' && / 404 /.test(entry.text))
+        br.send('Target.getTargetInfo', {}, m.sessionId).then(
+          t => notFound(t.targetInfo.url, entry.url),
+          () => {}
+        );
+      if (m.method !== 'Target.attachedToTarget' || /^chrome/.test(m.params.targetInfo.url)) return; // (its own extensions)
+      br.sessions.set(m.params.targetInfo.targetId, m.params.sessionId);
+      // (a tab a page opened stands still until the last one, whatever waitForDebuggerOnStart says)
+      for (const [method, params] of [['Runtime.enable'], ['Log.enable'], EVERY, ['Runtime.runIfWaitingForDebugger']])
+        br.send(method, params, m.params.sessionId).catch(() => {}); // (a worker has less of them)
     });
     br.ws = new WebSocket('ws://127.0.0.1:' + port + wsPath);
     await new Promise((res, rej) => {
@@ -148,6 +161,7 @@ class Browser {
         m.error ? p.rej(new Error(p.method + ': ' + m.error.message)) : p.res(m.result);
       } else if (m.method) br.handlers.forEach(h => h(m));
     };
+    await br.send(...EVERY);
     return br;
   }
   send(method, params, sessionId) {
@@ -166,15 +180,9 @@ class Browser {
       url: url || 'about:blank',
       background: !!background
     });
-    return this.attach(targetId);
-  }
-  // a tab that is there already: one a page opened
-  async attach(targetId) {
-    const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
-    const t = new Tab(this, targetId, sessionId);
-    await t.send('Runtime.enable');
+    while (!this.sessions.has(targetId)) await sleep(10);
+    const t = new Tab(this, targetId, this.sessions.get(targetId));
     await t.send('Page.enable');
-    await t.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
     return t;
   }
   async close() {

@@ -130,9 +130,9 @@ harness stubs one side):
 It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
 
 Every end-to-end script and Playwright harness ends with 1 when a page, a popup or a worker had an error nobody caught,
-whatever its own checks said: `tests/toolchain.js` listens in each browser context its `playwright` makes, and
-`tests/e2e_sim/cdp.js` in each tab it is attached to (for a tab a page opened, `browser.attach(targetId)`). The scripts
-need nothing of their own for it. They click with `page.click(...)` or `tab.click(...)`, which wait for a thing
+or asked its own server for a script, stylesheet or font that isn't there (404), whatever its own checks said:
+`tests/toolchain.js` listens in each browser context its `playwright` makes, and `tests/e2e_sim/cdp.js` in every tab its
+browser opens. The scripts need nothing of their own for it. They click with `page.click(...)` or `tab.click(...)`, which wait for a thing
 to be clickable and fail when it is hidden or covered; `tests/server/test_real_clicks.py` refuses `element.click()` in
 the page unless the line says why (`// clicked by script: ...`).
 

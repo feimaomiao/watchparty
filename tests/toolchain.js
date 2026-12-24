@@ -9,7 +9,8 @@
 //   node tests/toolchain.js run <script.js|.py> [...]   runs a script kept anywhere, a scratch folder
 //       included, with web/dist/ built, Playwright, the .venv's Python and PY / CHROME in place
 // An error nobody caught, on any page of a browser started with `playwright` or tests/e2e_sim/cdp.js, fails the
-// script, whatever it checked: a script has nothing to do for it.
+// script, whatever it checked, and so does a script, stylesheet or font its server doesn't have: a script has nothing
+// to do for it.
 // PY and CHROME in the environment win.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
@@ -94,6 +95,14 @@ function pageError(url, text) {
   pageErrors.set(text, (pageErrors.get(text) || 0) + 1);
 }
 
+// A script, stylesheet or font of the page's own server that isn't there (404): the page goes on without it, and no
+// error is thrown. (A window opened with '' is about:blank, and what it asks for is its opener's.)
+function notFound(page, url) {
+  const { origin, pathname } = new URL(url);
+  if (/\.(js|css|woff2?|wasm)$/.test(pathname) && ['null', origin].includes(URL.parse(page)?.origin ?? 'null'))
+    pageError(page, 'not found: ' + url);
+}
+
 // Playwright, with that listener in every context of every browser it starts (popups and workers are in one too)
 let watching = false;
 function watched(playwright) {
@@ -106,6 +115,9 @@ function watched(playwright) {
       context.on('weberror', e => {
         const err = e.error();
         pageError(e.page() ? e.page().url() : '(a page that is gone)', String((err && err.stack) || err));
+      });
+      context.on('response', r => {
+        if (r.status() === 404 && !r.request().isNavigationRequest()) notFound(r.frame().page().url(), r.url());
       });
       return context;
     };
@@ -146,6 +158,7 @@ module.exports = {
   modules,
   portsFree,
   buildWeb,
+  notFound,
   pageError,
   get PY() {
     return need('.venv', python(), 'run uv sync');
