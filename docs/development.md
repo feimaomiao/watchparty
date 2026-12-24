@@ -308,6 +308,10 @@ measure anything.
 - **Popups**: a `Portal` gets `container={usePopupContainer(anchor)}`, and is written `<Dialog.Portal ...>`, under no other name.
 - **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
   and React calls that when the effect ends.
+- **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog` keeps those pressed in it.
+  A new popup that takes the focus (a menu, a select) does the same at its `Popup`: `stopPropagation()` for all three key events,
+  Escape too, as Base UI hears it on the same element. A button in a dialog that goes away when it is pressed
+  puts the focus on something that stays (Safari leaves it on the page, where the player hears).
 - **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
   `scrollTo` as it shuts is undone where a scrollbar takes room (Windows, a mouse on a Mac).
 - **`useStore(store, pick)`**: `pick` takes something out of the store and makes no new object or list: it throws if it does.
@@ -328,7 +332,7 @@ It is tested in three places. **Node** (`tests/web/test-admin-logic.js`) has wha
 an answer changes. `test-ui-logic.js` has the store of `web/src/ui/`. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
 are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.js`) has it with the
 server, a mouse, a finger and the keyboard. `tests/harness/render-test-ui.html` is for `web/src/ui/` itself: the tokens, `room.css` beside
-the utilities, the containers. In a harness:
+the utilities, the containers, a dialog's keys, `hidden`. In a harness:
 
 - Chrome draws next to no frames under virtual time, and Base UI waits for one before it takes a popup away:
   `admin-page.js` puts a timer behind `requestAnimationFrame`.

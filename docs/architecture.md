@@ -270,7 +270,8 @@ component there keeps nothing outside of itself, no React context either.
 **Tailwind without its reset.** `web/src/ui/base.css` makes `ui-base.css` out of the class names in the `.tsx` files. Its
 tokens are the page's own palette (`bg-elev` is `var(--wp-elev)`), so light mode, `.wp-dark`, a room's colors and `/admin`'s
 Jellyfin palette (`web/admin.css`) need nothing in a component. There is no preflight: it would restyle the older views.
-What it would have done for our components is done for `[data-slot]` alone, in `:where()`. The utilities are in no
+What it would have done for our components is done for `[data-slot]` alone, in `:where()`. That `hidden` wins over a class like
+`flex` holds in our views (`mount()` marks the element one is in) and in their popups, not in an older view beside them. The utilities are in no
 `@layer`, since a rule for a plain element that is in none (`room.css`'s `button { ... }`) beats any layer.
 
 **Popups have a container.** A library puts a popup in `<body>`. There it is unseen while something is in fullscreen,

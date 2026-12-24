@@ -233,9 +233,16 @@ const answers = async () => {
     await keys.evaluate(() => scrollTo(0, 500));
     await keys.click('#menu');
     await keys.waitForFunction(() => document.activeElement.id === 'nav-calls');
+    await keys.mouse.click(600, 300, { button: 'right' });
+    ck('narrow: a right click beside it leaves the focus in it', (await focused(keys)) === 'nav-calls');
     await keys.keyboard.press('Escape');
     await keys.waitForSelector('#drawer', { state: 'detached' });
     ck('narrow: the menu shut, the page is where it was', (await top()) === 500, await top());
+    await keys.click('#menu');
+    await keys.waitForFunction(() => document.activeElement.id === 'nav-calls');
+    await keys.mouse.click(600, 300);
+    await keys.waitForSelector('#drawer', { state: 'detached' });
+    ck('narrow: a click beside it shuts it', (await focused(keys)) === 'menu', await focused(keys));
     await keys.click('#menu');
     await keys.waitForFunction(() => document.activeElement.id === 'nav-calls');
     await keys.click('#nav-chat');

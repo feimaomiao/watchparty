@@ -4,8 +4,9 @@
     <meta charset="utf-8" />
     <!-- web/src/ui/ on the room's stylesheet: the components take the room's colors as they are there (dark, light, a
      dark area on a light page, a color of the room's own), room.css's rules for plain buttons and inputs don't get
-     through to them, and a popup lies where it can be seen. No page of the room draws with them yet, so /admin's
-     view stands in for one. -->
+     through to them, a popup lies where it can be seen, a dialog keeps its keys from the player, and what is hidden is
+     not there. No page of the room draws with them yet, so /admin's view stands in for one, as narrow as its drawer is
+     a dialog. -->
     <title>running</title>
     <link rel="stylesheet" href="../../web/dist/room.css" />
     <link rel="stylesheet" href="../../web/dist/ui-base.css" />
@@ -13,6 +14,13 @@
   </head>
   <body>
     <script src="admin-page.js"></script>
+    <script>
+      window.matchMedia = () => Object.assign(new EventTarget(), { matches: false });
+      // as the room's player hears keys (room/page/keys.ts): from before any view was drawn
+      const heard = [];
+      for (const kind of ['keydown', 'keypress', 'keyup'])
+        document.addEventListener(kind, e => heard.push(kind + ' ' + e.key));
+    </script>
     <script src="../../web/dist/ui-base.js"></script>
     <script src="../../web/dist/admin.js"></script>
     <script>
@@ -94,6 +102,53 @@
         inner.classList.remove('wp-dark');
         full = app;
         ok('popup: in what is in fullscreen, with nothing dark', (await tip()) === app);
+        full = null;
+
+        // ---- a dialog's keys (ui/dialog.tsx), with the drawer: on the page, Escape leaves the party ----
+        const dialog = () => document.querySelector('[data-slot=dialog]');
+        const press = key => {
+          const about = { key, charCode: key.charCodeAt(0), bubbles: true, cancelable: true };
+          // (a keypress is a character's alone)
+          for (const kind of key.length > 1 ? ['keydown', 'keyup'] : ['keydown', 'keypress', 'keyup'])
+            document.activeElement.dispatchEvent(new KeyboardEvent(kind, about));
+          return heard.splice(0);
+        };
+        el('menu').focus();
+        ok('keys: heard on the page', press('k').length === 3);
+        el('menu').click();
+        await until(() => dialog() && dialog().contains(document.activeElement));
+        ok('keys: not from a dialog', !press('k').concat(press(' '), press('ArrowLeft')).length);
+        // (in a popup, outside of the element the view is in)
+        const inDialog = document.createElement('p');
+        inDialog.className = 'flex';
+        inDialog.hidden = true;
+        dialog().append(inDialog);
+        ok('hidden: in a popup', look(inDialog).display === 'none', look(inDialog).display);
+        const first = press('Escape');
+        ok('keys: Escape does nothing else', !first.length, first);
+        await wait(0); // (drawn again, and not off the page yet)
+        ok('keys: ...than close it', el('menu').getAttribute('aria-expanded') === 'false' && !!dialog());
+        const second = dialog().contains(document.activeElement) ? press('Escape') : ['(the focus had left)'];
+        ok('keys: nor does another one while it goes', !second.length, second);
+        await until(() => !dialog());
+        ok('keys: the focus is back', document.activeElement === el('menu'), document.activeElement.outerHTML);
+
+        // ---- `hidden` on an element whose class says how it is laid out ----
+        const off = el('roomsOff');
+        ok('hidden: there while it is not', look(off).display === 'flex', look(off).display);
+        put('jellyfinPublicUrl', 'https://jf.example.com');
+        save.click();
+        await until(() => off.hidden);
+        ok('hidden: gone', look(off).display === 'none', look(off).display);
+        const older = document.createElement('p');
+        older.className = 'flex';
+        older.hidden = true;
+        document.body.append(older);
+        ok(
+          "hidden: an older view's stays as its own rules have it",
+          look(older).display === 'flex',
+          look(older).display
+        );
         ok('nothing threw', !thrown.length, thrown);
       })()
         .catch(e => bad.push('threw ' + e.stack))
