@@ -28,6 +28,11 @@ if (!commit || !command.length) {
   process.exit(2);
 }
 
+const known = spawnSync('git', ['-C', REPO, 'rev-parse', '--verify', '--quiet', commit + '^{commit}']);
+if (known.status) {
+  console.error('no such commit: ' + commit);
+  process.exit(2);
+}
 const git = (...a) => execFileSync('git', ['-C', REPO, ...a], { stdio: ['ignore', 'ignore', 'inherit'] });
 const top = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-on-commit-'));
 const tree = path.join(top, 'watchparty');

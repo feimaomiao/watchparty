@@ -139,8 +139,11 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> N
     git(here, "commit", "-q", "-m", "old")
     (here / "tests" / "new.py").write_text("", encoding="utf-8")
 
+    temp = tmp_path / "temp"
+    temp.mkdir()
+
     def run(*args: str) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, PY=sys.executable)
+        env = dict(os.environ, PY=sys.executable, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
         return subprocess.run(["node", "tests/on-commit.js", *args], cwd=here, env=env, capture_output=True, text=True)
 
     probe = "import os, sys, aiohttp; print(os.getcwd()); sys.exit(3 if os.path.exists('tests/new.py') else 4)"
@@ -149,6 +152,9 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> N
         assert got.returncode == code, got.stderr
         assert got.stdout.strip() != str(here) and not os.path.exists(got.stdout.strip())
     assert run("HEAD").returncode == 2
+    got = run("no-such-ref", "--", "node", "-v")
+    assert (got.returncode, got.stdout, got.stderr) == (2, "", "no such commit: no-such-ref\n")
+    assert not list(temp.iterdir())
 
 
 def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp_path: Path) -> None:

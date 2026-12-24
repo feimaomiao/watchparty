@@ -13,16 +13,21 @@
 //   node tests/e2e_sim/camera_glide.js [float] [dir]   the call's cameras gliding to a new place (dir: pictures)
 //   bash tests/e2e_sim/run.sh                          all of them, one after another (~30 min)
 // Each prints ok/FAIL lines and exits 1 on a FAIL. WP_SIM_ROOT=<another checkout> runs that checkout's
-// server and web files instead (git worktree add --detach /tmp/old <commit>): how a failure is shown
-// to exist before its fix. One at a time: two runs converting the same episode for the same account
-// stop each other's conversion in Jellyfin.
+// server and web files instead (git worktree add --detach /tmp/old <commit>, then `npm ci` in it: its pages
+// are built with its own packages): how a failure is shown to exist before its fix. One at a time: two runs
+// converting the same episode for the same account stop each other's conversion in Jellyfin.
 const { spawn } = require('child_process');
 const fs = require('fs'),
   os = require('os'),
   path = require('path');
-const { Browser, sleep } = require('./cdp');
 const MAIN = path.join(__dirname, '..', '..');
 const ROOT = process.env.WP_SIM_ROOT || MAIN; // whose server and web files run
+// (a commit from before there was a build needs no packages)
+if (fs.existsSync(path.join(ROOT, 'build-web.js')) && !fs.existsSync(path.join(ROOT, 'node_modules'))) {
+  console.error('no packages to build the pages with: run npm ci in ' + ROOT);
+  process.exit(1);
+}
+const { Browser, sleep } = require('./cdp');
 const { PY, portsFree, buildWeb } = require('../toolchain');
 const JF = 'http://127.0.0.1:18096';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts

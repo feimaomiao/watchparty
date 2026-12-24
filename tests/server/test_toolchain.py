@@ -152,3 +152,12 @@ def test_the_python_it_finds_runs_the_server() -> None:
     got = subprocess.run(["node", os.path.join(ROOT, OWNER), "python"], capture_output=True, text=True, env=env)
     assert got.returncode == 0, "no .venv found: run uv sync"
     subprocess.run([got.stdout.strip(), "-c", "import aiohttp"], check=True)
+
+
+def test_a_simulation_on_another_checkout_asks_for_its_packages(tmp_path: Path) -> None:
+    """In one line, before anything is built or Chrome is looked for: Vite named the first import it couldn't find."""
+    (tmp_path / "build-web.js").write_text("", encoding="utf-8")
+    env = dict(os.environ, WP_SIM_ROOT=str(tmp_path))
+    script = os.path.join(ROOT, "tests", "e2e_sim", "lib.js")
+    got = subprocess.run(["node", script], env=env, capture_output=True, text=True)
+    assert got.returncode == 1 and got.stderr.endswith(f"run npm ci in {tmp_path}\n") and got.stderr.count("\n") == 1
