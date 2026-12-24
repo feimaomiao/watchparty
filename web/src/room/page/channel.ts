@@ -2,7 +2,7 @@
 // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
 // own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
 // closes when the room's socket does, and the overlay reconnects the way it always has.
-import type { Channel } from './host.ts';
+import type { Channel } from '../host.ts';
 import { sendText } from './wire.ts';
 
 const open = new Set<Channel>(),

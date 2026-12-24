@@ -2,7 +2,7 @@
 import { CodedError } from '../../shared/errors.ts';
 import { readItems } from '../../shared/jellyfin.ts';
 import type { Item } from '../../shared/jellyfin.ts';
-import { R, jf, msg, send } from './page.ts';
+import { R, jf, msg, send } from './from-room.ts';
 
 const QUEUE_MAX = 30;
 

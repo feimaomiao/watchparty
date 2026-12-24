@@ -1,4 +1,4 @@
-// What every module of room-sync.js takes from the page: R, and the core's own functions, there once room.js is.
+// What every module of room-sync.js takes from room.js through the page: R, and the core's own functions.
 import { roomApp } from '../app.ts';
 
 export const R = roomApp();

@@ -9,7 +9,7 @@ import { timelineNote } from './room/status-line.ts';
 import { dropHeld, targetPos } from './room/timeline.ts';
 import { itemTitle } from './room/words.ts';
 import { forgetStates, healthTick, heardStates, renderLine, sayHealth, statusText } from './room/sync/health.ts';
-import { R, el, msg, sNow, send } from './room/sync/page.ts';
+import { R, el, msg, sNow, send } from './room/sync/from-room.ts';
 import {
   apply,
   askSoundEarly,

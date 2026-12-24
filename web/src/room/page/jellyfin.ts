@@ -1,11 +1,11 @@
 // Jellyfin, as this viewer: its requests, and the sign-in they carry.
-import { CodedError } from '../shared/errors.ts';
-import { readItem } from '../shared/jellyfin.ts';
-import type { Item } from '../shared/jellyfin.ts';
-import type { JellyfinAsk } from './app.ts';
+import { CodedError } from '../../shared/errors.ts';
+import { readItem } from '../../shared/jellyfin.ts';
+import type { Item } from '../../shared/jellyfin.ts';
+import type { JellyfinAsk } from '../app.ts';
 import { R } from './core.ts';
-import { newRoomId } from './home.ts';
-import { keyedUrl } from './jellyfin-address.ts';
+import { newRoomId } from '../home.ts';
+import { keyedUrl } from '../jellyfin-address.ts';
 import { pref, setPref } from './prefs.ts';
 
 export const err = (code: string, text?: string): CodedError => new CodedError(code, text);

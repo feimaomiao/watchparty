@@ -83,7 +83,7 @@ export function cardLine(card: Card, items: Items, nowS: number): string {
   const holds = roomOn(card, items) || (card.shows?.length ? '' : 'Nothing on yet');
   return (holds ? holds + ' · ' : '') + 'used ' + ago(nowS - card.active);
 }
-const HERO_DOING = new Map([
+const HERO_DOING: ReadonlyMap<string, string> = new Map([
   ['playing', 'Watching '],
   ['paused', 'Paused on '],
   ['loading', 'Starting '],

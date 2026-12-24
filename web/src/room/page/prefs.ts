@@ -1,13 +1,13 @@
 // What this browser keeps: settings of the room it is in (kept.ts) or of every room, and how good its connection to
 // the server was (link.ts).
-import { parseJson } from '../shared/json.ts';
-import { roomSetting } from '../shared/room-settings.ts';
-import { lsGet, lsSet } from '../shared/storage.ts';
+import { parseJson } from '../../shared/json.ts';
+import { roomSetting } from '../../shared/room-settings.ts';
+import { lsGet, lsSet } from '../../shared/storage.ts';
 import { R } from './core.ts';
-import type { Host, Link } from './host.ts';
-import { roomSettingGet, roomSettingPut } from './kept.ts';
-import { linkAdd, linkStandIn, linkSummary, readSamples } from './link.ts';
-import type { Sample } from './link.ts';
+import type { Host, Link } from '../host.ts';
+import { roomSettingGet, roomSettingPut } from '../kept.ts';
+import { linkAdd, linkStandIn, linkSummary, readSamples } from '../link.ts';
+import type { Sample } from '../link.ts';
 
 export function pref<D extends string | null>(k: string, d: D): string | D {
   try {

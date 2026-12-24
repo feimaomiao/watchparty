@@ -1,7 +1,7 @@
 // The slow-night pop-up (slowDue): stalls counted from the player's health (stall-telemetry.js).
-import { roomApp } from './app.ts';
+import { roomApp } from '../app.ts';
 import { R } from './core.ts';
-import { slowDue, slowText } from './link.ts';
+import { slowDue, slowText } from '../link.ts';
 import { stream } from './page-host.ts';
 
 const told = new Set<string>(); // the items it was said for

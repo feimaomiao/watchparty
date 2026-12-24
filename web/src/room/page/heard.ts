@@ -1,6 +1,6 @@
 // What the server says on the room's socket. (`?? []`: a page left open while its server went back to an older build
 // hears one that lacks what came later.)
-import { neverHeard } from '../shared/message.ts';
+import { neverHeard } from '../../shared/message.ts';
 import type {
   ErrorOut,
   JoinedOut,
@@ -8,14 +8,14 @@ import type {
   ServerMessage,
   SubfileOut,
   SuboffsetOut
-} from '../shared/protocol.gen.ts';
+} from '../../shared/protocol.gen.ts';
 import { BASE, R } from './core.ts';
-import { dict } from './dict.ts';
-import { whoOf } from './home.ts';
-import { SET_KEY, seedRoomSettings } from './kept.ts';
+import { dict } from '../dict.ts';
+import { whoOf } from '../home.ts';
+import { SET_KEY, seedRoomSettings } from '../kept.ts';
 import { pref, setPref } from './prefs.ts';
 import { qualityMenu } from './quality.ts';
-import { readRoomMeta, subStyle } from './settings.ts';
+import { readRoomMeta, subStyle } from '../settings.ts';
 import { forgetAuth, signIn } from './signin.ts';
 import { msg, status } from './stage.ts';
 import { clockStart, onClock } from './wire.ts';

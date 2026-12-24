@@ -1,11 +1,11 @@
 // The room's socket: opened, looked after, and opened again.
-import { parseJson } from '../shared/json.ts';
-import { isServerMessage } from '../shared/message.ts';
+import { parseJson } from '../../shared/json.ts';
+import { isServerMessage } from '../../shared/message.ts';
 import { channelsClose, channelsHear, channelsStart } from './channel.ts';
 import { BASE, R } from './core.ts';
 import { hear } from './heard.ts';
-import { LIVE_CONNECT_CHECKS, LIVE_MS, backNote, liveCheck, lostNote, playNote } from './socket-health.ts';
-import type { Lost } from './socket-health.ts';
+import { LIVE_CONNECT_CHECKS, LIVE_MS, backNote, liveCheck, lostNote, playNote } from '../socket-health.ts';
+import type { Lost } from '../socket-health.ts';
 import { status } from './stage.ts';
 import { clockPing, sNow, send, wire } from './wire.ts';
 

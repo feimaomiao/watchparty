@@ -21,8 +21,8 @@ from watchparty.app import create_app
 from watchparty.call import calls
 
 # :8797 = the real watchparty app, which also serves /e2e: shell pages, each a party room page as far as the
-# overlay can tell (window.__wpHost, the contract web/src/room/page-host.ts keeps), all in one room, on the app's own
-# origin as a room is (the app sends no CORS headers: the overlay's /config.json, call.js's RNNoise worklet
+# overlay can tell (window.__wpHost, the contract web/src/room/page/page-host.ts keeps), all in one room, on the app's
+# own origin as a room is (the app sends no CORS headers: the overlay's /config.json, call.js's RNNoise worklet
 # and wasm). :8810, argv "shells", is its OWN process that only redirects there: a page already open
 # survives the app being killed (the overlay reconnects to the restarted app).
 HOST = "127.0.0.1"

@@ -318,8 +318,10 @@ rename, since every line lost its indentation.
 What to know while typing:
 
 - **Two entries that import a module each hold a copy of it.** `call.ts` and `call-photos.ts` are two, and so are the room's
-  files and the copies'. State they share stays on the namespace (`C`, `LC`, `R`), never in a module;
-  `test_web_lint.py` finds the plain cases.
+  files and the copies'. State they share stays on the namespace (`C`, `LC`, `R`), never in a module. An entry's own
+  modules, bound to its state, get a folder: `room/page/` is `room.ts`'s, `room/sync/` is `room-sync.ts`'s, and
+  `room/<part>/` is for `room-<part>.ts`. `test_web_lint.py` refuses an import from another entry's folder, and
+  finds the plain cases of state elsewhere; a constant object, array or `Map` that two entries import has a `Readonly` type.
 - **What enters is checked where it enters**: `readServerMessage()` for a frame of `/ws`, `readItem()`, `readPlaybackInfo()`
   and the rest of `shared/jellyfin.ts` for Jellyfin's answers, `readConfig()` for `/config.json`, `parseJson()` and a
   `shape()` of your own for what the browser kept or another browser sent.
@@ -328,7 +330,7 @@ What to know while typing:
 - **What another script reads of yours** is in your file of types: `call/app.ts`, `copies/app.ts`, `room/app.ts` and
   `room/host.ts`, `telemetry/health.ts`. It lists what TypeScript reads; make the object first and assign it after
   (`const api = {...}; window.__wpCall = api;`), and what only JavaScript uses needs no line there.
-- **`R` begins whole**: `Object.assign(state, noParts)` (`room/app.ts`) gives it the functions of the parts still in
+- **`R` begins whole**: `Object.assign(state, noParts)` (`room/page/core.ts`) gives it the functions of the parts still in
   JavaScript, which write their own over them before the page starts.
 - **An object somebody sends as JSON stays an object**: a `Map` is written as `{}`.
 - **`instanceof` fails on what a `vm` test made**: ask for the field instead (`'code' in e`, `codeOf(e)`).
@@ -473,8 +475,8 @@ web/                            # what the browser loads; nothing else lives her
     room.ts                     # the party room page's core: Quick Connect, the socket, the bars (served at /room/<id>)
     room-sync.ts                # a part of it: the room's timeline, followed by this page's player
     room/                       # the room page's: app.ts (what its parts share, R), host.ts (window.__wpHost), the pure
-                                #   modules (timeline, loading, tracks, shows, ...), room.js's own (core.ts makes R:
-                                #   heard, socket, controls, ...) and room-sync.js's own (sync/)
+                                #   modules (timeline, loading, tracks, shows, ...), room.js's own (page/: core.ts makes
+                                #   R; heard, socket, controls, ...) and room-sync.js's own (sync/)
     telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
   chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)

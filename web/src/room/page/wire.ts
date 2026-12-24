@@ -1,8 +1,8 @@
 // The room's socket as everything here sends on it, and the server's clock. socket.ts opens it and hears it.
-import type { HelloIn, PageMessage } from '../shared/protocol.gen.ts';
-import { roomApp } from './app.ts';
+import type { HelloIn, PageMessage } from '../../shared/protocol.gen.ts';
+import { roomApp } from '../app.ts';
 import { R } from './core.ts';
-import { clockOffset } from './socket-health.ts';
+import { clockOffset } from '../socket-health.ts';
 
 export const wire: { ws: WebSocket | null } = { ws: null };
 

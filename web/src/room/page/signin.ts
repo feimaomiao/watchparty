@@ -1,11 +1,11 @@
 // Signing in to Jellyfin: Quick Connect, once per browser.
-import { codeOf } from '../shared/errors.ts';
-import { parseJson } from '../shared/json.ts';
-import { flag, number, shape, text } from '../shared/shape.ts';
-import type { SignIn } from './app.ts';
+import { codeOf } from '../../shared/errors.ts';
+import { parseJson } from '../../shared/json.ts';
+import { flag, number, shape, text } from '../../shared/shape.ts';
+import type { SignIn } from '../app.ts';
 import { BASE, R } from './core.ts';
-import { el } from './dom.ts';
-import { tooOld } from './jellyfin-address.ts';
+import { el } from '../dom.ts';
+import { tooOld } from '../jellyfin-address.ts';
 import { HttpError, err, jf } from './jellyfin.ts';
 import { pref, setPref } from './prefs.ts';
 

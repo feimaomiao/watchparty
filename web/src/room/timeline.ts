@@ -1,5 +1,5 @@
 // Where the room is, by its timeline (timeline.py keeps it), and what that asks of a player.
-import type { Timeline } from './app.ts';
+import type { Player, Timeline } from './app.ts';
 import { clamp } from './numbers.ts';
 
 /** What of a timeline says where the room is. */
@@ -7,7 +7,8 @@ export type Place = Pick<Timeline, 'phase' | 'pos' | 'at'>;
 
 const DRIFT_OK_S = 0.05; // closer than this: playbackRate 1
 const DRIFT_RATE_MAX = 0.08; // the most playbackRate is nudged
-export const SEEK_OVER_S = { file: 1.0, hls: 2.5 }; // further off than this: seek instead (an HLS seek costs a segment)
+// further off than this: seek instead (an HLS seek costs a segment)
+export const SEEK_OVER_S: Readonly<Record<Player['kind'], number>> = { file: 1.0, hls: 2.5 };
 // Where the room is at server time `now` (seconds): moving only while playing, and not before `at`.
 export function targetPos(tl: Place | null | undefined, now: number): number {
   if (!tl || tl.phase !== 'playing') return tl ? tl.pos : 0;

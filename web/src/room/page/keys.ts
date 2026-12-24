@@ -1,7 +1,7 @@
 // The keyboard, for the player.
 import { R } from './core.ts';
-import { el, input } from './dom.ts';
-import { isField } from './fullscreen.ts';
+import { el, input } from '../dom.ts';
+import { isField } from '../fullscreen.ts';
 
 export function wireKeys(): void {
   document.addEventListener('keydown', e => {

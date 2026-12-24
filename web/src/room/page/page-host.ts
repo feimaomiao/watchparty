@@ -1,18 +1,18 @@
 // The page, for the overlay, the party copies and the telemetry (window.__wpHost: host.ts says what each part is).
-import { roomSetting } from '../shared/room-settings.ts';
-import { roomApp } from './app.ts';
+import { roomSetting } from '../../shared/room-settings.ts';
+import { roomApp } from '../app.ts';
 import { openChannel } from './channel.ts';
 import { R } from './core.ts';
-import { el } from './dom.ts';
+import { el } from '../dom.ts';
 import { copyPref } from './heard.ts';
-import type { Host } from './host.ts';
+import type { Host } from '../host.ts';
 import { deviceId, item } from './jellyfin.ts';
-import { LEVELS } from './link.ts';
-import { median } from './numbers.ts';
-import { cleanBps, piecesHere } from './play-row.ts';
+import { LEVELS } from '../link.ts';
+import { median } from '../numbers.ts';
+import { cleanBps, piecesHere } from '../play-row.ts';
 import { linkSample, pref, setPref } from './prefs.ts';
-import { duckSetting } from './settings.ts';
-import { hostPauses } from './timeline.ts';
+import { duckSetting } from '../settings.ts';
+import { hostPauses } from '../timeline.ts';
 import { playerFailed } from './stage.ts';
 import { send } from './wire.ts';
 

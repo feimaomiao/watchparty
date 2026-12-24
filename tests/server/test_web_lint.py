@@ -142,11 +142,21 @@ def test_what_counts_as_wide() -> None:
         assert not WIDE.search(text), text
 
 
-IMPORT = re.compile(r"^import\s+(?!type\b)[^;]*?['\"](\./[^'\"]+|\.\./[^'\"]+)['\"]", re.M)
-# what a module keeps as it loads: a `let`, or a container that is empty or that its type lets anybody change
+IMPORT = re.compile(r"^(?:import\s+(?!type\b)[^;]*?|export [*{][^;]*?\bfrom )['\"](\.\.?/[^'\"]+\.tsx?)['\"]", re.M)
+# what a module keeps as it loads: a `let`, or a container whose type lets anybody change it, also as a further name of
+# its `const`. One that nobody changes says so: Readonly<...>, ReadonlyMap, `as const`.
+HOLDS = r"(?:new (?:Map|Set|WeakMap|WeakSet)\b|Object\.(?:assign|create)\(|dict\b|[\[{](?![^;]*\bas const;))"
 STATE = re.compile(
-    r"^(?:export )?(?:let |const \w+\b(?!: ?Readonly)[^=\n]*= (?:new (?:Map|Set|WeakMap|WeakSet)\b|\[\]|\{\}))", re.M
+    r"^(?:export )?(?:let |const \w+\b(?!: ?[Rr]eadonly)(?:[^=]|=>)*=\s+%s"
+    r"|const [^;]*?,\n  \w+\b(?!: ?[Rr]eadonly)(?:: [^=;()]+)? = %s)" % (HOLDS, HOLDS),
+    re.M,
 )
+
+
+def imports(file: Path) -> list[Path]:
+    """The modules whose code this one brings along (a type is gone from what is built)."""
+    found: list[str] = IMPORT.findall(file.read_text(encoding="utf-8"))
+    return [(file.parent / name).resolve() for name in found]
 
 
 def state_held_twice(src: Path) -> list[str]:
@@ -159,8 +169,7 @@ def state_held_twice(src: Path) -> list[str]:
             if entry.name in entries.setdefault(file, set()):
                 continue
             entries[file].add(entry.name)
-            found: list[str] = IMPORT.findall(file.read_text(encoding="utf-8"))
-            todo += [(file.parent / name).resolve() for name in found if name.endswith((".ts", ".tsx"))]
+            todo += imports(file)
     return sorted(
         f"{file.relative_to(src).as_posix()} ({', '.join(sorted(by))})"
         for file, by in entries.items()
@@ -168,23 +177,90 @@ def state_held_twice(src: Path) -> list[str]:
     )
 
 
+def from_anothers_folder(src: Path) -> list[str]:
+    """The imports from a folder of web/src/room/ by others than the entry it belongs to.
+
+    room/page/ is room.ts's, any other one its part's (room/sync/: room-sync.ts).
+    """
+    found: list[str] = []
+    for file in [*src.rglob("*.ts"), *src.rglob("*.tsx")]:
+        for module in imports(file):
+            top, *below = module.relative_to(src).parts
+            if top != "room" or len(below) < 2 or file.is_relative_to(src / top / below[0]):
+                continue
+            entry = "room" if below[0] == "page" else f"room-{below[0]}"
+            if file.relative_to(src).with_suffix("").as_posix() != entry:
+                found.append(f"{file.relative_to(src).as_posix()}: {module.relative_to(src).as_posix()}")
+    return sorted(found)
+
+
 def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
     src = tmp_path.resolve() / "src"
     (src / "a").mkdir(parents=True)
     for name in ("one", "two"):
         (src / f"{name}.ts").write_text("import { up } from './a/up.ts';\nup();\n", encoding="utf-8")
-    (src / "a/up.ts").write_text("import {\n  n,\n  type T\n} from './held.ts';\nexport const up = () => n;", "utf-8")
-    kept = ["let n = 1;", "export const n: T[] = [];", "const n = new Map<string, T>();", "export const n: T = {};"]
+    kept = [
+        "let n = 1;",
+        "export const n: T[] = [];",
+        "const n = new Map<string, T>();",
+        "export const n: T = {};",
+        "export const n: { a: T | null } = { a: null };",
+        "const n: { a: T[]; f: () => void } = {\n  a: []\n};",
+        "export const n: T & U = Object.assign(t, u);",
+        "const n: Dict<T> = dict();",
+        "const N = 1,\n  n = new Map<string, T>();",
+        "const N = 1,\n  n: { a: T | null } = { a: null };",
+    ]
     plain = [
         "const n = 1;",
         "export const TYPES: ReadonlySet<string> = new Set<T['type']>([\n  'a'\n]);",
         "const f = () => {\n  let n = 1;\n};",
+        "const f = (o: { a?: T } = {}): T => {\n  const b = 1,\n    c = [];\n};",
+        "const N: Readonly<Record<T, number>> = { a: 1 };",
+        "const N: readonly T[] = [1];",
+        "export const N = {\n  a: 1\n} as const;",
+        "const M = 1,\n  N: ReadonlyMap<string, T> = new Map([['a', 1]]);",
     ]
-    for text in kept:
-        (src / "a/held.ts").write_text(text, encoding="utf-8")
-        assert state_held_twice(src) == ["a/held.ts (one.ts, two.ts)"], text
-    for text in plain:
-        (src / "a/held.ts").write_text(text, encoding="utf-8")
-        assert not state_held_twice(src), text
+    for up in (
+        "import {\n  n,\n  type T\n} from './held.ts';\nexport const up = () => n;",
+        "export { up } from './held.ts';",
+    ):
+        (src / "a/up.ts").write_text(up, encoding="utf-8")
+        for text in kept:
+            (src / "a/held.ts").write_text(text, encoding="utf-8")
+            assert state_held_twice(src) == ["a/held.ts (one.ts, two.ts)"], text
+        for text in plain:
+            (src / "a/held.ts").write_text(text, encoding="utf-8")
+            assert not state_held_twice(src), text
     held = state_held_twice(ROOT / "web/src")
-    assert not held, f"keep it on the namespace the scripts share (window.__wp...App), or in one entry: {held}"
+    assert not held, (
+        "keep it on the namespace the scripts share (window.__wp...App), or in one entry; what nobody changes has a "
+        f"Readonly type: {held}"
+    )
+
+
+def test_a_folder_of_the_room_is_one_entrys(tmp_path: Path) -> None:
+    """What its modules keep is there once: another entry takes it from the page (room/app.ts roomApp)."""
+    src = tmp_path.resolve() / "src"
+    shutil.copytree(ROOT / "web/src", src)
+    assert not from_anothers_folder(src)
+    # (the first two: what room-sync.js would have of its own, an R nobody fills and a socket nobody opens)
+    for name, line, module, held in (
+        (
+            "room/sync/skip.ts",
+            "import { sNow as now, send as say } from '../page/wire.ts';",
+            "room/page/wire.ts",
+            "room/page/wire.ts",
+        ),
+        ("room/sync/skip.ts", "import { R as r } from '../page/core.ts';", "room/page/core.ts", "room/page/core.ts"),
+        ("room/timeline.ts", "export { pref } from './page/prefs.ts';", "room/page/prefs.ts", "room/page/core.ts"),
+    ):
+        text = (src / name).read_text(encoding="utf-8")
+        (src / name).write_text(f"{line}\n{text}", encoding="utf-8")
+        assert from_anothers_folder(src) == [f"{name}: {module}"]
+        assert f"{held} (room-sync.ts, room.ts)" in state_held_twice(src)
+        (src / name).write_text(text, encoding="utf-8")
+    (src / "room-new.ts").write_text(
+        "import { msg } from './room/page/stage.ts';\nimport { R } from './room/sync/from-room.ts';\n", encoding="utf-8"
+    )
+    assert from_anothers_folder(src) == ["room-new.ts: room/page/stage.ts", "room-new.ts: room/sync/from-room.ts"]

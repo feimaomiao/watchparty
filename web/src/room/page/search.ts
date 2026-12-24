@@ -1,10 +1,10 @@
 // "Play something…": the search in the room's bar.
-import { readItems } from '../shared/jellyfin.ts';
-import type { Item } from '../shared/jellyfin.ts';
+import { readItems } from '../../shared/jellyfin.ts';
+import type { Item } from '../../shared/jellyfin.ts';
 import { R } from './core.ts';
-import { el, input } from './dom.ts';
+import { el, input } from '../dom.ts';
 import { jf } from './jellyfin.ts';
-import { itemTitle } from './words.ts';
+import { itemTitle } from '../words.ts';
 
 const WAIT_MS = 250;
 

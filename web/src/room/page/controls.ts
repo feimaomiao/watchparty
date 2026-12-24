@@ -1,18 +1,18 @@
 // The room's bars: what their controls do.
-import type { CopyJob } from '../copies/app.ts';
-import { wheelSteps } from '../shared/wheel.ts';
-import type { LoadOptions } from './app.ts';
+import type { CopyJob } from '../../copies/app.ts';
+import { wheelSteps } from '../../shared/wheel.ts';
+import type { LoadOptions } from '../app.ts';
 import { BASE, R } from './core.ts';
-import { around, el, input, onClick, select, setIcon } from './dom.ts';
-import { wake, wireFullscreen } from './fullscreen.ts';
+import { around, el, input, onClick, select, setIcon } from '../dom.ts';
+import { wake, wireFullscreen } from '../fullscreen.ts';
 import { wireKeys } from './keys.ts';
 import { setPref } from './prefs.ts';
 import { qualityMenu } from './quality.ts';
 import { wireSearch } from './search.ts';
-import { dlText } from './shows.ts';
-import { roomSoundSave, roomSubSave } from './tracks.ts';
+import { dlText } from '../shows.ts';
+import { roomSoundSave, roomSubSave } from '../tracks.ts';
 import { send } from './wire.ts';
-import { fmtTime } from './words.ts';
+import { fmtTime } from '../words.ts';
 
 export function wireUi(): void {
   onClick('wp-pp', e => R.togglePlay(e));

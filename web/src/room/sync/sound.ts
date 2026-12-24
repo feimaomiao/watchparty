@@ -5,7 +5,7 @@
 // (2026-11-09: after a reload the room played on while the viewer sat on "Click anywhere"). Asked
 // once, with a silent sound of its own: the movie's player isn't touched. No answer, or anything
 // but a refusal, counts as yes (player.ts playSafe still catches a start that is refused after all).
-import { R, msg } from './page.ts';
+import { R, msg } from './from-room.ts';
 
 const SOUND_ASK_MS = 3000;
 type Answer = 'ok' | 'need'; // (a click first)

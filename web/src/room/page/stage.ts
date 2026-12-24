@@ -1,8 +1,8 @@
 // What the page has to say: the panel on the stage, and the status line.
-import type { MsgAction } from './app.ts';
+import type { MsgAction } from '../app.ts';
 import { R } from './core.ts';
-import { el } from './dom.ts';
-import { targetPos } from './timeline.ts';
+import { el } from '../dom.ts';
+import { targetPos } from '../timeline.ts';
 import { sNow, send } from './wire.ts';
 
 // `action` is the panel's button.
