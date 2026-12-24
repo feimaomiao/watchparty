@@ -47,7 +47,7 @@ function hashes(root) {
 // '@base-ui/react/dialog' -> '@base-ui/react'
 const packageOf = id =>
   id
-    .split('/')
+    .split(/[\\/]/)
     .slice(0, id[0] === '@' ? 2 : 1)
     .join('/');
 
@@ -59,7 +59,8 @@ function inUiBase(root) {
 }
 
 // Every entry but ui-base.ts finds those on window. A second copy of React on a page breaks hooks and contexts, so a
-// part of one of these packages that ui-base.ts doesn't have stops the build.
+// part of one of these packages that ui-base.ts doesn't have stops the build. So does a file of one that came into the
+// script anyway, by a path or as 'React' where a disk takes that for react.
 function onePage(shared) {
   const packages = new Set([...shared].map(packageOf));
   return {
@@ -68,10 +69,23 @@ function onePage(shared) {
     resolveId(id, from, { kind }) {
       if (!packages.has(packageOf(id))) return null;
       if (!shared.has(id)) return this.error(`${id} is not in web/src/${UI_BASE}.ts: add it there`);
-      // (left in the script as it is, and no browser has a require())
+      // (left in the script as they are, and a browser has no require() and finds no package by its name)
       if (kind === 'require-call')
         return this.error(`${from} takes ${id} with require(): import that package in web/src/${UI_BASE}.ts`);
+      if (kind !== 'import-statement')
+        return this.error(`${from} takes ${id} with import(): write import ... from '${id}' at its top`);
       return { id, external: true };
+    },
+    buildEnd() {
+      for (const id of this.getModuleIds()) {
+        const [, file] = /.*[\\/]node_modules[\\/](.+)/.exec(id) || [];
+        const name = file && packageOf(file).toLowerCase();
+        if (!packages.has(name)) continue;
+        const { importers, dynamicImporters } = this.getModuleInfo(id);
+        this.error(
+          `${[...importers, ...dynamicImporters][0]} brings a second copy of ${name} (${id}): import it by its name, '${name}'`
+        );
+      }
     }
   };
 }

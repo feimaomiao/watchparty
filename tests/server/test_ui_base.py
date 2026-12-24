@@ -10,7 +10,7 @@ from helpers import own_scripts
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "web" / "dist"  # (conftest.py: built from web/ as it is now)
 PAGES = [*(ROOT / "web").glob("*.html"), *(ROOT / "watchparty/pages").glob("*.html")]
-REACT = re.compile(rb"__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE ?=")  # (where React makes it)
+REACT = b"react.transitional.element"  # (what each of its parts knows an element by)
 
 
 def css_classes(css: str) -> set[str]:
@@ -20,7 +20,7 @@ def css_classes(css: str) -> set[str]:
 
 
 def test_react_is_in_one_script() -> None:
-    assert [p.name for p in DIST.glob("*.js") if REACT.search(p.read_bytes())] == ["ui-base.js"]
+    assert [p.name for p in DIST.glob("*.js") if REACT in p.read_bytes()] == ["ui-base.js"]
 
 
 def test_each_page_loads_it_before_the_scripts_that_take_it() -> None:

@@ -252,8 +252,9 @@ settings into the page as JSON (`<script type="application/json" id="adminData">
 setting can end it), and never a secret, only whether there is one.
 
 **One React per page.** `ui-base.js` puts React, React DOM, the parts of Base UI in use, `cva` and `cn` on
-`window.__wpUiBase`. Every other entry finds them there: the build takes `import ... from 'react'` for that, and stops at
-a part that `ui-base.ts` doesn't have, so there can't be a second copy. A page loads `ui-base.js` before the entries that
+`window.__wpUiBase`. Every other entry finds them there: the build takes `import ... from 'react'` for that. It stops at
+a part that `ui-base.ts` doesn't have, at an `import('react')` (no browser finds a package by its name), and at any file
+of these packages in another entry, however it got there, so there can't be a second copy. A page loads `ui-base.js` before the entries that
 draw, and `ui-base.css` as its last stylesheet. Two Reacts on a page don't work together (hooks, contexts), and each
 costs. Measured with two small entries (a dialog, a tooltip), sizes as the image sends them (Brotli), script time with the
 processor slowed down 4 times:

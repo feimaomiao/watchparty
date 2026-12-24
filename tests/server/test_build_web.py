@@ -206,6 +206,11 @@ def test_a_page_has_a_shared_package_once(site: Path) -> None:
         ("import { n } from 'shared/part.js';\nconsole.log(n);\n", "shared/part.js is not in web/src/ui-base.ts"),
         # (what it leaves behind is a require(), and a browser has none)
         ("import n from 'uses-it';\nconsole.log(n);\n", "import that package in web/src/ui-base.ts"),
+        ("void import('shared').then(console.log);\n", "page.ts takes shared with import()"),
+        ("import '../../node_modules/shared/part.js';\n", "page.ts brings a second copy of shared"),
+        ("void import('../../node_modules/shared/index.js');\n", "page.ts brings a second copy of shared"),
+        # (a Mac's and Windows' disks have it, any other says there is none)
+        ("import { n } from 'Shared';\nconsole.log(n);\n", "Shared"),
     ],
 )
 def test_a_second_copy_of_a_shared_package_stops_the_build(site: Path, code: str, said: str) -> None:
