@@ -13,6 +13,7 @@ import * as reactDom from 'react-dom';
 import * as reactDomClient from 'react-dom/client';
 import * as jsx from 'react/jsx-runtime';
 
+// (no type of `window` has it: a view that reached for createRoot() there would go around ui/)
 const uiBase = {
   '@base-ui/react/button': button,
   '@base-ui/react/dialog': dialog,
@@ -25,10 +26,4 @@ const uiBase = {
   'react/jsx-runtime': jsx
 };
 
-declare global {
-  interface Window {
-    __wpUiBase?: typeof uiBase;
-  }
-}
-
-window.__wpUiBase = uiBase;
+Object.assign(window, { __wpUiBase: uiBase });

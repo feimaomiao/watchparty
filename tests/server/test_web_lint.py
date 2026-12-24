@@ -68,12 +68,38 @@ BAD = {
         "import { Dialog } from '@base-ui/react/dialog';\nexport const A = () => <Dialog.Portal keepMounted />;",
         "no-restricted-syntax",
     ),
+    "portal_taken.tsx": (
+        "import { Dialog } from '@base-ui/react/dialog';\nconst { Portal } = Dialog;\n"
+        "export const A = () => <Portal keepMounted />;",
+        "no-restricted-syntax",
+    ),
+    "portal_renamed.tsx": (
+        "import { Dialog } from '@base-ui/react/dialog';\nconst Out = Dialog.Portal;\n"
+        "export const A = () => <Out keepMounted />;",
+        "no-restricted-syntax",
+    ),
+    "later_package.ts": ("void import('@base-ui/react/dialog');", "no-restricted-syntax"),
+    "later_template.ts": ("void import(`react-dom/client`);", "no-restricted-syntax"),
+    "all_of_react.tsx": (
+        "import React from 'react';\nexport function A() {\n  React.useEffect(() => scrollTo(0, 0), []);\n"
+        "  return null;\n}",
+        "no-restricted-imports",
+    ),
+    "star_react.ts": ("import * as React from 'react';\nconsole.log(React.version);", "no-restricted-imports"),
     "html.tsx": (
         "export const A = ({ b }: { b: string }) => <p dangerouslySetInnerHTML={{ __html: b }} />;",
         "no-restricted-syntax",
     ),
     "color.tsx": ('export const A = () => <p className="p-2 bg-[#ffb454]" />;', "no-restricted-syntax"),
     "color_style.tsx": ("export const A = () => <p style={{ color: '#fff' }} />;", "no-restricted-syntax"),
+    "color_named.tsx": (
+        "export const A = ({ on }: { on: boolean }) => <p style={{ color: on ? 'white' : 'var(--wp-dim)' }} />;",
+        "no-restricted-syntax",
+    ),
+    "color_border.tsx": ("export const A = () => <p style={{ border: '1px solid red' }} />;", "no-restricted-syntax"),
+    "color_lab.tsx": ('export const A = () => <p className="bg-[lab(50%_0_0)]" />;', "no-restricted-syntax"),
+    "color_lch.tsx": ("export const A = () => <p style={{ fill: 'lch(50% 0 0)' }} />;", "no-restricted-syntax"),
+    "color_space.tsx": ('export const A = () => <p className="bg-[color(srgb_1_0_0)]" />;', "no-restricted-syntax"),
     "color_rgb.tsx": (
         "export const A = ({ b }: { b: string }) => <p className={`${b} text-[rgb(1_2_3)]`} />;",
         "no-restricted-syntax",
@@ -81,6 +107,10 @@ BAD = {
     "base_ui.tsx": ("export { Button } from '@base-ui/react/button';", "no-restricted-imports"),
     "root.tsx": ("export { createRoot } from 'react-dom/client';", "no-restricted-imports"),
     "../ui/context.ts": ("export { createContext } from 'react';", "no-restricted-imports"),
+    "../ui/context_react.ts": (
+        "import React from 'react';\nexport const kept = React.createContext(1);",
+        "no-restricted-imports",
+    ),
     "assigned.ts": ("export const a: Record<string, number> = Object.assign({}, { b: 1 });", "wp/no-plain-map"),
 }
 GOOD = """import type { Part } from './part.tsx';
@@ -111,16 +141,20 @@ GOOD_VIEW = """import { useEffect } from 'react';
 export interface Part {
   b: number;
 }
-export function A({ page }: { page: string }) {
+export function A({ page, tone }: { page: string; tone: 'bad' | 'dim' }) {
   useEffect(() => {
     scrollTo(0, 0);
   }, [page]);
   return (
     <a href="#chat" className="bg-page/20 [&>#x]:p-[3px]">
       {page} #1
+      <b style={{ color: tone === 'bad' ? 'var(--wp-alert)' : 'inherit', border: '1px solid var(--wp-line)' }} />
     </a>
   );
 }
+"""
+GOOD_UI = """import { Dialog } from '@base-ui/react/dialog';
+export const Out = (props: Dialog.Portal.Props) => <Dialog.Portal container={null} {...props} />;
 """
 
 
@@ -134,6 +168,7 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     (part / "look.css").write_text("", encoding="utf-8")
     (part / "part.tsx").write_text(GOOD_VIEW, encoding="utf-8")
     (here / "web/src/ui").mkdir()
+    (here / "web/src/ui/good.tsx").write_text(GOOD_UI, encoding="utf-8")
     link_folder(here / "node_modules", ROOT / "node_modules")  # (React's types)
     (part / "ok.ts").write_text(GOOD, encoding="utf-8")
     for name, (code, _) in BAD.items():
@@ -146,7 +181,7 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     )
     assert got.stdout, got.stderr
     found = {Path(f["filePath"]).name: {m["ruleId"] for m in f["messages"]} for f in json.loads(got.stdout)}
-    assert found.pop("ok.ts") == found.pop("part.tsx") == set()
+    assert found.pop("ok.ts") == found.pop("part.tsx") == found.pop("good.tsx") == set()
     found_in = {name: found.get(Path(name).name, set()) for name in BAD}
     missed = {name: found_in[name] for name, (_, rule) in BAD.items() if rule not in found_in[name]}
     assert not missed
@@ -165,6 +200,23 @@ def test_what_a_stylesheet_exports_is_not_any(tmp_path: Path) -> None:
         ["node", str(ROOT / "tests/toolchain.js"), "tsc", "-p", "."], cwd=tmp_path, capture_output=True, text=True
     )
     assert re.findall(r"^web/src/(\S+)\(", got.stdout, re.M) == ["bad.ts"], got.stdout + got.stderr
+
+
+def test_a_view_finds_no_react_on_window(tmp_path: Path) -> None:
+    """createRoot() from there has no error boundary, and no import for eslint to refuse."""
+    src = tmp_path.resolve() / "web/src"
+    shutil.copytree(ROOT / "web/src/ui", src / "ui")
+    for name in ("ui-base.ts", "css.d.ts"):
+        shutil.copy(ROOT / "web/src" / name, src)
+    shutil.copy(ROOT / "tsconfig.json", tmp_path)
+    link_folder(tmp_path / "node_modules", ROOT / "node_modules")
+    (src / "view.ts").write_text(
+        "window.__wpUiBase?.['react-dom/client'].createRoot(document.body);\n", encoding="utf-8"
+    )
+    got = subprocess.run(
+        ["node", str(ROOT / "tests/toolchain.js"), "tsc", "-p", "."], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert re.findall(r"^web/src/(\S+)\(", got.stdout, re.M) == ["view.ts"], got.stdout + got.stderr
 
 
 def test_no_comment_turns_a_rule_off_for_more_than_a_line() -> None:
@@ -197,7 +249,7 @@ IMPORT = re.compile(
 COMMENT = re.compile(r"^\s*//.*|/\*[\s\S]*?\*/", re.M)
 # what a module keeps as it loads: a `let`, or a container whose type lets anybody change it, also as a further name of
 # its `const`. One that nobody changes says so: Readonly<...>, ReadonlyMap, `as const`.
-HOLDS = r"(?:new (?:Map|Set|WeakMap|WeakSet)\b|Object\.(?:assign|create)\(|dict\b|[\[{](?![^;]*\bas const;))"
+HOLDS = r"(?:new (?:Map|Set|WeakMap|WeakSet)\b|Object\.(?:assign|create)\(|(?:dict|createStore)\b|[\[{](?![^;]*\bas const;))"
 STATE = re.compile(
     r"^(?:export )?(?:let |const \w+\b(?!: ?[Rr]eadonly)(?:[^=]|=>)*=\s+%s"
     r"|const [^;]*?,\n  \w+\b(?!: ?[Rr]eadonly)(?:: [^=;()]+)? = %s)" % (HOLDS, HOLDS),
@@ -226,11 +278,14 @@ def entries_of(src: Path) -> dict[str, set[str]]:
 
 
 def state_held_twice(src: Path) -> list[str]:
-    """The modules of web/src/ that keep state and that two entries import: each entry would have its own."""
+    """The modules of web/src/ that keep state and that two entries import: each entry would have its own.
+
+    One of ui/ is there for every view to come, so it counts with the first that imports it.
+    """
     return sorted(
         f"{name} ({', '.join(sorted(by))})"
         for name, by in entries_of(src).items()
-        if len(by) > 1 and STATE.search((src / name).read_text(encoding="utf-8"))
+        if (len(by) > 1 or name.startswith("ui/")) and STATE.search((src / name).read_text(encoding="utf-8"))
     )
 
 
@@ -265,6 +320,7 @@ def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
         "const n: { a: T[]; f: () => void } = {\n  a: []\n};",
         "export const n: T & U = Object.assign(t, u);",
         "const n: Dict<T> = dict();",
+        "export const n = createStore<T>({ a: 1 });",
         "const N = 1,\n  n = new Map<string, T>();",
         "const N = 1,\n  n: { a: T | null } = { a: null };",
     ]
@@ -291,6 +347,10 @@ def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
         for text in plain:
             (src / "a/held.ts").write_text(text, encoding="utf-8")
             assert not state_held_twice(src), text
+    (src / "ui").mkdir()
+    (src / "ui/new.tsx").write_text("export const kept = createStore({ n: 0 });\n", encoding="utf-8")
+    (src / "one.ts").write_text("import { kept } from './ui/new.tsx';\nkept.get();\n", encoding="utf-8")
+    assert state_held_twice(src) == ["ui/new.tsx (one.ts)"]
     held = state_held_twice(ROOT / "web/src")
     assert not held, (
         "keep it on the namespace the scripts share (window.__wp...App), or in one entry; what nobody changes has a "

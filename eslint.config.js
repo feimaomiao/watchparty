@@ -55,7 +55,9 @@ const noPlainMap = {
 // What the syntax alone gives away. A later block's list of `no-restricted-syntax` would replace this one: every
 // selector is in it, and one for a view says so by what it looks for.
 const COLOR =
-  '/(?:^|[\\s:(\\[,])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\\w-])|\\b(?:rgba?|hsla?|hwb|ok(?:lch|lab)|color-mix)\\(/i';
+  '/(?:^|[\\s:(\\[,])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\\w-])|\\b(?:rgba?|hsla?|hwb|(?:ok)?l(?:ch|ab)|color(?:-mix)?)\\(/i';
+// a word that could name one: `white`, `1px solid red`
+const COLOR_WORD = '/(?<![\\w.-])(?!(?:var|none|transparent|currentcolor|inherit|solid|dashed|dotted)\\b)[a-z]{3,}/i';
 const refused = [
   // `let x!: T`, and `x!: T` or `declare x: T` in a class, are `x!` once more
   ['[definite=true], PropertyDefinition[declare=true]', 'Give it a value, or a type with null.'],
@@ -67,11 +69,25 @@ const refused = [
     "JSXOpeningElement[name.property.name='Portal']:not(:has(> JSXAttribute[name.name='container']))",
     'In the body a popup is unseen in fullscreen, and light over the picture: usePopupContainer() has its container.'
   ],
+  // (under another name, the line above wouldn't know it; `X.Portal` in a type is none)
+  [
+    "Identifier[name='Portal']:not(TSQualifiedName > Identifier), Literal[value='Portal']",
+    'Write it where it is drawn: <Dialog.Portal container={...}>.'
+  ],
+  [
+    "ImportExpression[source.type='TemplateLiteral'], ImportExpression[source.value=/^[^.\\u002f]/]",
+    'No browser finds a package by its name, and ours go by a plain string: import it at the top.'
+  ],
   ["JSXAttribute[name.name='dangerouslySetInnerHTML']", 'Text goes in as text.']
 ];
 const refusedInViews = [
   [`Literal[value=${COLOR}]`, "A color is a token of ui/base.css, or light mode and a room's own colors miss it."],
-  [`TemplateElement[value.raw=${COLOR}]`, 'A color is a token of ui/base.css.']
+  [`TemplateElement[value.raw=${COLOR}]`, 'A color is a token of ui/base.css.'],
+  [
+    "JSXAttribute[name.name='style'] Property[key.name=/color$|^(background|fill|stroke|border|outline|boxShadow|textShadow)$/i] " +
+      `Literal[value=${COLOR_WORD}]:not(BinaryExpression > Literal)`,
+    'A color is a class of a token (text-dim), or var(--wp-...) of the palette.'
+  ]
 ];
 const syntax = list => ['error', ...list.map(([selector, message]) => ({ selector, message }))];
 
@@ -105,6 +121,8 @@ const views = {
   extends: [hooks.configs.flat.recommended],
   rules: { 'no-restricted-syntax': syntax([...refused, ...refusedInViews]) }
 };
+// By their names alone, or the rules above that go by a name (useEffect), and the one for createContext, miss `React.`
+const react = { name: 'react', importNames: ['default'], message: "Import what you use: { useState } from 'react'." };
 const outsideOfUi = {
   files: ['web/src/**/*.{ts,tsx}'],
   ignores: ['web/src/ui/**', 'web/src/ui-base.ts'],
@@ -112,7 +130,7 @@ const outsideOfUi = {
     'no-restricted-imports': [
       'error',
       {
-        paths: [{ name: 'react-dom/client', message: 'mount() (ui/page.tsx) has the error boundary.' }],
+        paths: [react, { name: 'react-dom/client', message: 'mount() (ui/page.tsx) has the error boundary.' }],
         patterns: [{ group: ['@base-ui/*'], message: 'Give it a component in web/src/ui/, and use that.' }]
       }
     ]
@@ -123,6 +141,7 @@ const ui = {
   rules: {
     'no-restricted-imports': [
       'error',
+      react,
       {
         name: 'react',
         importNames: ['createContext'],
