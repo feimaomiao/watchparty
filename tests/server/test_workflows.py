@@ -11,7 +11,9 @@ with the pages they drive.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
+import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import TypedDict
@@ -82,6 +84,7 @@ def test_the_two_that_were() -> None:
 MANUAL = {"tests/e2e_call/voicegate_check.js": "its speech comes from macOS's `say`"}
 # what the scripts are made of
 PARTS = {
+    "tests/e2e_call/e2e.css",
     "tests/e2e_call/servers.py",
     "tests/e2e_jellyfin/throwaway_jellyfin.sh",
     "tests/e2e_sim/cdp.js",
@@ -110,18 +113,8 @@ def e2e_jobs() -> tuple[list[str], list[str]]:
 
 
 def test_every_end_to_end_script_has_a_job() -> None:
-    got = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(ROOT),
-            "ls-files",
-            "-co",
-            "--exclude-standard",
-            "tests/e2e_*/*.js",
-            "tests/e2e_*/*.py",
-            "tests/e2e_*/*.sh",
-        ],
+    got = subprocess.run(  # (every file, so a script in a language new here counts too)
+        ["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", "tests/e2e_*/*"],
         capture_output=True,
         text=True,
         check=True,
@@ -130,9 +123,23 @@ def test_every_end_to_end_script_has_a_job() -> None:
     scripts, _ = e2e_jobs()
     run = [*scripts, *sorted({"tests/e2e_sim/" + r.split()[0] for r in sim_runs()})]
     assert sorted([*run, *MANUAL, *PARTS]) == sorted(there), (
-        "each script of tests/e2e_* is named once: in a job of .github/workflows/e2e.yml (one of e2e_sim in the list "
+        "each file of tests/e2e_* is named once: in a job of .github/workflows/e2e.yml (one of e2e_sim in the list "
         "of its run.sh), or here, in MANUAL with why no job can run it, or in PARTS"
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the step runs on Linux; bash here may be WSL's")
+@pytest.mark.parametrize(("scripts", "runs"), [(" ", ""), ("", ""), ("\n", " ")])
+def test_a_job_that_tests_nothing_fails(scripts: str, runs: str) -> None:
+    """A blank `scripts`, typed by hand, was green with nothing run."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8"))["jobs"]
+    [step] = [s["run"] for s in jobs["picked"]["steps"] if "$SCRIPTS" in s.get("run", "")]
+    # (bash -e, as GitHub runs it, with no docker or node to reach)
+    env = {"SCRIPTS": scripts, "RUNS": runs, "PATH": "/nowhere"}
+    bash = shutil.which("bash")
+    assert bash
+    got = subprocess.run([bash, "-e", "-c", step], env=env, capture_output=True, text=True, cwd=ROOT)
+    assert got.returncode == 1 and "nothing was run" in got.stdout, got
 
 
 def test_every_simulation_is_in_one_job() -> None:

@@ -124,22 +124,25 @@ jobs:
       - *node
       - *packages
       - *build
-      - if: env.SCRIPTS
-        name: ${{ env.SCRIPTS }}
+      # (one that was asked for nothing it knows, a space typed by hand, say, fails: green means something ran)
+      - name: ${{ env.SCRIPTS }} ${{ env.RUNS }}
         run: |
+          ran=
           failed=
           for script in $SCRIPTS; do
+            ran=1
             echo "::group::$script"
             bash tests/e2e_jellyfin/throwaway_jellyfin.sh up
             node tests/toolchain.js run "$script" || failed="$failed $script"
             echo '::endgroup::'
           done
+          if [ -n "${RUNS// /}" ]; then
+            ran=1
+            bash tests/e2e_jellyfin/throwaway_jellyfin.sh up
+            bash tests/e2e_sim/run.sh "$RUNS" || failed="$failed run.sh '$RUNS'"
+          fi
+          if [ -z "$ran" ]; then echo '::error::nothing was run'; exit 1; fi
           if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
-      - if: env.RUNS
-        name: tests/e2e_sim/run.sh '${{ env.RUNS }}'
-        run: |
-          bash tests/e2e_jellyfin/throwaway_jellyfin.sh up
-          bash tests/e2e_sim/run.sh "$RUNS"
       - if: failure()
         name: What Jellyfin said
         run: docker logs --tail 300 wp-sptest
