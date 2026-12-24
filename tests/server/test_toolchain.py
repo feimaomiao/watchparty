@@ -12,6 +12,7 @@ import re
 import shutil
 import socket
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,12 @@ HARD_CODED = re.compile(
 )
 # the build itself, and what a harness page loads, which only a browser of toolchain.js opens
 OWN_DIST = ("build-web.js", "tests/harness/room-host-stub.js")
+
+MADE = re.compile(r"mkdtempSync\(.*['\"](wp-[\w-]+-)['\"]\)")
+
+
+def read(f: str) -> str:
+    return (Path(ROOT) / f).read_text(encoding="utf-8")
 
 
 def scripts() -> list[str]:
@@ -54,28 +61,59 @@ def test_no_script_finds_its_own_python_chrome_playwright_or_pages() -> None:
     )
 
 
-def test_every_e2e_script_looks_for_a_leftover_server_first() -> None:
-    """One left on the port answered in place of the script's own, and its checks ran on old code."""
-    e2e = [f for f in scripts() if f.startswith("tests/e2e_") and not f.endswith(".sh")]
+def test_no_script_picks_a_port_itself() -> None:
+    """The same script in two worktrees met on it, and a server left on it answered with old code."""
+    fixed = re.compile(
+        r"--port['\", ]+\d|[lL]isten\([1-9]|TCPSite\([^)]*, [1-9]\d+\)|(?<!\$)\bport\s*[=:|(]+\s*[1-9]\d{3}"
+        r"|goto\(['\"`]http://127\.0\.0\.1:\d|(?:BASE|WP2?) = ['\"`]http://127\.0\.0\.1:\d",
+        re.I,
+    )
+    got = subprocess.run(
+        ["git", "-C", ROOT, "ls-files", "-co", "--exclude-standard", "tests/e2e_*", "tests/harness"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     bad = []
-    for f in e2e:
-        with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
-            code = fh.read()
-        if re.search(r"spawn\(\s*PY\b", code) and "await portsFree(" not in code:
-            bad.append(f)
-    assert not bad, "`await portsFree(<port>)` (tests/toolchain.js) goes before the server starts in %s" % bad
+    for f in got.stdout.split():
+        if f.endswith((".js", ".py", ".sh")):
+            with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
+                bad += ["%s:%d" % (f, n) for n, line in enumerate(fh, 1) if fixed.search(line)]
+    assert not bad, "take it from freePort() (tests/toolchain.js) at %s" % bad
 
 
-def test_a_taken_port_stops_the_script() -> None:
-    js = "require('./tests/toolchain').portsFree(+process.argv[1]).then(() => console.log('free'))"
+def test_a_script_that_starts_the_server_takes_its_port_from_us() -> None:
+    """freePort() builds web/dist/ first: a server started on another port could answer with old pages."""
+    asks = re.compile(r"\bfreePort\(\)|\bfreePort\b.*require\('../toolchain'\)|require\('./addresses'\)")
+    e2e = [f for f in scripts() if f.startswith("tests/e2e_") and not f.endswith(".sh")]
+    start = [f for f in e2e if re.search(r"spawn\(\s*PY\b", read(f))]
+    assert "tests/e2e_sim/lib.js" in start and "tests/e2e_call/admin_check.js" in start
+    bad = [f for f in start if not asks.search(read(f))]
+    assert not bad, "take the port from freePort() (tests/toolchain.js) or tests/e2e_call/addresses.js in %s" % bad
+
+
+def test_a_free_port_can_be_listened_on(tmp_path: Path) -> None:
+    got = node(checkout(tmp_path), "-e", "console.log(require('./tests/toolchain').freePort())")
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        s.listen()
-        port = str(s.getsockname()[1])
-        got = subprocess.run(["node", "-e", js, port], cwd=ROOT, capture_output=True, text=True)
-        assert got.returncode == 2 and port in got.stderr
-    got = subprocess.run(["node", "-e", js, port], cwd=ROOT, capture_output=True, text=True)
-    assert got.stdout.strip() == "free"
+        s.bind(("127.0.0.1", int(got.stdout)))
+
+
+def test_what_old_runs_left_is_swept(tmp_path: Path) -> None:
+    for name, hours in (("wp-room-old", 4), ("wp-room-new", 1), ("wp-subsync-store-old", 4), ("wp-on-commit-old", 4)):
+        (tmp_path / name / "film").mkdir(parents=True)
+        at = time.time() - hours * 3600
+        os.utime(tmp_path / name, (at, at))
+    js = "require('./tests/toolchain').sweep(process.argv[1])"
+    subprocess.run(["node", "-e", js, str(tmp_path)], cwd=ROOT, check=True)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["wp-on-commit-old", "wp-room-new", "wp-subsync-store-old"]
+
+    made = {m for f in scripts() if f.startswith("tests/e2e_") for m in MADE.findall(read(f))}
+    for name in made:
+        (tmp_path / (name + "x")).mkdir()
+        os.utime(tmp_path / (name + "x"), (0, 0))
+    subprocess.run(["node", "-e", js, str(tmp_path)], cwd=ROOT, check=True)
+    left = sorted(n for n in made if (tmp_path / (n + "x")).exists())
+    assert made and not left, "no sweep takes these temp folders away: add them to LEFT in %s: %s" % (OWNER, left)
 
 
 def test_a_scratch_script_finds_what_the_repo_uses(tmp_path: Path) -> None:
@@ -104,7 +142,7 @@ def checkout(tmp_path: Path, build: str = "") -> Path:
 
 
 def node(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    env = dict(os.environ, CHROME="chrome", PY="python")
+    env = dict(os.environ, CHROME="chrome", PY="python", **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(repo)))
     return subprocess.run(["node", *args], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -124,14 +162,15 @@ def test_a_worktree_uses_its_own_packages_alone(tmp_path: Path) -> None:
         assert len(got.stderr.strip().split("\n")) == 1, got.stderr
 
 
-HANDLES = ("CHROME", "playwright", "WEB_DIST")  # what a script needs to look at a page
+# what a script needs to look at a page, or to serve it
+HANDLES = (".CHROME", ".playwright", ".WEB_DIST", ".freePort()")
 
 
 def test_no_script_gets_at_the_pages_without_a_build(tmp_path: Path) -> None:
     """The harness runners passed on an old web/dist/ when run by themselves."""
     repo = checkout(tmp_path)
     for name in HANDLES:
-        got = node(repo, "-e", "const t = require('./tests/toolchain'); t[process.argv[1]]; t.WEB_DIST", name)
+        got = node(repo, "-e", f"const t = require('./tests/toolchain'); t{name}; t.WEB_DIST")
         assert (got.returncode, got.stderr) == (0, "BUILT\n"), name  # once
     got = node(repo, OWNER, "run", "scratch.js")
     assert (got.stdout, got.stderr) == ("ran\n", "BUILT\n")
@@ -141,9 +180,7 @@ def test_a_build_that_fails_stops_the_script(tmp_path: Path) -> None:
     """Even one that takes a missing package for a reason to skip (run-realtime.js)."""
     repo = checkout(tmp_path, "process.exit(1);")
     for name in HANDLES:
-        got = node(
-            repo, "-e", "try { require('./tests/toolchain')[process.argv[1]] } catch {}; console.log('on')", name
-        )
+        got = node(repo, "-e", f"try {{ require('./tests/toolchain'){name} }} catch {{}}; console.log('on')")
         assert (got.returncode, got.stdout) == (1, "") and "web/dist" in got.stderr, name
     got = node(repo, OWNER, "run", "scratch.js")
     assert (got.returncode, got.stdout) == (1, "")

@@ -9,7 +9,7 @@
 const L = require('./lib');
 const off = process.argv.includes('off'),
   real = process.argv.includes('real'),
-  port = +(process.env.WP_SIM_PORT || 8812);
+  port = L.freePort();
 (async () => {
   const srv = await L.startServer(port);
   const brA = await L.Browser.launch({ headless: true, realAutoplay: real }),

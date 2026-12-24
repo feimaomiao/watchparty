@@ -29,11 +29,27 @@ Two ways to develop locally, depending on what you are working on:
   items come from Jellyfin), so interactive room/player work needs a Jellyfin.
 - **With the throwaway Jellyfin** (full interactive rooms, playback, Quick Connect, party copies,
   and `tests/e2e_room/`): run `bash tests/e2e_jellyfin/throwaway_jellyfin.sh up` with local Docker.
-  It starts Jellyfin on `http://127.0.0.1:18096` with generated test movies/episodes and two
+  It starts Jellyfin on `http://127.0.0.1:18096` (it prints the address) with generated test movies/episodes and two
   accounts (`wp-alice`, an admin, and `wp-bob`, password `wp-e2e-test`). It picks the
   image's platform itself (`WP_SPTEST_PLATFORM` overrides it; the script's header says why). Open `/admin`, sign in as `wp-alice`, and set **Jellyfin address** to
-  `http://127.0.0.1:18096`. Each `up` starts with a new Jellyfin and keeps the movies; tear all of it down with
+  that address. Each `up` starts with a new Jellyfin and keeps the movies; tear all of it down with
   `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
+
+### Testing in several worktrees at once
+
+Nothing needs arranging: every script's servers listen on ports the system picks (`freePort()` in
+`tests/toolchain.js`), and each worktree has a throwaway Jellyfin of its own, which the scripts find by
+themselves (`tests/e2e_jellyfin/instance.js`).
+
+- `throwaway_jellyfin.sh up` takes the first free one of two (`wp-sptest` on 18096, `wp-sptest-1` on 18196).
+  With both taken it names the worktrees that have them and stops; `WP_SPTEST_MAX` allows more, on a machine
+  that can convert that much video at once. `down` removes this worktree's only: run it when you are done, or
+  the next worktree waits for you. One whose worktree is gone, or that is stopped, is free to take.
+- Within one worktree, one script at a time uses its Jellyfin (a second one stops and says so): they sign in
+  as the same two people.
+- `WP_SPTEST_URL` points the scripts at a Jellyfin somewhere else, such as one tunnelled from another host.
+- They still share the processor. A check with real timing that fails only while another worktree is testing
+  is worth one run on its own before you look for the bug.
 
 ## Pre-commit hooks
 
@@ -59,7 +75,8 @@ the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit r
   environments live in `~/.cache/pre-commit`, built on the first run (network).
 
 Run everything (the build, the type checks and lint, pytest, the Node helper tests, and the headless browser harnesses; exits
-non-zero on any failure — `--no-browser` skips the harnesses). The real-time harnesses
+non-zero on any failure — `--no-browser` skips the harnesses, `--no-realtime` only the real-time ones, and
+`--realtime` runs only those, after the build). The real-time harnesses
 (`tests/harness/realtime-*.html`, real WebRTC) need Playwright, a dev-only dependency: `npm install`.
 Without it they're reported as SKIPPED, never as passed:
 
@@ -94,7 +111,8 @@ The layers, individually:
   (`Json`, or the shape you checked), or nothing after it is checked.
 - **pytest** (`tests/server/`, config `[tool.pytest.ini_options]` in `pyproject.toml`) — server logic, config, profiles, emotes,
   telemetry, and the WebSocket wire protocol against a real server on port 0.
-  `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
+  `.venv/bin/pytest -q`, with `-n 4 --dist loadfile` side by side (pytest-xdist), as `./run-tests.sh` runs them:
+  the tests mostly wait, and share nothing between files. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
 - **Node** (`tests/web/test-*-logic.js`) — the pure helpers each browser module exports under
   `module.exports`, or as a module of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
@@ -119,7 +137,8 @@ The layers, individually:
   go down or restart. It checks the mesh, media, caps, pressure shedding, reconnect, server
   restart, P2P loss from either side, leave/rejoin with a lost first offer, and a room change.
 
-Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]`. It's
+Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]` (`--part=join`,
+`restart`, `big` or `photos` for a part of it, on a call of its own). It's
 the only check that runs the **real** server, overlay, `call.js` and UI together (every
 harness stubs one side):
 - two Chrome pages and one WebKit page (a Safari stand-in; `npx playwright install webkit`)
@@ -128,7 +147,7 @@ harness stubs one side):
 - it then kills and restarts the server mid-call and asserts that the call and the button
   state survive.
 
-It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
+It takes about four minutes, and isn't part of `run-tests.sh`.
 
 Every end-to-end script and Playwright harness ends with 1 when a page, a popup or a worker had an error nobody caught,
 or asked its own server for a script, stylesheet or font that isn't there (404), whatever its own checks said:
@@ -140,14 +159,14 @@ the page unless the line says why (`// clicked by script: ...`).
 More end-to-end scripts, for what no harness can fake. [CI](#ci) runs all of them but `voicegate_check.js`
 for a pull request that touches the browser code, the server or the scripts, once it is ready for review. By hand, start
 the throwaway Jellyfin anew (`up`) before each script that uses it: an episode one script played is an episode the next
-one finds watched. One at a time: they share ports and Jellyfin's accounts.
+one finds watched. One at a time: they sign in as the same two people.
 - `node tests/e2e_call/relayprobe_check.js`: the relay probe in a real call. The real server with
   the probe on, two Chromes in a call: each caller's `call-stats` rows carry the probe's numbers
   beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
-  a half; the same ports as `e2e_call.js`.
+  a half.
 - `node tests/e2e_call/admin_check.js`: `/admin` and its sign-in page in a real browser, entered with the admin
   password: the pages, a save, a value the server refuses, a secret, the calls table; the keyboard alone; the menu on a
-  phone; a slow server and one that is gone, a session that ended, two admins at once. About 10 seconds; port 8797.
+  phone; a slow server and one that is gone, a session that ended, two admins at once. About 10 seconds.
 - `.venv/bin/python tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
   against a real Jellyfin (the throwaway one; `WP_SPTEST_URL` for another): an administrator
   gets in, a viewer and a wrong password don't, a Jellyfin that is down is a 503 and no wrong
@@ -172,7 +191,7 @@ one finds watched. One at a time: they share ports and Jellyfin's accounts.
   page is offline, then cleared; and the key looked for in the pages, their storage, what they send, and the
   server's files. Under a minute.
 - `tests/e2e_jellyfin/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
-  scripts run against.
+  scripts run against, one for each worktree.
 - `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 30 minutes):
   what went wrong on real nights, replayed on the throwaway Jellyfin with plain headless Chrome, for
   the two things Playwright can't have: a tab that really is in the background (Chrome loads no video
@@ -388,23 +407,25 @@ the path to `web/` in front: `url("../../material-icons.woff2")`.
 
 `.github/workflows/ci.yml` runs on GitHub's Ubuntu runners, and `./run-tests.sh --no-browser` on Windows
 too (`windows` job):
-- **Pull requests** (`test` job): `uv sync --locked`, the commit hooks over every tracked file
-  (`pre-commit run --all-files`, the tests hook skipped; `~/.cache/pre-commit` cached), then
-  path-gated checks based on the PR's changed files:
-  - Docs / agent-metadata-only PRs stop after the commit hooks.
-  - The others install `npm ci`. Server-only PRs run `./run-tests.sh --no-browser` (every browser harness stubs the
-    server).
-  - PRs touching `web/`, the build, `tests/harness/`, or `run-tests.sh` run the full
-    `./run-tests.sh` with the runner's Google Chrome (`CHROME=/usr/bin/google-chrome`; the real-time
-    harnesses start the same one through Playwright). A layer reported SKIPPED fails the job.
-  - PRs touching image inputs (`Dockerfile`, `.dockerignore`, `pyproject.toml`, `uv.lock`,
-    `package.json`, `package-lock.json`, `build-web.js`, `tsconfig.json`, `watchparty_server.py`, `watchparty/`, `web/`) also verify the `linux/amd64` Docker build using
-    `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
+- **Pull requests**: jobs side by side, each of which looks at the PR's changed files itself and stops when
+  none concerns it (the lists are in the `Classify changed files` step):
+  - `checks`: `uv sync --locked`, the commit hooks over every tracked file (`pre-commit run --all-files`, the
+    tests hook skipped; `~/.cache/pre-commit` cached), then `npm ci` and `./run-tests.sh`: not at all for docs and
+    agent metadata, `--no-browser` for the server only (every browser harness stubs the server), and
+    `--no-realtime` for `web/`, the build, `tests/harness/` or `run-tests.sh`, with the runner's Google Chrome
+    (`CHROME=/usr/bin/google-chrome`). A layer reported SKIPPED fails the job.
+  - `realtime`: the real-time harnesses, when the browser's files changed. They measure to 150 ms, so they have
+    a runner of their own.
+  - `docker`: the `linux/amd64` image builds, when its inputs changed (`Dockerfile`, `.dockerignore`,
+    `pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json`, `build-web.js`, `tsconfig.json`,
+    `watchparty_server.py`, `watchparty/`, `web/`), from `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
+  - `test`: passes when those three have. It is the one check `main`'s ruleset requires, by that name, so jobs can
+    be split or added without touching the ruleset: add a new one to its `needs`.
 
 `.github/workflows/e2e.yml` runs the end-to-end scripts for pull requests that touch `web/`, `watchparty/`, the
 build or the scripts:
-- `e2e`, on every push, drafts too: the ones that need no Jellyfin, one job each (`tests/e2e_call/`, without
-  `e2e_call.js`'s WebKit page, and `tests/e2e_hls/`).
+- `e2e`, on every push, drafts too: the ones that need no Jellyfin: `tests/e2e_hls/` and `tests/e2e_call/`, with `e2e_call.js` in
+  four parts, a job each, and without its WebKit page. The short ones share a job.
 - `jellyfin`, when a pull request is marked ready for review and on every push after that, **not while it is a
   draft**: `tests/e2e_room/`, `tests/e2e_sim/` and `admin_login.py`, in 7 jobs side by side on the throwaway Jellyfin,
   a new one for each script of `tests/e2e_room/`. A failed job ends with the output of what failed, and Jellyfin's log.
@@ -416,18 +437,22 @@ Everything takes about 12 minutes, and 75 runner minutes in all, so run a script
 one there. `tests/server/test_workflows.py` fails when a file of `tests/e2e_*/`, whatever its language, or a run in
 `tests/e2e_sim/run.sh`, is in no job. A new one goes in the job that is shortest.
 
+What takes the time in these tests is waiting, not work, so before adding a runner look for a wait to end sooner
+or to share (`--durations=20` for pytest). When this was set up (2026-12-24) the longest were real time that
+can't be hurried: `stream_restart.js` plays 80 s of film, `realtime-test-call.html` a minute of call.
+
 CI does not run `voicegate_check.js` (its speech comes from macOS's `say`), WebKit's part of `e2e_call.js`, what
 needs a live server, nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
 list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run found a race macOS
 never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).
 
 - **Pushes to `main`** (`image` + `publish`): triggered only when image inputs change (docs,
-  skills, and test-only merges trigger no workflow), skipping `test` since PRs already ran it
+  skills, and test-only merges trigger no workflow), skipping the test jobs since PRs already ran it
   before merge. The image is built for `linux/amd64` and `linux/arm64`, each on its own kind of
   GitHub runner (`ubuntu-24.04-arm` for arm64; the image's ffmpeg would take hours under emulation),
   and published to the GitHub Container Registry as `ghcr.io/<owner>/<repo>`, tagged `sha-<commit>`
   and, unless a newer run on `main` has published or is under way, `latest`.
-- **Manual *Run workflow*** (`workflow_dispatch`): runs the full `test` job first (which also warms
+- **Manual *Run workflow*** (`workflow_dispatch`): runs every test job in full first (which also warms
   `main`'s `uv`/`npm`/`pre-commit` caches when run on `main`), then builds and publishes (`sha-`
   tag only off `main`). Pull requests never publish.
 
@@ -568,7 +593,7 @@ tests/
   e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
   e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server
   e2e_room/                     # the party room end to end against a throwaway Jellyfin
-  e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
+  e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh, instance.js) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
   port-to-ts.js                 # the mechanical part of moving a script to web/src/ (see above)

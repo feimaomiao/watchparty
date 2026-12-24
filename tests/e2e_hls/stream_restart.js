@@ -38,10 +38,11 @@ function check(name, ok, got) {
 }
 
 function makeFilm() {
-  const stripes = "geq=lum='if(mod(floor(N/pow(2,floor(X/40))),2),235,16)':cb=128:cr=128";
+  // drawn at a pixel a stripe, then enlarged: the same film, without working out every pixel of it (20 s in CI)
+  const stripes = "geq=lum='if(mod(floor(N/pow(2,X)),2),235,16)':cb=128:cr=128,scale=560:64:flags=neighbor";
   // prettier-ignore
   execFileSync('ffmpeg', ['-v', 'error', '-y',
-    '-f', 'lavfi', '-i', `color=s=560x64:r=24000/1001:d=${LEN},${stripes}`,
+    '-f', 'lavfi', '-i', `color=s=14x2:r=24000/1001:d=${LEN},${stripes}`,
     '-f', 'lavfi', '-i', `sine=f=440:r=48000:d=${LEN}`,
     '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '100000', '-keyint_min', '1', '-sc_threshold', '0', '-bf', '0',
     '-force_key_frames', KEYS.join(','), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', TMP + '/film.mp4']);

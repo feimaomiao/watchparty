@@ -1,5 +1,5 @@
 // End-to-end: the next episode made ready while the one before it ends (room/player/ahead.ts, 2026-12-16).
-// REAL watchparty (:8796, its own origin) and the REAL throwaway Jellyfin (:18096), two headless Chromes
+// REAL watchparty (its own origin) and the REAL throwaway Jellyfin, two headless Chromes
 // (wp-alice, wp-bob), each request 80 ms away at 60 Mbps. The same change of episode with it off, then on:
 //   1. a file played directly: ready before the change on both pages, and the change is quicker
 //   2. the room's own countdown moves it on: the same
@@ -17,9 +17,10 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
-const JF = 'http://127.0.0.1:18096',
-  WP = 'http://127.0.0.1:8796';
+const { PY, CHROME, freePort } = require('../toolchain');
+const { JF } = require('../e2e_jellyfin/instance');
+const PORT = freePort(),
+  WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -115,10 +116,9 @@ const seekTo = (p, s) => R(p, t => window.__wpRoomApp.seekRoom(t), s);
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
-  await portsFree(8796);
   const srv = spawn(
     PY,
-    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8796'],
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
     { stdio: ['ignore', 'pipe', 'pipe'] }
   );
   const srvLog = [];

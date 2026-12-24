@@ -11,6 +11,37 @@ var uncaught = [];
 window.addEventListener('error', function (e) {
   uncaught.push(e.message);
 });
+// A page's timers wait for the whole overlay. chat-overlay.js loads its parts (overlay-*.js) itself, and time goes
+// on meanwhile: on a busy machine a page that looked after 300 ms found nothing drawn yet.
+(function () {
+  var start = window.setTimeout,
+    waiting = [];
+  function parts() {
+    return [].slice.call(document.querySelectorAll('script[src*="/overlay-"]'));
+  }
+  window.setTimeout = function () {
+    if (!document.querySelector('script[src$="/chat-overlay.js"]')) return start.apply(window, arguments);
+    waiting.push(arguments);
+  };
+  document.addEventListener(
+    'load',
+    function (e) {
+      if (parts().indexOf(e.target) < 0) return;
+      e.target.isIn = true;
+      if (
+        !parts().every(function (s) {
+          return s.isIn;
+        })
+      )
+        return;
+      window.setTimeout = start;
+      waiting.splice(0).forEach(function (args) {
+        start.apply(window, args);
+      });
+    },
+    true
+  );
+})();
 function DeadSocket() {
   this.readyState = 0;
 }

@@ -15,7 +15,7 @@
 const L = require('./lib'),
   { flaky } = require('./flaky');
 const late = process.argv[2] === 'late',
-  port = +(process.env.WP_SIM_PORT || 8841);
+  port = L.freePort();
 (async () => {
   const srv = await L.startServer(port);
   const pW = await flaky(srv.url, { scope: 'all', lateClose: late });

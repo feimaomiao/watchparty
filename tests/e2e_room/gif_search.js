@@ -1,4 +1,4 @@
-// End-to-end: GIF search on KLIPY, against the REAL watchparty server (:8798) and a REAL Jellyfin sign-in (the
+// End-to-end: GIF search on KLIPY, against the REAL watchparty server and a REAL Jellyfin sign-in (the
 // harness, tests/harness/render-test-gif-search.html, stubs the server). KLIPY is never asked: this script
 // answers for its API and its pictures, and any other address of KLIPY's fails the run. The keys are made up.
 // Two headless Chromes, signed in with Quick Connect as on the real page: wp-alice, who runs the server,
@@ -22,9 +22,10 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
-const JF = (process.env.WP_SPTEST_URL || 'http://127.0.0.1:18096').replace(/\/$/, ''),
-  WP = 'http://127.0.0.1:8798';
+const { PY, CHROME, freePort } = require('../toolchain');
+const { JF } = require('../e2e_jellyfin/instance');
+const PORT = freePort(),
+  WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const SHOTS = process.argv[2] || ''; // a folder: picker.png, chat.png, settings.png… go there
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
@@ -155,11 +156,10 @@ async function klipy(route, who) {
       sevenTv: { enabled: false, setIds: ['global'] }
     })
   );
-  await portsFree(8798);
   const srvLog = [];
   const srv = spawn(
     PY,
-    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8798'],
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
     { stdio: ['ignore', 'pipe', 'pipe'] }
   );
   for (const out of [srv.stdout, srv.stderr]) out.on('data', d => srvLog.push(String(d)));
@@ -449,7 +449,9 @@ async function klipy(route, who) {
       pictures.length > 20 &&
         all7.every(
           x =>
-            !x.headers.referer && !x.headers.cookie && !/wp-(alice|bob)|gif search|8798.*room/.test(JSON.stringify(x))
+            !x.headers.referer &&
+            !x.headers.cookie &&
+            !new RegExp('wp-(alice|bob)|gif search|' + PORT + '.*room').test(JSON.stringify(x))
         ),
       { searches: asked.length, pictures: pictures.length }
     );

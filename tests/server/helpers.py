@@ -98,7 +98,8 @@ async def start(runner: web.AppRunner) -> str:
 
 async def serve(app: web.Application) -> tuple[web.AppRunner, str]:
     """start() for a bare app -> (runner, base url)."""
-    runner = web.AppRunner(app)
+    # aiohttp waits 10 s for the rest of a body it refused, and closing the runner waits for that
+    runner = web.AppRunner(app, lingering_time=0.5)
     return runner, await start(runner)
 
 

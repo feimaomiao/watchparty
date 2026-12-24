@@ -1,6 +1,6 @@
 # The end-to-end scripts. They were run by hand only, so they broke along with the UI they click through and
 # nobody knew until the next person needed one.
-#   e2e       the scripts that need no Jellyfin, one job each: on every push to a pull request
+#   e2e       the scripts that need no Jellyfin, in jobs side by side: on every push to a pull request
 #   jellyfin  tests/e2e_room, tests/e2e_sim and admin_login.py, on a throwaway Jellyfin
 #             (tests/e2e_jellyfin/throwaway_jellyfin.sh): over an hour of runner time, so not while the pull
 #             request is a draft. When it is marked ready, and on every push from then on
@@ -49,22 +49,44 @@ jobs:
     if: github.event.action != 'ready_for_review' && !inputs.scripts && !inputs.runs
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    name: e2e (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        script:
-          - tests/e2e_call/e2e_call.js
-          - tests/e2e_call/relayprobe_check.js
-          - tests/e2e_call/devices_check.js
-          - tests/e2e_call/weak_link.js
-          - tests/e2e_call/admin_check.js
-          - tests/e2e_hls/stream_restart.js
+        # up to about a minute and a half each: a long script in parts, the short ones after one another
+        include:
+          - name: call, joining
+            scripts: tests/e2e_call/e2e_call.js --part=join
+          - name: call, restarts and reloads
+            scripts: tests/e2e_call/e2e_call.js --part=restart
+          - name: call, one camera big
+            scripts: tests/e2e_call/e2e_call.js --part=big
+          - name: call photos, relay probe
+            scripts: |
+              tests/e2e_call/e2e_call.js --part=photos
+              tests/e2e_call/relayprobe_check.js
+          - name: devices, weak link, admin
+            scripts: |
+              tests/e2e_call/devices_check.js
+              tests/e2e_call/weak_link.js
+              tests/e2e_call/admin_check.js
+          - name: stream restarts
+            scripts: tests/e2e_hls/stream_restart.js
+            ffmpeg: true
     env:
       CHROME: /usr/bin/google-chrome
     steps:
       # the setup of every job (& names a step, * repeats it)
       - &checkout
         uses: actions/checkout@v4
+      # in the background while the rest is set up; "ffmpeg is there" waits for it
+      - if: matrix.ffmpeg
+        run: |
+          (
+            set +e # the status is written whatever it is
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
       - &uv
         uses: astral-sh/setup-uv@v6
         with:
@@ -80,10 +102,24 @@ jobs:
         run: npm ci
       - &build
         run: npm run build
-      - if: matrix.script == 'tests/e2e_hls/stream_restart.js'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: node ${{ matrix.script }}
-        run: node ${{ matrix.script }}
+      - name: ffmpeg is there
+        if: matrix.ffmpeg
+        run: |
+          for _ in $(seq 240); do [ -s "$RUNNER_TEMP/apt-status" ] && break; sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          [ "$(cat "$RUNNER_TEMP/apt-status")" = 0 ]
+      - name: ${{ matrix.name }}
+        env:
+          SCRIPTS: ${{ matrix.scripts }}
+        run: |
+          failed=
+          while read -r script args; do
+            [ -n "$script" ] || continue
+            echo "::group::$script $args"
+            node "$script" $args < /dev/null || failed="$failed $script $args;"
+            echo '::endgroup::'
+          done <<< "$SCRIPTS"
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
 
   # scripts: a new Jellyfin before each. runs: those of tests/e2e_sim/run.sh, on one more. Short ones share a
   # job, up to about ten minutes of them

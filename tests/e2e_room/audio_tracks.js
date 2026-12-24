@@ -1,8 +1,8 @@
 // End-to-end: the sound picked in the party room is the sound heard (production 2026-11-10, room
 // "Show A / Show B": Show A S2's dual-audio MKVs, Japanese first and English flagged default, played Japanese under
 // "English - Default", and every pick played the track picked before it).
-// REAL watchparty (watchparty_server.py on :8799) serving web/room.html, the REAL throwaway Jellyfin
-// 10.11 (throwaway_jellyfin.sh) on :18096, one headless Chrome. The fixture is an episode with two
+// REAL watchparty (watchparty_server.py) serving web/room.html, the REAL throwaway Jellyfin
+// (throwaway_jellyfin.sh), one headless Chrome. The fixture is an episode with two
 // sound tracks that are pure tones: track 1 Japanese 440 Hz (not default), track 2 English 1760 Hz
 // (flagged default), like the dual-audio files. Each load's <video> goes through an AnalyserNode, so the
 // tone that comes out says which track plays. Checks, for no pick and then picks 1, 2, 1:
@@ -20,9 +20,10 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
-const JF = 'http://127.0.0.1:18096',
-  WP = 'http://127.0.0.1:8799';
+const { PY, CHROME, freePort } = require('../toolchain');
+const { JF, NAME } = require('../e2e_jellyfin/instance');
+const PORT = freePort(),
+  WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -86,7 +87,7 @@ async function signIn(page, token, url) {
 }
 // the two-tone episode, made for the run and taken out after it (unfixture: the folder and a library scan)
 const SHOW = '/tv/WP Tones';
-const inJellyfin = (...cmd) => execFileSync('docker', ['exec', 'wp-sptest', ...cmd]);
+const inJellyfin = (...cmd) => execFileSync('docker', ['exec', NAME, ...cmd]);
 function unfixture() {
   inJellyfin('rm', '-rf', SHOW);
 }
@@ -151,10 +152,9 @@ const how = p =>
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
-  await portsFree(8799);
   const srv = spawn(
     PY,
-    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8799'],
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
     {
       stdio: ['ignore', 'pipe', 'pipe']
     }

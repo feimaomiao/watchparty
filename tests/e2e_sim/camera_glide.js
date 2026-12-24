@@ -10,7 +10,7 @@ const fs = require('fs'),
   path = require('path');
 const mode = process.argv.includes('float') ? 'float' : 'sidebar',
   shots = process.argv.slice(2).find(a => a !== 'float'),
-  port = +(process.env.WP_SIM_PORT || 8813);
+  port = L.freePort();
 // runs in the page: what is shown for each camera, every frame, until stop
 const watch = () => {
   const out = (window.__glide = []);

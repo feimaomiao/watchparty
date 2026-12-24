@@ -9,7 +9,7 @@
 //   node tests/e2e_sim/pure_popout.js [pop-first|pure-first|night]      (lib.js has the setup)
 const L = require('./lib');
 const order = process.argv[2] || 'pop-first',
-  port = +(process.env.WP_SIM_PORT || 8812);
+  port = L.freePort();
 // where alice's pictures are, and what her page thinks
 const where = tab =>
   tab.eval(() => {

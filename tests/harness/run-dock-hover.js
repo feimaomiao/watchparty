@@ -47,11 +47,19 @@ srv.on('listening', async () => {
       const r = document.querySelector('.wp-dock').getBoundingClientRect();
       return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
     });
+  // each spot is a page of its own that mostly waits for the dock to hide: four at a time
+  const each = (list, check) => {
+    const left = list.slice();
+    const next = async () => {
+      while (left.length) await check(left.shift());
+    };
+    return Promise.all([next(), next(), next(), next()]);
+  };
   try {
     const W = 1400,
       H = 900,
       same = (a, b) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-    for (const [fx, fy] of [
+    const spots = [
       [0, 0],
       [0.5, 0],
       [1, 0],
@@ -60,7 +68,8 @@ srv.on('listening', async () => {
       [0, 1],
       [0.5, 1],
       [1, 1]
-    ]) {
+    ];
+    await each(spots, async ([fx, fy]) => {
       const tag = 'pos=' + fx + ',' + fy + ': ';
       const p = await browser.newPage({ viewport: { width: W, height: H } });
       await p.goto(base + '?pos=' + fx + ',' + fy);
@@ -126,15 +135,16 @@ srv.on('listening', async () => {
       if (sizes.size !== 1 || !sizes.has(b0.w + 'x' + b0.h))
         fails.push(tag + 'size changed while dragged: ' + [...sizes].join(' '));
       await p.close();
-    }
+    });
     // everything in it at once (voice chips, bandwidth note, Enable call audio), at both edges and in a
     // narrow window: still ONE row, inside the window (it wrapped past its old 520 px cap)
-    for (const [vw, fx] of [
+    const windows = [
       [1400, 0],
       [1400, 1],
       [500, 0],
       [500, 1]
-    ]) {
+    ];
+    await each(windows, async ([vw, fx]) => {
       const tag = 'full contents vw=' + vw + ' fx=' + fx + ': ';
       const p = await browser.newPage({ viewport: { width: vw, height: 900 } });
       await p.goto(base + '?pos=' + fx + ',0.5');
@@ -163,7 +173,7 @@ srv.on('listening', async () => {
       if (r.rows !== 1 || r.h > 50) fails.push(tag + 'not one row ' + JSON.stringify(r));
       if (r.l < 0 || r.r > vw) fails.push(tag + 'off screen ' + JSON.stringify(r));
       await p.close();
-    }
+    });
   } catch (e) {
     fails.push('RUNNER_ERROR: ' + e.message);
   }

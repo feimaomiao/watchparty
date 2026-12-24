@@ -80,12 +80,21 @@ def test_the_two_that_were() -> None:
     assert skipped_in_silence({"test": {}, "image": {"needs": "test"}}) == []
 
 
+def test_the_required_check_waits_for_every_job() -> None:
+    """Main's ruleset names `test` alone: a job it doesn't wait for can fail and the pull request still merges."""
+    jobs = yaml.safe_load((WORKFLOWS[0].parent / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+    after = {"test", "image", "publish"}
+    assert set(jobs["test"]["needs"]) == set(jobs) - after - {"windows"}, "ci.yml: test.needs (windows isn't required)"
+
+
 # what a person runs, and why no job can
 MANUAL = {"tests/e2e_call/voicegate_check.js": "its speech comes from macOS's `say`"}
 # what the scripts are made of
 PARTS = {
+    "tests/e2e_call/addresses.js",
     "tests/e2e_call/e2e.css",
     "tests/e2e_call/servers.py",
+    "tests/e2e_jellyfin/instance.js",
     "tests/e2e_jellyfin/throwaway_jellyfin.sh",
     "tests/e2e_sim/cdp.js",
     "tests/e2e_sim/flaky.js",
@@ -102,9 +111,14 @@ def sim_runs() -> list[str]:
 
 
 def e2e_jobs() -> tuple[list[str], list[str]]:
-    """What e2e.yml's jobs name: the scripts, and the pattern of each that picks runs out of run.sh's list."""
+    """What e2e.yml's jobs name: the scripts, and the pattern of each that picks runs out of run.sh's list.
+
+    A script that several jobs share out by --part= is one script here.
+    """
     jobs = yaml.safe_load((ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8"))["jobs"]
-    scripts: list[str] = jobs["e2e"]["strategy"]["matrix"]["script"]
+    lines = [ln.split() for job in jobs["e2e"]["strategy"]["matrix"]["include"] for ln in job["scripts"].splitlines()]
+    shared = {script for script, *args in lines if args}
+    scripts = [script for script, *args in lines if not args] + sorted(shared)
     sims: list[str] = []
     for job in jobs["jellyfin"]["strategy"]["matrix"]["include"]:
         scripts = scripts + job.get("scripts", "").split()
@@ -126,6 +140,14 @@ def test_every_end_to_end_script_has_a_job() -> None:
         "each file of tests/e2e_* is named once: in a job of .github/workflows/e2e.yml (one of e2e_sim in the list "
         "of its run.sh), or here, in MANUAL with why no job can run it, or in PARTS"
     )
+
+
+def test_every_part_of_the_call_script_has_a_job() -> None:
+    script = (ROOT / "tests/e2e_call/e2e_call.js").read_text(encoding="utf-8")
+    parts = re.search(r"^const PARTS = \[(.+)\];$", script, re.M)
+    assert parts
+    jobs = (ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8")
+    assert re.findall(r"e2e_call\.js --part=(\w+)", jobs) == re.findall(r"\w+", parts[1])
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the step runs on Linux; bash here may be WSL's")

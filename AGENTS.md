@@ -31,9 +31,10 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ./run-tests.sh                                 # build + ty + tsc + eslint + pytest + Node + headless Chrome + real-time harnesses
 ./run-tests.sh --no-browser                    # fast layers only (no Chrome)
+./run-tests.sh --no-realtime                   # all but the real-time harnesses (over a minute); --realtime: the build and only those
 ./run-tests.sh --coverage --no-browser         # same, with pytest-cov + c8 summaries (htmlcov/, coverage/)
 .venv/bin/ty check                             # type check every Python file, the tests too
-.venv/bin/pytest -q                            # all server tests
+.venv/bin/pytest -q                            # all server tests (-n 4: side by side, as run-tests.sh does)
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
 node tests/web/test-overlay-logic.js           # one Node helper suite
 node tests/harness/run-realtime.js [file]      # real-time WebRTC harnesses (needs Playwright)
@@ -75,7 +76,8 @@ another process is editing.
 | Rule | Enforced by |
 | --- | --- |
 | Python, Chrome, Playwright, Vite, `tsc` and `eslint` come from `tests/toolchain.js`, never from a path of your own. `build-web.js` and `eslint.config.js` name their packages, and are started through it | `test_toolchain.py` |
-| A script that starts a server calls `portsFree()` first. It builds `web/dist/`, as `CHROME`, `playwright` and `WEB_DIST` do, so no check runs on old pages; no script names that folder itself | `test_toolchain.py` |
+| Tests in two worktrees never meet: a server's port comes from `freePort()`, never a number. It builds `web/dist/` first, as `CHROME`, `playwright` and `WEB_DIST` do, so no check runs on old pages; no script names that folder itself | `test_toolchain.py` |
+| The throwaway Jellyfin's address and container come from `tests/e2e_jellyfin/instance.js`: each worktree has its own. `throwaway_jellyfin.sh down` when done, two is all there are | `test_throwaway_jellyfin.py`; you for the `down` |
 | `pytest` runs on a `web/dist/` built from `web/` as it is now | `conftest.py` stops it |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
@@ -88,7 +90,7 @@ another process is editing.
 | The pages keep the ids, `wp-` classes, `data-*` attributes, `window.__wp*` hooks with their members, and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is in no source any more (stylesheets don't count); `e2e.yml` for one on the wrong thing, and with `tsc` for a hook's members |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
-| A workflow job after a skipped one says when it runs | `test_workflows.py` |
+| A workflow job after a skipped one says when it runs. The check main requires, `test` in `ci.yml`, waits for every job that must pass | `test_workflows.py` |
 
 **Server (`watchparty/`)**
 
@@ -163,7 +165,8 @@ report `SKIPPED`, never passed (CI treats `SKIPPED` as failure). Playwright page
 scripts in `tests/e2e_sim/`. A pull request that touches `web/` or `watchparty/` runs every end-to-end script
 below (`e2e.yml`), those that need a Jellyfin only once it is no longer a draft: run the relevant ones here before
 you push. Each script of `tests/e2e_room/` wants a new
-throwaway Jellyfin (`up` makes one), and only one runs at a time on a machine.
+throwaway Jellyfin (`up` makes one), and only one runs at a time in a worktree
+([several worktrees](docs/development.md#testing-in-several-worktrees-at-once)).
 
 | If you change | Run before merging |
 | --- | --- |

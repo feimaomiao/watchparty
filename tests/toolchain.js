@@ -1,7 +1,7 @@
 // The one place that knows where this checkout's Python, Google Chrome and npm packages are, on macOS, Linux
 // and Windows. Every script that starts one asks here; tests/server/test_toolchain.py fails on a copy.
-//   const { PY, CHROME, playwright, WEB_DIST, portsFree } = require('../toolchain');
-//   await portsFree(8797);      before a script starts a server there
+//   const { PY, CHROME, playwright, WEB_DIST, freePort } = require('../toolchain');
+//   const PORT = freePort();     for a server the script starts
 // All of these but PY build web/dist/ first (once), so that nothing is checked on pages built earlier.
 //   node tests/toolchain.js build [--watch]      makes web/dist/ (build-web.js; `npm run build`)
 //   node tests/toolchain.js tsc|eslint [...]     runs that package's command
@@ -14,6 +14,7 @@
 // PY and CHROME in the environment win.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
+  os = require('os'),
   path = require('path');
 
 const REPO = path.join(__dirname, '..');
@@ -156,7 +157,8 @@ module.exports = {
   python,
   chrome,
   modules,
-  portsFree,
+  freePort,
+  sweep,
   buildWeb,
   notFound,
   pageError,
@@ -178,31 +180,30 @@ module.exports = {
   }
 };
 
-const listening = port =>
-  new Promise(res => {
-    const c = require('net').connect(port, '127.0.0.1');
-    c.on('connect', () => {
-      c.destroy();
-      res(true);
-    });
-    c.on('error', () => res(false));
-  });
-
-// A server left over from an earlier run answers in place of ours, which can't bind and exits without a
-// word: the checks then pass or fail on old code. Refuses to start (one just killed gets 3 s to go). An old
-// web/dist/ is old code as well, so it is built first.
-async function portsFree(...ports) {
-  builtWeb();
-  for (const port of ports) {
-    const end = Date.now() + 3000;
-    while (await listening(port)) {
-      if (Date.now() > end) {
-        console.error(`port ${port} is in use: a server left over from another run? Stop it first`);
-        process.exit(2);
-      }
-      await new Promise(r => setTimeout(r, 200));
-    }
+// What earlier runs of the end-to-end scripts left in the temp folder, films and Chrome profiles: 9 GB in a day
+// once. A run is over within the hour, and its folders are there to look at for three. Only the names those scripts
+// give theirs: the server has some of its own there.
+const LEFT =
+  /^wp-(change|dl9?|e2e|early|gifsearch|hls|homeprofile|pieces|probe|room|roomcolors|roomgifs|sim|sim-chrome|switch|tones|vg|weak)-[^-]+$/;
+function sweep(dir = os.tmpdir(), now = Date.now()) {
+  for (const name of fs.readdirSync(dir)) {
+    if (!LEFT.test(name)) continue;
+    const at = path.join(dir, name);
+    try {
+      if (now - fs.statSync(at).mtimeMs > 3 * 3600e3) fs.rmSync(at, { recursive: true, force: true });
+    } catch (e) {} // another run's sweep was first, or the file is in use (Windows)
   }
+}
+
+// A port nothing listens on, from the system. A number written in a script meets the same script in another
+// worktree, or a server an earlier run left behind, which then answers in place of the script's own. An old
+// web/dist/ is old code as well, so it is built first.
+function freePort() {
+  builtWeb();
+  sweep();
+  const js =
+    "const s = require('net').createServer().listen(0, '127.0.0.1', () => { console.log(s.address().port); s.close(); })";
+  return +execFileSync(process.execPath, ['-e', js], { encoding: 'utf8' });
 }
 
 function run(script, args) {

@@ -6,7 +6,7 @@ answers as that code expects, and that the sign-in leaves no session behind.
 Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin (throwaway_jellyfin.sh: wp-alice, an
 administrator, and wp-bob) or any Jellyfin with those two accounts.
 Usage (repo root): .venv/bin/python tests/e2e_jellyfin/admin_login.py
-  WP_SPTEST_URL (default http://127.0.0.1:18096), WP_E2E_JF_PW (default: the throwaway's).
+  WP_SPTEST_URL (default: this checkout's own throwaway), WP_E2E_JF_PW (default: the throwaway's).
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import asyncio
 import base64
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -30,7 +31,12 @@ from watchparty import config as cfgmod
 from watchparty import identity, keys
 from watchparty.app import create_app
 
-URL = os.environ.get("WP_SPTEST_URL", "http://127.0.0.1:18096").rstrip("/")
+_found = subprocess.run(
+    ["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance.js")], stdout=subprocess.PIPE, text=True
+)
+if _found.returncode:
+    sys.exit(_found.returncode)  # it has said why
+URL = _found.stdout.strip()
 PW = os.environ.get("WP_E2E_JF_PW", "wp-e2e-test")
 SETUP = 'MediaBrowser Client="wp-e2e", Device="admin-login-check", DeviceId="wp-e2e-admin-login", Version="1.0"'
 fails: list[str] = []
