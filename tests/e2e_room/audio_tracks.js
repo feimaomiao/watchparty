@@ -91,54 +91,21 @@ function unfixture() {
   inJellyfin('rm', '-rf', SHOW);
 }
 function fixture() {
-  const dir = SHOW + '/Season 01';
-  inJellyfin('mkdir', '-p', dir);
+  // (there whole or not at all, as throwaway_jellyfin.sh's own films are: half of one, left by a run that was
+  // stopped, is a film no scan can read, and no `up` would finish again)
   inJellyfin(
-    '/usr/lib/jellyfin-ffmpeg/ffmpeg',
-    '-v',
-    'error',
-    '-y',
-    '-f',
-    'lavfi',
-    '-i',
-    'testsrc=size=640x360:rate=24',
-    '-f',
-    'lavfi',
-    '-i',
-    'sine=f=440:sample_rate=48000',
-    '-f',
-    'lavfi',
-    '-i',
-    'sine=f=1760:sample_rate=48000',
-    '-t',
-    '120',
-    '-map',
-    '0:v',
-    '-map',
-    '1:a',
-    '-map',
-    '2:a',
-    '-c:v',
-    'libx264',
-    '-preset',
-    'veryfast',
-    '-pix_fmt',
-    'yuv420p',
-    '-g',
-    '48',
-    '-c:a',
-    'libopus',
-    '-b:a',
-    '64k',
-    '-metadata:s:a:0',
-    'language=jpn',
-    '-metadata:s:a:1',
-    'language=eng',
-    '-disposition:a:0',
-    '0',
-    '-disposition:a:1',
-    'default',
-    dir + '/WP Tones - S01E01 - Tones.mkv'
+    'bash',
+    '-euc',
+    `mkdir -p "$1"
+    f="$1/WP Tones - S01E01 - Tones.mkv"
+    /usr/lib/jellyfin-ffmpeg/ffmpeg -nostdin -v error -y -f lavfi -i testsrc=size=640x360:rate=24 \\
+      -f lavfi -i sine=f=440:sample_rate=48000 -f lavfi -i sine=f=1760:sample_rate=48000 -t 120 \\
+      -map 0:v -map 1:a -map 2:a -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 48 -c:a libopus -b:a 64k \\
+      -metadata:s:a:0 language=jpn -metadata:s:a:1 language=eng -disposition:a:0 0 -disposition:a:1 default \\
+      -f matroska "$f.part"
+    mv "$f.part" "$f"`,
+    'fixture',
+    SHOW + '/Season 01'
   );
 }
 
@@ -228,7 +195,6 @@ const how = p =>
     const audio = ep.MediaStreams.filter(s => s.Type === 'Audio').map(s => s.Index); // [jpn, eng]
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } });
     const A = await ctx.newPage();
-    A.on('pageerror', e => log('pageerror', String(e).slice(0, 200)));
     await signIn(A, ta, WP + '/room?item=' + ep.Id);
     await until(
       () =>
