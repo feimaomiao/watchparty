@@ -15,7 +15,7 @@ import type {} from './copies/app.ts';
 import { host } from './room/host.ts';
 import type { Source } from './room/host.ts';
 import type { PlayHealth, SrcKind } from './telemetry/health.ts';
-import type { ErrorRow, Row, SampleRow, StallEnd, StallRow, StartupRow } from './telemetry/row.ts';
+import type { Common, ErrorRow, Row, SampleRow, StallEnd, StallRow, StallStart } from './telemetry/row.ts';
 import {
   bufferShape,
   classifyStall,
@@ -53,7 +53,7 @@ function send(rec: Row) {
   } catch {} // (none in this browser, or the row is too big for it)
   void fetch(URL_, { method: 'POST', body, keepalive: true });
 }
-function post(rec: Row) {
+function post(rec: StallRow | ErrorRow) {
   // stall/error events: capped + spaced
   const now = Date.now();
   if (sent >= MAX_EVENTS || now - lastSentAt < MIN_GAP_MS) return;
@@ -61,7 +61,7 @@ function post(rec: Row) {
   lastSentAt = now;
   send(rec);
 }
-function postSample(rec: Row) {
+function postSample(rec: SampleRow) {
   // periodic samples: own budget, self-paced
   if (samplesSent >= MAX_SAMPLES) return;
   samplesSent++;
@@ -135,15 +135,7 @@ function probeLatency(cb: () => void) {
   );
 }
 function probeMs() {
-  return probeRing.length ? Math.min(...probeRing) : null;
-}
-
-function connInfo(rec: Row) {
-  const c = navigator.connection;
-  if (!c) return;
-  if (typeof c.downlink === 'number') rec.downlink = c.downlink;
-  if (typeof c.rtt === 'number') rec.rtt = c.rtt;
-  if (c.effectiveType) rec.effectiveType = c.effectiveType;
+  return probeRing.length ? Math.min(...probeRing) : undefined;
 }
 
 function isCopy(src: string): boolean {
@@ -162,23 +154,24 @@ function kindOf(v: HTMLVideoElement | null): SrcKind {
   return hostSource(v)?.kind ?? srcKind(v?.currentSrc, isCopy);
 }
 
-function baseRecord(type: Row['type'], v: HTMLVideoElement | null): Row {
+/** What every row says. In a row it comes right after `type`, the rest as row.ts has it. */
+function common(v: HTMLVideoElement | null): Common {
   refreshItem(); // (a copy can start inside the 1 s tick that names the item)
-  const rec: Row = {
-    type,
+  const c = navigator.connection;
+  return {
     ts: new Date().toISOString(),
     user: host().user() || '',
-    deviceId: host().deviceId(), // tells two browsers of one viewer apart
+    deviceId: host().deviceId(),
     item: itemCache.name,
     src: stripQuery(v?.currentSrc),
     srcKind: kindOf(v),
     pos: v ? Math.round(v.currentTime * 10) / 10 : 0,
-    hidden: !!document.hidden
+    hidden: !!document.hidden,
+    hereS: hostSource(v)?.hereS,
+    downlink: number(c?.downlink),
+    rtt: number(c?.rtt),
+    effectiveType: c?.effectiveType || undefined
   };
-  const hs = hostSource(v);
-  if (hs) rec.hereS = hs.hereS;
-  connInfo(rec);
-  return rec;
 }
 
 // ---- per-video tracking ----
@@ -186,10 +179,10 @@ function baseRecord(type: Row['type'], v: HTMLVideoElement | null): Row {
 // quality change) the old one's listeners die with it and cur rebinds on the next tick.
 interface Stall {
   at: number;
-  rec: StallRow;
+  start: StallStart;
   v: HTMLVideoElement;
   pos: number;
-  frames: number | null;
+  frames: number | undefined;
   pausedMs: number;
   pausedAt: number;
 }
@@ -220,9 +213,10 @@ const cur: Current = {
 function starting(now: number): boolean {
   return inStartup(now, cur.loadAt, cur.playedAt, trace ? trace.wall : 0);
 }
-function framesOf(v: HTMLVideoElement): number | null {
+function framesOf(v: HTMLVideoElement): { dropped: number; total: number } | null {
   try {
-    return v.getVideoPlaybackQuality().totalVideoFrames;
+    const q = v.getVideoPlaybackQuality();
+    return { dropped: q.droppedVideoFrames, total: q.totalVideoFrames };
   } catch {
     return null;
   }
@@ -278,20 +272,21 @@ function finishStall(recovered: boolean, endedBy: StallEnd) {
   const st = cur.stall;
   if (!st) return;
   cur.stall = null;
-  const rec = st.rec,
-    now = Date.now(),
+  const now = Date.now(),
     v = st.v;
-  rec.durationMs = Math.max(0, now - st.at);
-  rec.recovered = recovered;
-  rec.endedBy = endedBy;
-  rec.pausedMs = st.pausedMs + (st.pausedAt ? now - st.pausedAt : 0);
-  try {
-    rec.posMoved = Math.round((v.currentTime - st.pos) * 100) / 100;
-    rec.aheadAtEnd = Math.round(bufferAhead(v.buffered, v.currentTime) * 100) / 100;
-    const f = framesOf(v);
-    if (f !== null && st.frames !== null) rec.framesDuring = f - st.frames;
-  } catch {}
-  if (stallWorthPosting(rec.durationMs)) post(rec);
+  const durationMs = Math.max(0, now - st.at);
+  if (!stallWorthPosting(durationMs)) return;
+  const frames = framesOf(v)?.total;
+  post({
+    ...st.start,
+    durationMs,
+    recovered,
+    endedBy,
+    pausedMs: st.pausedMs + (st.pausedAt ? now - st.pausedAt : 0),
+    posMoved: Math.round((v.currentTime - st.pos) * 100) / 100,
+    aheadAtEnd: Math.round(bufferAhead(v.buffered, v.currentTime) * 100) / 100,
+    framesDuring: frames !== undefined && st.frames !== undefined ? frames - st.frames : undefined
+  });
 }
 
 function hook(v: HTMLVideoElement) {
@@ -299,31 +294,36 @@ function hook(v: HTMLVideoElement) {
     if (cur.v !== v || cur.stall) return;
     const ahead = bufferAhead(v.buffered, v.currentTime);
     const rate = ingestRate(cur.samples);
-    const rec: StallRow = baseRecord('stall', v);
-    rec.aheadAtStall = Math.round(ahead * 100) / 100;
-    rec.ingestRate = rate;
-    const sinceSeek = cur.lastSeekAt ? Date.now() - cur.lastSeekAt : null;
-    rec.sinceSeekMs = sinceSeek !== null && sinceSeek <= SEEK_WINDOW_MS ? sinceSeek : null;
-    rec.hint = classifyStall(ahead, rate);
-    if (cur.loadAt) rec.sinceLoadMs = Date.now() - cur.loadAt;
     const now = Date.now();
-    rec.phase = stallPhase(rec.sinceSeekMs, starting(now));
-    const shape = bufferShape(v.buffered, v.currentTime);
-    rec.ranges = shape.ranges;
-    if (shape.gapAhead !== null) rec.gapAhead = shape.gapAhead;
-    rec.readyState = v.readyState;
-    rec.networkState = v.networkState;
+    const sinceSeek = cur.lastSeekAt ? now - cur.lastSeekAt : null;
+    const sinceSeekMs = sinceSeek !== null && sinceSeek <= SEEK_WINDOW_MS ? sinceSeek : null;
+    const hint = classifyStall(ahead, rate),
+      phase = stallPhase(sinceSeekMs, starting(now));
+    const { ranges, gapAhead } = bufferShape(v.buffered, v.currentTime);
     cur.stall = {
       at: now,
-      rec,
+      start: {
+        type: 'stall',
+        ...common(v),
+        aheadAtStall: Math.round(ahead * 100) / 100,
+        ingestRate: rate,
+        sinceSeekMs,
+        hint,
+        sinceLoadMs: now - cur.loadAt, // (set since cur.v is v)
+        phase,
+        ranges,
+        gapAhead: gapAhead ?? undefined,
+        readyState: v.readyState,
+        networkState: v.networkState
+      },
       v,
       pos: v.currentTime,
-      frames: framesOf(v),
+      frames: framesOf(v)?.total,
       pausedMs: 0,
       pausedAt: 0
     };
     cur.lastStallAt = now;
-    cur.lastStallKind = rec.phase === 'play' ? rec.hint : rec.phase;
+    cur.lastStallKind = phase === 'play' ? hint : phase;
     publishHealth(v);
   });
   v.addEventListener('pause', () => {
@@ -360,9 +360,7 @@ function hook(v: HTMLVideoElement) {
   });
   v.addEventListener('error', () => {
     if (cur.v !== v) return;
-    const rec: ErrorRow = baseRecord('error', v);
-    rec.errorCode = v.error?.code || 0;
-    post(rec);
+    post({ type: 'error', ...common(v), errorCode: v.error?.code || 0 });
   });
 }
 
@@ -382,25 +380,23 @@ function maybeSample(v: HTMLVideoElement | null) {
   cur.seekSinceSample = false;
   if (kindOf(v) === 'none') return;
   if (v.paused && ls && !seeked && Math.abs(frontier - ls.frontier) < 0.5) return;
-  const rec: SampleRow = baseRecord('sample', v);
-  rec.ahead = Math.round(ahead * 100) / 100;
-  rec.rate = ls ? deltaRate(ls.t, ls.frontier, now, frontier) : null;
-  rec.sinceLastMs = ls ? now - ls.t : null;
-  rec.paused = v.paused;
-  rec.seeked = seeked;
-  rec.readyState = v.readyState;
-  rec.playbackRate = Math.round((v.playbackRate || 0) * 100) / 100;
-  try {
-    const q = v.getVideoPlaybackQuality();
-    rec.droppedFrames = q.droppedVideoFrames;
-    rec.totalFrames = q.totalVideoFrames;
-  } catch {}
-  // The buffer numbers above are already frozen; the probe just delays the POST ≤5 s.
+  const frames = framesOf(v);
+  const seen: Omit<SampleRow, 'probeMs' | 'probeConn'> = {
+    type: 'sample',
+    ...common(v),
+    ahead: Math.round(ahead * 100) / 100,
+    rate: ls ? deltaRate(ls.t, ls.frontier, now, frontier) : null,
+    sinceLastMs: ls ? now - ls.t : null,
+    paused: v.paused,
+    seeked,
+    readyState: v.readyState,
+    playbackRate: Math.round((v.playbackRate || 0) * 100) / 100,
+    droppedFrames: frames?.dropped,
+    totalFrames: frames?.total
+  };
+  // The numbers above are already frozen; the probe just delays the POST ≤5 s.
   probeLatency(() => {
-    const pm = probeMs();
-    if (pm !== null) rec.probeMs = pm;
-    if (probeConn) rec.probeConn = probeConn;
-    postSample(rec);
+    postSample({ ...seen, probeMs: probeMs(), probeConn: probeConn || undefined });
   });
 }
 
@@ -458,14 +454,16 @@ function finishTrace(reason: TraceEnd) {
   trace = null;
   if (!tr || tracesSent >= TRACE_MAX) return;
   tracesSent++;
-  const rec: StartupRow = baseRecord('startup', movieVideo());
-  rec.trigger = tr.trigger;
-  rec.reason = reason;
-  rec.startHidden = tr.hidden0;
-  rec.durationMs = Math.round(perfNow() - tr.t0);
-  rec.marks = tr.marks;
-  rec.res = resString(tr.res);
-  send(rec);
+  send({
+    type: 'startup',
+    ...common(movieVideo()),
+    trigger: tr.trigger,
+    reason,
+    startHidden: tr.hidden0,
+    durationMs: Math.round(perfNow() - tr.t0),
+    marks: tr.marks,
+    res: resString(tr.res)
+  });
 }
 function onResource(e: RequestEntry) {
   // Another site's request is left out whole: its path can hold a secret (a GIF search has the host's
