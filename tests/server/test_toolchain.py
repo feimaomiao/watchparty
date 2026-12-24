@@ -89,16 +89,19 @@ def test_the_build_finds_vite_from_a_checkout_without_packages(tmp_path: Path) -
     (tmp_path / "web" / "src" / "part").mkdir(parents=True)
     for name in ("build-web.js", "tsconfig.json", "package-lock.json"):
         shutil.copy(os.path.join(ROOT, name), tmp_path / name)
-    # two files, one entry; and what isn't ported yet, copied
+    # an entry of two files and a stylesheet; and what isn't ported yet, copied
     (tmp_path / "web/src/part/sum.ts").write_text("export const sum = (a: number, b: number): number => a + b;\n")
-    (tmp_path / "web/src/page.ts").write_text("import { sum } from './part/sum.ts';\nconsole.log(sum(1, 2));\n")
+    (tmp_path / "web/src/part/look.css").write_text("p { color: red }\n")
+    page = "import './part/look.css';\nimport { sum } from './part/sum.ts';\nconsole.log(sum(1, 2));\n"
+    (tmp_path / "web/src/page.ts").write_text(page)
     (tmp_path / "web/old.js").write_text("var OLD = 1;\n")
     (tmp_path / "web/page.js").write_text("the file page.ts replaced, left behind\n")
     js = "require(process.argv[1]).buildWeb(process.argv[2])"
     build = ["node", "-e", js, os.path.join(ROOT, OWNER), str(tmp_path)]
     dist = tmp_path / "web" / "dist"
     subprocess.run(build, check=True)
-    assert {p.name for p in dist.iterdir()} == {".built", "page.js", "old.js"}
+    assert {p.name for p in dist.iterdir()} == {".built", "page.js", "page.css", "old.js"}
+    assert "color: red" in (dist / "page.css").read_text()
     assert subprocess.run(["node", str(dist / "page.js")], capture_output=True, text=True).stdout == "3\n"
     # built again with nothing changed, every file keeps its time: the server's ETag is made of it, and
     # viewers would download everything again after each deploy

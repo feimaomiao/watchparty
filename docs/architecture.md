@@ -15,8 +15,8 @@ provider.
 ```mermaid
 flowchart LR
   subgraph Browsers["Viewers' browsers"]
-    A["Browser A (room.html + ES5 modules)"]
-    B["Browser B (room.html + ES5 modules)"]
+    A["Browser A (room.html + its scripts)"]
+    B["Browser B (room.html + its scripts)"]
   end
 
   WP["watchparty server (:8770)\naiohttp + JSON state + copies/"]

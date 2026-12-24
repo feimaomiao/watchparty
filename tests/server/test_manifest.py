@@ -57,11 +57,10 @@ def files_in(folder: str) -> set[str]:
 
 
 def compiled() -> set[str]:
-    """The served names web/src/ is built into: one for each .ts or .tsx directly in it (build-web.js)."""
-    scripts = {n for n in files_in("web/src") if n.endswith((".ts", ".tsx")) and not n.endswith(".d.ts")}
-    names = [os.path.splitext(n)[0] + ".js" for n in scripts]
-    assert len(set(names)) == len(names), "two entries of web/src/ make one file: %s" % sorted(names)
-    return set(names)
+    """What web/src/ was built into: a script for each entry, and a stylesheet if it imports one (build-web.js)."""
+    why, _ = assets.web_trouble()
+    assert not why, why
+    return set(Path(ROOT, "web/dist/.built").read_text(encoding="utf-8").split())
 
 
 def dockerfile() -> str:
@@ -109,8 +108,6 @@ def test_every_served_file_has_one_source_and_web_holds_nothing_else() -> None:
 
 
 def test_web_dist_is_built_and_what_is_not_compiled_is_copied_byte_for_byte() -> None:
-    why, _ = assets.web_trouble()
-    assert not why, why
     assert files_in("web/dist") == files_in("web") | compiled()
     for name in files_in("web"):
         with open(os.path.join(ROOT, "web", name), "rb") as a, open(os.path.join(ROOT, "web/dist", name), "rb") as b:

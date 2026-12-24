@@ -352,6 +352,7 @@ web/                            # what the browser loads; nothing else lives her
   dist/                         # what is served, made by `npm run build`; not in git
   src/                          # TypeScript: each file directly in it is an entry, built into the .js of its name
     call-relayprobe.ts          # a part of call.js, loaded when needed: the relay probe
+    css.d.ts                    # lets an entry import a stylesheet
     call/                       # the call's modules: app.ts (what its parts share), probe-worker.ts (the probe's Worker)
   chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)

@@ -11,7 +11,9 @@
 const fs = require('fs'),
   path = require('path');
 
-const STAMP = '.built'; // its time is when the last whole build started; assets.web_trouble() compares it
+// Its time is when the last whole build started, which assets.web_trouble() compares. In it: the names that were
+// compiled, not copied, which tests/server/test_manifest.py wants to have no other source.
+const STAMP = '.built';
 // what the output is made from besides web/ itself, the same list as assets.BUILD_INPUTS
 const INPUTS = ['build-web.js', 'tsconfig.json', 'package-lock.json'];
 // Vite 8's own default, written down so that a new Vite doesn't move it unnoticed
@@ -23,6 +25,7 @@ const files = dir => fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.
 // are made from: the server's ETag is made of that time, so building again must not change it by itself.
 async function compile(root, entry, inputsTime) {
   const { build } = require('vite');
+  const { name } = path.parse(entry);
   let time = inputsTime;
   const newest = {
     name: 'newest-input',
@@ -45,11 +48,17 @@ async function compile(root, entry, inputsTime) {
       minify: false,
       target: BROWSERS,
       modulePreload: false,
+      cssCodeSplit: false, // a stylesheet of its own: with `true`, Vite puts it into the script
       reportCompressedSize: false,
       rolldownOptions: {
         cwd: root, // the output names its source files from here, whatever folder this runs in
-        input: { [path.parse(entry).name]: entry },
-        output: { format: 'iife', strict: true, entryFileNames: '[name].js', assetFileNames: '[name][extname]' }
+        input: { [name]: entry },
+        output: {
+          format: 'iife',
+          strict: true,
+          entryFileNames: '[name].js',
+          assetFileNames: a => (a.names.some(n => n.endsWith('.css')) ? name + '.css' : '[name][extname]')
+        }
       }
     }
   });
@@ -91,7 +100,7 @@ async function buildWeb(root = __dirname) {
   for (const f of out.values()) put(dist, f);
   for (const { name } of files(dist)) if (!out.has(name)) fs.rmSync(path.join(dist, name));
   const stamp = path.join(dist, STAMP);
-  fs.writeFileSync(stamp, '');
+  fs.writeFileSync(stamp, compiled.map(f => f.name + '\n').join(''));
   fs.utimesSync(stamp, started / 1000, started / 1000);
   console.log(`web/dist: ${out.size} files, ${entries.length} compiled, ${Date.now() - started} ms`);
 }
