@@ -37,15 +37,15 @@
 
   // bytes per committed part: a stopped or cut-off download keeps every committed part and resumes
   // after the last, so this is what a stop can cost (256 MiB until 2026-10-28: most of an episode)
-  var PART = 32 * 1024 * 1024;
-  var FLUSH = 4 * 1024 * 1024; // write to disk in chunks of this size
+  const PART = 32 * 1024 * 1024;
+  const FLUSH = 4 * 1024 * 1024; // write to disk in chunks of this size
   // a TranscodeReason that means the PICTURE is re-encoded (not just repackaged); over a
   // Smaller cap, Jellyfin gives ContainerBitrateExceedsLimit alone
-  var VIDEO_REASON = /^(Video|RefFrames|Anamorphic|Interlaced|ContainerBitrate)/;
+  const VIDEO_REASON = /^(Video|RefFrames|Anamorphic|Interlaced|ContainerBitrate)/;
   // Smaller: the cap (the whole file's bitrate: Jellyfin keeps 384k of it for sound, so 5e6 is
   // 4.6 Mbps of picture) and the width. A file under SMALL_MIN_OVER x the cap comes down as is:
   // re-encoding it would save under a quarter (the 5.7 Mbps H.264 episodes) and cost quality.
-  var SMALL_BPS = 5e6,
+  const SMALL_BPS = 5e6,
     SMALL_WIDTH = 1920,
     SMALL_MIN_OVER = 1.33;
 
@@ -61,7 +61,7 @@
   // cap {bps, width} (capFor): Smaller; a codec profile with no codec applies the width to every
   // codec (production 2026-10-18: MaxWidth=1920 on the conversion URL, 4K sources included)
   function downloadProfile(profile, cap) {
-    var p = clone(profile),
+    const p = clone(profile),
       src = p.TranscodingProfiles[0];
     p.TranscodingProfiles = [
       {
@@ -101,15 +101,15 @@
   // carries it) and 'full' (the original).
   function qualityPref(v) {
     if (v === 'full' || v === '0') return 0;
-    var n = +v;
+    const n = +v;
     return n >= 1e5 ? n : 'auto';
   }
 
   // This browser's profile: what it can decode, per canPlayType. Keeps HEVC to the ranges a browser
   // shows right. (A copy of src/shared/jellyfin.ts: test-localcopy-logic.js checks they agree.)
   function fallbackProfile(can) {
-    var v = ['h264'].concat(can.hevc ? ['hevc'] : [], can.vp9 ? ['vp9'] : [], can.av1 ? ['av1'] : []).join(',');
-    var a = 'aac,mp3,opus,flac',
+    const v = ['h264'].concat(can.hevc ? ['hevc'] : [], can.vp9 ? ['vp9'] : [], can.av1 ? ['av1'] : []).join(',');
+    const a = 'aac,mp3,opus,flac',
       dp = [{ Container: 'mp4,m4v', Type: 'Video', VideoCodec: v, AudioCodec: a }];
     if (can.mkv) dp.push({ Container: 'mkv', Type: 'Video', VideoCodec: v, AudioCodec: a });
     dp.push({ Container: 'webm', Type: 'Video', VideoCodec: 'vp8,vp9,av1', AudioCodec: 'vorbis,opus' });
@@ -153,11 +153,11 @@
   }
 
   function query(url) {
-    var out = {},
+    const out = {},
       q = String(url || '').split('?')[1] || '';
     q.split('&').forEach(function (kv) {
       if (!kv) return;
-      var i = kv.indexOf('='),
+      const i = kv.indexOf('='),
         k = i < 0 ? kv : kv.slice(0, i),
         v = i < 0 ? '' : kv.slice(i + 1);
       try {
@@ -170,9 +170,9 @@
   }
   // set (or add) query parameters, case-insensitively on the name
   function setParams(url, params) {
-    var u = String(url || '');
+    let u = String(url || '');
     Object.keys(params).forEach(function (k) {
-      var re = new RegExp('([?&])' + k + '=[^&]*', 'i'),
+      const re = new RegExp('([?&])' + k + '=[^&]*', 'i'),
         v = encodeURIComponent(params[k]);
       u = re.test(u) ? u.replace(re, '$1' + k + '=' + v) : u + (u.indexOf('?') < 0 ? '?' : '&') + k + '=' + v;
     });
@@ -199,10 +199,10 @@
   // played Japanese under "English"). Known only when the two agree (one track, or none flagged).
   // (A copy of src/shared/jellyfin.ts: test-localcopy-logic.js checks they agree.)
   function directSound(ms) {
-    var a = ((ms && ms.MediaStreams) || []).filter(function (s) {
+    const a = ((ms && ms.MediaStreams) || []).filter(function (s) {
       return s.Type === 'Audio' && !s.IsExternal;
     });
-    var d = a.filter(function (s) {
+    const d = a.filter(function (s) {
       return s.IsDefault;
     })[0];
     return a.length && (!d || d === a[0]) ? a[0] : null;
@@ -211,9 +211,9 @@
   // flagged track): directSound(), else by its container as measured (MKV/WebM: the first; MP4: the
   // default-flagged one).
   function originalSound(ms, container) {
-    var t = directSound(ms);
+    const t = directSound(ms);
     if (t) return t;
-    var a = ((ms && ms.MediaStreams) || []).filter(function (s) {
+    const a = ((ms && ms.MediaStreams) || []).filter(function (s) {
       return s.Type === 'Audio' && !s.IsExternal;
     });
     if (!a.length) return null;
@@ -228,7 +228,7 @@
   function fixOwnSound(rec, ms) {
     if (!rec || rec.kind !== 'original' || !ms || String(ms.Id).toLowerCase() !== String(rec.msId).toLowerCase())
       return false;
-    var t = originalSound(ms, rec.container);
+    const t = originalSound(ms, rec.container);
     if (!t || (rec.audio && rec.audio.index === t.Index)) return false;
     rec.audio = {
       index: t.Index,
@@ -254,12 +254,12 @@
   }
   // the track a remembered language picks (the first in it), or null
   function pickAudio(tracks, lang) {
-    for (var i = 0; lang && i < tracks.length; i++)
+    for (let i = 0; lang && i < tracks.length; i++)
       if (!tracks[i].external && tracks[i].lang === lang) return tracks[i].index;
     return null;
   }
   function byIndex(tracks, index) {
-    for (var i = 0; tracks && i < tracks.length; i++) if (tracks[i].index === index) return tracks[i];
+    for (let i = 0; tracks && i < tracks.length; i++) if (tracks[i].index === index) return tracks[i];
     return null;
   }
   // a language a show's sound can be set to: a code, not "undetermined"
@@ -275,10 +275,10 @@
   function planDownload(itemId, ms, opt) {
     opt = opt || {};
     if (!ms) return { how: 'refuse' };
-    var audios = streamsOf(ms, 'Audio'),
-      video = streamsOf(ms, 'Video')[0] || null,
-      a;
-    var secs = (opt.runTicks || ms.RunTimeTicks || 0) / 1e7;
+    const audios = streamsOf(ms, 'Audio'),
+      video = streamsOf(ms, 'Video')[0] || null;
+    let a;
+    const secs = (opt.runTicks || ms.RunTimeTicks || 0) / 1e7;
     if (ms.SupportsDirectPlay) {
       // a file sounds like directSound()'s track, whatever the account prefers; mixed: which one isn't
       // known (its first and default-flagged tracks differ), so getPlan converts it instead
@@ -304,28 +304,29 @@
     if (!ms.TranscodingUrl || ms.TranscodingSubProtocol === 'hls' || /\.m3u8/i.test(ms.TranscodingUrl)) {
       return { how: 'refuse', msId: ms.Id };
     }
-    var q = query(ms.TranscodingUrl);
-    var reasons = String(q.TranscodeReasons || '')
+    const q = query(ms.TranscodingUrl);
+    const reasons = String(q.TranscodeReasons || '')
       .split(',')
       .filter(Boolean);
     // DV with an HDR10/SDR/HLG base layer is copied with the DV part dropped (measured: Sample Film!,
     // DOVIWithHDR10 → HEVC Main 10 PQ, -codec:v copy); only a range with no fallback re-encodes
-    var fallback = /^DOVIWith/.test((video && video.VideoRangeType) || '');
-    var reencode = reasons.some(function (r) {
+    const fallback = /^DOVIWith/.test((video && video.VideoRangeType) || '');
+    const reencode = reasons.some(function (r) {
       return VIDEO_REASON.test(r) && !(r === 'VideoRangeTypeNotSupported' && fallback);
     });
-    var cap = reencode && opt.cap ? opt.cap : null;
-    var audioConv = reasons.some(function (r) {
+    const cap = reencode && opt.cap ? opt.cap : null;
+    let audioConv = reasons.some(function (r) {
       return /^Audio/.test(r);
     });
-    var ai = q.AudioStreamIndex != null && q.AudioStreamIndex !== '' ? +q.AudioStreamIndex : ms.DefaultAudioStreamIndex;
+    const ai =
+      q.AudioStreamIndex != null && q.AudioStreamIndex !== '' ? +q.AudioStreamIndex : ms.DefaultAudioStreamIndex;
     a =
       audios.filter(function (s) {
         return s.Index === ai;
       })[0] ||
       audios[0] ||
       null;
-    var maxCh = +(q.TranscodingMaxAudioChannels || q.MaxAudioChannels || 2);
+    const maxCh = +(q.TranscodingMaxAudioChannels || q.MaxAudioChannels || 2);
     // capped, the sound is converted too unless Jellyfin can copy it (its codec asked for, few enough
     // channels): F1's AC3 5.1 came out AAC stereo with ContainerBitrateExceedsLimit the only reason
     if (cap && a && !audioConv) {
@@ -335,7 +336,7 @@
           .split(',')
           .indexOf(String(a.Codec || '').toLowerCase()) < 0 || (a.Channels || 2) > maxCh;
     }
-    var audio = a
+    const audio = a
       ? {
           index: a.Index,
           codec: audioConv ? String(q.AudioCodec || 'aac').split(',')[0] : a.Codec,
@@ -343,20 +344,20 @@
           lang: a.Language || ''
         }
       : null;
-    var abps = audioConv ? 128000 * (audio ? audio.channels : 2) : (a && a.BitRate) || 256000;
+    const abps = audioConv ? 128000 * (audio ? audio.channels : 2) : (a && a.BitRate) || 256000;
     // the video stream's own bitrate, unless the file's minus its audio is lower (an mkv without
     // per-stream tags reports the whole file's bitrate on the video stream)
-    var rest =
+    const rest =
       (ms.Bitrate || 0) -
       audios.reduce(function (n, s) {
         return n + (s.BitRate || 0);
       }, 0);
-    var vbps = Math.min((video && video.BitRate) || Infinity, rest > 0 ? rest : Infinity);
+    let vbps = Math.min((video && video.BitRate) || Infinity, rest > 0 ? rest : Infinity);
     if (!isFinite(vbps)) vbps = 0;
     if (cap) vbps = Math.min(+q.VideoBitrate || cap.bps, cap.bps); // the encoder's target
-    var estimate = (reencode && !cap) || !vbps || !secs ? null : Math.round(((vbps + abps) / 8) * secs);
-    var dl = { device: (opt.deviceId || 'wp') + '-wpcopy', session: opt.playSessionId || 'wpcopy' };
-    var url = setParams(ms.TranscodingUrl, { DeviceId: dl.device, PlaySessionId: dl.session });
+    const estimate = (reencode && !cap) || !vbps || !secs ? null : Math.round(((vbps + abps) / 8) * secs);
+    const dl = { device: (opt.deviceId || 'wp') + '-wpcopy', session: opt.playSessionId || 'wpcopy' };
+    const url = setParams(ms.TranscodingUrl, { DeviceId: dl.device, PlaySessionId: dl.session });
     return {
       how: 'convert',
       url: url,
@@ -390,7 +391,7 @@
       .replace(/^[.\s]+|[.\s]+$/g, '');
   }
   function dirName(item) {
-    var n =
+    let n =
       item.Type === 'Episode' && item.SeriesName
         ? item.SeriesName +
           ' - S' +
@@ -419,23 +420,23 @@
   }
   // The copies list: movies by name, then series by name -> seasons -> episodes in order.
   function groupCopies(recs) {
-    var movies = [],
+    const movies = [],
       by = Object.create(null); // (by a show's name)
     recs.forEach(function (rec) {
-      var m = copyMeta(rec);
+      const m = copyMeta(rec);
       if (m.kind !== 'episode') {
         movies.push(rec);
         return;
       }
-      var key = cleanName(m.series).toLowerCase();
-      var g = by[key] || (by[key] = { key: key, name: m.series, bytes: 0, count: 0, seasons: {} });
-      var s = g.seasons[m.season] || (g.seasons[m.season] = { season: m.season, bytes: 0, rows: [] });
+      const key = cleanName(m.series).toLowerCase();
+      const g = by[key] || (by[key] = { key: key, name: m.series, bytes: 0, count: 0, seasons: {} });
+      const s = g.seasons[m.season] || (g.seasons[m.season] = { season: m.season, bytes: 0, rows: [] });
       s.rows.push({ rec: rec, episode: m.episode, title: m.title });
       s.bytes += rec.bytes || 0;
       g.bytes += rec.bytes || 0;
       g.count++;
     });
-    var byName = function (a, b) {
+    const byName = function (a, b) {
       return a.localeCompare(b, undefined, { sensitivity: 'base' });
     };
     return {
@@ -444,10 +445,10 @@
       }),
       series: Object.keys(by)
         .map(function (k) {
-          var g = by[k];
+          const g = by[k];
           g.seasons = Object.keys(g.seasons)
             .map(function (n) {
-              var s = g.seasons[n];
+              const s = g.seasons[n];
               s.rows.sort(function (a, b) {
                 return a.episode - b.episode;
               });
@@ -466,12 +467,12 @@
   // whether a watched copy is due for deletion: an episode once off screen for graceMs (if clean),
   // a movie once off screen for movieMs (0: movies are kept). An outdated copy (the library file
   // changed: never played again) goes STALE_MS after it was found out.
-  var STALE_MS = 2 * 86400000;
+  const STALE_MS = 2 * 86400000;
   function dueForDrop(rec, now, o) {
     if (rec.stale) return !!rec.staleAt && now - rec.staleAt >= (o.staleMs || STALE_MS);
     if (!rec.watched) return false;
     if (o.roomItems && o.roomItems[rec.itemId]) return false; // a party room is still on it (/copies/rooms)
-    var off = now - (rec.seen || rec.watched);
+    const off = now - (rec.seen || rec.watched);
     return copyMeta(rec).kind === 'episode' ? !!o.clean && off >= o.graceMs : o.movieMs > 0 && off >= o.movieMs;
   }
   // Every open tab holds the index in memory and writes it whole, so a save merges with the file
@@ -483,12 +484,12 @@
   // what this tab hasn't written yet keeps its old value, so its own changes still count next time.
   // rolls (movies in pieces, local-copy-roll.js) merge the same way, their base under 'roll:' + id.
   function mergeIndex(disk, mem, base) {
-    var out = { copies: {}, rolls: {}, done: {}, base: {} };
+    const out = { copies: {}, rolls: {}, done: {}, base: {} };
     [
       ['copies', ''],
       ['rolls', 'roll:']
     ].forEach(function (f) {
-      var dc = (disk && disk[f[0]]) || {},
+      const dc = (disk && disk[f[0]]) || {},
         mc = mem[f[0]] || {},
         ids = {},
         pre = f[1];
@@ -501,11 +502,11 @@
         if (pre ? k.indexOf(pre) === 0 : k.indexOf('roll:') !== 0) ids[k.slice(pre.length)] = 1;
       });
       Object.keys(ids).forEach(function (k) {
-        var m = mc[k],
+        const m = mc[k],
           b = base[pre + k],
           d = dc[k];
-        var mine = m ? JSON.stringify(m) !== b : b !== undefined;
-        var r = mine ? m : d && m && JSON.stringify(d) === JSON.stringify(m) ? m : d; // (an unchanged copy keeps its object)
+        const mine = m ? JSON.stringify(m) !== b : b !== undefined;
+        const r = mine ? m : d && m && JSON.stringify(d) === JSON.stringify(m) ? m : d; // (an unchanged copy keeps its object)
         if (r) out[f[0]][k] = r;
         if (mine) {
           if (b !== undefined) out.base[pre + k] = b;
@@ -561,7 +562,7 @@
     return this.rec.bytes + this.partLen + this.bufLen;
   };
   PartSink.prototype.writer = function () {
-    var self = this;
+    const self = this;
     if (self.w) return Promise.resolve(self.w);
     return self.dir
       .getFileHandle(partName(self.rec.parts.length), { create: true })
@@ -574,9 +575,9 @@
       });
   };
   PartSink.prototype.flush = function () {
-    var self = this;
+    const self = this;
     if (!self.bufLen) return Promise.resolve();
-    var blob = new Blob(self.buf),
+    const blob = new Blob(self.buf),
       n = self.bufLen;
     self.buf = [];
     self.bufLen = 0;
@@ -590,7 +591,7 @@
       });
   };
   PartSink.prototype.commit = function () {
-    var self = this;
+    const self = this;
     return self.flush().then(function () {
       if (!self.w) return null;
       return self.w.close().then(function () {
@@ -603,7 +604,7 @@
     });
   };
   PartSink.prototype.push = function (chunk) {
-    var self = this,
+    const self = this,
       room = self.part - self.partLen - self.bufLen;
     if (chunk.length < room) {
       self.buf.push(chunk);
@@ -622,13 +623,13 @@
   // a cut-off download that can resume: what came down is kept as a (short) last part, so the resume
   // starts after it instead of losing up to a whole part (2026-11-09: ~a minute of a 4 Mbps link)
   PartSink.prototype.keep = function () {
-    var self = this;
+    const self = this;
     return (self.partLen || self.bufLen ? self.commit() : Promise.resolve()).then(null, function () {
       return self.abort();
     });
   };
   PartSink.prototype.abort = function () {
-    var w = this.w;
+    const w = this.w;
     this.w = null;
     this.buf = [];
     this.bufLen = 0;
@@ -645,7 +646,7 @@
   }
   // Someone else holds the server's one conversion slot (watchparty /copies/slot).
   function slotText(busy) {
-    var mins = busy && busy.secs >= 60 ? Math.round(busy.secs / 60) : 0;
+    const mins = busy && busy.secs >= 60 ? Math.round(busy.secs / 60) : 0;
     return (
       ((busy && busy.user) || 'Someone') +
       ' is converting ' +
@@ -660,7 +661,7 @@
   // page frees it now instead of waiting out the server's 90 s TTL, during which the dead booking
   // reads as someone else's and keeps Download off. -> the /copies/slot body, or null; clears it.
   function reloadFree(rec) {
-    var lease = rec && rec.lease;
+    const lease = rec && rec.lease;
     if (rec) delete rec.lease;
     return typeof lease === 'string' && lease
       ? { op: 'free', lease: lease, outcome: 'stopped', why: 'page reloaded' }
@@ -682,7 +683,7 @@
   // A download cut by the network resumes on its own. tries: failures in a row that brought nothing
   // (bytes since the last one start the count again, so a long download over a link that drops every
   // few minutes never runs out); -> the wait before the next try, or -1 to give up.
-  var RETRY_TRIES = 8,
+  const RETRY_TRIES = 8,
     RETRY_MAX_MS = 30000;
   function retryWait(tries) {
     return tries > RETRY_TRIES ? -1 : Math.min(3000 * tries, RETRY_MAX_MS);
@@ -707,7 +708,7 @@
         clearTimeout(t);
       }
     };
-    var t = null,
+    let t = null,
       onVis = null,
       waited = false;
     function arm() {
@@ -805,7 +806,7 @@
   // -> {startS, stopS}
   function shareDepth(peak, flatMs, p, held) {
     if (!(flatMs >= p.plateauMs) || !(peak > 0)) return held || { startS: p.startS, stopS: p.stopS };
-    var start = Math.min(p.startS, Math.max(p.minStartS, peak * p.startFrac));
+    const start = Math.min(p.startS, Math.max(p.minStartS, peak * p.startFrac));
     return { startS: start, stopS: Math.min(p.stopS, (start * p.stopS) / p.startS) };
   }
   // the mid window's pace, bits/s: a share of the pipe less what the stream itself takes; the floor
@@ -826,14 +827,14 @@
       return runs.map(function () {
         return null;
       });
-    var item = function (t) {
-      var tail = Math.min(t, o.capS),
+    const item = function (t) {
+      const tail = Math.min(t, o.capS),
         mid = o.capS >= o.startS ? Math.max(0, t - o.capS - o.calmS) : 0;
       return (tail * o.tailBps + mid * (o.midBps || 0)) / 8;
     };
-    var got = item(leftS);
+    let got = item(leftS);
     return runs.map(function (t) {
-      var b = got;
+      const b = got;
       got += item(t);
       return b;
     });
@@ -841,7 +842,7 @@
   // A copy of src/shared/buffer.ts (test-localcopy-logic.js checks they agree).
   function bufferAhead(buffered, t) {
     try {
-      for (var i = 0; i < buffered.length; i++) {
+      for (let i = 0; i < buffered.length; i++) {
         if (buffered.start(i) <= t + 0.25 && t < buffered.end(i)) return Math.max(0, buffered.end(i) - t);
       }
     } catch (e) {}
@@ -856,7 +857,7 @@
     if (!o.enabled || !o.idx) return 'not-ready';
     if (o.streamOnly) return 'streaming-only';
     if (o.playOff) return 'play-off';
-    var state = recState(o.rec);
+    const state = recState(o.rec);
     if (state === 'done') return '';
     if (o.downloading) return 'downloading';
     if (state !== 'none') return state; // (stale, partial)
@@ -891,9 +892,9 @@
   // (saving a chunk: the disk, not the network) -- with the error's name when it says more than the
   // plain network TypeError.
   function cutKind(e, phase) {
-    var code = e && typeof e.code === 'string' ? e.code : '';
+    const code = e && typeof e.code === 'string' ? e.code : '';
     if (code === 'stall' || /^http\d/.test(code)) return code;
-    var name =
+    const name =
       e && e.name && e.name !== 'TypeError' && e.name !== 'Error'
         ? '/' +
           String(e.name)
@@ -915,7 +916,7 @@
   // lasted, cutKind, MB it saved, and flags -- h the tab was hidden, o the browser said offline, e an
   // online/offline event in the seconds before, then connKind's letter or x (this server didn't
   // answer either: the link was down). The first CUTS_MAX only; `retries` counts them all.
-  var CUTS_MAX = 30;
+  const CUTS_MAX = 30;
   function cutsNote(cuts) {
     return (cuts || [])
       .map(function (c) {
@@ -940,13 +941,13 @@
   // A `storage` row's sizes, MB (storageReport). est: navigator.storage.estimate()'s; a folder store's
   // copies are outside it, so there only the budget limits them.
   function storageRow(est, copies, budget, store) {
-    var mb = function (b) {
+    const mb = function (b) {
       return b == null ? null : Math.round(b / 1e6);
     };
-    var quota = est && est.quota > 0 ? est.quota : null,
+    const quota = est && est.quota > 0 ? est.quota : null,
       used = est && est.usage >= 0 ? est.usage : null;
-    var free = quota != null && used != null ? Math.max(0, quota - used) : null,
-      left = Math.max(0, budget - copies);
+    const free = quota != null && used != null ? Math.max(0, quota - used) : null;
+    let left = Math.max(0, budget - copies);
     if (store !== 'folder' && free != null) left = Math.min(left, free);
     return {
       quotaMb: mb(quota),
@@ -961,19 +962,19 @@
   // (state d done, p partial, s stale, r a movie in pieces; w marked watched), oldest first, as many
   // whole entries as fit in max chars. copies/rolls: the index's records.
   function copyLabel(rec) {
-    var m = copyMeta(rec);
+    const m = copyMeta(rec);
     if (m.kind === 'episode')
       return (m.series ? String(m.series).slice(0, 14) + ' ' : '') + 'S' + m.season + 'E' + m.episode;
     return String(m.title || rec.name || '?').slice(0, 24);
   }
   function heldSummary(copies, rolls, max) {
-    var out = { copies: 0, complete: 0, partials: 0, stales: 0, watchedN: 0, rolls: 0, bytes: 0, held: '' };
-    var rows = [],
+    const out = { copies: 0, complete: 0, partials: 0, stales: 0, watchedN: 0, rolls: 0, bytes: 0, held: '' };
+    const rows = [],
       mb = function (b) {
         return Math.round((b || 0) / 1e6);
       };
     Object.keys(copies || {}).forEach(function (k) {
-      var r = copies[k],
+      const r = copies[k],
         state = recState(r);
       out.copies++;
       out.bytes += r.bytes || 0;
@@ -987,9 +988,9 @@
       });
     });
     Object.keys(rolls || {}).forEach(function (k) {
-      var r = rolls[k],
-        b = r.init || 0,
-        p = r.parts || {};
+      const r = rolls[k];
+      let b = r.init || 0;
+      const p = r.parts || {};
       Object.keys(p).forEach(function (i) {
         b += p[i] || 0;
       });
@@ -1008,10 +1009,10 @@
     rows.sort(function (a, b) {
       return a.at - b.at;
     });
-    var parts = [],
-      len = 0,
-      cap = max || 1400;
-    for (var i = 0; i < rows.length; i++) {
+    const parts = [];
+    let len = 0;
+    const cap = max || 1400;
+    for (let i = 0; i < rows.length; i++) {
       if (len + rows[i].s.length + 1 > cap) {
         parts.push('+' + (rows.length - i));
         break;
@@ -1023,7 +1024,7 @@
     return out;
   }
 
-  var helpers = {
+  const helpers = {
     copyWhy: copyWhy,
     heldSummary: heldSummary,
     copyLabel: copyLabel,
@@ -1095,12 +1096,12 @@
   // ---- browser half ----
   // The manager dialog is a part of this file, local-copy-dialog.js, loaded beside it at its first
   // open; they share window.__wpLocalCopyApp (LC). part(name) loads one once.
-  var LC = (window.__wpLocalCopyApp = {});
-  var partLoads = {};
+  const LC = (window.__wpLocalCopyApp = {});
+  const partLoads = {};
   function part(name) {
     if (!partLoads[name])
       partLoads[name] = new Promise(function (resolve, reject) {
-        var s = document.createElement('script');
+        const s = document.createElement('script');
         s.src = BASE + '/local-copy-' + name + '.js';
         s.onload = function () {
           if (LC.parts && LC.parts[name]) resolve();
@@ -1116,24 +1117,24 @@
     }); // (a later open tries again)
     return partLoads[name];
   }
-  var BASE = (window.__WATCHPARTY_BASE || '').replace(/\/+$/, '');
+  const BASE = (window.__WATCHPARTY_BASE || '').replace(/\/+$/, '');
   // a party room's setting is that room's alone (room.js keeps it); anything else, this browser's
   function ofRoom(k) {
-    var h = host();
+    const h = host();
     return h.roomSetting(k) ? h : null;
   }
   function pref(k, d) {
-    var h = ofRoom(k);
+    const h = ofRoom(k);
     if (h) return h.pref(k, d);
     try {
-      var v = localStorage.getItem(k);
+      const v = localStorage.getItem(k);
       return v === null ? d : v;
     } catch (e) {
       return d;
     }
   }
   function setPref(k, v) {
-    var h = ofRoom(k);
+    const h = ofRoom(k);
     if (h) {
       h.setPref(k, v);
       return;
@@ -1150,7 +1151,7 @@
   // it's turned off; copies already saved stay listed. Each user's own choice for that party room
   // (room.js; not known until it has joined: nothing starts till then).
   function streamOnly() {
-    var v = host().streamOnly();
+    const v = host().streamOnly();
     return v === undefined || !!v;
   }
   function setStreamOnly(on) {
@@ -1173,7 +1174,7 @@
   }
   // smaller parts for tests only (e2e_room's downloads, e2e_sim/downloads_bad_link.js)
   function partSize() {
-    var n = +pref('wp_lc_partsize', 0);
+    const n = +pref('wp_lc_partsize', 0);
     return n >= 1048576 ? n : PART;
   }
   function levelPick() {
@@ -1186,15 +1187,15 @@
   // episodes kept downloaded ahead (wp_lc_ahead 0-9).
   // 2 by default since 2026-10-28: on a ~5 Mbps link one copy takes most of an episode to come down,
   // so with only the next one kept, any slow spell meant streaming it
-  var AHEAD_DEFAULT = 2;
+  const AHEAD_DEFAULT = 2;
   function ahead() {
     return streamOnly() ? 0 : aheadSet();
   }
   function aheadSet() {
     // (the setting itself, for the dialog)
-    var v = pref('wp_lc_ahead', '');
+    const v = pref('wp_lc_ahead', '');
     if (v === '') return AHEAD_DEFAULT;
-    var n = Math.floor(+v);
+    const n = Math.floor(+v);
     return n >= 0 && n <= 9 ? n : AHEAD_DEFAULT;
   }
   // also while streaming, when the stream can spare it (wp_lc_stream_share, on by default since
@@ -1208,14 +1209,14 @@
   // default): all of this browser's, every party room's together (shared browser storage). A movie held in pieces (local-copy-roll.js) keeps as much of itself
   // as the rest leaves, and downloading ahead stops short of it once the viewer has picked a size. Never more than ~80% of what the
   // browser lets this site keep (navigator.storage.estimate, a folder store aside).
-  var BUDGET_GB_DEFAULT = 10,
+  const BUDGET_GB_DEFAULT = 10,
     quota = { at: 0, bytes: 0 };
   function budgetSet() {
-    var g = +pref('wp_lc_budget_gb', BUDGET_GB_DEFAULT);
+    const g = +pref('wp_lc_budget_gb', BUDGET_GB_DEFAULT);
     return g > 0 && g <= 100000 ? g : BUDGET_GB_DEFAULT;
   }
   function budget() {
-    var b = budgetSet() * 1073741824,
+    const b = budgetSet() * 1073741824,
       now = Date.now();
     if (storeKind() === 'browser' && navigator.storage && navigator.storage.estimate && now - quota.at > 60000) {
       quota.at = now;
@@ -1230,10 +1231,10 @@
   }
   // bytes the copies here hold: whole ones (as far as they got) and movies in pieces
   function usedBytes() {
-    var t = 0;
+    let t = 0;
     if (st.idx)
       Object.keys(st.idx.copies).forEach(function (k) {
-        var r = st.idx.copies[k];
+        const r = st.idx.copies[k];
         t += st.job && st.job.itemId === k && st.job.sink ? st.job.sink.bytes() : r.bytes || 0;
       });
     return t + rollHeld();
@@ -1246,16 +1247,16 @@
   }
   // bytes the movies in pieces hold (idx.rolls: local-copy-roll.js), whether or not that part is loaded
   function rollHeld() {
-    var t = 0,
-      r = (st.idx && st.idx.rolls) || {};
+    let t = 0;
+    const r = (st.idx && st.idx.rolls) || {};
     Object.keys(r).forEach(function (k) {
       t += rollBytes(r[k]);
     });
     return t;
   }
   function rollBytes(roll) {
-    var t = roll.init || 0,
-      p = roll.parts || {};
+    let t = roll.init || 0;
+    const p = roll.parts || {};
     Object.keys(p).forEach(function (i) {
       t += p[i] || 0;
     });
@@ -1263,9 +1264,9 @@
   }
   // a movie in pieces deleted (the copies dialog): its parts, its record
   function removeRoll(itemId) {
-    var id = String(itemId || '').toLowerCase(),
+    const id = String(itemId || '').toLowerCase(),
       r = st.idx && st.idx.rolls && st.idx.rolls[id];
-    var rec = r ? { itemId: id, name: r.name || '', bytes: rollBytes(r) } : null;
+    const rec = r ? { itemId: id, name: r.name || '', bytes: rollBytes(r) } : null;
     return part('roll')
       .then(function () {
         return LC.rollRemove(itemId);
@@ -1277,7 +1278,7 @@
   // a movie in pieces' folder: its own, beside a whole copy of it (OWN_DIR_RE: swept if orphaned)
   // (not the one a whole copy of it has kept from when it came in pieces: that one goes with the copy)
   function rollDir(item) {
-    var d = dirName(item),
+    const d = dirName(item),
       c = st.idx && st.idx.copies[String(item.Id).toLowerCase()],
       mk = function (t) {
         return d.replace(/ \[([0-9a-f]{8})\]$/, ' (' + t + ') [$1]');
@@ -1286,7 +1287,7 @@
   }
   // watched movies: deleted after wp_lc_movie_days (0, the default: kept)
   function movieMs() {
-    var d = +pref('wp_lc_movie_days', 0);
+    const d = +pref('wp_lc_movie_days', 0);
     return d > 0 ? d * 86400000 : 0;
   }
   // The level a capped copy of this item gets, bits/s: the one picked, else Auto's (room.js linkSummary:
@@ -1295,14 +1296,14 @@
   // its parts would be thrown away. wp_lc_cap: a lower one, for tests only (the throwaway's movies
   // are ~1 Mbps).
   function smallBps(itemId) {
-    var n = +pref('wp_lc_cap', 0);
+    const n = +pref('wp_lc_cap', 0);
     if (n >= 1e5) return n;
-    var p = levelPick();
+    const p = levelPick();
     if (p !== 'auto') return p || SMALL_BPS; // (0, the original: no cap is used)
     return keptLevel(itemId) || autoBps();
   }
   function autoBps() {
-    var lk = link();
+    const lk = link();
     return lk && lk.auto > 0 ? lk.auto : SMALL_BPS;
   }
   // the connection to the server as this browser measured it (room.js linkSummary), or null
@@ -1315,10 +1316,10 @@
   }
   // the level a begun copy or movie in pieces of this item is at (0: none, or none recorded)
   function keptLevel(itemId) {
-    var id = String(itemId || '').toLowerCase(),
+    const id = String(itemId || '').toLowerCase(),
       idx = st.idx;
     if (!id || !idx) return 0;
-    var r = idx.rolls && idx.rolls[id],
+    const r = idx.rolls && idx.rolls[id],
       c = idx.copies && idx.copies[id];
     if (r && (r.level || r.cap) > 0) return r.level || r.cap;
     if (c && !c.complete && !c.stale && (c.level || c.cap) > 0) return c.level || c.cap;
@@ -1336,7 +1337,7 @@
     return window.__wpHost;
   }
   function err(code, msg) {
-    var e = new Error(msg || code);
+    const e = new Error(msg || code);
     e.code = code;
     return e;
   }
@@ -1344,7 +1345,7 @@
     return Promise.resolve(v);
   }
 
-  var st = {
+  const st = {
     enabled: null, // null until config.json answers
     idx: null, // { v, copies: { itemId: rec } } of the current store, or null
     idxErr: null, // why the store can't be read (permission, unsupported)
@@ -1361,18 +1362,18 @@
 
   // ready: the index is read (or 4 s went by: never hold playback up for long); the room's player waits
   // for it before asking what it plays (copyFor)
-  var readyResolve,
-    ready = new Promise(function (r) {
-      readyResolve = r;
-    });
+  let readyResolve;
+  const ready = new Promise(function (r) {
+    readyResolve = r;
+  });
   setTimeout(function () {
     readyResolve();
   }, 4000); // never hold playback up for long
 
   // the room's player: the page's <video> that plays something (not a call's tile)
   function playerVideo() {
-    var vs = document.querySelectorAll('video');
-    for (var i = 0; i < vs.length; i++) {
+    const vs = document.querySelectorAll('video');
+    for (let i = 0; i < vs.length; i++) {
       if (!vs[i].srcObject && (vs[i].currentSrc || vs[i].src) && !vs[i].closest('.wp-panel, .wp-float')) return vs[i];
     }
     return null;
@@ -1380,7 +1381,7 @@
 
   // what this browser decodes (fallbackProfile's can)
   function probeCan() {
-    var v = document.createElement('video'),
+    const v = document.createElement('video'),
       c = function (t) {
         try {
           return !!v.canPlayType(t).replace(/no/, '');
@@ -1399,7 +1400,7 @@
   // -- storage: this browser's private storage (OPFS) or a picked folder --
   function idb() {
     return new Promise(function (res, rej) {
-      var r = indexedDB.open('wp-local-copy', 1);
+      const r = indexedDB.open('wp-local-copy', 1);
       r.onupgradeneeded = function () {
         r.result.createObjectStore('kv');
       };
@@ -1414,7 +1415,7 @@
   function idbDo(mode, fn) {
     return idb().then(function (db) {
       return new Promise(function (res, rej) {
-        var tx = db.transaction('kv', mode),
+        const tx = db.transaction('kv', mode),
           out = fn(tx.objectStore('kv'));
         tx.oncomplete = function () {
           db.close();
@@ -1469,7 +1470,7 @@
         return f.text();
       })
       .then(function (t) {
-        var j = JSON.parse(t);
+        const j = JSON.parse(t);
         if (j && j.copies) return j;
         throw err('badindex');
       })
@@ -1480,7 +1481,7 @@
   }
   // Other tabs write the same index (mergeIndex): a save reads it first, under a lock all tabs
   // share, and then tells them (BroadcastChannel) so they take it in before their next save.
-  var idxWrites = resolved(),
+  let idxWrites = resolved(),
     idxBase = {},
     chan = null;
   function snapBase() {
@@ -1499,16 +1500,16 @@
     st.idx.copies = m.copies;
     st.idx.done = m.done;
     st.idx.rolls = m.rolls;
-    var j = st.job; // a download under way keeps writing to its own record
+    const j = st.job; // a download under way keeps writing to its own record
     if (j && j.rec && m.copies[j.itemId] && m.copies[j.itemId] !== j.rec) m.copies[j.itemId] = j.rec;
-    var r = LC.liveRoll && LC.liveRoll(); // (and so does the movie held in pieces now)
+    const r = LC.liveRoll && LC.liveRoll(); // (and so does the movie held in pieces now)
     if (r && m.rolls[r.itemId] !== r) m.rolls[r.itemId] = r;
     Object.keys(st.idx.done).forEach(function (k) {
       if (Date.now() - Math.abs(st.idx.done[k]) > 180 * 86400000) delete st.idx.done[k];
     });
   }
   function saveIndex() {
-    var kind = storeKind();
+    const kind = storeKind();
     idxWrites = idxWrites
       .then(function () {
         if (!st.idx) return;
@@ -1522,7 +1523,7 @@
                 if (!st.idx || storeKind() !== kind) return; // (switched stores meanwhile)
                 if (disk) takeMerged(mergeIndex(disk, st.idx, idxBase)); // (unreadable: this tab's index, as is)
                 snapBase();
-                var snap = JSON.stringify(st.idx);
+                const snap = JSON.stringify(st.idx);
                 return dir
                   .getFileHandle('index.json', { create: true })
                   .then(function (h) {
@@ -1545,7 +1546,7 @@
   }
   // another tab saved: take its changes in (this tab's own unsaved ones stay its own)
   function refreshIndex() {
-    var kind = storeKind();
+    const kind = storeKind();
     idxWrites = idxWrites
       .then(function () {
         if (!st.idx) return;
@@ -1555,7 +1556,7 @@
           })
           .then(function (disk) {
             if (!st.idx || storeKind() !== kind) return;
-            var m = mergeIndex(disk, st.idx, idxBase);
+            const m = mergeIndex(disk, st.idx, idxBase);
             takeMerged(m);
             idxBase = m.base;
             Object.keys(st.urls).forEach(function (k) {
@@ -1591,10 +1592,10 @@
   // its folder, so a folder seen here either has a record or a lock by now, or is an orphan (a
   // record replaced or deleted while its folder stayed). Only names dirName() makes are touched --
   // a folder store is the viewer's own folder.
-  var JOB_LOCK = 'wp-lc-job:',
+  const JOB_LOCK = 'wp-lc-job:',
     OWN_DIR_RE = / \[[0-9a-f]{8}\]$/;
   function loadIndex(interactive) {
-    var dir, names;
+    let dir, names;
     return root(interactive)
       .then(function (d) {
         dir = d;
@@ -1611,17 +1612,17 @@
           return readIndex(dir, true);
         }).then(function (j) {
           useIndex(j);
-          var changed = false,
-            used = {},
+          let changed = false;
+          const used = {},
             busy = {};
           Object.keys(held).forEach(function (k) {
             busy[k.slice(0, 8)] = true;
           });
           Object.keys(j.copies).forEach(function (k) {
-            var r = j.copies[k];
+            const r = j.copies[k];
             used[r.dir] = true;
             if (held[k]) return;
-            var free = reloadFree(r);
+            const free = reloadFree(r);
             if (free) {
               changed = true;
               slotCall(free).then(null, function () {});
@@ -1642,7 +1643,7 @@
             used[j.rolls[k].dir] = true;
           });
           names.forEach(function (n) {
-            var m = OWN_DIR_RE.exec(n);
+            const m = OWN_DIR_RE.exec(n);
             if (m && !used[n] && !busy[n.slice(-9, -1)]) {
               dir.removeEntry(n, { recursive: true }).catch(function () {});
               copyEvent('cleaned', { name: n.slice(0, 120) }, 'orphan', null, true);
@@ -1660,8 +1661,8 @@
   }
   // the names of the folders in dir ([] when the browser can't list it)
   function listDirs(dir) {
-    var out = [],
-      it;
+    const out = [];
+    let it;
     try {
       it = dir.values();
     } catch (e) {
@@ -1689,7 +1690,7 @@
 
   // -- playback: one Blob stitched from the part files --
   function revoke(itemId) {
-    var u = st.urls[itemId];
+    const u = st.urls[itemId];
     if (u) {
       try {
         URL.revokeObjectURL(u.url);
@@ -1699,12 +1700,12 @@
   }
   function isCopyUrl(u) {
     u = String(u || '').split('#')[0];
-    for (var k in st.urls) if (st.urls[k].url === u) return true;
+    for (const k in st.urls) if (st.urls[k].url === u) return true;
     return false;
   }
   function copyUrl(rec) {
-    var sig = storeKind() + ':' + rec.parts.join(',');
-    var have = st.urls[rec.itemId];
+    const sig = storeKind() + ':' + rec.parts.join(',');
+    const have = st.urls[rec.itemId];
     if (have && have.sig === sig) return resolved(have.url);
     return root(false)
       .then(function (dir) {
@@ -1727,7 +1728,7 @@
       })
       .then(function (files) {
         revoke(rec.itemId);
-        var url = URL.createObjectURL(new Blob(files, { type: mimeOf(rec.container) }));
+        const url = URL.createObjectURL(new Blob(files, { type: mimeOf(rec.container) }));
         st.urls[rec.itemId] = { url: url, sig: sig };
         return url;
       });
@@ -1763,13 +1764,13 @@
   // picture copied: DirectPlayError only, measured 2026-11-10), so the copy holds the wanted track.
   // At the Smaller quality the request carries capFor()'s cap.
   function getPlan(itemId, want) {
-    var have = st.plans[itemId],
+    const have = st.plans[itemId],
       qual = quality();
     // (the same test the dialog applies: a cached plan it rejects here would ask again forever)
     if (have && have.how !== 'refuse' && (want == null || have.want === want) && planCurrent(have))
       return resolved(have);
     return getItem(itemId).then(function (item) {
-      var ms0 = (item.MediaSources || [])[0],
+      const ms0 = (item.MediaSources || [])[0],
         lang = pref(langKey(item), '');
       if (want == null) want = pickAudio(audioTracks(ms0), lang);
       if (
@@ -1779,10 +1780,10 @@
         byIndex(audioTracks(ms0), ms0.DefaultAudioStreamIndex)
       )
         want = ms0.DefaultAudioStreamIndex;
-      var resuming = resumable(itemId, ms0);
-      var cap = capFor(qual, ms0 && ms0.Bitrate, smallBps(itemId), resuming);
-      var ask = function (direct) {
-        var body = {
+      const resuming = resumable(itemId, ms0);
+      const cap = capFor(qual, ms0 && ms0.Bitrate, smallBps(itemId), resuming);
+      const ask = function (direct) {
+        const body = {
           UserId: host().userId(),
           StartTimeTicks: 0,
           IsPlayback: false,
@@ -1805,7 +1806,7 @@
             return r.json();
           })
           .then(function (pi) {
-            var ms =
+            const ms =
               (pi.MediaSources || []).filter(function (s) {
                 return !ms0 || s.Id === ms0.Id;
               })[0] || (pi.MediaSources || [])[0];
@@ -1840,7 +1841,7 @@
   }
   // a stopped original of this item, same source: it resumes, whatever the quality
   function resumable(itemId, ms0) {
-    var prev = st.idx && st.idx.copies[itemId];
+    const prev = st.idx && st.idx.copies[itemId];
     return !!(prev && prev.kind === 'original' && !prev.complete && !prev.stale && ms0 && prev.msId === ms0.Id);
   }
   // (lang: the show's sound it was planned with -- changed since, it plans again in the new one)
@@ -1890,7 +1891,7 @@
   }
   function bookSlot(job, plan) {
     freshSession(plan);
-    var take = {
+    const take = {
       op: 'take',
       token: token(),
       item: job.itemId,
@@ -1919,7 +1920,7 @@
           }, 30000);
           // one renewal lost to a network drop is tried again soon: a background tab's timers may wait a
           // minute, and two missed renewals would let the booking lapse (90 s)
-          var renew = function (n) {
+          const renew = function (n) {
             if (!job.lease) return;
             slotCall({ op: 'renew', lease: job.lease }).then(
               function (k) {
@@ -1949,7 +1950,7 @@
         }
         if (j.status === 409 && j.busy) {
           st.slot = j.busy;
-          var e = err('slot');
+          const e = err('slot');
           e.busy = j.busy;
           throw e;
         }
@@ -1963,7 +1964,7 @@
   // outcome (done | stopped | failed, + why) is for the server's notices only
   function releaseSlot(job, outcome, why) {
     clearInterval(job.renewT);
-    var lease = job.lease;
+    const lease = job.lease;
     job.lease = null;
     if (job.rec && job.rec.lease) {
       delete job.rec.lease;
@@ -1994,29 +1995,29 @@
   // connection's queue, and the call's own congestion control backs off for it -- the call's
   // pressure logic can't see it either (the movie plays from the copy). Half of what the connection
   // brings now, at most CALL_PACE_MAX; a download picked by hand stays at full speed.
-  var CALL_PACE_MAX = 2e6,
+  const CALL_PACE_MAX = 2e6,
     CALL_PACE_SHARE = 0.5,
     CALL_PACE_FLOOR = 65536; // bytes/s
   // What the connection brings, bytes/s, as this tab's downloads see it, whole ones and movies in
   // pieces alike: now, and best, the most it has been. bytes and ms: what came in the look under way,
   // which began at `at` and is over after LOOK_MS (a chunk alone can seem to take no time). Down at
   // once (the call needs the room now), up halfway.
-  var LOOK_MS = 4000;
-  var brings = { now: 0, best: 0, at: 0, bytes: 0, ms: 0 };
+  const LOOK_MS = 4000;
+  const brings = { now: 0, best: 0, at: 0, bytes: 0, ms: 0 };
   function came(bytes, ms) {
-    var now = Date.now();
+    const now = Date.now();
     if (!brings.bytes) brings.at = now;
     brings.bytes += bytes;
     brings.ms += ms;
     if (now - brings.at < LOOK_MS) return;
-    var bps = (brings.bytes / Math.max(1, brings.ms)) * 1000;
+    const bps = (brings.bytes / Math.max(1, brings.ms)) * 1000;
     brings.now = brings.now && bps > brings.now ? (brings.now + bps) / 2 : bps;
     brings.best = Math.max(brings.best, bps);
     brings.bytes = brings.ms = 0;
   }
   // (asked for every chunk, not kept for a while: a fast link brings 100 MB in one second)
   function callOn() {
-    var c = window.__wpCall;
+    const c = window.__wpCall;
     try {
       return !!(c && c.inCall()); // (no call.js yet: no call either)
     } catch (e) {
@@ -2029,15 +2030,15 @@
   // bytes/s an automatic download is held to (0: not paced): the call's limit, and alongside a stream
   // the mid window's (sharePace; the tail window is the stream's idle time: full speed)
   function paceLimit(job) {
-    var call = job.auto && callOn() ? paceRate() : 0;
-    var mid = job.share && share.mode === 'mid' ? share.rateBps / 8 : 0;
+    const call = job.auto && callOn() ? paceRate() : 0;
+    const mid = job.share && share.mode === 'mid' ? share.rateBps / 8 : 0;
     return call && mid ? Math.min(call, mid) : call || mid;
   }
   // A download at full speed is a measurement of the connection (room.js linkSample), every LINK_FROM_MS
   // at most, once its speed is over LINK_FROM_MS's worth of samples
-  var LINK_FROM_MS = 30000;
+  const LINK_FROM_MS = 30000;
   function linkFrom(job) {
-    var now = Date.now();
+    const now = Date.now();
     if (!job.linkOk || !(job.speed > 0) || now - (job.linkAt || job.t0 || now) < LINK_FROM_MS) return;
     if (!job.samples || job.samples.length < 2 || now - job.samples[0][0] < 5000) return;
     job.linkAt = now;
@@ -2050,12 +2051,12 @@
   // that was only read slowly came at full speed all the same. Where the server can't cut it (o.whole:
   // a conversion straight from Jellyfin), reading slowly is all there is.
   // A small request's second half says what the connection brings: its first is held up by the asking.
-  var PIECE_MIN = 65536,
+  const PIECE_MIN = 65536,
     PIECE_S = 0.5, // of the pace
     LATE_MS = 2000; // (a timer that came late is made up for; a slow connection or a pause isn't)
-  var due = 0; // when the pace has room for more: one for the tab, a movie's next part included
+  let due = 0; // when the pace has room for more: one for the tab, a movie's next part included
   function feed(job, o) {
-    var pos = o.from,
+    let pos = o.from,
       rd = null, // the response under way
       end = null, // where it was asked to end (null: a request for all the rest)
       skip = 0, // bytes of it that aren't timed
@@ -2063,7 +2064,7 @@
       whole = o.whole,
       again = false; // a small request broke off, and is asked for once more
     function wait() {
-      var ms = o.limit() ? due - Date.now() : 0;
+      const ms = o.limit() ? due - Date.now() : 0;
       if (ms <= 20 || job.ctrl.signal.aborted) return resolved();
       job.reading = false;
       return new Promise(function (r) {
@@ -2071,8 +2072,8 @@
       }).then(wait);
     }
     function ask() {
-      var lim = whole ? 0 : o.limit(),
-        b = lim ? pos + Math.max(PIECE_MIN, Math.round(lim * PIECE_S)) : null;
+      const lim = whole ? 0 : o.limit();
+      let b = lim ? pos + Math.max(PIECE_MIN, Math.round(lim * PIECE_S)) : null;
       if (o.to) b = Math.min(b || o.to, o.to);
       end = lim ? b : null;
       skip = lim ? (b - pos) / 2 : 0;
@@ -2114,7 +2115,7 @@
             again = false;
             return read();
           }
-          var n = x.value.length,
+          const n = x.value.length,
             now = Date.now(),
             lim = o.limit();
           pos += n;
@@ -2149,7 +2150,7 @@
     return reader.read().then(function (r) {
       job.reading = false;
       if (r.done) return null;
-      var n = r.value.length,
+      const n = r.value.length,
         att = job.att;
       if (att) att.phase = 'write';
       return sink.push(r.value).then(function () {
@@ -2161,11 +2162,11 @@
     });
   }
   function tickSpeed(job) {
-    var now = Date.now(),
+    const now = Date.now(),
       b = job.sink ? job.sink.bytes() : job.rec.bytes;
     job.samples.push([now, b]);
     while (job.samples.length > 2 && now - job.samples[0][0] > 8000) job.samples.shift();
-    var s0 = job.samples[0];
+    const s0 = job.samples[0];
     job.speed = now > s0[0] + 500 ? (b - s0[1]) / ((now - s0[0]) / 1000) : job.speed;
     if (now - (job.lastEmit || 0) > 500) {
       job.lastEmit = now;
@@ -2174,7 +2175,7 @@
   }
   // an empty folder for the copy (whatever an earlier attempt left there goes)
   function freshDir(job) {
-    var rec = job.rec;
+    const rec = job.rec;
     rec.parts = [];
     rec.bytes = 0;
     return job.root
@@ -2189,7 +2190,7 @@
       });
   }
   function transfer(job) {
-    var rec = job.rec,
+    const rec = job.rec,
       from = fetchFrom(rec, job.url, job.ver).from,
       ranged = from > 0;
     if (ranged && rec.expected && rec.bytes >= rec.expected) return resolved(); // all there (closed before the check)
@@ -2203,18 +2204,18 @@
     // waiting on the network (not on the pace) ends this fetch, and the download resumes. Only one
     // that can resume: a conversion straight from Jellyfin would start over, and Jellyfin can be
     // quiet a while before a re-encode's first byte -- that one waits, as it always did.
-    var tc = new AbortController(),
-      outer = job.ctrl.signal,
-      stalled = false,
-      watched = canResume(rec);
-    var att = (job.att = { at: Date.now(), bytes0: rec.bytes, phase: 'connect' }); // (noteCut)
+    const tc = new AbortController(),
+      outer = job.ctrl.signal;
+    let stalled = false;
+    const watched = canResume(rec);
+    const att = (job.att = { at: Date.now(), bytes0: rec.bytes, phase: 'connect' }); // (noteCut)
     function onStop() {
       tc.abort();
     }
     outer.addEventListener('abort', onStop);
     job.reading = true;
     job.lastByteAt = Date.now();
-    var watch = setInterval(function () {
+    const watch = setInterval(function () {
       if (watched && job.reading && Date.now() - job.lastByteAt > stallMs()) {
         stalled = true;
         tc.abort();
@@ -2225,21 +2226,21 @@
       outer.removeEventListener('abort', onStop);
       job.reading = false;
     }
-    var asked = false,
+    let asked = false,
       noFile = false;
-    var o = {
+    const o = {
       from: from,
       whole: !canResume(rec),
       limit: function () {
         return paceLimit(job);
       },
       ask: function (a, b) {
-        var at = fetchFrom(rec, job.url, job.ver, a, b),
+        const at = fetchFrom(rec, job.url, job.ver, a, b),
           headers = job.file ? {} : { Authorization: jfAuth() }; // (the ticket is the key: a simple request, no preflight)
         if (at.range) headers.Range = at.range;
         // (Jellyfin writes a row in its activity log for each /Download, and checks there that the account
         // may download: the first request is one, the small ones after it aren't)
-        var file = asked && b && !noFile && rec.kind === 'original';
+        const file = asked && b && !noFile && rec.kind === 'original';
         if (file) at.url = at.url.replace(/\/Download$/, '/File');
         asked = true;
         att.phase = 'connect';
@@ -2260,7 +2261,7 @@
         });
       }
     };
-    var sink = (job.sink = new PartSink(
+    const sink = (job.sink = new PartSink(
       job.dir,
       rec,
       function () {
@@ -2293,9 +2294,9 @@
         }
       );
   }
-  var STALL_MS = 45000;
+  const STALL_MS = 45000;
   function stallMs() {
-    var n = +pref('wp_lc_stall_ms', 0);
+    const n = +pref('wp_lc_stall_ms', 0);
     return n >= 1000 ? n : STALL_MS;
   } // (a test's shorter one)
   // the copy really is the movie: exact size, or (a conversion, size unknown) the right length.
@@ -2307,21 +2308,21 @@
   // queued behind it waiting for the tab to be looked at (2026-11-09). onServer() runs if it did.
   // An answer that can't vouch (the server asked during a network drop, another file by now) is asked
   // for again a few times; the tab's own check stays the fallback throughout.
-  var PROBE_MS = 30000,
+  const PROBE_MS = 30000,
     ASK_AGAIN_MS = 20000,
     ASK_TRIES = 10;
   function verify(rec, runTicks, signal, onWait, ask, onServer) {
     if (rec.expected) return rec.bytes === rec.expected ? resolved() : Promise.reject(err('short'));
-    var want = (runTicks || 0) / 1e7;
+    const want = (runTicks || 0) / 1e7;
     return copyUrl(rec).then(function (url) {
       return new Promise(function (res, rej) {
         if (signal && signal.aborted) return rej(err('stopped'));
-        var v = document.createElement('video'),
-          over = false,
+        const v = document.createElement('video');
+        let over = false,
           asks = 0,
           asking = false,
           askT = null;
-        var cancel = visibleDeadline(
+        const cancel = visibleDeadline(
           document,
           PROBE_MS,
           function () {
@@ -2337,7 +2338,7 @@
           if (over || asking || !ask || !document.hidden || asks >= ASK_TRIES) return;
           asks++;
           asking = true;
-          var again = function () {
+          const again = function () {
             asking = false;
             if (!over) {
               clearTimeout(askT);
@@ -2389,8 +2390,8 @@
 
   // One cut of a download that resumes (cutsNote has the row's format). The check of this server's
   // own connection goes out at once: a moment later any request would have reopened it.
-  var netEventAt = 0,
-    NET_EVENT_NEAR_MS = 10000;
+  let netEventAt = 0;
+  const NET_EVENT_NEAR_MS = 10000;
   function netEvent() {
     netEventAt = Date.now();
   }
@@ -2399,9 +2400,9 @@
     window.addEventListener('offline', netEvent);
   } catch (e) {}
   function noteCut(job, e) {
-    var now = Date.now(),
+    const now = Date.now(),
       att = job.att || { at: now, bytes0: job.rec.bytes, phase: 'connect' };
-    var cut = {
+    const cut = {
       t: now - job.t0,
       ran: now - att.at,
       got: Math.max(0, job.rec.bytes - att.bytes0),
@@ -2420,11 +2421,11 @@
     });
   }
   // cb(connKind's letter | 'x' no answer in CONN_CHECK_MS, the protocol the request went over)
-  var CONN_CHECK_MS = 5000;
+  const CONN_CHECK_MS = 5000;
   function connCheck(cb) {
-    var url = BASE + '/healthz?c=' + Date.now() + Math.random().toString(36).slice(2, 8),
-      abs = url;
-    var done = false,
+    const url = BASE + '/healthz?c=' + Date.now() + Math.random().toString(36).slice(2, 8);
+    let abs = url;
+    let done = false,
       po = null,
       entry = null,
       answered = false,
@@ -2478,11 +2479,11 @@
   }
 
   // ms, then (the browser says it's offline) until it's back, OFFLINE_MAX_MS at most; a Stop ends it
-  var OFFLINE_MAX_MS = 15 * 60000;
+  const OFFLINE_MAX_MS = 15 * 60000;
   function netWait(ms, signal) {
     return new Promise(function (res) {
-      var t = null,
-        until = Date.now() + ms + OFFLINE_MAX_MS;
+      let t = null;
+      const until = Date.now() + ms + OFFLINE_MAX_MS;
       function end() {
         clearTimeout(t);
         window.removeEventListener('online', check);
@@ -2509,7 +2510,7 @@
       return resolved('streamonly');
     }
     if (st.job) return Promise.reject(err('busy'));
-    var job = {
+    const job = {
       itemId: itemId,
       ctrl: new AbortController(),
       samples: [],
@@ -2543,7 +2544,7 @@
   }
   // the item ids some tab (this one too) is downloading now: {itemId: true}
   function heldJobs() {
-    var out = {};
+    const out = {};
     if (st.job) out[st.job.itemId] = true;
     if (!(navigator.locks && navigator.locks.query)) return resolved(out);
     return navigator.locks.query().then(
@@ -2559,7 +2560,7 @@
     );
   }
   function run(job, itemId, auto) {
-    var plan,
+    let plan,
       dir,
       tries = 0,
       lastBytes = -1;
@@ -2575,10 +2576,10 @@
       .then(function (p) {
         plan = p;
         if (plan.how === 'refuse') throw err('refuse');
-        var prev = st.idx.copies[itemId];
+        const prev = st.idx.copies[itemId];
         return freeSpace().then(function (free) {
-          var have = prev && prev.kind === plan.how && prev.msId === plan.msId && !prev.stale ? prev.bytes : 0;
-          var need = (plan.expected || plan.estimate || 0) - have;
+          const have = prev && prev.kind === plan.how && prev.msId === plan.msId && !prev.stale ? prev.bytes : 0;
+          const need = (plan.expected || plan.estimate || 0) - have;
           if (free != null && need > free * 0.95)
             throw err('space', 'needs ' + fmtBytes(need) + ", this browser's storage has " + fmtBytes(free) + ' free');
           // (episodes only once a size was picked: one set by default would stop what downloaded ahead before it existed)
@@ -2604,10 +2605,10 @@
         return plan.how === 'convert' ? bookSlot(job, plan) : null;
       })
       .then(function () {
-        var item = plan.item,
+        const item = plan.item,
           prev = st.idx.copies[itemId];
-        var keep = keepPartial(prev, plan, job.file ? job.ver : null);
-        var rec = keep
+        const keep = keepPartial(prev, plan, job.file ? job.ver : null);
+        const rec = keep
           ? prev
           : {
               itemId: itemId,
@@ -2669,7 +2670,7 @@
         job.from = job.rec.bytes;
         lastBytes = job.rec.bytes;
         emit();
-        var go = function () {
+        const go = function () {
           return transfer(job).catch(function (e) {
             if (job.ctrl.signal.aborted) throw err('stopped');
             if (e && e.code === 'norange') return freshDir(job).then(saveIndex).then(go); // server ignored Range: from the top
@@ -2680,11 +2681,11 @@
               tries = 0;
               lastBytes = job.rec.bytes;
             } // it got somewhere: count again
-            var wait = retryWait(++tries);
+            const wait = retryWait(++tries);
             if (wait < 0) throw e;
             job.state = 'retrying';
             emit(); // resumes after what's kept
-            var waitAt = Date.now();
+            const waitAt = Date.now();
             return netWait(wait, job.ctrl.signal).then(function () {
               job.waitMs = (job.waitMs || 0) + Date.now() - waitAt;
               job.state = 'downloading';
@@ -2702,7 +2703,7 @@
         // a check waiting for this tab to be shown can wait for hours: Jellyfin's conversion is over,
         // so the server's one slot goes now (as 'done': a copy that came out short is rare, and the
         // dialog still says so) instead of keeping everyone else's conversions waiting
-        var file = job.file && job.rec.ver ? job.file : null;
+        const file = job.file && job.rec.ver ? job.file : null;
         return verify(
           job.rec,
           job.rec.runTicks,
@@ -2726,7 +2727,7 @@
         );
       })
       .then(function () {
-        var rec = job.rec;
+        const rec = job.rec;
         releaseSlot(job, 'done'); // after verify, so "ready" means it plays
         rec.complete = true;
         rec.done = Date.now();
@@ -2738,7 +2739,7 @@
         return saveIndex().then(emit);
       })
       .catch(function (e) {
-        var rec = job.rec,
+        const rec = job.rec,
           code = e && e.code;
         st.job = null;
         if (code === 'stopped') releaseSlot(job, 'stopped');
@@ -2770,9 +2771,9 @@
   // -- automatic downloads (the room's list, alongside a stream): one at a time across tabs (a lock),
   // each item tried NEXT_TRIES times at most (a failure that can't pass, NEXT_HARD: not again now).
   // Never fetched by themselves: copies deleted here, watched or by hand (idx.done).
-  var NEXT_TRIES = 2;
-  var NEXT_HARD = { refuse: 1, space: 1, forbidden: 1, permission: 1, nofolder: 1, unsupported: 1, budget: 1 };
-  var next = { tries: {} };
+  const NEXT_TRIES = 2;
+  const NEXT_HARD = { refuse: 1, space: 1, forbidden: 1, permission: 1, nofolder: 1, unsupported: 1, budget: 1 };
+  const next = { tries: {} };
   function withLockIfFree(name, fn, busy) {
     if (!(navigator.locks && navigator.locks.request)) return resolved().then(fn);
     return navigator.locks.request(name, { ifAvailable: true }, function (lock) {
@@ -2782,7 +2783,7 @@
   // The first of eps that isn't saved, deleted here, or tried out, downloaded automatically while
   // still() holds. -> 'none' (nothing to do, or stopped), 'more' (one saved: look again), 'later'.
   function autoWanted(ep) {
-    var id = String(ep.Id).toLowerCase(),
+    const id = String(ep.Id).toLowerCase(),
       rec = st.idx && st.idx.copies[id];
     return !(
       (rec && recState(rec) === 'done') ||
@@ -2791,7 +2792,7 @@
     );
   }
   function autoFetch(eps, still, shared) {
-    var ep = eps.filter(autoWanted)[0] || null,
+    const ep = eps.filter(autoWanted)[0] || null,
       id = ep && String(ep.Id).toLowerCase();
     if (!ep) return resolved('none');
     if (st.job) return resolved('later');
@@ -2808,7 +2809,7 @@
                   ? 'Downloading ahead alongside the stream: ' + itemName(ep)
                   : 'Downloading ahead: ' + itemName(ep)
               );
-              var had = heldOf(id),
+              const had = heldOf(id),
                 dl = download(id, true);
               if (shared && st.job && st.job.itemId === id) st.job.share = true; // (download sets st.job at once)
               return dl.then(function (code) {
@@ -2831,7 +2832,7 @@
     });
   }
   function heldOf(id) {
-    var r = st.idx && st.idx.copies[id];
+    const r = st.idx && st.idx.copies[id];
     return r && !r.complete ? r.bytes || 0 : 0;
   }
 
@@ -2843,7 +2844,7 @@
   document.addEventListener(
     'playing',
     function (e) {
-      var v = e.target;
+      const v = e.target;
       if (!v || !v.tagName || !movieOn(v)) return;
       // a stream again: the bandwidth goes back to it (a copy plays from disk: keep going), unless
       // the download is one alongside the stream (shareTick decides: a group resume isn't a reason)
@@ -2856,7 +2857,7 @@
   // every SHARE_EVERY_MS; a stall, a seek out of the bank or a new stream stops it at once (the
   // committed parts stay: it resumes from them through the server's copy cache). A spell is
   // reported to /telemetry (copyshare) so a party shows whether it helped or hurt.
-  var SHARE = {
+  const SHARE = {
     calmMs: 60000,
     tailS: 3,
     startS: 400,
@@ -2871,11 +2872,11 @@
     floorBps: 5e5,
     maxBps: 1e7
   };
-  var SHARE_EVERY_MS = 2000,
+  const SHARE_EVERY_MS = 2000,
     SHARE_RETRY_MS = 60000,
     SHARE_QUIET_MS = 10 * 60000,
     SHARE_TAG_MS = 10000;
-  var share = {
+  const share = {
     calmAt: Date.now(),
     hist: [],
     busy: false,
@@ -2898,8 +2899,8 @@
   };
   function shareParams() {
     // (test-sized by tests/e2e_room/room.js)
-    var n = function (k, d) {
-      var v = +pref(k, 0);
+    const n = function (k, d) {
+      const v = +pref(k, 0);
       return v > 0 ? v : d;
     };
     return {
@@ -2929,7 +2930,7 @@
     share.hist = [];
   }
   function shareStop(why) {
-    var j = shareJob();
+    const j = shareJob();
     if (!j || j.state === 'verifying') return;
     share.why = share.why || why; // (a seek's own stall doesn't rename it)
     if (next.tries[j.itemId] > 0) next.tries[j.itemId]--; // (not one of its NEXT_TRIES, as pauseAuto)
@@ -2940,7 +2941,7 @@
     document.addEventListener(
       k,
       function (e) {
-        var v = e.target;
+        const v = e.target;
         if (!v || !v.tagName || !movieOn(v) || isCopyUrl(v.currentSrc || v.src)) return;
         if (k === 'seeking' && bufferAhead(v.buffered, v.currentTime) > 0) return; // inside the bank: nothing to load
         shareCalm();
@@ -2952,7 +2953,7 @@
   // the item on this page's player: the room's (room.js says). Its id alone: what nowItem() gives has a few names
   // and no Type, and st.items is for getItem's whole records (test-localcopy-first.js)
   function playingId() {
-    var it = null;
+    let it = null;
     try {
       it = host().nowItem();
     } catch (e) {}
@@ -2960,16 +2961,16 @@
   }
   function itemDuration(v) {
     if (isFinite(v.duration) && v.duration > 0) return v.duration;
-    var pid = playingId(),
+    const pid = playingId(),
       it = pid && st.items[pid];
     return it && it.RunTimeTicks ? it.RunTimeTicks / 1e7 : 0;
   }
   function shareReport(action, fields, type) {
-    var rec = { type: type || 'copyshare', action: action, ts: new Date().toISOString() };
-    var n = host().user();
+    const rec = { type: type || 'copyshare', action: action, ts: new Date().toISOString() };
+    const n = host().user();
     if (n) rec.user = n;
-    for (var k in fields) if (fields.hasOwnProperty(k) && fields[k] != null) rec[k] = fields[k];
-    var body = JSON.stringify(rec);
+    for (const k in fields) if (fields.hasOwnProperty(k) && fields[k] != null) rec[k] = fields[k];
+    const body = JSON.stringify(rec);
     try {
       if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', body)) return;
     } catch (e) {}
@@ -2983,11 +2984,11 @@
   // One row per download run (/telemetry, type copy), so a failure in a viewer's browser reaches the
   // server with its reason (2026-11-09: a viewer's left no trace; Jellyfin logs only that one began).
   function copyReport(job, plan, outcome, e) {
-    var rec = job.rec,
+    const rec = job.rec,
       mb = function (b) {
         return b == null ? null : Math.round(b / 1e5) / 10;
       };
-    var secs = (Date.now() - job.t0) / 1000,
+    const secs = (Date.now() - job.t0) / 1000,
       got = rec && job.from != null ? rec.bytes - job.from : null;
     try {
       shareReport(
@@ -3030,12 +3031,12 @@
   // copyEvent: action deleted | not-deleted | watched | unwatched | cleaned (start-up: a partial that
   // can't resume, an orphaned folder), reason (watched, stale, hand, season, series, played, ...),
   // auto: done by itself, not a click.
-  var EVENTS_MAX = 60,
-    eventsSent = 0; // a page's copyevent rows (a start-up sweep of many orphans)
+  const EVENTS_MAX = 60;
+  let eventsSent = 0; // a page's copyevent rows (a start-up sweep of many orphans)
   function copyEvent(action, rec, reason, e, auto) {
     heldSoon();
     if (++eventsSent > EVENTS_MAX) return;
-    var row = {
+    const row = {
       item: rec.name || '',
       itemId: rec.itemId || null,
       reason: reason,
@@ -3049,7 +3050,7 @@
     } catch (x) {}
   }
   // copies: at start (once the index is read) and a few minutes after a change, at most every HELD_MS
-  var HELD_MS = 5 * 60000,
+  const HELD_MS = 5 * 60000,
     HELD_AFTER_MS = 60000,
     held = { t: null, at: 0, started: false };
   function heldSoon(reason) {
@@ -3071,7 +3072,7 @@
   function heldReport(reason) {
     if (!st.idx) return;
     held.at = Date.now();
-    var sum = heldSummary(st.idx.copies, st.idx.rolls),
+    const sum = heldSummary(st.idx.copies, st.idx.rolls),
       sto = navigator.storage || {},
       mb = function (b) {
         return b ? Math.round(b / 1e6) : null;
@@ -3088,7 +3089,7 @@
           })
         : null
     ]).then(function (r) {
-      var est = r[0] || {};
+      const est = r[0] || {};
       try {
         shareReport(
           'held',
@@ -3119,12 +3120,12 @@
   // the party copies hold; budgetMb: what the viewer lets them take (Storage for copies); leftMb: what
   // they may still take, the smaller of the two. reason: start | used (it moved by STORAGE_STEP_MB, or an
   // hour went by: looked at every STORAGE_EVERY_MS) | full (a download had no room).
-  var STORAGE_EVERY_MS = 10 * 60000,
+  const STORAGE_EVERY_MS = 10 * 60000,
     STORAGE_STEP_MB = 50,
     STORAGE_MAX_MS = 3600000,
     storageLast = { at: 0, used: null, fullAt: 0 };
   function storageReport(reason) {
-    var sto = navigator.storage;
+    const sto = navigator.storage;
     if (!sto || !sto.estimate) return resolved();
     if (reason === 'full') {
       if (Date.now() - storageLast.fullAt < 60000) return resolved();
@@ -3139,7 +3140,7 @@
         : false
     ])
       .then(function (r) {
-        var row = storageRow(r[0], usedBytes(), budgetSet() * 1073741824, storeKind());
+        const row = storageRow(r[0], usedBytes(), budgetSet() * 1073741824, storeKind());
         if (
           reason === 'used' &&
           storageLast.used != null &&
@@ -3159,7 +3160,7 @@
   }
   function spellNote() {
     // a share job seen starting, or gone
-    var j = shareJob(),
+    const j = shareJob(),
       sp = share.spell;
     if (sp && sp.job !== j) {
       share.spell = null;
@@ -3190,19 +3191,19 @@
   // less what's saved) must fit what the windows bring before it plays (shareBudget); full speed is
   // the fastest this tab has downloaded, else the pipe as the room's player sees it
   function shareCandidates(eps) {
-    var P = shareParams(),
+    const P = shareParams(),
       runs = [],
       need = [];
     eps.forEach(function (ep) {
-      var ms = (ep.MediaSources || [])[0] || {},
+      const ms = (ep.MediaSources || [])[0] || {},
         run = (ep.RunTimeTicks || ms.RunTimeTicks || 0) / 1e7;
-      var bps = ms.Bitrate || 0,
-        rec = st.idx && st.idx.copies[String(ep.Id).toLowerCase()];
+      let bps = ms.Bitrate || 0;
+      const rec = st.idx && st.idx.copies[String(ep.Id).toLowerCase()];
       if (quality() === 'small' && bps > smallBps(ep.Id)) bps = smallBps(ep.Id);
       runs.push(run);
       need.push((run * bps) / 8 - (rec ? rec.bytes || 0 : 0));
     });
-    var budget = shareBudget(share.left, runs, {
+    const budget = shareBudget(share.left, runs, {
       capS: share.peak,
       startS: share.depth ? share.depth.startS : P.startS,
       calmS: P.calmMs / 1000,
@@ -3214,11 +3215,11 @@
     });
   }
   function shareTick() {
-    var v = playerVideo(),
+    const v = playerVideo(),
       now = Date.now(),
       j = shareJob(),
       pid = playingId();
-    var streamOn = !!(v && pid && !v.ended && !isCopyUrl(v.currentSrc || v.src));
+    const streamOn = !!(v && pid && !v.ended && !isCopyUrl(v.currentSrc || v.src));
     if (!shareOn() || !st.enabled || !ahead() || !st.idx || !streamOn) {
       share.mode = null;
       share.hist = [];
@@ -3226,12 +3227,12 @@
       spellNote();
       return;
     }
-    var P = shareParams(),
+    const P = shareParams(),
       a = bufferAhead(v.buffered, v.currentTime),
       dur = itemDuration(v);
     share.hist.push([now, a]);
     while (share.hist.length && now - share.hist[0][0] > SHARE.fallWindowMs) share.hist.shift();
-    var top = a;
+    let top = a;
     share.hist.forEach(function (h) {
       if (h[1] > top) top = h[1];
     });
@@ -3246,9 +3247,9 @@
       share.peakAt = now;
     }
     if (a > share.peak) share.peak = a; // the deepest bank this item: its tail's length
-    var depth = (share.depth = shareDepth(share.peak, now - share.peakAt, P, share.held));
+    const depth = (share.depth = shareDepth(share.peak, now - share.peakAt, P, share.held));
     if (now - share.peakAt >= P.plateauMs) share.held = depth;
-    var g = shareGate(
+    const g = shareGate(
       {
         ahead: a,
         toEnd: dur > 0 ? Math.max(0, dur - v.currentTime - a) : Infinity,
@@ -3258,7 +3259,7 @@
       },
       { calmMs: P.calmMs, tailS: P.tailS, startS: depth.startS, stopS: depth.stopS, fallS: P.fallS }
     );
-    var abr = null;
+    let abr = null;
     try {
       abr = host().stream();
     } catch (e) {}
@@ -3271,7 +3272,7 @@
     if (j && !g.go) shareStop(g.why);
     spellNote();
     if (j || !g.go || st.job || share.busy || now < share.retryAt) return;
-    var fromId = pid;
+    const fromId = pid;
     // nothing listed yet (the room hands its list over once it has looked the shows up): just not
     // now -- no quiet spell, which a new list would only have to wait out
     if (
@@ -3280,7 +3281,7 @@
       })
     )
       return;
-    var still = function () {
+    const still = function () {
       return shareOn() && share.mode !== null && playingId() === fromId && !!playerVideo();
     };
     share.busy = true;
@@ -3292,7 +3293,7 @@
       })
     )
       .then(function (eps) {
-        var c = shareCandidates(eps);
+        const c = shareCandidates(eps);
         share.looked = { eps: eps.length, candidates: c.length, at: Date.now() }; // (what the last look found: tests, devtools)
         return autoFetch(c, still, true);
       })
@@ -3302,7 +3303,7 @@
           if (share.looked) share.looked.result = r;
           // stopped by the bank running low: a minute on (no flapping); by a stall, a seek or a stream:
           // the calm after it is the wait; nothing to fetch: later
-          var w = share.why;
+          const w = share.why;
           share.retryAt =
             Date.now() +
             (w === 'low' || w === 'falling'
@@ -3329,30 +3330,30 @@
   // restarts the wait. The mark and when it was last on screen are saved in the index, so a tab
   // closed at the end of the night deletes it at its next start, and a reload mid-episode (back on
   // screen in seconds) keeps it. Marked or unmarked by hand too, from the copies list.
-  var WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 by default)
-  var WATCH_TICK_MS = 1500,
+  const WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 by default)
+  const WATCH_TICK_MS = 1500,
     GRACE_MS = 10 * 60000,
     SEEN_EVERY_MS = 60000,
     SERVED_MS = 30000;
-  var dropping = {}; // itemId -> a delete is under way
-  var dropFailed = {}; // itemId -> its failed delete was reported (sweepWatched retries every tick)
+  const dropping = {}; // itemId -> a delete is under way
+  const dropFailed = {}; // itemId -> its failed delete was reported (sweepWatched retries every tick)
   function cleanOn() {
     return pref('wp_lc_clean', 'on') !== 'off';
   }
   // the player showing this blob URL: a player may keep one <video> across episodes and the call
   // has <video> tiles of its own, so a copy is on screen exactly when some video plays its URL
   function videoOn(url) {
-    var vs = document.querySelectorAll('video');
-    for (var i = 0; i < vs.length; i++) {
+    const vs = document.querySelectorAll('video');
+    for (let i = 0; i < vs.length; i++) {
       if ((vs[i].currentSrc || vs[i].src || '').split('#')[0] === url) return vs[i]; // (#t=: a start position)
     }
     return null;
   }
   function watchTick() {
-    var w = st.watch,
+    const w = st.watch,
       now = Date.now();
     if (w) {
-      var v = videoOn(w.url),
+      const v = videoOn(w.url),
         rec = st.idx && st.idx.copies[w.id];
       if (v) {
         w.miss = 0;
@@ -3377,9 +3378,9 @@
       }
     }
     if (!st.watch) {
-      var id = st.playing,
+      const id = st.playing,
         u = id && st.urls[id];
-      var wr = st.idx && st.idx.copies[id];
+      const wr = st.idx && st.idx.copies[id];
       if (u && wr && videoOn(u.url))
         st.watch = { id: id, url: u.url, max: 0, dur: 0, miss: 0, episode: copyMeta(wr).kind === 'episode' };
     }
@@ -3394,9 +3395,9 @@
   // went from another room's page at the next start, then the room streamed it). The sweep waits
   // for the first answer, at most ROOMS_WAIT_MS: a room's own player asks for its copy only after
   // Jellyfin's PlaybackInfo, which can come after the sweep's first tick.
-  var ROOMS_EVERY_MS = 2 * 60000,
+  const ROOMS_EVERY_MS = 2 * 60000,
     ROOMS_WAIT_MS = 30000;
-  var roomsOn = { items: null, at: 0, busy: false, since: Date.now() }; // items: {itemId: true}, null until heard
+  const roomsOn = { items: null, at: 0, busy: false, since: Date.now() }; // items: {itemId: true}, null until heard
   function askRooms(now) {
     if (roomsOn.busy || (roomsOn.at && now - roomsOn.at < ROOMS_EVERY_MS) || !token()) return;
     roomsOn.busy = true;
@@ -3411,7 +3412,7 @@
       .then(
         function (j) {
           if (!j || !j.ok || !(j.items instanceof Array)) return;
-          var m = {};
+          const m = {};
           j.items.forEach(function (id) {
             if (typeof id === 'string') m[id.toLowerCase()] = true;
           });
@@ -3429,9 +3430,9 @@
     if (!st.idx) return;
     askRooms(now);
     if (roomsOn.items === null && now - roomsOn.since < ROOMS_WAIT_MS) return;
-    var o = { clean: cleanOn(), graceMs: GRACE_MS, movieMs: movieMs(), roomItems: roomsOn.items };
+    const o = { clean: cleanOn(), graceMs: GRACE_MS, movieMs: movieMs(), roomItems: roomsOn.items };
     Object.keys(st.idx.copies).forEach(function (k) {
-      var r = st.idx.copies[k];
+      const r = st.idx.copies[k];
       if (dropping[k] || onScreen(k, now)) return;
       if (dueForDrop(r, now, o)) dropWatched(r);
     });
@@ -3439,8 +3440,8 @@
   // (an outdated copy isn't marked deleted here: episodes ahead may fetch the new file)
   function dropWatched(rec) {
     if (st.job && st.job.itemId === rec.itemId) return;
-    var stale = !!rec.stale;
-    var u = st.urls[rec.itemId];
+    const stale = !!rec.stale;
+    const u = st.urls[rec.itemId];
     if (u && videoOn(u.url)) return; // on screen again
     dropping[rec.itemId] = true;
     revoke(rec.itemId);
@@ -3452,7 +3453,7 @@
       })
       .then(
         function () {
-          var cur = st.idx && st.idx.copies[rec.itemId];
+          const cur = st.idx && st.idx.copies[rec.itemId];
           if (cur && cur.added === rec.added) delete st.idx.copies[rec.itemId]; // (not a newer copy of it)
           if (st.idx && !stale) st.idx.done[rec.itemId] = Date.now();
           copyEvent('deleted', rec, stale ? 'stale' : 'watched', null, true);
@@ -3480,7 +3481,7 @@
   // resume later when it can, and not counted as one of its NEXT_TRIES (a pause/play or two would
   // otherwise give an episode up for good). Verifying: every byte is already here.
   function pauseAuto() {
-    var j = st.job;
+    const j = st.job;
     if (!(j && j.auto && j.state !== 'verifying')) return;
     if (next.tries[j.itemId] > 0) next.tries[j.itemId]--;
     stop('stream');
@@ -3493,7 +3494,7 @@
   // The room's player starts loading item id (room-player.js): no word about it, it's back in a moment
   function makeWay(id) {
     room.quietAt = share.calmAt = Date.now();
-    var j = st.job;
+    const j = st.job;
     if (!standsAside(j, id)) return;
     if (j.share) {
       shareStop('load'); // (the calm after it is the wait)
@@ -3507,7 +3508,7 @@
   // copies still cached. Stopping the encoding by the download's own device + play session deletes
   // it (204, file gone). Best effort; a record keeps the ids until it worked.
   function freeServerCopy(rec) {
-    var dl = rec && rec.dl;
+    const dl = rec && rec.dl;
     if (!dl) return;
     fetch(
       host().jellyfinUrl(
@@ -3528,7 +3529,7 @@
     );
   }
   function explain(e) {
-    var c = e && e.code;
+    const c = e && e.code;
     if (c === 'forbidden')
       return 'your Jellyfin account isn\'t allowed to download (ask the server owner to turn on "Allow media downloading").';
     if (c === 'space') return e.message + '.';
@@ -3562,7 +3563,7 @@
     return removeMany([itemId]);
   }
   function removeMany(ids, seriesId) {
-    var recs = ids
+    const recs = ids
       .map(function (id) {
         return st.idx && st.idx.copies[id];
       })
@@ -3574,7 +3575,7 @@
       delete st.idx.copies[rec.itemId];
       st.idx.done[rec.itemId] = Date.now();
     });
-    var why = seriesId ? 'series' : recs.length > 1 ? 'season' : 'hand';
+    const why = seriesId ? 'series' : recs.length > 1 ? 'season' : 'hand';
     return root(true)
       .then(
         function (r) {
@@ -3604,7 +3605,7 @@
   // marked watched by hand (it then goes like one watched: an episode after the grace period if
   // "delete once watched" is on, a movie after its days), or unmarked (kept)
   function markWatched(itemId, on) {
-    var rec = st.idx && st.idx.copies[itemId];
+    const rec = st.idx && st.idx.copies[itemId];
     if (!rec) return;
     if (on) rec.watched = rec.seen = Date.now();
     else {
@@ -3617,7 +3618,7 @@
   }
 
   // ---- UI ----
-  var listeners = [];
+  const listeners = [];
   function emit() {
     managerChanged();
     listeners.forEach(function (f) {
@@ -3629,12 +3630,12 @@
   // A download's progress (twice a second): the numbers in place, not the whole dialog. Rebuilt
   // that often, the dialog jumped back to its top and closed any open menu (2026-10-19 party).
   function emitProgress() {
-    var job = st.job,
+    const job = st.job,
       p = job && jobProgress(job);
     if (LC.dlg && p) {
-      var tot = LC.dlg.querySelector('[data-lc-total]');
+      const tot = LC.dlg.querySelector('[data-lc-total]');
       if (tot) {
-        var t = copiesTotal();
+        const t = copiesTotal();
         if (tot.textContent !== t) tot.textContent = t;
       }
     }
@@ -3646,10 +3647,10 @@
   }
   // what the progress card says: {pct (0-99, or null when the size isn't known), text}
   function jobProgress(job) {
-    var target = job.rec ? job.rec.expected || job.rec.estimate : 0,
+    const target = job.rec ? job.rec.expected || job.rec.estimate : 0,
       got = job.sink ? job.sink.bytes() : job.rec ? job.rec.bytes : 0;
-    var pct = target ? Math.min(99, Math.floor((got / target) * 100)) : null;
-    var eta = job.speed > 0 && target ? fmtEta((target - got) / job.speed) : '';
+    const pct = target ? Math.min(99, Math.floor((got / target) * 100)) : null;
+    const eta = job.speed > 0 && target ? fmtEta((target - got) / job.speed) : '';
     return {
       pct: pct,
       text:
@@ -3670,16 +3671,16 @@
   }
   // the copies list's last line: how many, how big (the one under way counted as far as it got)
   function copiesTotal() {
-    var copies = st.idx
-        ? Object.keys(st.idx.copies).map(function (k) {
-            return st.idx.copies[k];
-          })
-        : [],
-      total = 0;
+    const copies = st.idx
+      ? Object.keys(st.idx.copies).map(function (k) {
+          return st.idx.copies[k];
+        })
+      : [];
+    let total = 0;
     copies.forEach(function (rec) {
       total += st.job && st.job.itemId === rec.itemId && st.job.sink ? st.job.sink.bytes() : rec.bytes;
     });
-    var rolled = rollHeld(),
+    const rolled = rollHeld(),
       nr = st.idx ? Object.keys(st.idx.rolls || {}).length : 0;
     return (
       copies.length +
@@ -3694,12 +3695,12 @@
     );
   }
   function el(tag, cls, text) {
-    var e = document.createElement(tag);
+    const e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
     return e;
   }
-  var toastT = null;
+  let toastT = null;
   function toast(msg, icon) {
     // the overlay's pop-up stack when it's there (read now: it may load after this), so the
     // party's notices and this one stack instead of covering each other; else a box of our own
@@ -3707,7 +3708,7 @@
       window.__wpNotice.show(msg, 'lc', icon);
       return;
     }
-    var t = document.querySelector('.wp-lc-toast') || document.body.appendChild(el('div', 'wp-lc-toast'));
+    const t = document.querySelector('.wp-lc-toast') || document.body.appendChild(el('div', 'wp-lc-toast'));
     t.textContent = msg;
     t.style.opacity = '1';
     clearTimeout(toastT);
@@ -3743,11 +3744,11 @@
   // The items of the list (room.js: the next ahead() episodes of each show) that aren't saved here, one at a time, whenever this page
   // isn't streaming (paused, nothing on, or playing a copy) for ROOM_QUIET_MS. A stream starting
   // pauses it (the capture listener above: pauseAuto); it resumes from its last part.
-  var ROOM_EVERY_MS = 5000,
+  const ROOM_EVERY_MS = 5000,
     ROOM_QUIET_MS = 15000;
-  var room = { list: [], quietAt: Date.now(), busy: false, waitT: null, waited: false }; // (waitT: Download now waiting for the slot)   // (quiet counted from page load: it may be about to stream)
+  const room = { list: [], quietAt: Date.now(), busy: false, waitT: null, waited: false }; // (waitT: Download now waiting for the slot)   // (quiet counted from page load: it may be about to stream)
   function roomStreaming() {
-    var v = playerVideo();
+    const v = playerVideo();
     return !!(v && !v.paused && !isCopyUrl(v.currentSrc || v.src));
   }
   function roomTick() {
@@ -3759,35 +3760,35 @@
     if (Date.now() - room.quietAt < (+pref('wp_lc_room_quiet_ms', 0) || ROOM_QUIET_MS)) return;
     // the list's movies come in pieces (local-copy-roll.js: the first window of each, or all of it), one
     // that plays as it is whole; the episodes whole, as many as are kept ahead (none: movies still come)
-    var movies = playCopies()
+    const movies = playCopies()
       ? room.list.filter(function (x) {
           return x.Type === 'Movie' && !savedHere(x.Id);
         })
       : [];
-    var eps =
+    const eps =
       ahead() > 0
         ? room.list.filter(function (x) {
             return x.Type !== 'Movie';
           })
         : [];
-    var first = roomOrder(eps, movies, autoWanted);
+    const first = roomOrder(eps, movies, autoWanted);
     // (a movie's pieces coming in: one thing at a time, though an episode due stops a fill ahead)
     if (LC.rollBusy && LC.rollBusy() && !(first === 'eps' && LC.rollYield && LC.rollYield())) return;
-    var asIs = null;
+    let asIs = null;
     if (first === 'movies') {
       if (!LC.rollPrefetch) {
         part('roll').then(null, function () {});
         return;
       } // (loaded: on the next tick)
-      for (var i = 0; i < movies.length && !asIs; i++) {
-        var how = movieHow(movies[i].Id);
+      for (let i = 0; i < movies.length && !asIs; i++) {
+        const how = movieHow(movies[i].Id);
         if (wholeOnly(movies[i].Id)) {
           if (autoWanted(movies[i])) asIs = movies[i];
         } else if (how === 'convert' && LC.rollPrefetch(movies[i], movies[i].pos || 0)) return;
       }
     }
     if (first !== 'eps' && !asIs) return;
-    var still = asIs
+    const still = asIs
       ? function () {
           return !streamOnly() && !roomStreaming();
         }
@@ -3795,7 +3796,7 @@
           return ahead() > 0 && !roomStreaming();
         };
     room.busy = true;
-    var more = function () {
+    const more = function () {
       return autoFetch(asIs ? [asIs] : eps, still).then(function (r) {
         return r === 'more' && still() ? more() : r;
       });
@@ -3814,10 +3815,10 @@
   }
   // How a listed movie comes: 'convert' (in pieces), 'original' (it plays as it is, so there's nothing
   // to cut: whole), 'refuse'; '' until its plan is known (asked for here; again after a failure).
-  var HOW_RETRY_MS = 60000,
+  const HOW_RETRY_MS = 60000,
     howAsked = {};
   function movieHow(itemId) {
-    var id = String(itemId).toLowerCase(),
+    const id = String(itemId).toLowerCase(),
       p = st.plans[id];
     if (p && (p.how === 'refuse' || planCurrent(p))) return p.how;
     if (!(howAsked[id] > Date.now())) {
@@ -3835,7 +3836,7 @@
   // it can't come in pieces, so it comes as one file: it plays as it is, or (all of it wanted) the server
   // has no room to keep its conversion
   function wholeOnly(itemId) {
-    var id = String(itemId).toLowerCase(),
+    const id = String(itemId).toLowerCase(),
       how = movieHow(id);
     return how === 'original' || (how === 'convert' && wantWhole(id) && !!(LC.rollNoCache && LC.rollNoCache(id)));
   }
@@ -3845,7 +3846,7 @@
     return pref('wp_lc_whole:' + String(itemId).toLowerCase(), '') === 'on';
   }
   function setWhole(itemId, on) {
-    var id = String(itemId).toLowerCase();
+    const id = String(itemId).toLowerCase();
     setPref('wp_lc_whole:' + id, on ? 'on' : 'off');
     if (on && st.idx && st.idx.done && st.idx.done[id] > 0) {
       st.idx.done[id] = -Date.now();
@@ -3862,12 +3863,12 @@
   // (idx.done) count too, their marks lifted so downloading ahead fetches the rest. The server's one
   // conversion slot it waits for: someone else's, it books again every NOW_WAIT_MS, starting by itself.
   function roomNext() {
-    var playing = LC.rollPlaying ? LC.rollPlaying() : null;
-    for (var i = 0; i < room.list.length; i++) {
-      var id = String(room.list[i].Id).toLowerCase();
+    const playing = LC.rollPlaying ? LC.rollPlaying() : null;
+    for (let i = 0; i < room.list.length; i++) {
+      const id = String(room.list[i].Id).toLowerCase();
       if (savedHere(id)) continue;
       if (room.list[i].Type !== 'Movie') return id;
-      var how = movieHow(id);
+      const how = movieHow(id);
       if (wholeOnly(id)) return id;
       // in pieces, one movie at a time: not while the player has one (it fetches its own ahead)
       if (how === 'convert' && playCopies() && !playing && !(LC.rollFilled && LC.rollFilled(id))) return id;
@@ -3882,9 +3883,9 @@
     );
   }
   function liftRoomMarks() {
-    var lifted = 0;
+    let lifted = 0;
     room.list.forEach(function (x) {
-      var id = String(x.Id).toLowerCase();
+      const id = String(x.Id).toLowerCase();
       if (st.idx && st.idx.done && st.idx.done[id] > 0) {
         st.idx.done[id] = -Date.now();
         lifted++;
@@ -3897,20 +3898,20 @@
     if (!st.enabled || !st.idx) return { can: false, why: 'off' };
     if (st.job) return { can: !!st.job.auto, why: 'downloading' };
     if (room.waitT) return { can: false, why: 'waiting' };
-    var fill = LC.rollFill ? LC.rollFill() : null; // (a movie's pieces coming in ahead)
+    const fill = LC.rollFill ? LC.rollFill() : null; // (a movie's pieces coming in ahead)
     if (fill) return { can: !fill.now, why: 'downloading' };
     if (!roomNext()) return { can: false, why: 'none' };
     return { can: true, why: streamOnly() ? 'streamonly' : '' };
   }
-  var NOW_WAIT_MS = 10000;
+  const NOW_WAIT_MS = 10000;
   function downloadNow() {
     clearTimeout(room.waitT);
     room.waitT = null;
     if (streamOnly()) setStreamOnly(false);
-    var j = st.job;
+    const j = st.job;
     if (j) {
       // (ahead, or alongside a stream: now as if by hand, full speed)
-      var was = j.auto;
+      const was = j.auto;
       j.auto = false;
       j.share = false;
       if (was) emit();
@@ -3918,10 +3919,10 @@
         return was ? null : 'busy';
       });
     }
-    var fill = LC.rollFill ? LC.rollFill() : null,
+    const fill = LC.rollFill ? LC.rollFill() : null,
       id = fill ? fill.itemId : roomNext();
     if (!id || streamOnly()) return resolved('none');
-    var item = roomItem(id),
+    const item = roomItem(id),
       pieces = !!item && item.Type === 'Movie' && !wholeOnly(id);
     return liftRoomMarks()
       .then(function () {
@@ -3953,19 +3954,19 @@
   }
   // this browser's copy of an item: {state: done|partial|stale|downloading|none, pct}
   function copyStatus(itemId) {
-    var id = String(itemId || '').toLowerCase(),
+    const id = String(itemId || '').toLowerCase(),
       job = st.job && st.job.itemId === id ? st.job : null;
     if (job) {
-      var target = job.rec ? job.rec.expected || job.rec.estimate : 0;
+      const target = job.rec ? job.rec.expected || job.rec.estimate : 0;
       return {
         state: 'downloading',
         pct: target ? Math.min(99, Math.floor(((job.sink ? job.sink.bytes() : 0) / target) * 100)) : null
       };
     }
-    var rec = st.idx && st.idx.copies[id],
+    const rec = st.idx && st.idx.copies[id],
       state = recState(rec);
     if (state !== 'partial') return { state: state, pct: state === 'done' ? 100 : null };
-    var have = (rec.parts || []).reduce(function (a, b) {
+    const have = (rec.parts || []).reduce(function (a, b) {
         return a + b;
       }, 0),
       want = rec.expected || rec.estimate || 0;
@@ -4064,9 +4065,9 @@
     // the download under way: {itemId, name, pct, text (the copies dialog's line), share (alongside
     // a stream), mode (tail|mid)}, or null
     job: function () {
-      var j = st.job;
+      const j = st.job;
       if (!j) return null;
-      var it = st.items[j.itemId],
+      const it = st.items[j.itemId],
         p = jobProgress(j);
       return {
         itemId: j.itemId,
@@ -4079,12 +4080,12 @@
     },
     makeWay: makeWay,
     setRoomList: function (items) {
-      var list = Array.isArray(items)
+      const list = Array.isArray(items)
         ? items.filter(function (x) {
             return x && x.Id;
           })
         : [];
-      var sig = list
+      const sig = list
           .map(function (x) {
             return x.Id;
           })
@@ -4155,11 +4156,11 @@
     // early: asked while the item before it plays (room-player.js aheadLook): it isn't on screen yet, and
     // nothing is put together for it
     copyFor: function (itemId, ms, audio, early) {
-      var id = String(itemId || '').toLowerCase();
+      const id = String(itemId || '').toLowerCase();
       return ready
         .then(function () {
           // all of it here in pieces, wanted whole: a whole copy before it plays (local-copy-roll.js settle)
-          var rl = st.idx && st.idx.rolls && st.idx.rolls[id];
+          const rl = st.idx && st.idx.rolls && st.idx.rolls[id];
           if (!early && rl && rl.size > 0 && wantWhole(id))
             return part('roll')
               .then(function () {
@@ -4168,12 +4169,12 @@
               .then(null, function () {});
         })
         .then(function () {
-          var rec = st.idx && st.idx.copies[id],
+          const rec = st.idx && st.idx.copies[id],
             pct = copyStatus(id).pct;
           function out(why, url) {
             return { url: url || null, why: why, pct: pct };
           }
-          var why = copyWhy({
+          const why = copyWhy({
             enabled: st.enabled,
             idx: !!st.idx,
             streamOnly: streamOnly(),
@@ -4187,7 +4188,7 @@
             })
           });
           if (why) return out(why);
-          var diff = sourceDiff(rec, ms);
+          const diff = sourceDiff(rec, ms);
           if (diff === 'size') markStale(rec);
           if (diff) return out('source-changed');
           if (fixOwnSound(rec, ms)) saveIndex();
@@ -4198,7 +4199,7 @@
                 st.playing = id;
                 st.playingAt = Date.now(); // watchTick: watched -> cleaned up
               }
-              var o = out('', url);
+              const o = out('', url);
               o.sound = rec.audio ? rec.audio.index : null; // the track it sounds like (the room's menu shows it)
               return o;
             },
@@ -4211,13 +4212,13 @@
     },
     // the room's player: this copy won't decode. It goes as an outdated one does
     copyBad: function (itemId) {
-      var rec = st.idx && st.idx.copies[String(itemId || '').toLowerCase()];
+      const rec = st.idx && st.idx.copies[String(itemId || '').toLowerCase()];
       if (rec) markStale(rec);
     },
     // a sound picked in the room's player: the show's from now on, so its next copies carry it. show:
     // the series, or the movie
     soundPick: function (show, ms, index) {
-      var t = byIndex(audioTracks(ms), index);
+      const t = byIndex(audioTracks(ms), index);
       if (t && realLang(t.lang)) setPref(langKey({ Id: show }), t.lang);
     },
     // a queued item, as Jellyfin knows it (the room's queue has only ids)
@@ -4230,13 +4231,13 @@
   // party room's list downloaded ahead (roomTick), and downloads alongside the stream (shareTick). Each keeps its own period and its own gate -- the early returns at the top of
   // its tick decide whether it may start anything now; the driver runs whichever are due. A source
   // that throws doesn't stop the others; its error is thrown on (the console still shows it).
-  var DRIVE_MS = 500,
+  const DRIVE_MS = 500,
     SOURCES = [];
   function source(every, tick) {
     SOURCES.push({ every: every, tick: tick, at: Date.now() });
   }
   function drive() {
-    var now = Date.now();
+    const now = Date.now();
     SOURCES.forEach(function (s) {
       if (now - s.at < s.every()) return;
       s.at = now;
