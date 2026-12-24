@@ -1,6 +1,6 @@
 """The names the browser tests hold the pages by are still in the pages' sources.
 
-The end-to-end scripts and the harnesses find things by id, by `wp-` class, by `data-wp*` attribute and through the
+The end-to-end scripts and the harnesses find things by id, by `wp-` class, by `data-*` attribute and through the
 `window.__wp*` hooks: a contract, described in docs/development.md (The names tests hold on to). One that is renamed
 or dropped in the pages alone shows up here in a second, by name, and not as a wait that ran out in a script minutes
 later. Print them, with who uses each:
@@ -8,81 +8,162 @@ later. Print them, with who uses each:
     .venv/bin/python tests/server/test_page_names.py
 
 The sources are every file of ours under web/ and watchparty/pages/, however they are built and wherever in there
-they are. That a name is still written somewhere is all this knows: that it is still on the right thing is what the
-scripts themselves check.
+they are. That a name is still written somewhere is all this knows (for a hook's member, that the hook is still given
+it): that it is still on the right thing is what the scripts themselves check.
 """
 
 from __future__ import annotations
 
+import functools
 import re
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 VENDORED = re.compile(r"^(hls\.min|subtitles-octopus|libpgs|rnnoise)")
-TEXT = (".js", ".ts", ".tsx", ".html", ".css")
+TEXT = (".js", ".mjs", ".cjs", ".ts", ".tsx", ".html", ".css")
 NAMES = (
-    re.compile(r"(?<![\w-])(?:data-)?wp-[a-z0-9][\w-]*"),  # ids, classes and data-wp-* alike
-    re.compile(r"\bdata-wp\b(?!-)"),
+    re.compile(r"(?<![\w-])wp-[a-z0-9][\w-]*"),  # ids and classes alike
+    re.compile(r"(?<![\w-])data-[a-z][\w-]*"),
     re.compile(r"\bwp_[a-z][a-z_]*"),  # what the pages keep in localStorage
     re.compile(r"\b__(?:wp|WP)\w+"),
+)
+IDS = (  # without wp-: `#adminForm`
     re.compile(r"""getElementById\(['"]([\w-]+)['"]\)"""),
     re.compile(r"""['"`\s]#((?![0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b)[a-z][\w-]*)"""),  # (a color is no id)
 )
+VALUES = re.compile(r"""\[(data-[\w-]+)=\\?["']?([\w-]+)\\?["']?\]""")  # `[data-wp="callbtn"]`
+DATASET = re.compile(r"\.dataset\.([a-z]\w*)")
 # after one of these, `.name` is a member the test uses, under the name it gave the hook in that file
 HOOKS = r"__wp(?:Call|CallApp|Host|LocalCopy|LocalCopyApp|Notice|Overlay|OverlayApp|PlayHealth|Room|RoomApp)\b"
-# names of the tests' own: accounts, containers, folders, what a harness puts on its own page
-OWN = re.compile(
-    r"wp-(alice|bob|nobody|shared-pw|sptest|sim|e2e|pieces|tones|homeprofile|roomcolors|roomgifs|gifsearch|"
-    r"room|early|change|switch|dl|dl9|probe|weak|vg|hls)(-.*)?|wp_(admin|box_peer|pop_peer)|"
-    r"__wp(AdminFetch|SettingsPart|Socket)|box|c|v|movie|other|stage"
-)
+# What the tests themselves make up: accounts, passwords, clients, a container, what a harness puts on its own page.
+# Whole names, and never one the pages have: that would hide the day they drop it (a test below).
+OWN = {
+    *("wp-alice", "wp-bob", "wp-nobody", "wp-shared-pw", "wp-e2e-test", "wp-sptest"),
+    *("wp-e2e", "wp-e2e-admin-login", "wp-e2e-approver", "wp-e2e-approver-bob", "wp-room-chat", "wp-sim"),
+    *("wp_admin", "wp_box_peer", "wp_pop_peer", "__wpSettingsPart", "__wpSocket"),
+    *("#box", "#c", "#l", "#movie", "#other", "#stage", "#v", "#vol", "#settings"),  # (the last is an address's)
+    "__wpHost.closeSettings",  # the harnesses' stand-in for the room page alone has it
+    *("data-wp=setadmin", "data-wp=sethelp", "data-wp=setsignout"),  # looked for because they must not be there
+}
+# these hold what people made (a name, a color), so a test's value for one is its own
+PEOPLES = {"data-user", "data-name", "data-hex", "data-d"}
 # put together by the page: what is in the source instead
 COMPOSED = {
     "wp-info-card": "wp-info-",
     "wp-info-lobby": "wp-info-",
     "wp-set-chat": "wp-set-",
+    "data-k=tile-0": "tile-",
+    "data-k=tile-1": "tile-",
 }
+
+
+class Pages:
+    """The pages' sources: file by file, and as one text."""
+
+    def __init__(self, files: Iterable[str]) -> None:
+        self.files = list(files)
+        self.text = "\n".join(self.files)
 
 
 def short_names(text: str) -> list[tuple[str, str]]:
     """What a test calls a hook where it holds one (`const h = window.__wpHost`): (`h`, the hook)."""
-    held = re.findall(rf"(?<![\w.$])(\w+) = (?:window\.)?({HOOKS}(?:\._debug)?)(?=[;,)\s])", text)
+    held = re.findall(rf"(?<![\w.$])(\w+) = (?:window\.)?({HOOKS}(?:\._debug)?)(?=[;,)\n])", text)
 
     def only_that(name: str) -> bool:  # (a letter that is something else further down says nothing)
-        bound = rf"(?<![\w.$]){name} = |(?<![\w.$]){name} =>|\((?:[\w$, ]+, )?{name}(?:, [\w$, ]+)?\) (?:=>|{{)"
+        among = rf"(?:[\w$, ]+, )?{name}(?:, [\w$, ]+)?"
+        bound = rf"(?<![\w.$]){name} = |(?<![\w.$]){name} =>|\({among}\) (?:=>|{{)|const \[{among}\]"
         return len(re.findall(bound, text)) == len([h for h in held if h[0] == name])
 
     return [(name, hook) for name, hook in set(held) if only_that(name)]
 
 
+def kebab(name: str) -> str:
+    return re.sub(r"[A-Z]", lambda m: "-" + m[0].lower(), name)
+
+
 def used_in(text: str) -> set[str]:
-    """The names in one test's text: `wp-dock`, `data-wp-help`, `__wpCall`, and `__wpCall.join` for a hook's member."""
-    names = {m[m.lastindex or 0] for rx in NAMES for m in rx.finditer(text)}
+    """The names in one test's text.
+
+    `wp-dock`, `data-k`, `__wpCall`; `#adminForm` for an id without wp-, `data-wp=callbtn` for an attribute's value
+    and `__wpCall.join` for a hook's member.
+    """
+    names = {m[0] for rx in NAMES for m in rx.finditer(text)}
+    names |= {"#" + i for rx in IDS for i in rx.findall(text) if not i.startswith("wp-")}
+    names |= {f"{attr}={value}" for attr, value in VALUES.findall(text) if attr not in PEOPLES}
+    names |= {"data-" + kebab(name) for name in DATASET.findall(text)}
     hooks = [(re.escape(h), h) for h in set(re.findall(HOOKS + r"(?:\._debug)?", text))]
     hooks += [(rf"(?<![\w.$]){name}", hook) for name, hook in short_names(text)]
     names |= {f"{hook}.{member}" for rx, hook in hooks for member in re.findall(rx + r"\.([A-Za-z]\w*)", text)}
-    return {n for n in names if not n.endswith(("-", "_")) and not OWN.fullmatch(n)}
+    return {n for n in names if not n.endswith(("-", "_"))}
 
 
-def in_source(name: str, source: str) -> bool:
-    """A name, whole; a hook's member (`__wpCall.join`): the hook and the member's own name."""
+def own_keys(text: str, start: int) -> str:
+    """The object whose `{` is at `start`, with what is inside its values' braces left out."""
+    out, depth, at = "", 0, start
+    for m in re.compile(r"[{}]").finditer(text, start):
+        if depth == 1:
+            out += text[at : m.end()]
+        depth += 1 if m[0] == "{" else -1
+        at = m.start() if depth == 1 else m.end()
+        if not depth:
+            break
+    return out
+
+
+@functools.cache
+def set_up(hook: str, source: str) -> tuple[str, str]:
+    """What a source calls a hook, as a pattern, and the keys of the object it is set to."""
+    held: list[str] = re.findall(rf"(?<![\w.$])(\w+)(?:: *\w+)? = (?:[^;\n]* : )?\(?window\.{hook}\b(?! &&|\.)", source)
+    held += re.findall(rf"\b{hook} = (\w+);", source)
+    names = "|".join([hook, *held])
+    names = "|".join([names, *re.findall(rf"(?<![\w.$])(?:{names})\[\w+\] = (\w+)\[", source)])  # (R[k] = parts[k])
+    objects = re.finditer(rf"(?<![\w.$])(?:window\.)?(?:{names})(?:: *\w+)? = \(?(?={{)", source)
+    debug = re.finditer(r"(?<![\w.$])_debug: (?={)", source)
+    return names, "\n".join(own_keys(source, m.end()) for ms in (objects, debug) for m in ms)
+
+
+def given(hook: str, member: str, source: str) -> bool:
+    """Whether a source gives the hook that member: in the object it is set to, or by itself (`R.join = `)."""
+    if hook not in source or member not in source:
+        return False
+    names, keys = set_up(hook, source)
+    key = rf"(?<![\w.$'\"]){member}(?=:|,\n|, | ?\}}|\([^()]*\)(?:: [^{{]+)? {{)"
+    return bool(re.search(key, keys) or re.search(rf"(?<![\w$])(?:{names})\.{member} = ", source))
+
+
+def in_source(name: str, pages: Pages) -> bool:
+    def has(rx: str) -> bool:
+        return re.search(rx, pages.text) is not None
+
     if name in COMPOSED:
-        return re.search(re.escape(COMPOSED[name]) + r"(?:['\"]\s*\+|\$\{)", source) is not None
-    return all(re.search(rf"(?<![\w-]){re.escape(part)}(?![\w-])", source) for part in name.split("."))
+        return has(re.escape(COMPOSED[name]) + r"(?:['\"]\s*\+|\$\{)")
+    if name.startswith("#"):
+        return name[1:] in pages.text and has(rf"\bid(?:=|', |\", )\\?['\"]{name[1:]}['\"\\]")
+    if "=" in name:
+        attr, value = name.split("=")
+        return in_source(attr, pages) and has(rf"['\"`=]{re.escape(value)}['\"`\\ >]")
+    if "." in name:
+        hook, *_, member = name.split(".")
+        return any(given(hook, member, f) for f in pages.files)
+    camel = re.sub(r"-(\w)", lambda m: m[1].upper(), name.removeprefix("data-"))
+    return (name in pages.text and has(rf"(?<![\w-]){re.escape(name)}(?![\w-])")) or (
+        name.startswith("data-") and has(rf"\.dataset\.{camel}\b")
+    )
 
 
 def names_by_test() -> dict[str, list[str]]:
     """Each name, and the tests that use it."""
     names: dict[str, list[str]] = {}
-    for f in sorted(p for d in ("harness", "e2e_*") for p in (ROOT / "tests").glob(d + "/*")):
+    for f in sorted(p for d in ("harness", "e2e_*") for p in (ROOT / "tests").glob(d + "/**/*")):
         if f.suffix in (*TEXT, ".py"):
             for n in used_in(f.read_text(encoding="utf-8")):
                 names.setdefault(n, []).append(f"{f.parent.name}/{f.name}")
     return dict(sorted(names.items()))
 
 
-def pages_source() -> str:
+def pages_source() -> Pages:
     got = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", "web", "watchparty/pages"],
         capture_output=True,
@@ -90,7 +171,7 @@ def pages_source() -> str:
         check=True,
     )
     files = [ROOT / f for f in got.stdout.splitlines()]
-    return "\n".join(
+    return Pages(
         f.read_text(encoding="utf-8")
         for f in files
         if f.suffix in TEXT and not VENDORED.match(f.name) and f.exists()  # (deleted, not committed yet)
@@ -98,14 +179,21 @@ def pages_source() -> str:
 
 
 def test_the_pages_still_have_the_names_the_browser_tests_use() -> None:
-    names, source = names_by_test(), pages_source()
-    gone = {n: by for n, by in names.items() if not in_source(n, source)}
+    names, pages = names_by_test(), pages_source()
+    gone = {n: by for n, by in names.items() if n not in OWN and not in_source(n, pages)}
     assert not gone, (
         "names the browser tests use that no source of the pages has any more. Keep the name, or change the tests "
         f"with it (never what they check): {gone}"
     )
-    assert len(names) > 300, "far fewer names than there were: does this still find them?"
-    assert all(n in names for n in COMPOSED), "a name in COMPOSED that no test uses any more"
+    assert len(names) > 500, "far fewer names than there were: does this still find them?"
+
+
+def test_no_name_is_excused_for_nothing() -> None:
+    names, pages = names_by_test(), pages_source()
+    both = sorted(n for n in OWN if in_source(n, pages))
+    assert not both, f"in OWN, but the pages have it, and nobody would see them drop it: {both}"
+    unused = sorted(n for n in (*OWN, *COMPOSED) if n not in names)
+    assert not unused, f"in OWN or COMPOSED, and no test uses it any more: {unused}"
 
 
 def test_what_counts() -> None:
@@ -113,15 +201,40 @@ def test_what_counts() -> None:
       const h = window.__wpHost, d = window.__wpRoom._debug, s = window.__wpCall;
       h.setPref('wp_lc_ahead', '1'); d.tl(); window.__wpCall.join(); all.map(s => s.innerText);
       p.click('#wp-pp'); q('.wp-tile--self [data-wp="x"]'); document.getElementById('adminForm'); ok('#qc');
-      color('#c0453f'); login('wp-alice'); mkdtemp('wp-pieces-');
+      color('#c0453f'); login('wp-alice'); mkdtemp('wp-pieces-'); q('[data-user="Bob"]'); b.dataset.lcTotal;
     """
     assert used_in(js) == {
         *("__wpHost", "__wpHost.setPref", "__wpRoom", "__wpRoom._debug.tl", "__wpCall", "__wpCall.join"),
-        *("wp_lc_ahead", "wp-pp", "wp-tile--self", "data-wp", "adminForm", "qc"),
+        *("wp_lc_ahead", "wp-pp", "wp-tile--self", "data-wp", "data-wp=x", "#adminForm", "#qc", "wp-alice"),
+        *("data-user", "data-lc-total"),
     }
-    source = "window.__wpCall = { join: join }; '<b id=\"wp-pp\">' + 'wp-set-' + part"
-    assert all(in_source(n, source) for n in ("wp-pp", "__wpCall.join", "wp-set-chat"))
-    assert not any(in_source(n, source) for n in ("wp-p", "wp-pp-x", "__wpCall.leave", "wp-info-card"))
+
+
+def test_what_the_pages_have() -> None:
+    js = """
+      window.__wpCall = { join: join, on(ev) { x = { leave: 1 } } }; '<b id="wp-pp" data-k="go">' + 'wp-set-' + part;
+      var R = (window.__wpRoomApp = {}); R.TL = null; el.dataset.lcTotal = 1; el.setAttribute('id', 'qc'); c = 'v';
+    """
+    tsx = """
+      const api: CallHook = { setMic, leave }; window.__wpHost = api; interface CallHook { setCam(): void }
+      <button id="adminForm" data-lc={what} data-wp="callbtn" />
+    """
+    pages = Pages([js, tsx])
+    there = ("wp-pp", "__wpCall.join", "__wpCall.on", "__wpRoomApp.TL", "wp-set-chat", "data-k", "data-k=go", "#qc")
+    there += ("data-lc-total", "__wpHost.leave", "#adminForm", "data-lc", "data-wp=callbtn")
+    assert [n for n in there if not in_source(n, pages)] == []
+    gone = (
+        "wp-p",
+        "wp-pp-x",
+        "__wpCall.leave",
+        "__wpCall.setMic",
+        "__wpCall.setCam",
+        "__wpHost.setCam",
+        "__wpRoomApp.join",
+        "#v",
+    )
+    gone += ("wp-info-card", "data-k=join", "data-wp=go-on", "data-lc-x", "data-mode")
+    assert [n for n in gone if in_source(n, pages)] == []
 
 
 if __name__ == "__main__":
