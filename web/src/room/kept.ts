@@ -1,8 +1,8 @@
+import { dict } from '../shared/dict.ts';
 import { parseJson } from '../shared/json.ts';
 import { roomSetting } from '../shared/room-settings.ts';
 import { number, shape } from '../shared/shape.ts';
 import type { Shaped } from '../shared/shape.ts';
-import { dict } from './dict.ts';
 
 // -- a viewer's settings for a room: this browser's, and that room's only --
 // Each room keeps its own (2026-11-24; before that every room in a browser shared one value of each):

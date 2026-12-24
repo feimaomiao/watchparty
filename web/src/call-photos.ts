@@ -2,12 +2,18 @@
  * A part of call.js (its header says what a call is), loaded by it at the first photo; it shares
  * window.__wpCallApp (C) with it: what call.js keeps comes from there, never from an import (call/app.ts). */
 import type { CallApp, PhotoFrame } from './call/app.ts';
+import { newCallId } from './call/pairing.ts';
 import { P2P_MAX, blobBase64, readPhotoNote, sendPhotoP2P } from './call/photo-channel.ts';
+import { photoSize, photosAllOn } from './call/picture.ts';
 import type { Size } from './call/picture.ts';
 import { grabStill } from './call/still.ts';
 import type { Shot } from './call/still.ts';
 import type { Peer, Photo, PhotoOfMe } from './call/types.ts';
 import type { PhotoEndIn, PhotoReqIn, PhotoReqOut } from './shared/protocol.gen.ts';
+
+const PHOTO_MAX: Readonly<Size> = { w: 3840, h: 2160 };
+const PHOTO_PART = 192 * 1024; // base64 chars per call-photo-part frame (server cap 256 KB)
+const PHOTO_WAIT_MS = 20000; // a photo that hasn't arrived by then has failed
 
 /** Why there is no photo, as the overlay reads it. */
 class PhotoError extends Error {
@@ -23,7 +29,7 @@ class PhotoError extends Error {
 // and forwards to the subject, whose browser takes a still from its own camera at the camera's
 // biggest size and sends it back in base64 parts, relayed (never stored) to me only.
 function addTo(C: CallApp): void {
-  const { S, log, emit, memberOf, photosAllOn, track, wsSend } = C;
+  const { S, log, emit, memberOf, track, wsSend } = C;
 
   function photoPending(id: string): boolean {
     return Object.values(S.photoReq).some(rq => rq.id === id);
@@ -42,11 +48,11 @@ function addTo(C: CallApp): void {
     if (!S.inCall || !peer) return Promise.reject(new PhotoError('not-in-call'));
     if (!photosAllOn(S.members)) return Promise.reject(new PhotoError('not-everyone'));
     if (photoPending(id)) return Promise.reject(new PhotoError('busy'));
-    const rid = 'ph-' + C.newCallId().slice(1, 24);
+    const rid = 'ph-' + newCallId().slice(1, 24);
     return new Promise(function (resolve, reject) {
       const timer = setTimeout(function () {
         endPhotoReq(rid, null, 'timeout');
-      }, C.PHOTO_WAIT_MS);
+      }, PHOTO_WAIT_MS);
       S.photoReq[rid] = { id, parts: [], resolve, reject, t0: Date.now(), timer };
       const req: PhotoReqIn = { type: 'call-photo-req', to: id, rid };
       if (peer.photoCh?.readyState === 'open') req.p2p = true;
@@ -143,8 +149,8 @@ function addTo(C: CallApp): void {
         const sent = p2p
           ? sendPhotoP2P(ch, rid, shot)
           : blobBase64(shot.blob).then(function (b64) {
-              for (let i = 0, seq = 0; i < b64.length; i += C.PHOTO_PART, seq++)
-                wsSend({ type: 'call-photo-part', rid, seq, data: b64.slice(i, i + C.PHOTO_PART) });
+              for (let i = 0, seq = 0; i < b64.length; i += PHOTO_PART, seq++)
+                wsSend({ type: 'call-photo-part', rid, seq, data: b64.slice(i, i + PHOTO_PART) });
             });
         return sent.then(function () {
           const end: PhotoEndIn = { type: 'call-photo-end', rid, w: shot.w, h: shot.h };
@@ -220,7 +226,7 @@ function addTo(C: CallApp): void {
     try {
       caps = vt.getCapabilities?.() ?? {};
     } catch {}
-    const big = 'applyConstraints' in vt ? C.photoSize(cur, caps, C.PHOTO_MAX) : null;
+    const big = 'applyConstraints' in vt ? photoSize(cur, caps, PHOTO_MAX) : null;
     let want: Size | null = null; // what the camera was raised to, once it was
     // Chrome restarts the camera at the bigger size only when no other page holds it (checked
     // 2026-10-10: shared, the track just stays as it was) -- so trust the track, not the promise
@@ -247,7 +253,7 @@ function addTo(C: CallApp): void {
     };
     return up
       .then(function () {
-        return grabStill(C, vt, want);
+        return grabStill(vt, want);
       })
       .then(
         function (shot) {

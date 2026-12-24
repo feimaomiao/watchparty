@@ -1,5 +1,6 @@
 // What the server says on the room's socket. (`?? []`: a page left open while its server went back to an older build
 // hears one that lacks what came later.)
+import { dict } from '../../shared/dict.ts';
 import { neverHeard } from '../../shared/message.ts';
 import type {
   ErrorOut,
@@ -10,7 +11,6 @@ import type {
   SuboffsetOut
 } from '../../shared/protocol.gen.ts';
 import { BASE, R } from './core.ts';
-import { dict } from '../dict.ts';
 import { whoOf } from '../home.ts';
 import { SET_KEY, seedRoomSettings } from '../kept.ts';
 import { pref, setPref } from './prefs.ts';

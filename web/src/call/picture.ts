@@ -49,7 +49,7 @@ export function photoSize(cur: Current, caps: Offers, max: Size): Size | null {
 // that page lets go, until it is asked again (checked 2026-12-23). So it is: CAPTURE_AGAIN_MS after
 // each ask that changed nothing, then no more (a camera may have its reasons, and each ask can
 // restart it). cur, caps: as photoSize.
-export const CAPTURE_AGAIN_MS = [2000, 4000, 8000, 16000, 32000];
+export const CAPTURE_AGAIN_MS: readonly number[] = [2000, 4000, 8000, 16000, 32000];
 export function captureShort(want: number, cur: Current, caps: Offers): boolean {
   if (want < 1080 || !cur || Math.min(cur.width ?? 0, cur.height ?? 0) >= 1080) return false;
   return !!photoSize(cur, caps, { w: 1920, h: 1920 });
@@ -60,7 +60,7 @@ export function captureShort(want: number, cur: Current, caps: Offers): boolean 
 // that isn't black, once its brightness has settled (within STILL.steady of the frame before)
 // or STILL.settleMs after the size arrived; past STILL.maxMs, whatever the camera gives.
 // luma: the frame's mean brightness 0..255, null where it can't be measured (taken as fine).
-export const STILL = { black: 12, steady: 0.08, settleMs: 1500, maxMs: 4000 };
+export const STILL = { black: 12, steady: 0.08, settleMs: 1500, maxMs: 4000 } as const;
 export interface Looking {
   t0: number; // when the looking began
   sizedAt: number | null; // when a frame of the wanted size first came

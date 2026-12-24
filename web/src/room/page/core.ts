@@ -1,7 +1,7 @@
 // R as room.ts begins it: the state, and what says so when it is called before its part has loaded. This folder
 // is room.js's alone (test_web_lint.py): a part has a bundle of its own, and takes R from the page (app.ts roomApp).
 import type { RoomParts, RoomState, RoomSync } from '../app.ts';
-import { dict } from '../dict.ts';
+import { dict } from '../../shared/dict.ts';
 
 export const BASE = window.__WATCHPARTY_BASE || '';
 

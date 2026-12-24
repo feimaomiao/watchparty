@@ -16,7 +16,6 @@ import type {
   Theme,
   TlWaitingOut
 } from '../shared/protocol.gen.ts';
-import type { Dict } from './dict.ts';
 import type { helpers } from './helpers.ts';
 import type { Host, Link, SettingsPart } from './host.ts';
 import type { Health } from './player-health.ts';
@@ -120,9 +119,9 @@ export interface RoomState {
   SHOWS: ShowWire[];
   HOLDERS: CopyUser[]; // the copy-states frame, and when it came
   holdersAt: number;
-  suboffsets: Dict<number>; // item -> s
-  subfiles: Dict<SubFile>; // item -> the subtitle the room plays synced to the sound (subsync.py)
-  showInfo: Dict<Item>; // series id -> item
+  suboffsets: Record<string, number>; // item -> s
+  subfiles: Record<string, SubFile>; // item -> the subtitle the room plays synced to the sound (subsync.py)
+  showInfo: Record<string, Item>; // series id -> item
   TL: Timeline | null;
   P: Player | null; // the player for the current item
   failed: boolean; // it can't play the item: it doesn't count for the room's start gate (tl-player off)

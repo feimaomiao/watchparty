@@ -309,9 +309,9 @@ can stub it cleanly:
   exporting pure helpers for `tests/web/test-*-logic.js`. One in `web/src/` exports them, from a file that touches
   nothing of the page when it loads, and the tests `require()` the `.ts`.
 - **Shared helpers**: `web/src/shared/` has the small pure ones that several scripts use, one source for each, and no
-  state. A script still in `web/` can't import them and has copies (`clipCurve`/`softClipCurve`, `connKind`,
-  `bufferAhead`, `fallbackProfile`, `directSound`, `roomSetting`, names and colors); its Node test asserts that they
-  agree with `shared/`. `replyExcerpt` is copied between JavaScript and Python.
+  state. A script still in `web/` can't import them and has copies (`connKind`, `bufferAhead`,
+  `fallbackProfile`, `directSound`, names and colors); its Node test asserts that they agree with `shared/`.
+  `replyExcerpt` is copied between JavaScript and Python.
 - **What comes in**: in `web/src/`, JSON from the server, Jellyfin, another browser or `localStorage` is `unknown` until a
   reader in `shared/` has looked at it (`message.ts`, `jellyfin.ts`, `config.ts`; `shape.ts` makes one). A field that is
   `null` or of another kind reads as missing.

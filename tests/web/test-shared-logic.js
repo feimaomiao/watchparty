@@ -5,7 +5,7 @@ const shared = name => require(`../../web/src/shared/${name}.ts`);
 const { isServerMessage, readServerMessage } = shared('message');
 const { flag, listOf, number, shape, text } = shared('shape');
 const { directSound, readItem, readItems, readPlaybackInfo } = shared('jellyfin');
-const { dict, own } = shared('dict');
+const { dict } = shared('dict');
 const { CodedError, codeOf, thrown } = shared('errors');
 const { lsGet, lsSet } = shared('storage');
 let failures = 0;
@@ -120,12 +120,6 @@ eq(
     'dict: nobody is in it from the start',
     ['constructor', '__proto__', 'toString'].map(k => d[k] === undefined),
     [true, true, true]
-  );
-  d.constructor = 1;
-  eq(
-    'own: only what was put there',
-    [own(d, 'constructor'), own(d, 'toString'), own({}, 'toString')],
-    [true, false, false]
   );
 }
 

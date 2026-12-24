@@ -15,142 +15,42 @@ import { offerCall } from './call/api.ts';
 import type { CallCore } from './call/app.ts';
 import { sizeConstraints } from './call/devices.ts';
 import { reapplyVideo } from './call/links.ts';
-import {
-  isOfferer,
-  isPolite,
-  newCallId,
-  preferCodec,
-  rejoinPlan,
-  rtcConfig,
-  sigRoute,
-  withDtx
-} from './call/pairing.ts';
+import { newCallId } from './call/pairing.ts';
 import { C } from './call/parts.ts';
-import {
-  STILL,
-  captureShort,
-  captureTarget,
-  holdForPhotos,
-  photoSize,
-  photosAllOn,
-  stillPick
-} from './call/picture.ts';
-import {
-  initialAdapt,
-  initialPeerDown,
-  linkFree,
-  nextTier,
-  piecesSafe,
-  pressureFromHealth,
-  shedOrder
-} from './call/pressure.ts';
+import { STILL, photoSize, photosAllOn, stillPick } from './call/picture.ts';
 import { leave, rejoinMark } from './call/session.ts';
 import { S, log, memberOf, reportError, track, wsSend } from './call/state.ts';
-import { AV, avWatch, collectStats, flowStep, statsDelta } from './call/stats.ts';
-import {
-  AUDIO,
-  MOVIE_V,
-  PURE_LOG_HOLD_MS,
-  VIDEO,
-  askLimit,
-  capsIdx,
-  capsJson,
-  capsText,
-  displayTier,
-  effectiveCap,
-  encodingFor,
-  parseCaps,
-  pureDue,
-  pureLine,
-  receiveCeil,
-  sendLimit,
-  tierForDisplay,
-  tierIndex
-} from './call/tiers.ts';
+import { AV, collectStats } from './call/stats.ts';
 import { emit } from './call/view.ts';
-import { BOOST, DB_SILENT, DUCK, boostVerdict, dbOf, duckStep } from './call/voice.ts';
-import { PIECES_SAFE_S } from './shared/buffer.ts';
-import { clipCurve } from './shared/clip-curve.ts';
-import { own } from './shared/dict.ts';
+import { BOOST, DUCK, dbOf } from './call/voice.ts';
 
-const helpers = {
-  VIDEO,
-  AUDIO,
-  MOVIE_V,
-  tierIndex,
-  encodingFor,
-  collectStats,
-  statsDelta,
-  AV,
-  avWatch,
-  flowStep,
-  tierForDisplay,
-  displayTier,
-  receiveCeil,
-  sendLimit,
-  askLimit,
-  pureLine,
-  pureDue,
-  PURE_LOG_HOLD_MS,
-  capsText,
-  linkFree,
-  PIECES_SAFE_S,
-  piecesSafe,
-  effectiveCap,
-  pressureFromHealth,
-  shedOrder,
-  initialAdapt,
-  initialPeerDown,
-  nextTier,
-  newCallId,
-  isOfferer,
-  isPolite,
-  sigRoute,
-  parseCaps,
-  capsJson,
-  capsIdx,
-  rejoinPlan,
-  captureTarget,
-  captureShort,
-  holdForPhotos,
-  photoSize,
-  STILL,
-  stillPick,
-  photosAllOn,
-  withDtx,
-  preferCodec,
-  DUCK,
-  DB_SILENT,
-  dbOf,
-  duckStep,
-  BOOST,
-  boostVerdict,
-  rtcConfig,
-  softClipCurve: clipCurve
-};
-window.__WP_CALL_TEST__ = helpers;
+// What the browser tests read of the call, and the numbers they change (the Node tests import the modules).
+window.__WP_CALL_TEST__ = { AV, BOOST, DUCK, collectStats, dbOf };
 
 // What the parts use of the core.
 const core: CallCore = {
-  // call photos (spec 2026-10-10): relayed by the server in base64 parts, never stored there
-  PHOTO_MAX: { w: 3840, h: 2160 },
-  PHOTO_PART: 192 * 1024, // base64 chars per call-photo-part frame (server cap 256 KB)
-  PHOTO_WAIT_MS: 20000, // a photo that hasn't arrived by then has failed
   S,
-  STILL,
   emit,
   log,
   memberOf,
-  newCallId,
-  own,
-  photoSize,
-  photosAllOn,
   reapplyVideo,
   reportError,
   sizeConstraints,
-  stillPick,
   track,
   wsSend
+};
+// What only the parts from before the TypeScript ones read here (`own`: both of them): a browser may still have one of
+// those when this file is new. It goes at the deploy after the one that brings this.
+const forOldParts = {
+  PHOTO_MAX: { w: 3840, h: 2160 },
+  PHOTO_PART: 192 * 1024,
+  PHOTO_WAIT_MS: 20000,
+  STILL,
+  newCallId,
+  own: (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key),
+  photoSize,
+  photosAllOn,
+  stillPick
 };
 
 function start(): void {
@@ -159,7 +59,7 @@ function start(): void {
     if (S.inCall && S.room) rejoinMark({ room: S.room, cam: S.cam, t: Date.now() }); // a reload rejoins
     if (S.inCall) leave('pagehide');
   });
-  window.__wpCallApp = Object.assign(C, core);
+  window.__wpCallApp = Object.assign(C, forOldParts, core);
   offerCall();
 }
 if (!window.__wpCallStarted) start();

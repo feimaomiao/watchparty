@@ -1,5 +1,5 @@
 // One lit, settled frame of the camera, as a JPEG: a call photo.
-import type { CallCore } from './app.ts';
+import { STILL, stillPick } from './picture.ts';
 import type { Looking, Size } from './picture.ts';
 
 export interface Still {
@@ -22,11 +22,7 @@ function delay(ms: number): Promise<void> {
 // <video> (WebKit), kept inside a .wp-float so movieVideo() never mistakes it for the movie.
 // A dark ImageCapture result gets one more try through the <video> (grabFrame itself may be what
 // hands back black), and the brighter of the two is kept.
-export function grabStill(
-  { STILL, stillPick }: Pick<CallCore, 'STILL' | 'stillPick'>,
-  vt: MediaStreamTrack,
-  want: Size | null
-): Promise<Shot> {
+export function grabStill(vt: MediaStreamTrack, want: Size | null): Promise<Shot> {
   let pick: Looking | null = null;
   const lastLuma = () => pick?.luma ?? null;
   const take = function (h: number, src: CanvasImageSource) {
