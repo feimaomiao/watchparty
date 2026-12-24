@@ -36,8 +36,9 @@ function hashes(root) {
   return Object.fromEntries([...INPUTS, ...web.map(f => 'web/' + f)].map(f => [f, sha(f)]));
 }
 
-// One entry -> its files (the script, and a stylesheet if it imports one), as new as the newest thing they
-// are made from.
+// One entry -> its files (the script, and a stylesheet if it imports one), as new as the newest of our files they
+// are made from. Not a package's, which are as new as the last `npm ci`: package-lock.json stands for them. Nor
+// Vite's own modules (\0...), which are no files.
 async function compile(root, entry, inputsTime) {
   const { build } = require('vite');
   const { name } = path.parse(entry);
@@ -46,6 +47,7 @@ async function compile(root, entry, inputsTime) {
     name: 'newest-input',
     buildEnd() {
       for (const id of this.getModuleIds()) {
+        if (/\0|\/node_modules\//.test(id)) continue;
         const at = fs.statSync(id.split('?')[0], { throwIfNoEntry: false });
         if (at) time = Math.max(time, at.mtimeMs);
       }
@@ -81,11 +83,16 @@ async function compile(root, entry, inputsTime) {
 }
 
 // File by file, each put in place whole: a server running on dist/ never misses one. Its ETag is a file's time
-// and size, so the same bytes keep the time they have, and other bytes never get one that isn't newer.
+// and size, so the same bytes keep the time they have (`differs`), and other bytes never get one that isn't newer.
+function differs(dist, { name, bytes }) {
+  const to = path.join(dist, name);
+  const was = fs.statSync(to, { throwIfNoEntry: false });
+  return !was || !was.isFile() || !fs.readFileSync(to).equals(bytes);
+}
+
 function put(dist, { name, bytes, time }) {
   const to = path.join(dist, name);
   const was = fs.statSync(to, { throwIfNoEntry: false });
-  if (was && fs.readFileSync(to).equals(bytes)) return;
   if (was && time <= was.mtimeMs) time = Math.max(Date.now(), was.mtimeMs + 1000);
   const part = path.join(dist, '.' + name + '.' + process.pid);
   fs.writeFileSync(part, bytes);
@@ -98,8 +105,9 @@ async function buildWeb(root = __dirname) {
     src = path.join(web, 'src'),
     dist = path.join(web, 'dist');
   const started = Date.now();
-  // Node runs the sources in the tests, so it has to be one that strips types
+  // Node runs the .ts sources in the tests, so it has to be one that strips types
   if (!process.features.typescript) throw new Error('Node 22.18 or newer is needed, this is ' + process.version);
+  process.env.NODE_ENV = 'production'; // whatever the shell says: it is compiled in, and picks React's build
   const inputs = hashes(root); // before anything is read: a file saved from here on makes this build an old one
   const lost = tree(src).find(f => !(f.includes('/') ? /\.(tsx?|css)$/ : /\.tsx?$/).test(f));
   if (lost)
@@ -119,16 +127,17 @@ async function buildWeb(root = __dirname) {
     out.set(name, { name, bytes: fs.readFileSync(from), time: fs.statSync(from).mtimeMs });
   }
   fs.mkdirSync(dist, { recursive: true });
-  const stamp = from =>
-    put(dist, {
-      name: STAMP,
-      bytes: Buffer.from(JSON.stringify({ inputs: from, compiled: compiled.map(f => f.name) }, null, 1) + '\n'),
-      time: started
-    });
+  const stamp = from => {
+    const bytes = Buffer.from(JSON.stringify({ inputs: from, compiled: compiled.map(f => f.name) }, null, 1) + '\n');
+    const f = { name: STAMP, bytes, time: started };
+    if (differs(dist, f)) put(dist, f);
+  };
+  const changed = [...out.values()].filter(f => differs(dist, f));
+  const gone = files(dist).filter(e => !out.has(e.name));
   // made from nothing we have, until it is whole (and with none before, it isn't built until then)
-  if (fs.existsSync(path.join(dist, STAMP))) stamp({});
-  for (const f of out.values()) put(dist, f);
-  for (const { name } of files(dist)) if (!out.has(name)) fs.rmSync(path.join(dist, name));
+  if (changed.length + gone.length && fs.existsSync(path.join(dist, STAMP))) stamp({});
+  for (const f of changed) put(dist, f);
+  for (const { name } of gone) fs.rmSync(path.join(dist, name));
   stamp(inputs);
   console.log(`web/dist: ${out.size} files, ${entries.length} compiled, ${Date.now() - started} ms`);
 }

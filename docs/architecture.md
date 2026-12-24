@@ -219,9 +219,9 @@ Vite) makes it out of `web/`:
   not ported yet, which are plain ES5-style IIFEs.
 
 The server's `ETag` is made of a file's time and size. The first build gives a file in `web/dist/` the time of the
-newest file it is made from; a later one leaves it alone while its bytes are the same, so building again makes
-nobody download anything. An image is always a first build: there a changed `package-lock.json` gives the compiled
-files a new time, whatever is in them.
+newest of our files it is made from; `package-lock.json` counts, the packages' own files don't. A later build leaves
+the file alone while its bytes are the same, so building again makes nobody download anything. An image is always a
+first build: there a changed `package-lock.json` gives the compiled files a new time, whatever is in them.
 
 The build writes down what it was made from (`web/dist/.built`: each file's SHA-256). When `web/dist/` is missing the
 server doesn't start, and when `web/` has other contents by now it says so in its log (`web_trouble()`, a few

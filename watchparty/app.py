@@ -32,7 +32,7 @@ from watchparty.admin import (
     new_admin_logins,
     new_admin_sessions,
 )
-from watchparty.assets import WEB_ASSETS, web_asset, web_build, web_trouble
+from watchparty.assets import WEB_ASSETS, built, web_asset, web_build, web_trouble
 from watchparty.call import calls as callsmod
 from watchparty.call import calltel, relayprobe
 from watchparty.chat import emotes as emotesmod
@@ -462,8 +462,8 @@ def _log_to_file(path: str) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     settings.parse_args(argv)
-    why, can_serve = web_trouble()
-    if not can_serve:
+    why = web_trouble()
+    if built() is None:
         raise SystemExit(why)
     _log_to_file(settings.LOG_PATH)
     if why:

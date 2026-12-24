@@ -80,25 +80,27 @@ class Built(TypedDict):
 
 
 def built(root: str = settings.ROOT) -> Built | None:
-    """What web/dist/ was made from; None: it isn't built."""
+    """What web/dist/ was made from; None: it isn't built, or not by a build that says so."""
     try:
         with open(os.path.join(root, "web", "dist", ".built"), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            stamp = json.load(f)
+        return {"inputs": dict(stamp["inputs"]), "compiled": list(stamp["compiled"])}
+    except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-def web_trouble(root: str = settings.ROOT) -> tuple[str, bool]:
-    """What is wrong with web/dist/, in one line that names the command to run ("": nothing), and if it can be served.
+def web_trouble(root: str = settings.ROOT) -> str:
+    """What is wrong with web/dist/, in one line that names the command to run ("": nothing).
 
-    For whoever runs the server from a checkout. The Docker image has web/dist/ alone, built with it.
+    For whoever runs the server from a checkout. The Docker image has web/dist/ alone, built with it. An old
+    web/dist/ can still be served; with none (built() is None) there is nothing to serve.
     """
     stamp = built(root)
     if stamp is None:
-        return "web/dist/ is not built, so there are no pages to serve. Run: npm install && npm run build", False
+        return "web/dist/ is not built, so there are no pages to serve. Run: npm install && npm run build"
     web_dir = os.path.join(root, "web")
     if not os.path.isdir(os.path.join(web_dir, "src")):
-        return "", True
+        return ""
     was = stamp["inputs"]
     names = set(was)
     for folder, dirs, files in os.walk(web_dir):
@@ -107,8 +109,8 @@ def web_trouble(root: str = settings.ROOT) -> tuple[str, bool]:
         names |= {f"{here}/{f}" for f in files if f[0] != "."}
     for name in sorted(names):
         if was.get(name) != _sha256(os.path.join(root, name)):
-            return f"web/dist/ is older than {name}: viewers get the old pages. Run: npm run build", True
-    return "", True
+            return f"web/dist/ is older than {name}: viewers get the old pages. Run: npm install && npm run build"
+    return ""
 
 
 def _sha256(path: str) -> str | None:

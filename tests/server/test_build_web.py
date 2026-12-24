@@ -16,10 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOLCHAIN = str(ROOT / "tests" / "toolchain.js")
 PAGE = "import './part/look.css';\nimport { sum } from './part/sum.ts';\nconsole.log(sum(1, 2));\n"
 LONG_AGO = 1_500_000_000
+RUN = "Run: npm install && npm run build"  # both: an update can bring other packages
 
 
 def build(site: Path, **env: str) -> subprocess.CompletedProcess[str]:
-    """The build of that checkout, with this one's Vite (a worktree has no packages of its own either)."""
+    """The build of that checkout, with this one's Vite."""
     js = "try { require(process.argv[1]).buildWeb(process.argv[2]) } catch (e) { process.exitCode = 1 }"
     return subprocess.run(
         ["node", "-e", js, TOOLCHAIN, str(site)], env={**os.environ, **env}, capture_output=True, text=True
@@ -67,13 +68,53 @@ def test_an_entry_becomes_one_script_and_the_rest_is_copied(site: Path) -> None:
     assert build(site).returncode != 0
 
 
+def test_import_in_a_function_works(site: Path) -> None:
+    """Vite adds modules of its own for it, which are no files."""
+    (site / "web/src/page.ts").write_text(
+        "void import('./part/sum.ts').then(m => { console.log(m.sum(2, 2)); });\n", encoding="utf-8"
+    )
+    got = build(site)
+    assert got.returncode == 0, got.stderr
+    assert set(served(site)) == {"page.js", "old.js"}
+    page = str(site / "web/dist/page.js")
+    assert subprocess.run(["node", page], capture_output=True, text=True).stdout == "4\n"
+
+
+def test_the_shell_does_not_pick_a_development_build(site: Path) -> None:
+    (site / "web/src/page.ts").write_text(
+        "console.log(process.env.NODE_ENV, import.meta.env.PROD);\n", encoding="utf-8"
+    )
+    assert build(site, NODE_ENV="development").returncode == 0
+    page = str(site / "web/dist/page.js")
+    env = {**os.environ, "NODE_ENV": "test"}  # (it is compiled in: the page has no process.env)
+    assert subprocess.run(["node", page], env=env, capture_output=True, text=True).stdout == "production true\n"
+
+
+def test_a_package_does_not_date_the_script(site: Path) -> None:
+    """Its files are as new as the last `npm ci`: a new image would give unchanged scripts another ETag."""
+    package = site / "node_modules/tiny"
+    package.mkdir(parents=True)
+    (package / "index.js").write_text("module.exports = 5;\n", encoding="utf-8")
+    (site / "web/src/page.ts").write_text("import five from 'tiny';\nconsole.log(five);\n", encoding="utf-8")
+    for p in sources(site):
+        os.utime(p, (LONG_AGO, LONG_AGO))
+    os.utime(package / "index.js")
+    shutil.rmtree(site / "web/dist")
+    assert build(site).returncode == 0
+    time, script = served(site)["page.js"]
+    assert b"module.exports = 5" in script and time == LONG_AGO * 10**9
+
+
 def test_the_same_bytes_keep_their_time(site: Path) -> None:
     """The server's ETag is made of it, so a new one makes every viewer download the file again."""
     before = served(site)
+    stamp = site / "web/dist/.built"
+    written = stamp.stat().st_mtime_ns
     for p in sources(site):  # what `npm install`, a checkout or an editor's save without a change does
         os.utime(p)
     assert build(site).returncode == 0
     assert served(site) == before
+    assert stamp.stat().st_mtime_ns == written  # never called old meanwhile, which stops a pytest beside it
 
 
 def test_other_bytes_get_another_time(site: Path) -> None:
@@ -95,13 +136,13 @@ def test_other_bytes_get_another_time(site: Path) -> None:
 
 
 def test_an_old_build_is_noticed_whatever_the_files_dates_say(site: Path) -> None:
-    assert assets.web_trouble(str(site)) == ("", True)
+    assert assets.web_trouble(str(site)) == ""
 
     def old(name: str) -> None:
-        why, can_serve = assets.web_trouble(str(site))
-        assert name in why and "npm run build" in why and "\n" not in why and can_serve
+        why = assets.web_trouble(str(site))
+        assert name in why and RUN in why and "\n" not in why and assets.built(str(site))
         assert build(site).returncode == 0
-        assert assets.web_trouble(str(site)) == ("", True)
+        assert assets.web_trouble(str(site)) == ""
 
     for name in ("web/old.js", "web/src/part/sum.ts", "package-lock.json"):
         p = site / name
@@ -122,7 +163,7 @@ def test_no_alarm_while_the_contents_are_the_same(site: Path) -> None:
     for when in (LONG_AGO, 4_000_000_000):
         for p in sources(site):
             os.utime(p, (when, when))
-        assert assets.web_trouble(str(site)) == ("", True)
+        assert assets.web_trouble(str(site)) == ""
 
 
 def test_a_build_that_stopped_halfway_does_not_count(site: Path) -> None:
@@ -131,26 +172,27 @@ def test_a_build_that_stopped_halfway_does_not_count(site: Path) -> None:
     (site / "web/dist/old.js").mkdir()  # (it can't be written)
     assert build(site).returncode != 0
     (site / "web/src/page.ts").write_text(PAGE, encoding="utf-8")  # as when dist/ was last whole
-    assert "npm run build" in assets.web_trouble(str(site))[0]
+    assert RUN in assets.web_trouble(str(site)) and assets.built(str(site))
     # the first one: there are no pages to go on with
     shutil.rmtree(site / "web/dist")
     (site / "web/dist/old.js").mkdir(parents=True)
     assert build(site).returncode != 0 and (site / "web/dist/page.js").exists()
-    assert not assets.web_trouble(str(site))[1]
+    assert assets.built(str(site)) is None
 
 
 def test_no_build_says_what_to_run_and_the_image_needs_none(site: Path) -> None:
-    for stamp in (None, "page.js\n"):  # never built; built before the stamp said what from
+    # never built; built before the stamp said what from; a stamp that says something else
+    for stamp in (None, "page.js\n", "{}", "[]", '{"inputs": null, "compiled": []}'):
         shutil.rmtree(site / "web/dist")
         if stamp:
             (site / "web/dist").mkdir()
             (site / "web/dist/.built").write_text(stamp, encoding="utf-8")
-        why, can_serve = assets.web_trouble(str(site))
-        assert "npm run build" in why and "\n" not in why and not can_serve
+        why = assets.web_trouble(str(site))
+        assert RUN in why and "\n" not in why and assets.built(str(site)) is None
         assert build(site).returncode == 0
     shutil.rmtree(site / "web/src")  # the image: web/dist/ alone
     (site / "web/old.js").unlink()
-    assert assets.web_trouble(str(site)) == ("", True)
+    assert assets.web_trouble(str(site)) == ""
 
 
 @pytest.mark.parametrize("name", ["helper.js", "lost.css", "lost.mts", "part/up.cts", "part/up.js", "part/pic.svg"])
@@ -183,7 +225,7 @@ def test_pytest_says_to_build_in_one_line(site: Path) -> None:
     for args in ((), ("tests/server/test_x.py",), (".",)):
         got = run(*args)
         said = (got.stdout + got.stderr).strip()
-        assert got.returncode != 0 and "passed" not in said and "npm run build" in said
+        assert got.returncode != 0 and "passed" not in said and RUN in said
         assert "\n" not in said or args == (".",)  # (pytest finds conftest.py late then, and says more around it)
     shutil.rmtree(site / "web/dist")
-    assert "npm run build" in (got := run()).stdout + got.stderr and got.returncode != 0
+    assert RUN in (got := run()).stdout + got.stderr and got.returncode != 0

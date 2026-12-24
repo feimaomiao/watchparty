@@ -20,6 +20,6 @@ for _name in _LOCAL.stdout.split():
 def pytest_configure() -> None:
     from watchparty.assets import web_trouble
 
-    why, _ = web_trouble()
+    why = web_trouble()
     if why:
         pytest.exit(why, returncode=1)
