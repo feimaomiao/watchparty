@@ -1,0 +1,314 @@
+// What is heard of the others: each voice's element, the speaker, and each person's volume.
+import { clipCurve } from '../shared/clip-curve.ts';
+import { lsSet } from '../shared/storage.ts';
+import { peerDb } from './duck.ts';
+import { S, log, memberOf, pairs, wsSend } from './state.ts';
+import type { Peer } from './types.ts';
+import { emit } from './view.ts';
+import { BOOST, boostVerdict } from './voice.ts';
+
+// Remote voice plays from the TAB's document, never from the panel: moving the panel to the
+// popout (or collapsing the video area) can't interrupt anyone's audio.
+export function playAudio(peer: Peer): void {
+  let el = peer.audioEl;
+  if (!el) {
+    el = peer.audioEl = document.createElement('audio');
+    el.autoplay = true;
+    el.setAttribute('data-wp-call-audio', peer.id);
+    el.style.display = 'none';
+    (document.body || document.documentElement).appendChild(el);
+  }
+  if (el.srcObject !== peer.remote) el.srcObject = peer.remote;
+  applySink(peer);
+  applyVol(peer);
+  el.play().then(
+    function () {
+      refreshAudioBlocked();
+    },
+    function (e) {
+      log('audio play', e);
+      peer.audioBlocked = true;
+      refreshAudioBlocked();
+    }
+  );
+}
+function refreshAudioBlocked(): void {
+  const b = [...pairs()].some(p => p.audioBlocked && p.audioEl?.paused);
+  if (b !== S.audioBlocked) {
+    S.audioBlocked = b;
+    emit();
+  }
+}
+// From a click ("tap to enable audio"): a user gesture lets the blocked elements play.
+export function resumeAudio(): void {
+  for (const p of pairs()) {
+    if (p.audioEl) {
+      p.audioBlocked = false;
+      playAudio(p);
+    }
+  }
+}
+// ---- speaker + per-person volume (remote voices play from per-peer <audio> elements) ----
+export const CAN_SINK = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+export function applySink(peer: Peer): void {
+  if (boostCtx?.setSinkId && boostCtx.sinkId !== S.dev.spk) boostCtx.setSinkId(S.dev.spk).then(null, function () {});
+  const el = peer.audioEl;
+  if (!el || !CAN_SINK || el.sinkId === S.dev.spk) return;
+  el.setSinkId(S.dev.spk).then(
+    function () {
+      S.devMiss.spk = false;
+    },
+    function (e) {
+      log('setSinkId', e);
+      if (S.dev.spk) {
+        S.devMiss.spk = true;
+        el.setSinkId('').then(null, function () {});
+        emit();
+      }
+    }
+  );
+}
+// Per-person volume, 0..VOL_MAX. Up to 1 it's the voice's own <audio> element. Past 1 an element
+// can't go, so the voice goes through a gain and a soft clipper (exactly linear below ~-4 dBFS,
+// rounded peaks above: no DynamicsCompressor, whose own make-up gain made 1.5x come out 0.9x) in a
+// playback AudioContext on the chosen speaker; the element stays playing but muted, because
+// Chrome feeds Web Audio a remote WebRTC stream only while an element plays it. Until that
+// context runs (it needs a click after a reload), a boosted voice plays at 100%.
+const VOL_MAX = 2;
+// each voice's volume until this viewer moves it: boosted, as a voice at 100% was lost under the
+// movie; the room's movie starts lower too
+export const VOL_DEFAULT = 1.5;
+let boostCtx: AudioContext | null = null,
+  curve: Float32Array<ArrayBuffer> | null = null;
+// the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
+function softClip() {
+  return (curve ??= clipCurve(VOL_MAX));
+}
+export function boostContext(): AudioContext | null {
+  if (boostCtx || !window.AudioContext) return boostCtx;
+  try {
+    boostCtx = new AudioContext();
+  } catch {
+    return null;
+  }
+  if (S.dev.spk) boostCtx.setSinkId?.(S.dev.spk).then(null, function () {});
+  boostCtx.onstatechange = applyVols;
+  return boostCtx;
+}
+/** The context restBoost() suspended, running again (a join). */
+export function wakeBoost(): void {
+  if (boostCtx?.state === 'suspended') boostCtx.resume().then(null, function () {});
+}
+/** Out of a call nothing plays through it: its audio thread stops. */
+export function restBoost(): void {
+  if (boostCtx?.state === 'running') boostCtx.suspend().then(null, function () {});
+}
+function applyVols(): void {
+  for (const peer of pairs()) applyVol(peer);
+}
+// A boosted voice after a reload: the call rejoins with no click, so the context can't start
+// yet (the voice plays at 100% meanwhile); the next click anywhere starts it.
+let boostWaiting = false;
+function boostOnClick(): void {
+  if (boostWaiting) return;
+  boostWaiting = true;
+  document.addEventListener(
+    'pointerdown',
+    function () {
+      boostWaiting = false;
+      boostRetry();
+      boostCtx?.resume().then(applyVols, function () {});
+    },
+    { once: true, capture: true }
+  );
+}
+export function boostOff(peer: Peer): void {
+  const b = peer.boost;
+  if (!b) return;
+  peer.boost = null;
+  try {
+    b.src.disconnect();
+    b.gain.disconnect();
+    b.lim.disconnect();
+    b.mon.disconnect();
+  } catch {}
+}
+// A fresh boost path for every boosted voice (the same context): after the video tab closes and
+// when pure call switches, the two moves that came before the silence of 2026-11-10 (BOOST).
+export function soundAgain(): void {
+  for (const peer of pairs())
+    if (peer.boost) {
+      boostOff(peer);
+      applyVol(peer);
+    }
+}
+// The boost check, each tick (boostVerdict). A failure plays that voice from its element at
+// 100% (peer.boostFail keeps applyVol off the boost) and the next click tries the boost again.
+export function boostCheck(now: number): void {
+  for (const peer of pairs()) {
+    const b = peer.boost;
+    if (!b) continue;
+    const ctx = b.lim.context,
+      clock = ctx.currentTime * 1000;
+    if (!b.chk) {
+      b.chk = { at: now, clock, st: { stallMs: 0, quietMs: 0 } };
+      continue;
+    }
+    const buf = (b.monBuf ??= new Float32Array(b.mon.fftSize));
+    let peak = 0;
+    b.mon.getFloatTimeDomainData(buf);
+    for (const x of buf) {
+      const a = x < 0 ? -x : x;
+      if (a > peak) peak = a;
+    }
+    const r = boostVerdict(
+      b.chk.st,
+      { dtMs: now - b.chk.at, clockMs: clock - b.chk.clock, db: peerDb(peer, now), peak },
+      BOOST
+    );
+    b.chk = { at: now, clock, st: r.st };
+    if (!r.fail) continue;
+    log('boost', r.fail, peer.user);
+    wsSend({
+      type: 'call-event',
+      data: { ev: 'sound-fallback', detail: r.fail + ' ' + (peer.user || '?') + ' ctx=' + ctx.state }
+    });
+    peer.boostFail = r.fail;
+    if (r.fail === 'stalled') S.boostStalled = true;
+    applyVol(peer); // (boostFail: the element, at 100%)
+    boostOnClick();
+    emit();
+  }
+}
+// From a click: the boost again. A context whose clock stopped is replaced (a new one starts
+// only in a gesture, which this is).
+function boostRetry(): void {
+  let any = false;
+  for (const peer of pairs())
+    if (peer.boostFail) {
+      peer.boostFail = null;
+      any = true;
+    }
+  if (!any) return;
+  if (S.boostStalled && boostCtx) {
+    S.boostStalled = false;
+    for (const peer of pairs()) boostOff(peer);
+    const old = boostCtx;
+    boostCtx = null;
+    try {
+      old.close().then(null, function () {});
+    } catch {}
+    boostContext();
+  }
+  applyVols();
+  emit();
+}
+/** 0 when muted (this viewer's own, by name). */
+export function peerVol(peer: Peer): number {
+  const pv = S.vol[peer.user || memberOf(peer.id)?.user || ''];
+  if (pv?.m) return 0;
+  return pv?.v !== undefined && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : VOL_DEFAULT;
+}
+export function applyVol(peer: Peer): void {
+  if (!peer.audioEl) return;
+  const v = peerVol(peer);
+  const tr = v > 1 && !peer.boostFail ? peer.remote.getAudioTracks()[0] : null;
+  let ctx = tr ? boostContext() : null;
+  if (ctx && ctx.state !== 'running') {
+    ctx.resume().then(null, function () {});
+    boostOnClick();
+    ctx = null;
+  }
+  if (!ctx || !tr) {
+    // the element alone (a NaN volume throws, and froze emit())
+    boostOff(peer);
+    // undo only our own mute: something else may mute it on purpose (e2e_call's harness mutes
+    // every element it plays; unmuting it there made the voice's level move, the level emits,
+    // and each render restarted a paused camera tile before the tile watchdog could see it)
+    if (peer.boostMuted) {
+      peer.boostMuted = false;
+      peer.audioEl.muted = false;
+    }
+    peer.audioEl.volume = Math.min(1, v);
+    return;
+  }
+  let b = peer.boost;
+  if (!b || b.track !== tr) {
+    // (a new track after a renegotiation: a new source)
+    boostOff(peer);
+    const src = ctx.createMediaStreamSource(new MediaStream([tr])),
+      gain = ctx.createGain(),
+      lim = ctx.createWaveShaper();
+    lim.curve = softClip();
+    // mon: what this path puts out, for boostCheck (an analyser is pulled without an output)
+    const mon = ctx.createAnalyser();
+    mon.fftSize = 2048;
+    src.connect(gain);
+    gain.connect(lim);
+    lim.connect(ctx.destination);
+    lim.connect(mon);
+    b = peer.boost = { src, gain, lim, mon, track: tr, v: 0 };
+  }
+  b.v = v;
+  b.gain.gain.value = v / VOL_MAX; // (the curve scales it back up by VOL_MAX)
+  peer.audioEl.volume = 1;
+  if (!peer.audioEl.muted) {
+    peer.audioEl.muted = true;
+    peer.boostMuted = true;
+  }
+}
+export function setPeerVolume(user: string, v?: number | null, muted?: boolean): void {
+  if (!user) return;
+  if (v && v > 1) boostContext(); // created during the slider's own input (a gesture)
+  if (boostCtx && boostCtx.state !== 'running') boostCtx.resume().then(null, function () {});
+  const cur = S.vol[user];
+  const to = {
+    v: Math.max(0, Math.min(VOL_MAX, v ?? cur?.v ?? VOL_DEFAULT)),
+    m: muted ?? cur?.m ?? false
+  };
+  if (to.v === VOL_DEFAULT && !to.m) delete S.vol[user];
+  else S.vol[user] = to;
+  lsSet('wp_call_vol', JSON.stringify(S.vol));
+  applyVols();
+  emit();
+}
+
+// A short tone through the chosen speaker, from the user's click.
+export function testSpeaker(): Promise<void> {
+  const rate = 48000,
+    n = Math.round(rate * 0.6),
+    buf = new ArrayBuffer(44 + n * 2),
+    dv = new DataView(buf);
+  const w = function (o: number, str: string) {
+    for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i));
+  };
+  w(0, 'RIFF');
+  dv.setUint32(4, 36 + n * 2, true);
+  w(8, 'WAVE');
+  w(12, 'fmt ');
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true);
+  dv.setUint32(28, rate * 2, true);
+  dv.setUint16(32, 2, true);
+  dv.setUint16(34, 16, true);
+  w(36, 'data');
+  dv.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const env = Math.min(1, i / 2400, (n - i) / 2400); // no clicks at the ends
+    dv.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 660 * i) / rate) * 0.25 * env * 32767), true);
+  }
+  const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  const a = new Audio(url);
+  const go = function () {
+    return a.play().then(null, function () {});
+  };
+  const done = function () {
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 2000);
+  };
+  if (CAN_SINK && S.dev.spk) return a.setSinkId(S.dev.spk).then(go, go).then(done);
+  return go().then(done);
+}

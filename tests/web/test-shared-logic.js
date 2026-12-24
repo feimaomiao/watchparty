@@ -5,7 +5,8 @@ const shared = name => require(`../../web/src/shared/${name}.ts`);
 const { isServerMessage, readServerMessage } = shared('message');
 const { flag, listOf, number, shape, text } = shared('shape');
 const { directSound, readItem, readItems, readPlaybackInfo } = shared('jellyfin');
-const { CodedError, codeOf } = shared('errors');
+const { dict, own } = shared('dict');
+const { CodedError, codeOf, thrown } = shared('errors');
 const { lsGet, lsSet } = shared('storage');
 let failures = 0;
 function eq(name, got, want) {
@@ -98,6 +99,34 @@ eq('storage: a browser that keeps nothing', [lsGet('a'), lsSet('a', '1')], [null
   lsSet('a', null);
   eq('storage: kept, then forgotten', [was, lsGet('a')], ['1', null]);
   delete global.localStorage;
+}
+
+eq(
+  'thrown: the name and the message of whatever it was',
+  [new TypeError('x'), 'text', null, undefined, { name: 5, message: 'm' }].map(thrown),
+  [
+    { name: 'TypeError', message: 'x' },
+    { name: '', message: '' },
+    { name: '', message: '' },
+    { name: '', message: '' },
+    { name: '', message: 'm' }
+  ]
+);
+
+// ---- a map as an object ----
+{
+  const d = dict();
+  eq(
+    'dict: nobody is in it from the start',
+    ['constructor', '__proto__', 'toString'].map(k => d[k] === undefined),
+    [true, true, true]
+  );
+  d.constructor = 1;
+  eq(
+    'own: only what was put there',
+    [own(d, 'constructor'), own(d, 'toString'), own({}, 'toString')],
+    [true, false, false]
+  );
 }
 
 // ---- chat-overlay.js still has copies of these (room.js's are held to chat-overlay.js's in test-room-logic.js) ----

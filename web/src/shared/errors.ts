@@ -17,3 +17,12 @@ export function codeOf(e: unknown): string | number {
   if (typeof e !== 'object' || e === null || !('code' in e)) return '';
   return typeof e.code === 'string' || typeof e.code === 'number' ? e.code : '';
 }
+
+/** The `name` and `message` of whatever was thrown, '' for the one it doesn't have. */
+export function thrown(e: unknown): { name: string; message: string } {
+  const of = (key: 'name' | 'message') => {
+    const v: unknown = typeof e === 'object' && e !== null && key in e ? Reflect.get(e, key) : '';
+    return typeof v === 'string' ? v : '';
+  };
+  return { name: of('name'), message: of('message') };
+}

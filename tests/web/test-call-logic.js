@@ -1,6 +1,14 @@
-// Pure-helper tests for call.js. Run: node tests/web/test-call-logic.js
+// Tests of the call's pure modules (web/src/call/). Run: node tests/web/test-call-logic.js
 'use strict';
-const c = require('../../web/call.js');
+const c = {
+  ...require('../../web/src/call/tiers.ts'),
+  ...require('../../web/src/call/pressure.ts'),
+  ...require('../../web/src/call/pairing.ts'),
+  ...require('../../web/src/call/picture.ts'),
+  ...require('../../web/src/call/stats.ts'),
+  ...require('../../web/src/call/voice.ts'),
+  ...require('../../web/src/call/signal.ts')
+};
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -125,7 +133,6 @@ eq(
   ],
   [true, false, false, false, false]
 );
-eq("PIECES_SAFE_S is the roll's urgent line", c.PIECES_SAFE_S, require('../../web/src/shared/buffer.ts').PIECES_SAFE_S);
 // ---- shedOrder: camera goes first, audio keeps a floor ----
 eq(
   'shed 0..3 (no pressure = the top tier: a link is still capped by what its viewer asks)',
@@ -905,15 +912,76 @@ eq(
   eq('ice: relay only with no servers = not forced', c.rtcConfig(null, true), { iceServers: [] });
 }
 
-// ---- the boosted voice's soft clipper: a copy of shared/clip-curve.ts (the movie's volume boost too) ----
+// ---- what another page sends, checked where it comes in (an older or a newer page may be the one sending) ----
 {
-  const { clipCurve } = require('../../web/src/shared/clip-curve.ts');
-  [
-    [2, 4097],
-    [1.5, 101]
-  ].forEach(([max, n]) =>
-    eq(`softClipCurve copies agree, max ${max}`, Array.from(c.softClipCurve(max, n)), Array.from(clipCurve(max, n)))
+  const cand = { candidate: 'candidate:1 1 udp 1 192.0.2.1 5 typ host', sdpMid: '0', sdpMLineIndex: 0 };
+  eq("candidate: a browser's own passes as it is", c.readCandidate({ ...cand, usernameFragment: 'x' }), {
+    ...cand,
+    usernameFragment: 'x'
+  });
+  eq('candidate: null fields stay null', c.readCandidate({ candidate: '', sdpMid: null, sdpMLineIndex: 0 }), {
+    candidate: '',
+    sdpMid: null,
+    sdpMLineIndex: 0
+  });
+  eq('candidate: a field of the wrong kind is left out', c.readCandidate({ ...cand, sdpMLineIndex: '0' }), {
+    candidate: cand.candidate,
+    sdpMid: '0'
+  });
+  eq(
+    'candidate: no object is none',
+    [null, 'junk', 5, [cand]].map(x => c.readCandidate(x) === undefined),
+    [true, true, true, true]
   );
+  eq('description: passes as it is', c.readDescription({ type: 'offer', sdp: 'v=0' }), { type: 'offer', sdp: 'v=0' });
+  eq(
+    'description: no type, or none a browser knows, is none',
+    [{ sdp: 'v=0' }, { type: 'later', sdp: 'v=0' }, null, 'v=0'].map(x => c.readDescription(x) === undefined),
+    [true, true, true, true]
+  );
+  eq('rtc: the two fields', c.readRtc({ g: 'g1', d: { type: 'offer' } }).d, { type: 'offer' });
+  eq(
+    'rtc: anything else has neither',
+    [null, 'x', 5].map(x => [c.readRtc(x).g, c.readRtc(x).d]),
+    [
+      [undefined, undefined],
+      [undefined, undefined],
+      [undefined, undefined]
+    ]
+  );
+  const ctl = m => c.readCtl(typeof m === 'string' ? m : JSON.stringify(m));
+  eq('ctl: a signal keeps what it carries', ctl({ t: 'sig', kind: 'ice', g: 'g1', data: cand }), {
+    t: 'sig',
+    kind: 'ice',
+    g: 'g1',
+    data: cand
+  });
+  eq('ctl: caps', ctl({ t: 'caps', down: { v: 4, a: 2 } }), { t: 'caps', down: { v: 4, a: 2 } });
+  eq(
+    'ctl: caps of a tier there is not are passed over',
+    [
+      { t: 'caps' },
+      { t: 'caps', down: null },
+      { t: 'caps', down: { v: 5, a: 0 } },
+      { t: 'caps', down: { v: 1, a: -1 } },
+      { t: 'caps', down: { v: 1.5, a: 0 } },
+      { t: 'caps', down: { v: '2', a: 0 } }
+    ].map(ctl),
+    [null, null, null, null, null, null]
+  );
+  eq(
+    'ctl: pressure is held to 0..3, and is 0 for no number',
+    [0, 2, 7, -2, 1.7, undefined, 'x'].map(p => ctl({ t: 'pressure', p }).p),
+    [0, 2, 3, 0, 1, 0, 0]
+  );
+  eq('ctl: bye', ctl({ t: 'bye' }), { t: 'bye' });
+  eq('ctl: what this page does not know is passed over', ['{bad', '5', 'null', '{"t":"later"}', '[]'].map(ctl), [
+    null,
+    null,
+    null,
+    null,
+    null
+  ]);
 }
 
 if (failures) {
