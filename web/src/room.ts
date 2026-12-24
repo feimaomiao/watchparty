@@ -43,7 +43,9 @@ function afterSignIn(): void {
 }
 let started = false;
 function start(): void {
-  if (started) return connect(); // signed in again: the page is up, only the socket went
+  // Twice only when the first time threw: the sign-in (signin.ts) then asks Jellyfin again and comes back here. What is
+  // up stays, and the socket is opened if that is what was missing.
+  if (started) return connect();
   started = true;
   if (!R.roomId) {
     R.roomId = newRoomId();

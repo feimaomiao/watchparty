@@ -46,7 +46,10 @@ export interface LoadOptions {
   tries?: number;
 }
 
-/** The player of the item that is on (R.P). room-player.js makes it, and fills it in as the load goes on. */
+/**
+ * The player of the item that is on (R.P). room-player.js makes it, and fills it in as the load goes on: it keeps more
+ * there than this, which is what TypeScript uses.
+ */
 export interface Player {
   item: string;
   loading: boolean;
@@ -217,7 +220,7 @@ export interface RoomSync {
   skipKey: () => void;
 }
 
-/** What the parts still in JavaScript put on R. */
+/** What TypeScript uses of what the parts still in JavaScript put on R. */
 export interface RoomParts {
   // room-player.js
   loadItem(id: string, o?: LoadOptions): void;
