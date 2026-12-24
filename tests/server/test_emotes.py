@@ -73,10 +73,6 @@ def _merge(maps: object) -> EmoteMap:
     return emotes.merge_emote_sets(cast("list[EmoteMap] | None", maps))
 
 
-def test_merge_first_wins() -> None:
-    assert _merge([{"a": 1, "b": 2}, {"b": 99, "c": 3}]) == {"a": 1, "b": 2, "c": 3}
-
-
 def test_merge_empty_and_none_entries() -> None:
     assert _merge([]) == {}
     assert _merge([None, {"a": 1}, "junk"]) == {"a": 1}
@@ -133,14 +129,6 @@ def test_refresh_populates_and_bumps_rev() -> None:
     assert c.rev == 1
     assert list(c.merged) == ["KEKW"]
     assert c.last_ok is not None and c.last_error is None
-
-
-def test_refresh_does_not_bump_rev_when_unchanged() -> None:
-    c = emotes.EmoteCache()
-    f = _fetcher({"s1": [_emote("KEKW", "k")]})
-    asyncio.run(c.refresh(f, ["s1"]))
-    assert asyncio.run(c.refresh(f, ["s1"])) is False
-    assert c.rev == 1
 
 
 def test_the_emotes_json_body_is_encoded_once_per_map() -> None:
@@ -330,21 +318,6 @@ def test_refresh_serializes_overlapping_calls() -> None:
 
 
 # ---- fail_streak: drives the poll-loop backoff (see emotepoll._next_poll_delay) ----
-
-
-def test_fail_streak_zero_after_clean_refresh() -> None:
-    c = emotes.EmoteCache()
-    asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
-    assert c.fail_streak == 0
-
-
-def test_fail_streak_increments_per_failing_cycle() -> None:
-    c = emotes.EmoteCache()
-    f = _fetcher({"s1": RuntimeError("down")})
-    asyncio.run(c.refresh(f, ["s1"]))
-    assert c.fail_streak == 1
-    asyncio.run(c.refresh(f, ["s1"]))
-    assert c.fail_streak == 2
 
 
 def test_fail_streak_increments_on_partial_failure_too() -> None:

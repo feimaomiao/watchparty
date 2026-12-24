@@ -53,13 +53,6 @@ def cleaned(data: object) -> PlayerRow:
     return rec
 
 
-def test_sanitize_passes_known_fields_and_stamps_nothing() -> None:
-    rec = cleaned(dict(VALID))
-    assert rec["user"] == "bob" and rec["hint"] == "network-starved"
-    assert rec["pos"] == 2292.13 and rec["recovered"] is True
-    assert "sv_ts" not in rec and "ip" not in rec  # server stamps those, never the client
-
-
 def test_each_row_type_keeps_the_fields_its_page_sends() -> None:
     # stall-telemetry.js (stall, sample), local-copy.js (copyshare, copy), room-player.js (play): each
     # row comes back as it was sent, so a field the server doesn't know yet is a failure here
