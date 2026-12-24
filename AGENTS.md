@@ -72,7 +72,8 @@ another process is editing.
 | Rule | Enforced by |
 | --- | --- |
 | Python, Chrome and Playwright come from `tests/toolchain.js`, never from a path or a `require` of your own | `test_toolchain.py` |
-| A script that starts a server calls `portsFree()` first | `test_toolchain.py` |
+| Tests in two worktrees never meet: a server's port comes from `freePort()`, never a number | `test_toolchain.py` |
+| The throwaway Jellyfin's address and container come from `tests/e2e_jellyfin/instance.js`: each worktree has its own. `throwaway_jellyfin.sh down` when done, two is all there are | `test_throwaway_jellyfin.py`; you for the `down` |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |

@@ -5,9 +5,10 @@
 # For downloads_bad_link.js plain.
 set -eu
 PW=${WP_E2E_JF_PW:-wp-e2e-test}
-URL=http://127.0.0.1:18096
+JELLYFIN="$(dirname "$0")/../e2e_jellyfin/throwaway_jellyfin.sh"
+URL=$(bash "$JELLYFIN" url)
 AUTH='MediaBrowser Client="wp-e2e", Device="setup", DeviceId="wp-e2e-plain", Version="1.0"'
-bash "$(dirname "$0")/../e2e_jellyfin/throwaway_jellyfin.sh" make <<'MAKE'
+bash "$JELLYFIN" make <<'MAKE'
 mkdir -p "/tv/WP Plain/Season 01"
 for n in 1 2; do
   f="/tv/WP Plain/Season 01/WP Plain - S01E0$n.mp4"

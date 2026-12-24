@@ -1,15 +1,20 @@
 #!/bin/bash
 # A throwaway Jellyfin for the manual e2e tests (tests/e2e_room/*.js, admin_login.py): the stock
-# jellyfin/jellyfin image (the version production runs) on 127.0.0.1:18096 of the docker host,
+# jellyfin/jellyfin image (the version production runs) on 127.0.0.1:18096 or :18196 of the docker host,
 # generated test movies (three 10-minute ones and a 1-minute one) and a five-episode show, and two test
 # accounts (wp-alice, an admin, and wp-bob) that exist only inside this container.
+# Each checkout (a worktree is one) gets its own, so two can test at once: the first is wp-sptest on 18096, the
+# second wp-sptest-1 on 18196, and the test scripts find theirs by themselves (instance.js). A label on the
+# container says whose it is. "up" and "down" never touch another checkout's; when WP_SPTEST_MAX of them (2: they
+# convert video, beside whatever else the machine does) are taken, "up" says by whom and stops. One that is
+# stopped, or whose checkout is gone, is free to take.
 # Run it ON the docker host as a file: this machine's own docker (what tests/e2e_room/room.js wants,
-# see there), or another host's (scp it there, then ssh <host> bash wp-sptest.sh), then tunnel 18096 back
-# here. Nothing outside the containers "wp-sptest" and "wp-sptest-make" and the volumes wp-sptest-config,
-# -cache, -media and -tv is touched. No folder of the host is mounted: for each one, Docker Desktop on Windows
-# asks the person at the screen, and won't start again once it is gone; and Jellyfin's database dies on one
-# (exit 135). A test that needs another film makes it with "make", and reads or removes one with
-# docker exec wp-sptest.
+# see there), or another host's (scp it there, then ssh <host> bash wp-sptest.sh), then tunnel its port back
+# here and set WP_SPTEST_URL. Nothing outside the containers "wp-sptest" and "wp-sptest-make" and the volumes
+# wp-sptest-config, -cache, -media and -tv (or wp-sptest-1's) is touched. No folder of the host is mounted: for
+# each one, Docker Desktop on Windows asks the person at the screen, and won't start again once it is gone; and
+# Jellyfin's database dies on one (exit 135). A test that needs another film makes it with "make", and reads or
+# removes one with docker exec.
 # On Windows run it in Git Bash, with Docker Desktop.
 # It runs on the docker host's own platform, except where that is arm64 and the Linux VM advertises SME:
 # there the arm64 image died with SIGILL (exit 132) at random moments, later at every start, with .NET's
@@ -18,20 +23,47 @@
 # choice. The movies are always made on the host's own platform: emulated, one took 117 s instead of 8.
 # No images are made for the movies: nothing a test needs.
 #   up   (default)  create and configure it        down  remove the container and its volumes
-#   platform        print the platform it would run on
+#   url             print this checkout's address  platform  print the platform it would run on
 #   make            run the bash script on stdin where the movies are made: /media, /tv and film() (below)
 set -eu
-IMAGE=${WP_SPTEST_IMAGE:-jellyfin/jellyfin:10.11.11}
+IMAGE=${WP_SPTEST_IMAGE:-jellyfin/jellyfin:12.4}
 PW=${WP_E2E_JF_PW:-wp-e2e-test}       # throwaway accounts on a loopback-only server
-URL=http://127.0.0.1:18096
+MAX=${WP_SPTEST_MAX:-2}
+HERE=$(cd "$(dirname "$0")" && pwd)
+# whose it is, written as instance.js writes it (tests/on-commit.js sets it: its worktree is only for the command)
+CHECKOUT=${WP_SPTEST_CHECKOUT:-$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || echo "$HERE")}
+LABEL=wp-sptest.checkout
 AUTH='MediaBrowser Client="wp-e2e", Device="setup", DeviceId="wp-e2e-setup", Version="1.0"'
 
-if [ "${1:-up}" = down ]; then
-  docker rm -fv wp-sptest wp-sptest-make >/dev/null 2>&1 || true
-  docker volume rm -f wp-sptest-config wp-sptest-cache wp-sptest-media wp-sptest-tv >/dev/null
-  echo "removed wp-sptest and its volumes"
+docker version >/dev/null # not running: say so, not "no such container"
+
+use() { # <n>: the names and the port of the nth one, counted from 0
+  S=
+  [ "$1" = 0 ] || S=-$1
+  NAME=wp-sptest$S
+  PORT=$((18096 + 100 * $1)) # (18097 is docs/screenshots/staging/run.sh's)
+  URL=http://127.0.0.1:$PORT
+}
+mine() { # this checkout's, if it has one
+  local name
+  name=$(docker ps -a --filter "label=$LABEL=$CHECKOUT" --format '{{.Names}}' | head -n 1)
+  case "$name" in '') return 1 ;; wp-sptest) use 0 ;; *) use "${name##*-}" ;; esac
+}
+volumes_gone() { docker volume rm -f "$NAME-config" "$NAME-cache" "$NAME-media" "$NAME-tv" >/dev/null; }
+
+case "${1:-up}" in
+down)
+  mine || { echo "this checkout has no throwaway Jellyfin ($CHECKOUT)"; exit 0; }
+  docker rm -fv "$NAME" "$NAME-make" >/dev/null 2>&1 || true
+  volumes_gone
+  echo "removed $NAME and its volumes"
   exit 0
-fi
+  ;;
+url | make)
+  mine || { echo "this checkout has no throwaway Jellyfin: bash tests/e2e_jellyfin/throwaway_jellyfin.sh" >&2; exit 1; }
+  [ "$1" = make ] || { echo "$URL"; exit 0; }
+  ;;
+esac
 
 NATIVE=linux/$(docker version -f '{{.Server.Arch}}')
 PLATFORM=${WP_SPTEST_PLATFORM:-}
@@ -48,7 +80,7 @@ if [ "${1:-up}" = platform ]; then
 fi
 
 make() { # (--init and TINI_...: as the container's first process bash ignores Ctrl-C, and so would its ffmpeg)
-  docker rm -fv wp-sptest-make >/dev/null 2>&1 || true # an interrupted run's goes on by itself
+  docker rm -fv "$NAME-make" >/dev/null 2>&1 || true # an interrupted run's goes on by itself
   { cat <<'FILM'; cat; } |
 film() { # <file> <ffmpeg's arguments>: the file is there whole or not at all (a run may be interrupted)
   local f=$1 made="/tmp/made.${1##*.}"
@@ -58,13 +90,57 @@ film() { # <file> <ffmpeg's arguments>: the file is there whole or not at all (a
   mv "$f.part" "$f"
 }
 FILM
-    docker run --rm -i --name wp-sptest-make --init -e TINI_KILL_PROCESS_GROUP=1 --platform "$NATIVE" \
-      -v wp-sptest-media:/media -v wp-sptest-tv:/tv --entrypoint bash "$IMAGE" -eu -s
+    docker run --rm -i --name "$NAME-make" --init -e TINI_KILL_PROCESS_GROUP=1 --platform "$NATIVE" \
+      -v "wp-sptest$S-media:/media" -v "wp-sptest$S-tv:/tv" --entrypoint bash "$IMAGE" -eu -s
 }
 if [ "${1:-up}" = make ]; then
   make
   exit 0
 fi
+
+# Made before the movies are, and only then started: Docker gives a name to one container, so of two
+# checkouts that start at the same moment one gets it and the other goes on to the next.
+create() {
+  docker create --name "$NAME" --label "$LABEL=$CHECKOUT" --platform "$PLATFORM" -p "127.0.0.1:$PORT:8096" \
+    -e DOTNET_EnableHWIntrinsic=0 -v "wp-sptest$S-config:/config" -v "wp-sptest$S-cache:/cache" \
+    -v "wp-sptest$S-media:/media" -v "wp-sptest$S-tv:/tv" "$IMAGE" >/dev/null </dev/null
+}
+lost() { # was it for the name, taken just now? Docker keeps a name a moment before it knows the container
+  for _ in 1 2 3 4 5; do
+    ! docker container inspect "$NAME" >/dev/null 2>&1 || return 0
+    sleep 1
+  done
+  return 1
+}
+claim() {
+  local n seen id status owner held=
+  if mine; then # its volumes stay: "down" first for a fresh one
+    docker rm -fv "$NAME" >/dev/null
+    create
+    return
+  fi
+  for ((n = 0; n < MAX; n++)); do
+    use "$n"
+    seen=$(docker container inspect -f "{{.Id}}|{{.State.Status}}|{{index .Config.Labels \"$LABEL\"}}" "$NAME" 2>/dev/null || true)
+    if [ -n "$seen" ]; then
+      IFS='|' read -r id status owner <<<"$seen"
+      if [ "$status" != exited ] && { [ -z "$owner" ] || [ -e "$owner" ]; }; then
+        held+="  $NAME: ${owner:-made by an older copy of this script; docker rm -fv $NAME removes it}"$'\n'
+        continue
+      fi
+      docker rm -fv "$id" "$NAME-make" >/dev/null 2>&1 || true # by id: the name may be another's by now
+    fi
+    # (a volume in use can't be removed: somebody is making movies there)
+    volumes_gone || { held+="  $NAME: its volumes are in use"$'\n'; continue; }
+    if create; then return; fi
+    lost || exit 1 # docker has said what it is
+    held+="  $NAME: another checkout, just now"$'\n'
+  done
+  printf 'no throwaway Jellyfin to spare, all %s are taken:\n%s' "$MAX" "$held" >&2
+  echo 'Wait, or if nobody is testing there run its own "tests/e2e_jellyfin/throwaway_jellyfin.sh down".' >&2
+  exit 1
+}
+claim
 
 make <<'MAKE'
 for spec in "A (2001)|440" "B (2002)|660"; do
@@ -118,14 +194,12 @@ for n in 1 2 3 4 5; do
 done
 MAKE
 
-docker rm -fv wp-sptest >/dev/null 2>&1 || true
-docker run -d --name wp-sptest --platform "$PLATFORM" -p 127.0.0.1:18096:8096 -e DOTNET_EnableHWIntrinsic=0 \
-  -v wp-sptest-config:/config -v wp-sptest-cache:/cache -v wp-sptest-media:/media -v wp-sptest-tv:/tv "$IMAGE" >/dev/null </dev/null
+docker start "$NAME" >/dev/null
 # from here on a failure says what became of Jellyfin, not only which request got no answer
 failed() {
   [ $? -ne 0 ] || return 0
-  echo "setup failed; wp-sptest ($PLATFORM): $(docker inspect -f '{{.State.Status}}, exit code {{.State.ExitCode}}' wp-sptest). Its last lines:" >&2
-  docker logs --tail 15 wp-sptest >&2
+  echo "setup failed; $NAME ($PLATFORM): $(docker inspect -f '{{.State.Status}}, exit code {{.State.ExitCode}}' "$NAME"). Its last lines:" >&2
+  docker logs --tail 15 "$NAME" >&2
 }
 trap failed EXIT
 # /health answers 200 before the server is done loading: wait for the public info instead
@@ -133,7 +207,7 @@ info=
 for i in $(seq 1 120); do
   info=$(curl -s "$URL/System/Info/Public" || true)
   case "$info" in *StartupWizardCompleted*) break ;; esac
-  [ "$(docker inspect -f '{{.State.Running}}' wp-sptest)" = true ] || break
+  [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = true ] || break
   sleep 1
 done
 case "$info" in *StartupWizardCompleted*) ;; *) exit 1 ;; esac
@@ -163,13 +237,19 @@ j "$URL/Library/VirtualFolders" | grep -q '"Name":"Shows"' ||
          "TypeOptions":[{"Type":"Series","MetadataFetchers":[],"ImageFetchers":[]},
                         {"Type":"Season","MetadataFetchers":[],"ImageFetchers":[]},
                         {"Type":"Episode","MetadataFetchers":[],"ImageFetchers":[]}]}}'
-# a library made by an earlier run doesn't see files added since without a scan
-j -X POST "$URL/Library/Refresh" >/dev/null
+count() { j "$URL/Items?Recursive=true&IncludeItemTypes=$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])'; }
+scanning() {
+  j "$URL/ScheduledTasks" | python3 -c 'import json,sys; sys.exit(all(t["State"] == "Idle" for t in json.load(sys.stdin) if t["Key"] == "RefreshLibrary"))'
+}
+# A new library is scanned by itself; one made by an earlier run doesn't see files added since without a scan.
+# Asked for during a scan, Jellyfin 12.4 can cancel that one and find nothing (2026-12-24).
 n=0; e=0
 for i in $(seq 1 120); do
-  n=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Movie" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
-  e=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Episode" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
+  n=$(count Movie)
+  e=$(count Episode)
   [ "$n" -ge 4 ] && [ "$e" -ge 5 ] && break
+  scanning || j -X POST "$URL/Library/Refresh" >/dev/null
   sleep 1
 done
-echo "wp-sptest up on $URL with $n movies and $e episodes (accounts wp-alice, wp-bob)"
+[ "$n" -ge 4 ] && [ "$e" -ge 5 ] || { echo "only $n of 4 movies and $e of 5 episodes turned up in the library" >&2; exit 1; }
+echo "$NAME up on $URL with $n movies and $e episodes (accounts wp-alice, wp-bob)"

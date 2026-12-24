@@ -1,4 +1,4 @@
-// End-to-end: a room's GIFs and a person's own, against the REAL watchparty server (:8798) and a REAL Jellyfin sign-in
+// End-to-end: a room's GIFs and a person's own, against the REAL watchparty server and a REAL Jellyfin sign-in
 // (the harness, tests/harness/render-test-gifs.html, stubs the server; tests/server/test_gifs.py trusts the
 // name it is given). Two headless Chromes, signed in with Quick Connect as on the real page: wp-alice, who
 // makes the room, and wp-bob.
@@ -22,9 +22,10 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
-const JF = (process.env.WP_SPTEST_URL || 'http://127.0.0.1:18096').replace(/\/$/, ''),
-  WP = 'http://127.0.0.1:8798';
+const { PY, CHROME, freePort } = require('../toolchain');
+const { JF } = require('../e2e_jellyfin/instance');
+const PORT = freePort(),
+  WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const SHOTS = process.argv[2] || ''; // a folder: picker.png, chat.png, settings.png… go there
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
@@ -111,12 +112,11 @@ function gif(w, h, frames, hue) {
       sevenTv: { enabled: false, setIds: ['global'] }
     })
   );
-  await portsFree(8798);
   const srvLog = [];
   const serve = async () => {
     const s = spawn(
       PY,
-      [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8798'],
+      [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
       { stdio: ['ignore', 'ignore', 'pipe'] }
     );
     s.stderr.on('data', d => srvLog.push(String(d)));

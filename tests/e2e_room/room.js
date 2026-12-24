@@ -1,6 +1,6 @@
 // End-to-end: the party room.
-// REAL watchparty (watchparty_server.py on :8798, its own origin, as in production) serving
-// web/room.html, and the REAL throwaway Jellyfin 10.11 (throwaway_jellyfin.sh) on :18096 — another
+// REAL watchparty (watchparty_server.py, its own origin, as in production) serving
+// web/room.html, and the REAL throwaway Jellyfin (throwaway_jellyfin.sh) — another
 // origin, so every Jellyfin call, stream, segment and subtitle crosses origins like production.
 // Two headless Chromes (separate profiles): wp-alice (A) and wp-bob (B), each signing in with Quick
 // Connect (the code approved through Jellyfin's API as that user, what jellyfin-web's Quick Connect
@@ -40,9 +40,10 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
-const JF = 'http://127.0.0.1:18096',
-  WP = 'http://127.0.0.1:8798';
+const { PY, CHROME, freePort } = require('../toolchain');
+const { JF } = require('../e2e_jellyfin/instance');
+const PORT = freePort(),
+  WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -150,10 +151,9 @@ async function signIn(page, token, url) {
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
-  await portsFree(8798);
   const srv = spawn(
     PY,
-    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8798'],
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
     {
       stdio: ['ignore', 'pipe', 'pipe']
     }
@@ -738,8 +738,8 @@ async function signIn(page, token, url) {
       200
     );
     ck('6e after leaving the call .volume is back (to the 60% default)', !!undip, undip || (await duckB()));
-    await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat.png') });
-    log('screenshot', path.join(os.tmpdir(), 'wp-room-chat.png'));
+    await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat-' + process.pid + '.png') });
+    log('screenshot', path.join(os.tmpdir(), 'wp-room-chat-' + process.pid + '.png'));
 
     // 6f. UNRUN (see the header). Skip and up next on the 120 s WP Show episodes, in a second room on pages
     // of their own: a page keeps an item's segments for its life, and A and B already asked Jellyfin (none).

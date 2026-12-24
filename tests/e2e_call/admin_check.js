@@ -1,12 +1,12 @@
 // /admin and its sign-in page in a real browser: signing in, the pages, a save, a value the server
 // refuses, a secret and the calls table. Nothing else runs their scripts: test_admin.py only reads them. The way in is the admin password
 // (servers.py has no Jellyfin); tests/e2e_jellyfin/admin_login.py has the Jellyfin sign-in's requests.
-// Not in run-tests.sh (needs port 8797 free); .github/workflows/e2e.yml runs it.
+// Not in run-tests.sh; .github/workflows/e2e.yml runs it.
 // Usage (repo root): node tests/e2e_call/admin_check.js
 const { spawn } = require('child_process');
 const path = require('path');
-const { PY, CHROME, playwright, portsFree } = require('../toolchain');
-const BASE = 'http://127.0.0.1:8797';
+const { PY, CHROME, playwright } = require('../toolchain');
+const { BASE } = require('./addresses');
 let fails = 0;
 const ck = (name, ok, info) => {
   console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok || info === undefined ? '' : ' ' + JSON.stringify(info)));
@@ -26,7 +26,6 @@ const answers = async () => {
   throw new Error('the server never answered');
 };
 (async () => {
-  await portsFree(8797);
   const srv = spawn(PY, [path.join(__dirname, 'servers.py')], { stdio: 'ignore' });
   let browser;
   try {

@@ -1,5 +1,5 @@
 // Simulations of what went wrong on real nights (first: 2026-11-08/09), against the REAL watchparty
-// server, the REAL throwaway Jellyfin (tests/e2e_jellyfin/throwaway_jellyfin.sh, :18096) and plain
+// server, the REAL throwaway Jellyfin (tests/e2e_jellyfin/throwaway_jellyfin.sh) and plain
 // headless Chrome with real tab visibility and, where asked, real autoplay rules (cdp.js) -- the two
 // things the Playwright e2e tests can't have. A bad link is flaky.js. Manual, not in run-tests.sh:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
@@ -14,8 +14,8 @@
 //   bash tests/e2e_sim/run.sh                          all of them, one after another (~20 min)
 // Each prints ok/FAIL lines and exits 1 on a FAIL. WP_SIM_ROOT=<another checkout> runs that checkout's
 // server and web files instead (git worktree add --detach /tmp/old <commit>): how a failure is shown
-// to exist before its fix. One at a time: two runs converting the same episode for the same account
-// stop each other's conversion in Jellyfin.
+// to exist before its fix. One at a time (instance.js sees to it): two runs converting the same episode
+// for the same account stop each other's conversion in Jellyfin. Another checkout has a Jellyfin of its own.
 const { spawn } = require('child_process');
 const fs = require('fs'),
   os = require('os'),
@@ -23,8 +23,8 @@ const fs = require('fs'),
 const { Browser, sleep } = require('./cdp');
 const MAIN = path.join(__dirname, '..', '..');
 const ROOT = process.env.WP_SIM_ROOT || MAIN; // whose server and web files run
-const { PY, portsFree } = require('../toolchain');
-const JF = 'http://127.0.0.1:18096';
+const { PY, freePort } = require('../toolchain');
+const { JF, NAME } = require('../e2e_jellyfin/instance');
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const AUTH = 'MediaBrowser Client="wp-sim", Device="approver", DeviceId="wp-sim-' + process.pid + '", Version="1.0"'; // (a device id has ONE token per user)
 const t0 = Date.now();
@@ -106,7 +106,6 @@ async function startServer(port, jfPublic, cfg) {
       )
     )
   );
-  await portsFree(port);
   const proc = spawn(
     PY,
     [path.join(root, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(port)],
@@ -234,6 +233,8 @@ module.exports = {
   MAIN,
   ROOT,
   JF,
+  NAME,
+  freePort,
   Browser,
   sleep,
   log,

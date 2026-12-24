@@ -3,7 +3,7 @@
 // and the numbers the pages measured arriving in /admin's Calls data. The Node test runs the
 // Worker's program against made-up sockets; this is the only check of the real Worker (made from
 // a Blob on the room page), the real WebSocket and the ticket together.
-// Manual, not in run-tests.sh (needs ports 8797/8810 free and about a minute).
+// Manual, not in run-tests.sh (about a minute).
 // Usage (repo root): node tests/e2e_call/relayprobe_check.js
 const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
@@ -11,8 +11,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
-const BASE = 'http://127.0.0.1:8797';
+const { PY, CHROME } = require('../toolchain');
+const { BASE, SHELLS } = require('./addresses');
 process.env.WP_E2E_PROBE = '1';
 process.env.WP_E2E_TEL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-probe-')), 'telemetry.jsonl');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -47,7 +47,7 @@ async function open(browser, user) {
   });
   const p = await ctx.newPage();
   p.on('pageerror', e => console.log(user, 'pageerror', e.message));
-  await p.goto('http://127.0.0.1:8810/?u=' + encodeURIComponent(user));
+  await p.goto(SHELLS + '/?u=' + encodeURIComponent(user));
   await p.waitForSelector('.wp-btn', { timeout: 15000 });
   await p.click('.wp-btn');
   await p.waitForFunction(
@@ -61,7 +61,6 @@ async function open(browser, user) {
   return p;
 }
 (async () => {
-  await portsFree(8797, 8810);
   const srv = spawn(PY, [path.join(__dirname, 'servers.py')], { stdio: 'ignore' });
   const shells = spawn(PY, [path.join(__dirname, 'servers.py'), 'shells'], { stdio: 'ignore' });
   await sleep(2000);

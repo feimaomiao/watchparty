@@ -11,7 +11,8 @@ const { chromium } = require('../toolchain').playwright;
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { PY, CHROME, portsFree } = require('../toolchain');
+const { PY, CHROME } = require('../toolchain');
+const { SHELLS } = require('./addresses');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TEL = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'wp-weak-')), 'telemetry.jsonl');
 process.env.WP_E2E_TEL = TEL;
@@ -39,7 +40,7 @@ async function open(browser, user) {
     } catch (e) {}
   });
   const p = await ctx.newPage();
-  await p.goto('http://127.0.0.1:8810/?u=' + user);
+  await p.goto(SHELLS + '/?u=' + user);
   await p.waitForSelector('.wp-btn', { timeout: 15000 });
   await p.click('.wp-btn');
   await p.waitForSelector('[data-wp="callbtn"]:not([hidden])', { timeout: 15000 });
@@ -73,7 +74,6 @@ const live = l => l.state === 'connected' && l.video && l.note === '' && l.still
     console.error('weak_link.js: Windows has no SIGSTOP to hang a Chrome with. Run it on Linux or macOS.');
     process.exit(2);
   }
-  await portsFree(8797, 8810);
   const srv = spawn(PY, [path.join(__dirname, 'servers.py')], { stdio: 'ignore' });
   const shells = spawn(PY, [path.join(__dirname, 'servers.py'), 'shells'], { stdio: 'ignore' });
   await sleep(2000);
