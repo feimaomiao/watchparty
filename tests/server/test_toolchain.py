@@ -11,6 +11,7 @@ import os
 import re
 import socket
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,12 @@ OWNER = "tests/toolchain.js"
 HARD_CODED = re.compile(
     r"\.venv[/\\]+(bin|Scripts)\b|Google Chrome\.app|chrome\.exe|channel: *['\"]chrome|require\(['\"]playwright"
 )
+
+MADE = re.compile(r"mkdtempSync\(.*['\"](wp-[\w-]+-)['\"]\)")
+
+
+def read(f: str) -> str:
+    return (Path(ROOT) / f).read_text(encoding="utf-8")
 
 
 def scripts() -> list[str]:
@@ -69,11 +76,30 @@ def test_no_script_picks_a_port_itself() -> None:
     assert not bad, "take it from freePort() (tests/toolchain.js) at %s" % bad
 
 
-def test_a_free_port_can_be_listened_on() -> None:
+def test_a_free_port_can_be_listened_on(tmp_path: Path) -> None:
+    env = {**os.environ, **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(tmp_path))}  # (freePort sweeps it)
     js = "console.log(require('./tests/toolchain').freePort())"
-    got = subprocess.run(["node", "-e", js], cwd=ROOT, capture_output=True, text=True, check=True)
+    got = subprocess.run(["node", "-e", js], cwd=ROOT, capture_output=True, text=True, check=True, env=env)
     with socket.socket() as s:
         s.bind(("127.0.0.1", int(got.stdout)))
+
+
+def test_what_old_runs_left_is_swept(tmp_path: Path) -> None:
+    for name, hours in (("wp-room-old", 4), ("wp-room-new", 1), ("wp-subsync-store-old", 4), ("wp-on-commit-old", 4)):
+        (tmp_path / name / "film").mkdir(parents=True)
+        at = time.time() - hours * 3600
+        os.utime(tmp_path / name, (at, at))
+    js = "require('./tests/toolchain').sweep(process.argv[1])"
+    subprocess.run(["node", "-e", js, str(tmp_path)], cwd=ROOT, check=True)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["wp-on-commit-old", "wp-room-new", "wp-subsync-store-old"]
+
+    made = {m for f in scripts() if f.startswith("tests/e2e_") for m in MADE.findall(read(f))}
+    for name in made:
+        (tmp_path / (name + "x")).mkdir()
+        os.utime(tmp_path / (name + "x"), (0, 0))
+    subprocess.run(["node", "-e", js, str(tmp_path)], cwd=ROOT, check=True)
+    left = sorted(n for n in made if (tmp_path / (n + "x")).exists())
+    assert made and not left, "no sweep takes these temp folders away: add them to LEFT in %s: %s" % (OWNER, left)
 
 
 def test_a_scratch_script_finds_what_the_repo_uses(tmp_path: Path) -> None:

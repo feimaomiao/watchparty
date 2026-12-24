@@ -8,6 +8,7 @@
 // PY and CHROME in the environment win.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
+  os = require('os'),
   path = require('path');
 
 const REPO = path.join(__dirname, '..');
@@ -63,6 +64,7 @@ module.exports = {
   chrome,
   modules,
   freePort,
+  sweep,
   get PY() {
     return need('.venv', python(), 'run uv sync');
   },
@@ -74,9 +76,25 @@ module.exports = {
   }
 };
 
+// What earlier runs of the end-to-end scripts left in the temp folder, films and Chrome profiles: 9 GB in a day
+// once. A run is over within the hour, and its folders are there to look at for three. Only the names those scripts
+// give theirs: the server has some of its own there.
+const LEFT =
+  /^wp-(change|dl9?|e2e|early|gifsearch|hls|homeprofile|pieces|probe|room|roomcolors|roomgifs|sim|sim-chrome|switch|tones|vg|weak)-[^-]+$/;
+function sweep(dir = os.tmpdir(), now = Date.now()) {
+  for (const name of fs.readdirSync(dir)) {
+    if (!LEFT.test(name)) continue;
+    const at = path.join(dir, name);
+    try {
+      if (now - fs.statSync(at).mtimeMs > 3 * 3600e3) fs.rmSync(at, { recursive: true, force: true });
+    } catch (e) {} // another run's sweep was first, or the file is in use (Windows)
+  }
+}
+
 // A port nothing listens on, from the system. A number written in a script meets the same script in another
 // worktree, or a server an earlier run left behind, which then answers in place of the script's own.
 function freePort() {
+  sweep();
   const js =
     "const s = require('net').createServer().listen(0, '127.0.0.1', () => { console.log(s.address().port); s.close(); })";
   return +execFileSync(process.execPath, ['-e', js], { encoding: 'utf8' });

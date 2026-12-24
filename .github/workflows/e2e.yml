@@ -1,4 +1,4 @@
-# The end-to-end scripts that need neither a Jellyfin nor macOS, each in a job of its own. They were
+# The end-to-end scripts that need neither a Jellyfin nor macOS, in jobs side by side. They were
 # run by hand only, so they broke along with the UI they click through and nobody knew until the next
 # person needed one. The rest stay manual (docs/development.md -> Manual checks): tests/e2e_room and
 # e2e_sim want a throwaway Jellyfin with films, voicegate_check.js wants macOS's `say`.
@@ -29,18 +29,40 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    name: e2e (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        script:
-          - tests/e2e_call/e2e_call.js
-          - tests/e2e_call/relayprobe_check.js
-          - tests/e2e_call/devices_check.js
-          - tests/e2e_call/weak_link.js
-          - tests/e2e_call/admin_check.js
-          - tests/e2e_hls/stream_restart.js
+        # up to about a minute and a half each: a long script in parts, the short ones after one another
+        include:
+          - name: call, joining
+            scripts: tests/e2e_call/e2e_call.js --part=join
+          - name: call, restarts and reloads
+            scripts: tests/e2e_call/e2e_call.js --part=restart
+          - name: call, one camera big
+            scripts: tests/e2e_call/e2e_call.js --part=big
+          - name: call photos, relay probe
+            scripts: |
+              tests/e2e_call/e2e_call.js --part=photos
+              tests/e2e_call/relayprobe_check.js
+          - name: devices, weak link, admin
+            scripts: |
+              tests/e2e_call/devices_check.js
+              tests/e2e_call/weak_link.js
+              tests/e2e_call/admin_check.js
+          - name: stream restarts
+            scripts: tests/e2e_hls/stream_restart.js
+            ffmpeg: true
     steps:
       - uses: actions/checkout@v4
+      # in the background while the rest is set up; "ffmpeg is there" waits for it
+      - if: matrix.ffmpeg
+        run: |
+          (
+            set +e # the status is written whatever it is
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -50,9 +72,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - if: matrix.script == 'tests/e2e_hls/stream_restart.js'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: node ${{ matrix.script }}
+      - name: ffmpeg is there
+        if: matrix.ffmpeg
+        run: |
+          for _ in $(seq 240); do [ -s "$RUNNER_TEMP/apt-status" ] && break; sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          [ "$(cat "$RUNNER_TEMP/apt-status")" = 0 ]
+      - name: ${{ matrix.name }}
         env:
           CHROME: /usr/bin/google-chrome
-        run: node ${{ matrix.script }}
+          SCRIPTS: ${{ matrix.scripts }}
+        run: |
+          failed=
+          while read -r script args; do
+            [ -n "$script" ] || continue
+            echo "::group::$script $args"
+            node "$script" $args < /dev/null || failed="$failed $script $args;"
+            echo '::endgroup::'
+          done <<< "$SCRIPTS"
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
