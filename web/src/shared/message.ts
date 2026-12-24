@@ -17,10 +17,7 @@ export function readServerMessage(text: unknown): ServerMessage | null {
   return isServerMessage(m) ? m : null;
 }
 
-/**
- * Ends every switch over a server message's `type`, in its `default`. The switch names the messages it leaves to
- * others too: one that is new in messages.py then fails tsc here, until somebody says who hears it.
- */
+/** For the `default` of a switch over a union: tsc says there what eslint says of any switch that misses a member. */
 export function neverHeard(m: never): void {
   void m;
 }

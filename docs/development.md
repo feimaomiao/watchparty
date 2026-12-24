@@ -325,8 +325,8 @@ What to know while typing:
 - **What enters is checked where it enters**: `readServerMessage()` for a frame of `/ws`, `readItem()`, `readPlaybackInfo()`
   and the rest of `shared/jellyfin.ts` for Jellyfin's answers, `readConfig()` for `/config.json`, `parseJson()` and a
   `shape()` of your own for what the browser kept or another browser sent.
-- **A `switch` over a message's `type`** names the messages it leaves to others as cases, and ends in
-  `default: neverHeard(m)`: a message that is new in `messages.py` then fails `tsc` until somebody says who hears it.
+- **A `switch` over a message's `type`** names the messages it leaves to others as cases too. `eslint` refuses one
+  that misses any, `default` or not: a message that is new in `messages.py` fails it until somebody says who hears it.
 - **What another script reads of yours** is in your file of types: `call/app.ts`, `copies/app.ts`, `room/app.ts` and
   `room/host.ts`, `telemetry/health.ts`. It lists what TypeScript reads; make the object first and assign it after
   (`const api = {...}; window.__wpCall = api;`), and what only JavaScript uses needs no line there.

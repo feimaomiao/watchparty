@@ -119,7 +119,7 @@ another process is editing.
 | Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html` and `render-test-room-home.html` for what they cover; you for the rest |
 | A helper several scripts use has one source, in `web/src/shared/`. A script still in `web/` keeps its copy (`softClipCurve`, `connKind`, `bufferAhead`, `fallbackProfile`, `directSound`, ...), and JavaScript and Python each have `replyExcerpt`: copies change together | the Node tests |
 | JSON from outside (a server, another browser, `localStorage`) is `unknown` until a reader of `web/src/shared/` has looked at it | `eslint` (nothing is `any`, no cast) |
-| `web/src/shared/protocol.gen.ts` is written by `tests/gen_protocol.py`, never by hand; a `switch` over a message's `type` ends in `neverHeard()` | `test_protocol.py` for the file; you for the `switch` |
+| `web/src/shared/protocol.gen.ts` is written by `tests/gen_protocol.py`, never by hand; a `switch` over a message's `type`, or any other union, has a `case` for every member | `test_protocol.py` for the file; `eslint` for the `switch` |
 | Every served file is listed in `WEB_ASSETS` (`watchparty/assets.py`) and has one source, `web/<name>` or `web/src/<name>.ts(x)`. `web/` holds nothing else but `*-NOTICE.txt`, `src/` and `dist/` | `test_manifest.py` |
 | `web/dist/` is made by the build and never edited or committed | `.gitignore`; the next build writes over it |
 | What the image is built from is in `ci.yml`'s two path lists | `test_workflows.py` |

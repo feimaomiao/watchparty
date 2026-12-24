@@ -48,6 +48,11 @@ BAD = {
         "export const f = (m: Record<string, number>): typeof m => Object.assign({}, m);",
         "wp/no-plain-map",
     ),
+    "new_message.ts": (
+        "export function f(x: 'a' | 'b'): number {\n  switch (x) {\n    case 'a':\n      return 1;\n"
+        "    default:\n      return 2;\n  }\n}",
+        "@typescript-eslint/switch-exhaustiveness-check",
+    ),
     "assigned.ts": ("export const a: Record<string, number> = Object.assign({}, { b: 1 });", "wp/no-plain-map"),
 }
 GOOD = """import type { Part } from './part.tsx';
@@ -58,6 +63,18 @@ export const f = (o: { a?: number } = {}): number => o.a ?? ok;
 export const part: Part = { b: 1 };
 export const names: Record<string, string> = { a: 'b' };
 export const more = Object.assign({}, part, { c: 1 });
+export function hear(x: 'a' | 'b', key: string): number {
+  switch (key) {
+    case 'k':
+      return 3;
+  }
+  switch (x) {
+    case 'a':
+      return 1;
+    case 'b':
+      return 2;
+  }
+}
 export const ask = () => fetch('/', { headers: { Accept: 'x' } });
 """
 

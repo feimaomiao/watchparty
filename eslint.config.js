@@ -74,6 +74,9 @@ module.exports = defineConfig({
         message: 'Give it a value, or a type with null.'
       }
     ],
+    // A switch over a union names every member, those it does nothing for too, and a `default` doesn't stand in for
+    // one: a message that is new in messages.py is then refused until somebody says who hears it
+    '@typescript-eslint/switch-exhaustiveness-check': 'error',
     'wp/file-name': 'error',
     'wp/no-plain-map': 'error'
   }
