@@ -1,7 +1,7 @@
 // Local end-to-end for the voice/video call — the one check that runs the REAL server, overlay,
 // call.js and UI together (every harness stubs one side). 2x Chrome + 1x WebKit (Safari stand-in),
 // fake camera/mic; clicks the real Call + camera buttons, then kills and restarts the server
-// mid-call. Manual, not in run-tests.sh (needs ports 8797/8810 free and ~40 s).
+// mid-call. Manual, not in run-tests.sh (~40 s).
 // Usage (repo root): node tests/e2e_call/e2e_call.js [screenshot-dir]
 //   WP_E2E_TURN=1: the server hands out STUN/TURN (servers.py); checks each pair got it. With
 //   WP_E2E_TURN_URLS + WP_E2E_TURN_SECRET for a real coturn (use-auth-secret, listening on a LAN
@@ -15,11 +15,11 @@ const FORCED = RELAY_ONLY && process.env.WP_E2E_TURN_FORCE === '1';
 const { chromium, webkit } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
-const { PY, CHROME, portsFree } = require('../toolchain');
+const { PY, CHROME } = require('../toolchain');
+const { BASE, SHELLS } = require('./addresses');
 const SRV = [PY, [path.join(__dirname, 'servers.py')]];
 const OUT = process.argv[2] || require('os').tmpdir();
 let shells;
-const BASE = 'http://127.0.0.1:8797';
 // call telemetry lands here and survives the mid-call server restart (servers.py reads it)
 process.env.WP_E2E_TEL = path.join(
   require('fs').mkdtempSync(path.join(require('os').tmpdir(), 'wp-e2e-')),
@@ -78,7 +78,7 @@ async function open(browser, user, i) {
     });
   const p = await ctx.newPage();
   p.on('pageerror', e => console.log(user, 'pageerror', e.message));
-  await p.goto('http://127.0.0.1:8810/?u=' + encodeURIComponent(user));
+  await p.goto(SHELLS + '/?u=' + encodeURIComponent(user));
   await p.waitForFunction(
     () => {
       const b = document.querySelector('.wp-btn');
@@ -114,7 +114,6 @@ const ck = (n, c, info) => {
   if (!c) fails.push(n);
 };
 (async () => {
-  await portsFree(8797, 8810);
   await startServer();
   await startShells();
   // --mute-audio: the fake mic beeps, and the call plays it out loud otherwise (output only; stats still flow)
@@ -659,7 +658,7 @@ const ck = (n, c, info) => {
       } catch (e) {}
     });
     const D = await ctx.newPage();
-    await D.goto('http://127.0.0.1:8810/?u=Dan');
+    await D.goto(SHELLS + '/?u=Dan');
     await D.waitForFunction(() => !!document.querySelector('.wp-btn'), null, { timeout: 15000 });
     await D.click('.wp-btn');
     await D.waitForFunction(
@@ -1058,7 +1057,7 @@ const ck = (n, c, info) => {
     );
     // another page of Bob's browser has his camera too: Chrome says yes to 1080p then, and leaves it as it was
     const holder = await (await cr2.newContext()).newPage();
-    await holder.goto('http://127.0.0.1:8810/?u=Holder');
+    await holder.goto(SHELLS + '/?u=Holder');
     await holder.evaluate(async () => {
       window.held = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
     });

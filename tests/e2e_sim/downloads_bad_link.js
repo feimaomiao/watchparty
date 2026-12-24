@@ -17,7 +17,7 @@ const L = require('./lib'),
 const { execFileSync } = require('child_process');
 const profile = process.argv[2] || 'cuts',
   kind = process.argv[3] || 'conv',
-  port = +(process.env.WP_SIM_PORT || 8831);
+  port = L.freePort();
 // the link's speed (bytes/s), the part size, and how much longer between faults (conv: a 15 MB episode)
 const RATE = kind === 'conv' ? 125000 : 500000,
   PART = kind === 'conv' ? 1048576 : 2097152,
@@ -229,7 +229,7 @@ const RATE = kind === 'conv' ? 125000 : 500000,
           .join('');
       }, next);
       const item = await L.jf('/Items/' + next + '?userId=' + (await L.jf('/Users/Me', tb)).Id, tb);
-      const src = String(execFileSync('docker', ['exec', 'wp-sptest', 'sha256sum', item.Path])).slice(0, 64);
+      const src = String(execFileSync('docker', ['exec', L.NAME, 'sha256sum', item.Path])).slice(0, 64);
       L.ck("the copy is byte for byte the server's file", h === src, {
         copy: h.slice(0, 12),
         server: src.slice(0, 12)

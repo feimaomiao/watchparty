@@ -1,6 +1,6 @@
 // End-to-end: how the room changes episodes, as two people in a video call see it (2026-12-15: the call
-// jumped to half the stage and back at every slower change, over a cut to black). REAL watchparty (:8797,
-// its own origin) and the REAL throwaway Jellyfin (:18096), two headless Chromes (wp-alice, wp-bob).
+// jumped to half the stage and back at every slower change, over a cut to black). REAL watchparty
+// (its own origin) and the REAL throwaway Jellyfin, two headless Chromes (wp-alice, wp-bob).
 //   1. an episode plays; the room moves on to the next: on both pages the call keeps its place
 //      (body.wp-callslot never comes on, the cameras never move), the last picture is held until the title
 //      card is up, the short card names the episode and offers nothing to press, and its words stay a
@@ -20,9 +20,10 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
-const JF = 'http://127.0.0.1:18096',
-  WP = 'http://127.0.0.1:8797';
+const { PY, CHROME, freePort } = require('../toolchain');
+const { JF } = require('../e2e_jellyfin/instance');
+const PORT = freePort(),
+  WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -129,10 +130,9 @@ const ends = p => p.evaluate(() => (document.getElementById('wp-ends') || {}).te
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
-  await portsFree(8797);
   const srv = spawn(
     PY,
-    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8797'],
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
     { stdio: ['ignore', 'pipe', 'pipe'] }
   );
   const srvLog = [];

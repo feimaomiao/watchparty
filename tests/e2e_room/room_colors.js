@@ -1,4 +1,4 @@
-// End-to-end: a room's colors, against the REAL watchparty server (:8798) and a REAL Jellyfin sign-in (the
+// End-to-end: a room's colors, against the REAL watchparty server and a REAL Jellyfin sign-in (the
 // harness, tests/harness/render-test-room-home.html, has no room page and no server). Two headless Chromes,
 // signed in with Quick Connect as on the real page: wp-alice and wp-bob.
 //   1. the homepage is drawn in its one room's colors (none: amber). New room there takes a color no room has,
@@ -23,9 +23,10 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
-const JF = (process.env.WP_SPTEST_URL || 'http://127.0.0.1:18096').replace(/\/$/, ''),
-  WP = 'http://127.0.0.1:8798';
+const { PY, CHROME, freePort } = require('../toolchain');
+const { JF } = require('../e2e_jellyfin/instance');
+const PORT = freePort(),
+  WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const SHOTS = process.argv[2] || ''; // a folder: home.png, newroom.png, settings.png… go there
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
@@ -97,11 +98,10 @@ function watchColors() {
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', sevenTv: { enabled: false } })
   );
-  await portsFree(8798);
   const srvLog = [];
   const srv = spawn(
     PY,
-    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8798'],
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
     { stdio: ['ignore', 'ignore', 'pipe'] }
   );
   srv.stderr.on('data', d => srvLog.push(String(d)));

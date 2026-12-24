@@ -9,7 +9,7 @@
 //   node tests/e2e_sim/start_hidden_tab.js [solo]      (lib.js has the setup)
 const L = require('./lib');
 const solo = process.argv[2] === 'solo',
-  port = +(process.env.WP_SIM_PORT || 8811);
+  port = L.freePort();
 (async () => {
   const srv = await L.startServer(port);
   const brA = await L.Browser.launch({ headless: true }),

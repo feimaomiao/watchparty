@@ -4,12 +4,13 @@
 // switching mic under voice isolation keeps the same processed track + running context, picking a
 // speaker moves call audio (sinkId), per-person volume/mute on this side, switching camera, and a
 // saved mic that no longer exists falls back to the default with a note.
-// Manual, not in run-tests.sh (needs ports 8797/8810 free). Usage (repo root):
+// Manual, not in run-tests.sh. Usage (repo root):
 //   node tests/e2e_call/devices_check.js
 const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
-const { PY, CHROME, portsFree } = require('../toolchain');
+const { PY, CHROME } = require('../toolchain');
+const { SHELLS } = require('./addresses');
 const SRV = path.join(__dirname, 'servers.py');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
@@ -19,7 +20,6 @@ const ck = (n, c, info) => {
 };
 
 (async () => {
-  await portsFree(8797, 8810);
   const srv = spawn(PY, [SRV], { stdio: 'ignore' }),
     sh = spawn(PY, [SRV, 'shells'], { stdio: 'ignore' });
   await sleep(3500);
@@ -43,7 +43,7 @@ const ck = (n, c, info) => {
     if (init) await ctx.addInitScript(init);
     const p = await ctx.newPage();
     p.on('pageerror', e => console.log(user, 'pageerror', e.message));
-    await p.goto('http://127.0.0.1:8810/?u=' + user);
+    await p.goto(SHELLS + '/?u=' + user);
     await p.waitForSelector('.wp-dock [data-wp="callbtn"]:not([hidden])', { timeout: 15000 });
     return p;
   }

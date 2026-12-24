@@ -1,6 +1,6 @@
 // End-to-end: the room's shows from the main screen (the Show A / Show B room: Show B's
 // next stayed S2E19 though it was watched; Show A was paused mid-E8; no way to switch shows on the
-// stage). REAL watchparty (:8799, its own origin) and the REAL throwaway Jellyfin (:18096), one
+// stage). REAL watchparty (its own origin) and the REAL throwaway Jellyfin, one
 // headless Chrome signed in as wp-alice with Quick Connect. The room: the WP Show series + the WP Test
 // A movie, with the movie loaded and paused.
 //   1. healNext: the show's next, marked played in Jellyfin AFTER the room set it, moves on by itself
@@ -19,9 +19,10 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
-const JF = 'http://127.0.0.1:18096',
-  WP = 'http://127.0.0.1:8799';
+const { PY, CHROME, freePort } = require('../toolchain');
+const { JF } = require('../e2e_jellyfin/instance');
+const PORT = freePort(),
+  WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -101,10 +102,9 @@ const buttons = p =>
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
-  await portsFree(8799);
   const srv = spawn(
     PY,
-    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8799'],
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
     {
       stdio: ['ignore', 'pipe', 'pipe']
     }

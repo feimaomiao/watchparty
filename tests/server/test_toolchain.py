@@ -48,28 +48,32 @@ def test_no_script_finds_its_own_python_chrome_or_playwright() -> None:
     )
 
 
-def test_every_e2e_script_looks_for_a_leftover_server_first() -> None:
-    """One left on the port answered in place of the script's own, and its checks ran on old code."""
-    e2e = [f for f in scripts() if f.startswith("tests/e2e_") and f.endswith(".js")]
+def test_no_script_picks_a_port_itself() -> None:
+    """The same script in two worktrees met on it, and a server left on it answered with old code."""
+    fixed = re.compile(
+        r"--port['\", ]+\d|[lL]isten\([1-9]|TCPSite\([^)]*, [1-9]\d+\)|(?<!\$)\bport\s*[=:|(]+\s*[1-9]\d{3}"
+        r"|goto\(['\"`]http://127\.0\.0\.1:\d|(?:BASE|WP2?) = ['\"`]http://127\.0\.0\.1:\d",
+        re.I,
+    )
+    got = subprocess.run(
+        ["git", "-C", ROOT, "ls-files", "-co", "--exclude-standard", "tests/e2e_*", "tests/harness"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     bad = []
-    for f in e2e:
-        with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
-            code = fh.read()
-        if re.search(r"spawn\(\s*PY\b", code) and "await portsFree(" not in code:
-            bad.append(f)
-    assert not bad, "`await portsFree(<port>)` (tests/toolchain.js) goes before the server starts in %s" % bad
+    for f in got.stdout.split():
+        if f.endswith((".js", ".py", ".sh")):
+            with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
+                bad += ["%s:%d" % (f, n) for n, line in enumerate(fh, 1) if fixed.search(line)]
+    assert not bad, "take it from freePort() (tests/toolchain.js) at %s" % bad
 
 
-def test_a_taken_port_stops_the_script() -> None:
-    js = "require('./tests/toolchain').portsFree(+process.argv[1]).then(() => console.log('free'))"
+def test_a_free_port_can_be_listened_on() -> None:
+    js = "console.log(require('./tests/toolchain').freePort())"
+    got = subprocess.run(["node", "-e", js], cwd=ROOT, capture_output=True, text=True, check=True)
     with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        s.listen()
-        port = str(s.getsockname()[1])
-        got = subprocess.run(["node", "-e", js, port], cwd=ROOT, capture_output=True, text=True)
-        assert got.returncode == 2 and port in got.stderr
-    got = subprocess.run(["node", "-e", js, port], cwd=ROOT, capture_output=True, text=True)
-    assert got.stdout.strip() == "free"
+        s.bind(("127.0.0.1", int(got.stdout)))
 
 
 def test_a_scratch_script_finds_what_the_repo_uses(tmp_path: Path) -> None:

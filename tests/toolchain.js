@@ -1,7 +1,7 @@
 // The one place that knows where this checkout's Python and Google Chrome are, on macOS, Linux and
 // Windows. Every script that starts either asks here; tests/server/test_toolchain.py fails on a copy.
-//   const { PY, CHROME, playwright, portsFree } = require('../toolchain');
-//   await portsFree(8797);      before a script starts a server there
+//   const { PY, CHROME, playwright, freePort } = require('../toolchain');
+//   const PORT = freePort();     for a server the script starts
 //   node tests/toolchain.js python|chrome|modules      prints the path (run-tests.sh uses it)
 //   node tests/toolchain.js run <script.js|.py> [...]   runs a script kept anywhere, a scratch folder
 //       included, with Playwright, the .venv's Python and PY / CHROME in place
@@ -62,7 +62,7 @@ module.exports = {
   python,
   chrome,
   modules,
-  portsFree,
+  freePort,
   get PY() {
     return need('.venv', python(), 'run uv sync');
   },
@@ -74,29 +74,12 @@ module.exports = {
   }
 };
 
-const listening = port =>
-  new Promise(res => {
-    const c = require('net').connect(port, '127.0.0.1');
-    c.on('connect', () => {
-      c.destroy();
-      res(true);
-    });
-    c.on('error', () => res(false));
-  });
-
-// A server left over from an earlier run answers in place of ours, which can't bind and exits without a
-// word: the checks then pass or fail on old code. Refuses to start (one just killed gets 3 s to go).
-async function portsFree(...ports) {
-  for (const port of ports) {
-    const end = Date.now() + 3000;
-    while (await listening(port)) {
-      if (Date.now() > end) {
-        console.error(`port ${port} is in use: a server left over from another run? Stop it first`);
-        process.exit(2);
-      }
-      await new Promise(r => setTimeout(r, 200));
-    }
-  }
+// A port nothing listens on, from the system. A number written in a script meets the same script in another
+// worktree, or a server an earlier run left behind, which then answers in place of the script's own.
+function freePort() {
+  const js =
+    "const s = require('net').createServer().listen(0, '127.0.0.1', () => { console.log(s.address().port); s.close(); })";
+  return +execFileSync(process.execPath, ['-e', js], { encoding: 'utf8' });
 }
 
 function run(script, args) {

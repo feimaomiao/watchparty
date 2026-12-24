@@ -25,10 +25,26 @@ Two ways to develop locally, depending on what you are working on:
   items come from Jellyfin), so interactive room/player work needs a Jellyfin.
 - **With the throwaway Jellyfin** (full interactive rooms, playback, Quick Connect, party copies,
   and `tests/e2e_room/`): run `bash tests/e2e_jellyfin/throwaway_jellyfin.sh up` with local Docker.
-  It starts Jellyfin on `http://127.0.0.1:18096` with generated test movies/episodes and two
+  It starts Jellyfin on `http://127.0.0.1:18096` (it prints the address) with generated test movies/episodes and two
   accounts (`wp-alice`, an admin, and `wp-bob`, password `wp-e2e-test`). It picks the
   image's platform itself (`WP_SPTEST_PLATFORM` overrides it; the script's header says why). Open `/admin`, sign in as `wp-alice`, and set **Jellyfin address** to
-  `http://127.0.0.1:18096`. Tear it down with `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
+  that address. Tear it down with `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
+
+### Testing in several worktrees at once
+
+Nothing needs arranging: every script's servers listen on ports the system picks (`freePort()` in
+`tests/toolchain.js`), and each worktree has a throwaway Jellyfin of its own, which the scripts find by
+themselves (`tests/e2e_jellyfin/instance.js`).
+
+- `throwaway_jellyfin.sh up` takes the first free one of two (`wp-sptest` on 18096, `wp-sptest-1` on 18196).
+  With both taken it names the worktrees that have them and stops; `WP_SPTEST_MAX` allows more, on a machine
+  that can convert that much video at once. `down` removes this worktree's only: run it when you are done, or
+  the next worktree waits for you. One whose worktree is gone, or that is stopped, is free to take.
+- Within one worktree, one script at a time uses its Jellyfin (a second one stops and says so): they sign in
+  as the same two people.
+- `WP_SPTEST_URL` points the scripts at a Jellyfin somewhere else, such as one tunnelled from another host.
+- They still share the processor. A check with real timing that fails only while another worktree is testing
+  is worth one run on its own before you look for the bug.
 
 ## Pre-commit hooks
 
@@ -105,15 +121,15 @@ harness stubs one side):
 - it then kills and restarts the server mid-call and asserts that the call and the button
   state survive.
 
-It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
+It takes about 40 s, and isn't part of `run-tests.sh`.
 
 More manual checks, for what no harness can fake:
 - `node tests/e2e_call/relayprobe_check.js`: the relay probe in a real call. The real server with
   the probe on, two Chromes in a call: each caller's `call-stats` rows carry the probe's numbers
   beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
-  a half; the same ports as `e2e_call.js`.
+  a half.
 - `node tests/e2e_call/admin_check.js`: `/admin` and its sign-in page in a real browser, entered with the admin
-  password: the pages, a save, a value the server refuses, a secret, the calls table. A few seconds; port 8797.
+  password: the pages, a save, a value the server refuses, a secret, the calls table. A few seconds.
 - `.venv/bin/python tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
   against a real Jellyfin (the throwaway one below; `WP_SPTEST_URL` for another): an administrator
   gets in, a viewer and a wrong password don't, a Jellyfin that is down is a 503 and no wrong
@@ -138,7 +154,7 @@ More manual checks, for what no harness can fake:
   page is offline, then cleared; and the key looked for in the pages, their storage, what they send, and the
   server's files. Under a minute.
 - `tests/e2e_jellyfin/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
-  checks run against.
+  checks run against, one for each worktree.
 - `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 20 minutes):
   what went wrong on real nights, replayed on the throwaway Jellyfin with plain headless Chrome, for
   the two things Playwright can't have: a tab that really is in the background (Chrome loads no video
@@ -360,7 +376,7 @@ tests/
   e2e_call/                     # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
   e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server (manual)
   e2e_room/                     # manual party-room end-to-end against a throwaway Jellyfin
-  e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
+  e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh, instance.js) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
 run-tests.sh                    # every automated check (see above); --coverage

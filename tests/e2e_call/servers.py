@@ -1,7 +1,7 @@
-"""Servers for e2e_call.js: the REAL watchparty app on 127.0.0.1:8797 (fresh temp config).
+"""Servers for e2e_call.js: the REAL watchparty app on 127.0.0.1:$WP_E2E_PORT (fresh temp config).
 
 Plus a stand-in party room page at its /e2e that loads the app's overlay (no player of their own); with the
-argument "shells", :8810, the address the scripts open, which sends each browser on to that page.
+argument "shells", :$WP_E2E_SHELLS_PORT, the address the scripts open, which sends each browser on to that page.
 """
 
 from __future__ import annotations
@@ -20,12 +20,13 @@ from watchparty import config as c
 from watchparty.app import create_app
 from watchparty.call import calls
 
-# :8797 = the real watchparty app, which also serves /e2e: shell pages, each a party room page as far as the
+# WP_E2E_PORT = the real watchparty app, which also serves /e2e: shell pages, each a party room page as far as the
 # overlay can tell (window.__wpHost, the contract web/room.js keeps), all in one room, on the app's own
 # origin as a room is (the app sends no CORS headers: the overlay's /config.json, call.js's RNNoise worklet
-# and wasm). :8810, argv "shells", is its OWN process that only redirects there: a page already open
+# and wasm). WP_E2E_SHELLS_PORT, argv "shells", is its OWN process that only redirects there: a page already open
 # survives the app being killed (the overlay reconnects to the restarted app).
 HOST = "127.0.0.1"
+PORT, SHELLS_PORT = int(os.environ["WP_E2E_PORT"]), int(os.environ["WP_E2E_SHELLS_PORT"])  # addresses.js
 SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title><link rel="stylesheet" href="/e2e.css"></head><body>
 <video id="movie" muted></video>
 <aside id="wp-settings" hidden>
@@ -75,9 +76,9 @@ async def style(req: web.Request) -> web.FileResponse:
     return web.FileResponse(os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e.css"))
 
 
-# :8810/?u=X -> the app's /e2e?u=X, on the host the browser asked for
+# SHELLS_PORT/?u=X -> the app's /e2e?u=X, on the host the browser asked for
 async def to_shell(req: web.Request) -> NoReturn:
-    raise web.HTTPFound("http://%s:8797/e2e?%s" % (req.url.host, req.query_string))
+    raise web.HTTPFound("http://%s:%d/e2e?%s" % (req.url.host, PORT, req.query_string))
 
 
 # The hello's Jellyfin token, checked the production way (identity_check) by a stand-in for
@@ -93,7 +94,7 @@ async def main() -> None:
         a2.router.add_get("/", to_shell)
         r2 = web.AppRunner(a2)
         await r2.setup()
-        await web.TCPSite(r2, HOST, 8810).start()
+        await web.TCPSite(r2, HOST, SHELLS_PORT).start()
         await asyncio.Event().wait()
     # admin on (password WP_E2E_ADMIN, default "e2e") so the test can read /admin/calls.json; a
     # telemetry file that outlives a restart (WP_E2E_TEL) so the rebuilt history can be checked
@@ -133,7 +134,7 @@ async def main() -> None:
     app.router.add_get("/e2e.css", style)
     r1 = web.AppRunner(app)
     await r1.setup()
-    await web.TCPSite(r1, HOST, 8797).start()
+    await web.TCPSite(r1, HOST, PORT).start()
     await asyncio.Event().wait()
 
 

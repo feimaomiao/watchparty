@@ -25,7 +25,8 @@ SHELL = re.compile(
 # in a list of arguments: '-v', <an expression up to the next comma>
 LISTED = re.compile(r"([\"'`])%s\1,\s*((?:%s|\((?:[^()]|\([^()]*\))*\)|[^,\]\"'`()])+)" % (FLAG, QUOTED))
 MOUNT = re.compile(r""":["'`]?(?:[/$]|\s*\+)""")  # SRC:/DST, SRC:$DST, SRC + ':' + DST
-NAMED = re.compile(r"""[rfbu]{0,2}["'`]?[A-Za-z0-9][\w.-]+["']?:""")  # Docker's own rule for a volume's name
+# Docker's own rule for a volume's name; past a literal start a variable is only more of the name (Docker refuses a "/" there)
+NAMED = re.compile(r"""[rfbu]{0,2}["'`]?[A-Za-z0-9][\w.-]+(?:\$\w+[\w.-]*)?["']?:""")
 BIND = re.compile(r"""\btype["']?\s*[=:]\s*["']?bind\b""", re.I)
 
 
@@ -50,6 +51,8 @@ def host_folders(text: str) -> list[tuple[int, str]]:
         'docker run --mount "type=bind,src=$DIR,dst=/media" image',
         'docker run -v \\\n  "$DIR/media:/media" image',
         'docker run -v "$PWD":/media image',
+        'docker run -v "$N-tv:/tv" image',
+        'docker run -v "data/$N:/tv" image',
         'docker run -v "$PWD://work" image',
         "docker run -v `pwd`:/media image",
         "docker run -v $(cd .. && pwd):/media image",
@@ -84,6 +87,7 @@ def test_a_host_folder_is_named_with_its_line() -> None:
     [
         "docker run -v wp-x-config:/config -v wp-x-tv:/tv:ro image",
         'docker run -v \\\n  "wp-x-tv:/tv" image',
+        'docker run -v "wp-x$N-tv:/tv" image',
         "['docker', 'run', '-v', 'wp-x-tv:/tv']",
         '[\n    "docker",\n    "run",\n    "-v",\n    "wp-x-tv:/tv",\n    image,\n]',
         "docker rm -fv wp-x",

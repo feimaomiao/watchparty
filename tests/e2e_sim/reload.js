@@ -14,7 +14,7 @@
 const L = require('./lib'),
   { flaky } = require('./flaky');
 const real = process.argv[2] === 'real',
-  port = +(process.env.WP_SIM_PORT || 8861);
+  port = L.freePort();
 (async () => {
   const srv = await L.startServer(port);
   const pW = await flaky(srv.url, { scope: 'all' });

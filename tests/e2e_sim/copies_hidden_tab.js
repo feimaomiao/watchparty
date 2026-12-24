@@ -12,7 +12,7 @@
 //   node tests/e2e_sim/copies_hidden_tab.js [nocache]      (lib.js has the setup)
 const L = require('./lib');
 const nocache = process.argv[2] === 'nocache',
-  port = +(process.env.WP_SIM_PORT || 8821);
+  port = L.freePort();
 (async () => {
   const srv = await L.startServer(port, null, nocache ? { copyCacheGb: 0 } : {});
   const brA = await L.Browser.launch({ headless: true }),

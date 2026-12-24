@@ -38,6 +38,11 @@ try {
   }
   const env = Object.assign({}, process.env, { PY, NODE_PATH: modules() || '' });
   if (chrome()) env.CHROME = chrome();
+  // the throwaway Jellyfin is this checkout's (tests/e2e_jellyfin/instance.js), not the worktree's
+  if (!env.WP_SPTEST_CHECKOUT)
+    env.WP_SPTEST_CHECKOUT = execFileSync('git', ['-C', REPO, 'rev-parse', '--show-toplevel'], {
+      encoding: 'utf8'
+    }).trim();
   const exe = { python: PY, node: process.execPath }[command[0]] || command[0];
   const got = spawnSync(exe, command.slice(1), { cwd: tree, env, stdio: 'inherit' });
   if (got.error) console.error(String(got.error.message));

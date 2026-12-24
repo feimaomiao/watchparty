@@ -1,6 +1,6 @@
 // End-to-end: movies in pieces.
-// REAL watchparty (:8799, its copy cache on) and the REAL throwaway Jellyfin 10.11 (throwaway_jellyfin.sh,
-// :18096). Movie C there is an mkv with AC3 first, so its party copy is Jellyfin's conversion -- the one
+// REAL watchparty (its copy cache on) and the REAL throwaway Jellyfin (throwaway_jellyfin.sh).
+// Movie C there is an mkv with AC3 first, so its party copy is Jellyfin's conversion -- the one
 // kind that comes in pieces. Small parts (4 MiB) and a small budget (32 MB = 8 parts) make the 73 MB,
 // 10-minute movie roll the way a 4 GB one does with 32 MiB parts and 10 GB.
 //   1. A opens a room on movie C: it plays from pieces (hls.js, the roll's loaders), not a stream
@@ -26,10 +26,11 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, portsFree } = require('../toolchain');
+const { PY, CHROME, freePort } = require('../toolchain');
 const { ROLL_URGENT_S } = require('../../web/local-copy-roll.js');
-const JF = 'http://127.0.0.1:18096',
-  WP = 'http://127.0.0.1:8799';
+const { JF } = require('../e2e_jellyfin/instance');
+const PORT = freePort(),
+  WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
 const PART = 4 * 1048576,
@@ -162,10 +163,9 @@ const setPrefs = ctx =>
     path.join(dir, 'config.json'),
     JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
   );
-  await portsFree(8799);
   const srv = spawn(
     PY,
-    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', '8799'],
+    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
     {
       stdio: ['ignore', 'pipe', 'pipe']
     }
