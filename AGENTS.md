@@ -30,9 +30,10 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ./run-tests.sh                                 # ty + pytest + Node + headless Chrome + real-time harnesses
 ./run-tests.sh --no-browser                    # fast layers only (ty + pytest + Node)
+./run-tests.sh --no-realtime                   # all but the real-time harnesses (over a minute); --realtime: only those
 ./run-tests.sh --coverage --no-browser         # same, with pytest-cov + c8 summaries (htmlcov/, coverage/)
 .venv/bin/ty check                             # type check every Python file, the tests too
-.venv/bin/pytest -q                            # all server tests
+.venv/bin/pytest -q                            # all server tests (-n 4: side by side, as run-tests.sh does)
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
 node tests/web/test-overlay-logic.js           # one Node helper suite
 node tests/harness/run-realtime.js [file]      # real-time WebRTC harnesses (needs Playwright)
@@ -79,7 +80,7 @@ another process is editing.
 | The end-to-end scripts still match the UI they drive | `e2e.yml` for the six that need no Jellyfin; you for `e2e_room/`, `e2e_sim/` and `voicegate_check.js` |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
-| A workflow job after a skipped one says when it runs | `test_workflows.py` |
+| A workflow job after a skipped one says when it runs. The check main requires, `test` in `ci.yml`, waits for every job that must pass | `test_workflows.py` |
 
 **Server (`watchparty/`)**
 
