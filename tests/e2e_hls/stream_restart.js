@@ -118,9 +118,9 @@ async function getPiece(name, n) {
   return null;
 }
 const PAGE = `<!doctype html><video id=v muted></video><canvas id=c width=560 height=64></canvas>
-<script src=/hls.js></script><script>var module={exports:{}}</script><script src=/room.js></script>
+<script src=/hls.js></script><script src=/room.js></script>
 <script>
-var R = module.exports, OLD = ${OLD}, v = document.getElementById('v'), h = null, timed = false, loads = 0, holeSince = 0;
+var R = window.__wpRoomApp, OLD = ${OLD}, v = document.getElementById('v'), h = null, timed = false, loads = 0, holeSince = 0;
 var logs = [];
 function load(t) {
   if (h) h.destroy();
