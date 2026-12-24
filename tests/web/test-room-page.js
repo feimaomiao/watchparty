@@ -57,7 +57,7 @@ async function quality() {
 /** A page left open while its server was updated, or put back to an older build. */
 async function otherServer() {
   // (the page's objects are of a realm of its own)
-  const same = (x, y, why) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, why);
+  const same = (x, y, ...why) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, ...why);
   const calls = [];
   const note = name => [name, (...a) => void calls.push([name, ...a])];
   const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')] });
@@ -103,9 +103,41 @@ async function otherServer() {
   assert.deepStrictEqual([overlay[0], overlay.at(-1)], ['joined', 'timeline']);
 }
 
+/** Signed out by Jellyfin while the page is up: one socket after signing in again, however soon that is. */
+async function signedOut() {
+  const noop =
+    'stopItem dropFrame infoState infoShown onTimeline onShows renderShows renderInfo renderGifs renderMyGifs';
+  for (const closed of ['before', 'while signing in', 'after']) {
+    const answers = url => {
+      if (url.includes('Initiate')) return { Code: '123456', Secret: 's' };
+      if (url.includes('AuthenticateWith')) return { AccessToken: 'new', User: { Id: 'u1', Name: 'alice' } };
+      return url.includes('Connect?') ? { Authenticated: true } : { Id: 'u1', Name: 'alice' };
+    };
+    const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')], answers });
+    await page.start({ ...NO_PARTS, ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])) });
+    const [ws] = page.sockets;
+    ws.open();
+    const gone = ws.onclose; // (a browser says so a moment after close(), or a good while)
+    ws.say({ type: 'error', reason: 'auth' });
+    assert.deepStrictEqual([ws.readyState, page.$('wp-signin').hidden], [3, false], 'the sign-in is up');
+    if (closed === 'before') gone({ code: 1000, wasClean: true });
+    await page.pass(closed === 'while signing in' ? 0 : 1);
+    if (closed === 'while signing in') gone({ code: 1000, wasClean: true });
+    await page.pass(100);
+    assert.strictEqual(page.$('wp-signin').hidden, true, 'and gone again');
+    if (closed === 'after') gone({ code: 1000, wasClean: true });
+    await page.pass(3000);
+    const open = page.sockets.filter(s => s.readyState !== 3);
+    assert.strictEqual(open.length, 1, 'one socket, its close heard ' + closed);
+    open[0].open();
+    assert.strictEqual(open[0].sent[0].token, 'new', 'with the new sign-in');
+  }
+}
+
 (async () => {
   await quality();
   await otherServer();
+  await signedOut();
 })().then(
   () => console.log('all room page tests passed'),
   e => {
