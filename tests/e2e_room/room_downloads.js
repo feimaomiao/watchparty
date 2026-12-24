@@ -613,6 +613,7 @@ const shot = async (p, n) => {
     );
     const g7 = await status(D, movieC);
     ck('7 ... saved as one, nothing left in pieces', g7.copy.state === 'done' && !g7.roll, g7);
+    await D.close(); // (its player goes on telling Jellyfin that wp-bob is at 7:00, and step 9 has him at 8:20)
     // and the other way out: let go of by the room moving on, with no reload
     const E = await page('E', 600000);
     await signIn(E, ta, WP + '/');

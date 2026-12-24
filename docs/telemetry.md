@@ -259,9 +259,15 @@ What each viewer sees is in the help page; this is what the server does.
   can't check a finished copy itself (Chrome loads no video there): a copy read from the cache is
   then saved on the server's own check of that file (whole, the item's length, every byte here), so
   the episodes queued behind it download too; one fetched from Jellyfin directly waits for the tab.
-- **During a call,** episodes downloaded ahead are paced (half this tab's best speed, at most
-  16 Mbit/s): a bulk download fills the connection and the call backs off for it. A download you
-  picked yourself stays at full speed.
+- **During a call,** episodes downloaded ahead and movies in pieces are paced (half of what the
+  connection brings, at most 16 Mbit/s): a bulk download fills the connection and the call backs off
+  for it. Paced, a download asks for half a second's worth at a time (about two rows a second
+  in the access log; Jellyfin's activity log gets one row each time a download starts or goes on, as
+  only the first request of an original is a `/Download`, the rest `/File`): Chrome takes in about
+  60 MB of a response that nobody reads, so reading one slowly doesn't slow it down. Each of those
+  also says what the connection brings, looked at every 4 s. A conversion straight from Jellyfin (no copy cache) can't be asked for in stretches and is only
+  read slowly. A download you picked yourself stays at full speed, and so does a movie with less than
+  two minutes here.
 - **Notices (optional):** with an ntfy server set (`/admin` → Notifications), the server pushes one ntfy message per
   conversion milestone: *started* (or *converting again*, for the same copy within 15 min), *ready*
   (saved and checked), *stopped*, *failed* (with the reason), and *stopped checking in* (the tab

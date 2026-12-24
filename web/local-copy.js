@@ -761,12 +761,14 @@
       return false;
     return plan.how === 'original' || (!!ver && prev.ver === ver);
   }
-  // -> where the bytes come from: { url, range: 'bytes=N-' | undefined, from }
-  function fetchFrom(rec, url, ver) {
-    if (!rec.bytes) return { url: url, from: 0 };
-    if (rec.kind === 'original') return { url: url, range: 'bytes=' + rec.bytes + '-', from: rec.bytes };
+  // -> where the bytes come from: { url, range: 'bytes=N-' | undefined, from }; at, to (exclusive): that
+  // stretch of it, of one that can resume
+  function fetchFrom(rec, url, ver, at, to) {
+    if (at == null) at = rec.bytes;
+    if (!at && !to) return { url: url, from: 0 };
+    if (rec.kind === 'original') return { url: url, range: 'bytes=' + at + '-' + (to ? to - 1 : ''), from: at };
     if (rec.ver && rec.ver === ver)
-      return { url: url + '&from=' + rec.bytes + '&ver=' + encodeURIComponent(ver), from: rec.bytes };
+      return { url: url + '&from=' + at + (to ? '&to=' + to : '') + '&ver=' + encodeURIComponent(ver), from: at };
     return { url: url, from: 0 };
   }
 
@@ -2011,12 +2013,28 @@
 
   // An automatic download (episodes ahead) during a call is paced: a bulk download fills the
   // connection's queue, and the call's own congestion control backs off for it -- the call's
-  // pressure logic can't see it either (the movie plays from the copy). Half the fastest this tab
-  // has downloaded unpaced, at most CALL_PACE_MAX; a download picked by hand stays at full speed.
+  // pressure logic can't see it either (the movie plays from the copy). Half of what the connection
+  // brings now, at most CALL_PACE_MAX; a download picked by hand stays at full speed.
   var CALL_PACE_MAX = 2e6,
     CALL_PACE_SHARE = 0.5,
-    CALL_PACE_FLOOR = 2.5e5; // bytes/s
-  var peakBps = 0;
+    CALL_PACE_FLOOR = 65536; // bytes/s
+  // What the connection brings, bytes/s, as this tab's downloads see it, whole ones and movies in
+  // pieces alike: now, and best, the most it has been. bytes and ms: what came in the look under way,
+  // which began at `at` and is over after LOOK_MS (a chunk alone can seem to take no time). Down at
+  // once (the call needs the room now), up halfway.
+  var LOOK_MS = 4000;
+  var brings = { now: 0, best: 0, at: 0, bytes: 0, ms: 0 };
+  function came(bytes, ms) {
+    var now = Date.now();
+    if (!brings.bytes) brings.at = now;
+    brings.bytes += bytes;
+    brings.ms += ms;
+    if (now - brings.at < LOOK_MS) return;
+    var bps = (brings.bytes / Math.max(1, brings.ms)) * 1000;
+    brings.now = brings.now && bps > brings.now ? (brings.now + bps) / 2 : bps;
+    brings.best = Math.max(brings.best, bps);
+    brings.bytes = brings.ms = 0;
+  }
   // (asked for every chunk, not kept for a while: a fast link brings 100 MB in one second)
   function callOn() {
     var c = window.__wpCall;
@@ -2027,7 +2045,7 @@
     }
   }
   function paceRate() {
-    return Math.max(CALL_PACE_FLOOR, Math.min(CALL_PACE_MAX, peakBps ? peakBps * CALL_PACE_SHARE : CALL_PACE_MAX));
+    return Math.max(CALL_PACE_FLOOR, Math.min(CALL_PACE_MAX, brings.now * CALL_PACE_SHARE || CALL_PACE_MAX));
   }
   // bytes/s an automatic download is held to (0: not paced): the call's limit, and alongside a stream
   // the mid window's (sharePace; the tail window is the stream's idle time: full speed)
@@ -2046,66 +2064,121 @@
     job.linkAt = now;
     linkSample(job.speed * 8, 'copy');
   }
-  function pace(job, n) {
-    if (job.share) job.shareBytes = (job.shareBytes || 0) + n;
-    var lim = paceLimit(job);
-    if (!lim) {
-      if (job.pace) {
-        job.pace = null;
-        job.samples = [];
-      } else {
-        if (job.speed > peakBps) peakBps = job.speed;
-        linkFrom(job);
-      }
-      return resolved();
+  // A download's bytes from o.from on (to o.to, or as far as it goes), read as a stream's reader is.
+  // o.ask(a, b) fetches them from a on (to b, exclusive); o.limit() is the pace, bytes/s (0: none).
+  // At full speed that is one request. Under a pace it is a small one each time the pace has room for
+  // it: Chrome goes on receiving a response nobody reads until it holds ~60 MB (2026-12-23), so one
+  // that was only read slowly came at full speed all the same. Where the server can't cut it (o.whole:
+  // a conversion straight from Jellyfin), reading slowly is all there is.
+  // A small request's second half says what the connection brings: its first is held up by the asking.
+  var PIECE_MIN = 65536,
+    PIECE_S = 0.5, // of the pace
+    LATE_MS = 2000; // (a timer that came late is made up for; a slow connection or a pause isn't)
+  var due = 0; // when the pace has room for more: one for the tab, a movie's next part included
+  function feed(job, o) {
+    var pos = o.from,
+      rd = null, // the response under way
+      end = null, // where it was asked to end (null: a request for all the rest)
+      skip = 0, // bytes of it that aren't timed
+      mark = 0, // when its last bytes came
+      whole = o.whole,
+      again = false; // a small request broke off, and is asked for once more
+    function wait() {
+      var ms = o.limit() ? due - Date.now() : 0;
+      if (ms <= 20 || job.ctrl.signal.aborted) return resolved();
+      job.reading = false;
+      return new Promise(function (r) {
+        setTimeout(r, Math.min(ms, 1000));
+      }).then(wait);
     }
-    var now = Date.now(),
-      p = job.pace;
-    if (!p || p.rate !== lim) {
-      // (a new limit: the budget starts over)
+    function ask() {
+      var lim = whole ? 0 : o.limit(),
+        b = lim ? pos + Math.max(PIECE_MIN, Math.round(lim * PIECE_S)) : null;
+      if (o.to) b = Math.min(b || o.to, o.to);
+      end = lim ? b : null;
+      skip = lim ? (b - pos) / 2 : 0;
+      return o.ask(pos, b).then(function (res) {
+        rd = res.body.getReader();
+        if (b && res.status !== 206) whole = true; // (a server that can't cut it after all: all of it)
+        if (whole) end = null;
+        mark = Date.now();
+      });
+    }
+    function read() {
+      if (o.to && pos >= o.to) return resolved({ done: true });
+      if (rd && end === null && !whole && o.limit()) {
+        rd.cancel().catch(function () {});
+        rd = null;
+      }
+      return (rd && !whole ? resolved() : wait())
+        .then(function () {
+          job.reading = true;
+          job.lastByteAt = Date.now();
+          return rd ? null : ask();
+        })
+        .then(function () {
+          return rd.read().then(null, function (e) {
+            // (one that went past the end of a conversion just finished: the server knows the end now)
+            if (end === null || o.to || again) throw e;
+            again = true;
+            return null;
+          });
+        })
+        .then(function (x) {
+          if (!x) {
+            rd = null;
+            return read();
+          }
+          if (x.done) {
+            if (end === null || pos < end) return x;
+            rd = null;
+            again = false;
+            return read();
+          }
+          var n = x.value.length,
+            now = Date.now(),
+            lim = o.limit();
+          pos += n;
+          if (n > skip && !(whole && lim)) came(n - skip, ((now - mark) * (n - skip)) / n);
+          skip = Math.max(0, skip - n);
+          mark = now;
+          if (lim) {
+            due = (due < now - LATE_MS ? now : due) + (n / lim) * 1000;
+            job.lim = lim;
+            job.paced = true; // (the copy row, a part's: its rate was held down on purpose)
+          }
+          return x;
+        });
+    }
+    return { read: read };
+  }
+  // n more bytes of a whole download came
+  function tally(job, n) {
+    if (job.share) job.shareBytes = (job.shareBytes || 0) + n;
+    if (paceLimit(job)) {
       if (!job.callToast && job.auto && callOn()) {
         job.callToast = true;
         toast("Downloading ahead more slowly while you're in the call.");
       }
-      p = job.pace = { at: now, bytes: 0, rate: lim };
-      job.paced = true; // (the copy row: its rate was held down on purpose)
-    }
-    p.bytes += n;
-    return paceWait(job);
-  }
-  // Waits out the budget, in steps of at most 5 s so a stop or a new limit (the tail window, a call
-  // ending) takes effect within one. One step per chunk used to be all: a chunk can be MBs on a fast
-  // link, so a 62.5 kB/s pace ran at ~420 kB/s (2026-10-30, the since-retired e2e localcopy.js).
-  function paceWait(job) {
-    var p = job.pace;
-    if (!p || job.ctrl.signal.aborted || paceLimit(job) !== p.rate) return resolved(); // (a new limit: pace() starts over)
-    var wait = p.at + (p.bytes / p.rate) * 1000 - Date.now();
-    if (wait <= 20) return resolved();
-    return new Promise(function (r) {
-      setTimeout(r, Math.min(wait, 5000));
-    }).then(function () {
-      return paceWait(job);
-    });
+      job.held = true;
+    } else if (job.held) {
+      job.held = false;
+      job.samples = [];
+    } else linkFrom(job);
   }
   function pump(reader, sink, job) {
-    job.reading = true;
-    job.lastByteAt = Date.now();
     return reader.read().then(function (r) {
       job.reading = false;
       if (r.done) return null;
       var n = r.value.length,
         att = job.att;
       if (att) att.phase = 'write';
-      return sink
-        .push(r.value)
-        .then(function () {
-          if (att) att.phase = 'body';
-          tickSpeed(job);
-          return pace(job, n);
-        })
-        .then(function () {
-          return pump(reader, sink, job);
-        });
+      return sink.push(r.value).then(function () {
+        if (att) att.phase = 'body';
+        tickSpeed(job);
+        tally(job, n);
+        return pump(reader, sink, job);
+      });
     });
   }
   function tickSpeed(job) {
@@ -2138,8 +2211,8 @@
   }
   function transfer(job) {
     var rec = job.rec,
-      src = fetchFrom(rec, job.url, job.ver),
-      ranged = src.from > 0;
+      from = fetchFrom(rec, job.url, job.ver).from,
+      ranged = from > 0;
     if (ranged && rec.expected && rec.bytes >= rec.expected) return resolved(); // all there (closed before the check)
     if (rec.bytes && !ranged)
       return freshDir(job)
@@ -2147,8 +2220,6 @@
         .then(function () {
           return transfer(job);
         });
-    var headers = job.file ? {} : { Authorization: jfAuth() }; // (the ticket is the key: a simple request, no preflight)
-    if (src.range) headers.Range = src.range;
     // A connection the network dropped can hang instead of failing: nothing for STALL_MS while
     // waiting on the network (not on the pace) ends this fetch, and the download resumes. Only one
     // that can resume: a conversion straight from Jellyfin would start over, and Jellyfin can be
@@ -2175,31 +2246,58 @@
       outer.removeEventListener('abort', onStop);
       job.reading = false;
     }
-    return fetch(src.url, { headers: headers, signal: tc.signal, cache: 'no-store' })
-      .then(function (res) {
-        if (res.status === 403 || res.status === 401) throw err('forbidden');
-        if (ranged && res.status !== 206) throw err('norange');
-        if (!res.ok) throw err('http' + res.status);
-        if (!res.body) throw err('nostream');
-        att.phase = 'body';
-        var sink = (job.sink = new PartSink(
-          job.dir,
-          rec,
-          function () {
-            return saveIndex();
-          },
-          partSize()
-        ));
-        return pump(res.body.getReader(), sink, job)
-          .then(function () {
-            att.phase = 'write';
-            return sink.end();
-          })
-          .catch(function (e) {
-            return (canResume(rec) && !outer.aborted ? sink.keep() : sink.abort()).then(function () {
-              throw e;
-            });
-          });
+    var asked = false,
+      noFile = false;
+    var o = {
+      from: from,
+      whole: !canResume(rec),
+      limit: function () {
+        return paceLimit(job);
+      },
+      ask: function (a, b) {
+        var at = fetchFrom(rec, job.url, job.ver, a, b),
+          headers = job.file ? {} : { Authorization: jfAuth() }; // (the ticket is the key: a simple request, no preflight)
+        if (at.range) headers.Range = at.range;
+        // (Jellyfin writes a row in its activity log for each /Download, and checks there that the account
+        // may download: the first request is one, the small ones after it aren't)
+        var file = asked && b && !noFile && rec.kind === 'original';
+        if (file) at.url = at.url.replace(/\/Download$/, '/File');
+        asked = true;
+        att.phase = 'connect';
+        return fetch(at.url, { headers: headers, signal: tc.signal, cache: 'no-store' }).then(function (res) {
+          if (res.status === 416 && a) return new Response(''); // (it ended right there)
+          if (res.status >= 500) throw err('http' + res.status); // (tried again, from what is here)
+          if (file && res.status !== 206) {
+            noFile = true; // (a proxy that lets only /Download through)
+            return o.ask(a, b);
+          }
+          if (res.status === 403 || res.status === 401) throw err('forbidden');
+          if (res.status === 409 && !a) return o.ask(0, null); // (another fetch of the conversion by now: all of it)
+          if (a && res.status !== 206) throw err('norange');
+          if (!res.ok) throw err('http' + res.status);
+          if (!res.body) throw err('nostream');
+          att.phase = 'body';
+          return res;
+        });
+      }
+    };
+    var sink = (job.sink = new PartSink(
+      job.dir,
+      rec,
+      function () {
+        return saveIndex();
+      },
+      partSize()
+    ));
+    return pump(feed(job, o), sink, job)
+      .then(function () {
+        att.phase = 'write';
+        return sink.end();
+      })
+      .catch(function (e) {
+        return (canResume(rec) && !outer.aborted ? sink.keep() : sink.abort()).then(function () {
+          throw e;
+        });
       })
       .then(
         function (v) {
@@ -3141,7 +3239,7 @@
   }
   // the episodes worth starting now: each one's remaining bytes (its runtime at the copy's bitrate,
   // less what's saved) must fit what the windows bring before it plays (shareBudget); full speed is
-  // the fastest this tab has downloaded unpaced, else the pipe as the room's player sees it
+  // the fastest this tab has downloaded, else the pipe as the room's player sees it
   function shareCandidates(eps) {
     var P = shareParams(),
       runs = [],
@@ -3159,7 +3257,7 @@
       capS: share.peak,
       startS: share.depth ? share.depth.startS : P.startS,
       calmS: P.calmMs / 1000,
-      tailBps: peakBps * 8 || share.pipe,
+      tailBps: brings.best * 8 || share.pipe,
       midBps: sharePace(share.pipe, share.content, P)
     });
     return eps.filter(function (ep, k) {
@@ -3992,7 +4090,6 @@
   LC.host = host;
   LC.st = st;
   LC.stop = stop;
-  LC.CALL_PACE = { max: CALL_PACE_MAX, share: CALL_PACE_SHARE };
   LC.BASE = BASE;
   LC.bookSlot = bookSlot;
   LC.budget = budget;
@@ -4001,6 +4098,10 @@
   LC.getPlan = getPlan;
   LC.itemName = itemName;
   LC.paceRate = paceRate;
+  LC.feed = feed;
+  LC.linkNow = function () {
+    return brings.now;
+  };
   LC.partSize = partSize;
   LC.releaseSlot = releaseSlot;
   LC.resolved = resolved;

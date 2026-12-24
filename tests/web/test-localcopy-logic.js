@@ -1164,6 +1164,15 @@ function fakeDir() {
       range: 'bytes=' + (64 << 20) + '-',
       from: 64 << 20
     });
+    eq('fetchFrom: a stretch of a conversion', h.fetchFrom(conv, U, 'abc123', 500, 900), {
+      url: U + '&from=500&to=900&ver=abc123',
+      from: 500
+    });
+    eq('fetchFrom: a stretch of an original, its first', h.fetchFrom(orig, '/Items/x/Download', null, 0, 400), {
+      url: '/Items/x/Download',
+      range: 'bytes=0-399',
+      from: 0
+    });
     eq('fetchFrom: nothing yet', h.fetchFrom(Object.assign({}, conv, { bytes: 0 }), U, 'abc123'), { url: U, from: 0 });
   }
   // each booking a play session of its own (2026-11-25: one reusing a stopped one's got its dying file)
