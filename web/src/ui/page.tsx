@@ -1,0 +1,39 @@
+// How a view gets onto its page, and what is there when it breaks.
+import { Component, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Button } from './button.tsx';
+
+/**
+ * What `children` throw while they draw takes them off the page, and nothing around them. In their place it says so,
+ * with a button that draws them again: what they showed is in a store, so it is still there. The error is reported
+ * as one nobody caught, which it would have been without this: telemetry and the tests hear it on window.
+ */
+export class Boundary extends Component<{ children: ReactNode }, { broken: boolean }> {
+  override state = { broken: false };
+
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+
+  override componentDidCatch(error: unknown) {
+    reportError(error);
+  }
+
+  override render() {
+    if (!this.state.broken) return this.props.children;
+    return (
+      <div role="alert" data-slot="broken" className="flex flex-wrap items-center gap-3 p-4 text-text">
+        <span>Something went wrong here.</span>
+        <Button onClick={() => this.setState({ broken: false })}>Try again</Button>
+        <Button onClick={() => location.reload()}>Reload the page</Button>
+      </div>
+    );
+  }
+}
+
+/** Draws a view in `node`, in place of what is there. Returns how to take it away again. */
+export function mount(node: Element, view: ReactNode): () => void {
+  const root = createRoot(node, { onCaughtError: () => {} }); // (componentDidCatch has it)
+  root.render(<Boundary>{view}</Boundary>);
+  return () => root.unmount();
+}

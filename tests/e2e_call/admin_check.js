@@ -1,6 +1,8 @@
-// /admin and its sign-in page in a real browser: signing in, the pages, a save, a value the server
-// refuses, a secret and the calls table. Nothing else runs their scripts: test_admin.py only reads them. The way in is the admin password
-// (servers.py has no Jellyfin); tests/e2e_jellyfin/admin_login.py has the Jellyfin sign-in's requests.
+// /admin and its sign-in page in a real browser, with the real server: signing in, the pages, a save, a value the server
+// refuses, a secret, the calls table; by the keyboard alone; on a phone; a server that is slow or gone, a session that
+// ended, two admins at once. The way in is the admin password (servers.py has no Jellyfin);
+// tests/e2e_jellyfin/admin_login.py has the Jellyfin sign-in's requests. The pages alone, on answers made up for them:
+// tests/harness/render-test-admin.html.
 // Not in run-tests.sh (needs port 8797 free); .github/workflows/e2e.yml runs it.
 // Usage (repo root): node tests/e2e_call/admin_check.js
 const { spawn } = require('child_process');
@@ -12,6 +14,16 @@ const ck = (name, ok, info) => {
   console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok || info === undefined ? '' : ' ' + JSON.stringify(info)));
   if (!ok) fails++;
 };
+/** Tab until `sel` has the focus, as a person without a mouse does. */
+const tabTo = async (p, sel, key = 'Tab') => {
+  for (let i = 0; i < 60; i++) {
+    if (await p.evaluate(s => !!document.activeElement?.matches(s), sel)) return true;
+    await p.keyboard.press(key);
+  }
+  return false;
+};
+const focused = p => p.evaluate(() => document.activeElement.id);
+const outlined = p => p.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== 'none');
 const answers = async () => {
   for (let i = 0; i < 100; i++) {
     if (
@@ -104,6 +116,129 @@ const answers = async () => {
       (await p.inputValue('#historySize')) === '77' &&
         (await p.inputValue('#instanceName')) === 'Film <b>club</b>' &&
         (await p.isVisible('.clr[data-for="klipyKey"]'))
+    );
+
+    // --- the keyboard alone, from the sign-in on
+    const keys = await (await browser.newContext({ viewport: { width: 1100, height: 800 } })).newPage();
+    keys.setDefaultTimeout(10000);
+    await keys.goto(BASE + '/admin');
+    await keys.waitForSelector('#signin', { state: 'visible' });
+    ck('keys: the password has the focus at once', (await focused(keys)) === 'password', await focused(keys));
+    await keys.keyboard.type('e2e');
+    await keys.keyboard.press('Enter');
+    await keys.waitForSelector('#page-dashboard', { state: 'visible' });
+    await keys.keyboard.press('Tab');
+    await keys.keyboard.press('Enter');
+    ck('keys: the first stop skips the menu', (await focused(keys)) === 'main', await focused(keys));
+    ck('keys: the menu is reached', (await tabTo(keys, '#nav-general', 'Shift+Tab')) && (await outlined(keys)));
+    await keys.keyboard.press('Enter');
+    await keys.waitForSelector('#page-general', { state: 'visible' });
+    ck('keys: a field is reached', (await tabTo(keys, '#instanceName')) && (await outlined(keys)));
+    await keys.keyboard.press('ControlOrMeta+a');
+    await keys.keyboard.type('Film club');
+    await Promise.all([
+      keys.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/admin'),
+      keys.keyboard.press('Enter')
+    ]);
+    await keys.waitForSelector('#toast.on');
+    ck('keys: Enter saves, and the focus stays', (await focused(keys)) === 'instanceName', await focused(keys));
+    ck('keys: Save is reached', (await tabTo(keys, '#page-general .save')) && (await outlined(keys)));
+    await tabTo(keys, 'a[aria-label="Back to the home page"]', 'Shift+Tab');
+    await keys.waitForSelector('[data-slot="tooltip"]', { state: 'visible' });
+    await keys.keyboard.press('Escape');
+    await keys.waitForSelector('[data-slot="tooltip"]', { state: 'detached' });
+    ck('keys: a button that is an icon says what it does, and Escape puts that away', true);
+
+    // --- two admins: `p` still has the page from before that save
+    await p.click('#nav-chat');
+    await p.fill('#historySize', '88');
+    await Promise.all([saved(), p.click('#page-chat .save')]);
+    await p.waitForSelector('#unsaved', { state: 'hidden' });
+    await keys.reload();
+    await keys.waitForSelector('#page-general', { state: 'visible' });
+    ck(
+      'two admins: the last save counts, all of its page',
+      (await keys.inputValue('#historySize')) === '88' &&
+        (await keys.inputValue('#instanceName')) === 'Film <b>club</b>',
+      await keys.inputValue('#instanceName')
+    );
+
+    // --- a phone: the menu is a dialog
+    const phone = await (
+      await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })
+    ).newPage();
+    phone.setDefaultTimeout(10000);
+    await phone.goto(BASE + '/admin');
+    await phone.fill('#password', 'e2e');
+    await phone.tap('#go');
+    await phone.waitForSelector('#page-dashboard', { state: 'visible' });
+    ck('phone: the menu is away', !(await phone.isVisible('#drawer')));
+    await phone.tap('#menu');
+    await phone.waitForSelector('#drawer', { state: 'visible' });
+    await phone.waitForFunction(() => document.activeElement.id === 'nav-dashboard');
+    let inside = true;
+    for (let i = 0; i < 14; i++) {
+      await phone.keyboard.press('Tab');
+      inside &&= await phone.evaluate(() => !!document.activeElement.closest('[role="dialog"]'));
+    }
+    ck('phone: the focus stays in it', inside);
+    await phone.keyboard.press('Escape');
+    await phone.waitForSelector('#drawer', { state: 'detached' });
+    ck('phone: Escape shuts it, back at its button', (await focused(phone)) === 'menu', await focused(phone));
+    await phone.tap('#menu');
+    await phone.waitForSelector('#drawer', { state: 'visible' });
+    await phone.touchscreen.tap(360, 400);
+    await phone.waitForSelector('#drawer', { state: 'detached' });
+    ck('phone: so does a tap beside it', await phone.isVisible('#page-dashboard'));
+    await phone.tap('#menu');
+    await phone.tap('#nav-calls');
+    await phone.waitForSelector('#drawer', { state: 'detached' });
+    ck('phone: a page is picked in it', await phone.isVisible('#page-calls'));
+    ck(
+      'phone: nothing is wider than the screen',
+      await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+    );
+
+    // --- a server that is slow, then gone, and a session that ended
+    let go = () => {};
+    const held = new Promise(r => (go = r));
+    await p.route(BASE + '/admin', async route => {
+      if (route.request().method() === 'POST') await held;
+      await route.continue();
+    });
+    await p.fill('#historySize', '99');
+    await p.click('#page-chat .save');
+    await p.waitForSelector('#page-chat .save[aria-disabled="true"], #page-chat .save:disabled');
+    await p.fill('#historySize', '101');
+    go();
+    await p.waitForSelector('#page-chat .save:not([aria-disabled="true"]):not(:disabled)');
+    ck(
+      'slow: what is typed during a save stays, and is still to be saved',
+      (await p.inputValue('#historySize')) === '101' && (await p.isVisible('#unsaved'))
+    );
+    await p.unroute(BASE + '/admin');
+    const cookies = await p.context().cookies();
+    await p.context().clearCookies();
+    await p.click('#page-chat .save');
+    await p.waitForSelector('#page-chat .saveNote a', { state: 'visible' });
+    ck(
+      'session over: said beside Save, and what is typed stays',
+      /^Not saved: your sign-in here ended/.test(await text('#page-chat .saveNote')) &&
+        (await p.inputValue('#historySize')) === '101'
+    );
+    await p.context().addCookies(cookies);
+    await Promise.all([saved(), p.click('#page-chat .save')]);
+    await p.waitForSelector('#unsaved', { state: 'hidden' });
+    ck('session over: signed in again, Save works', (await text('#page-chat .saveNote')) === '');
+    srv.kill();
+    await p.fill('#historySize', '102');
+    await p.click('#page-chat .save');
+    await p.waitForSelector('#page-chat .saveNote:not(:empty)');
+    ck(
+      'server gone: said beside Save, and what is typed stays',
+      (await text('#page-chat .saveNote')) === "Couldn't save: the server could not be reached" &&
+        (await p.inputValue('#historySize')) === '102',
+      await text('#page-chat .saveNote')
     );
   } catch (e) {
     ck('ran to the end', false, String(e && e.message).split('\n')[0]);

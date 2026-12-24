@@ -1,18 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in · {name} server</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="admin.css"></head><body data-mode="{mode}" data-qc="{qc}">
-<main class="signin">
- <a class="brand" href="./"><span class="mi" aria-hidden="true">theaters</span><span><b>{name}</b><small>Watch Party server</small></span></a>
- <h1>Server settings</h1>
- <p class="lede" id="lede" hidden>{lede}</p>
- <p class="note" id="note" role="status"></p>
- <form id="signin" novalidate hidden>
-  <div class="field"{name_hidden}><label for="name">User</label><input id="name" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
-  <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div>
-  <button class="btn block" id="go" type="submit">Sign in</button>
- </form>
- <button class="btn block plain" id="qc" type="button" hidden>Use Quick Connect</button>
- <noscript><p class="note bad">This page needs JavaScript to sign you in.</p></noscript>
- <p class="foot"><a href="./">Back to the home page</a></p>
-</main>
-<script src="admin-signin.js"></script></body></html>
+<link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="ui-base.css"></head><body data-mode="{mode}" data-qc="{qc}" data-name="{name}">
+<div id="app"><p class="boot">Loading…</p><noscript><p class="boot">This page needs JavaScript to sign you in.</p></noscript></div>
+<script src="ui-base.js"></script><script src="admin-signin.js"></script></body></html>

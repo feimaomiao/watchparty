@@ -3,6 +3,7 @@
 // tests/server/test_web_lint.py, which also shows each rule at work.
 'use strict';
 const { defineConfig } = require('eslint/config');
+const hooks = require('eslint-plugin-react-hooks');
 const tseslint = require('typescript-eslint');
 
 // Vite and tsc find './part/x' too, and './part/x.js' when there is only x.ts. Node doesn't, and the tests run on Node.
@@ -51,7 +52,30 @@ const noPlainMap = {
   }
 };
 
-module.exports = defineConfig({
+// What the syntax alone gives away. A later block's list of `no-restricted-syntax` would replace this one: every
+// selector is in it, and one for a view says so by what it looks for.
+const COLOR =
+  '/(?:^|[\\s:(\\[,])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\\w-])|\\b(?:rgba?|hsla?|hwb|ok(?:lch|lab)|color-mix)\\(/i';
+const refused = [
+  // `let x!: T`, and `x!: T` or `declare x: T` in a class, are `x!` once more
+  ['[definite=true], PropertyDefinition[declare=true]', 'Give it a value, or a type with null.'],
+  [
+    'CallExpression[callee.name=/^use(Layout|Insertion)?Effect$/] > ArrowFunctionExpression[expression=true]',
+    'React calls what an effect returns when it is over, and scrollTo() and others return something: give it braces.'
+  ],
+  [
+    "JSXOpeningElement[name.property.name='Portal']:not(:has(> JSXAttribute[name.name='container']))",
+    'In the body a popup is unseen in fullscreen, and light over the picture: usePopupContainer() has its container.'
+  ],
+  ["JSXAttribute[name.name='dangerouslySetInnerHTML']", 'Text goes in as text.']
+];
+const refusedInViews = [
+  [`Literal[value=${COLOR}]`, "A color is a token of ui/base.css, or light mode and a room's own colors miss it."],
+  [`TemplateElement[value.raw=${COLOR}]`, 'A color is a token of ui/base.css.']
+];
+const syntax = list => ['error', ...list.map(([selector, message]) => ({ selector, message }))];
+
+const everywhere = {
   files: ['web/src/**/*.{ts,tsx}'],
   extends: [tseslint.configs.recommendedTypeChecked],
   languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: __dirname } },
@@ -66,18 +90,47 @@ module.exports = defineConfig({
       'error',
       { 'ts-expect-error': true, 'ts-ignore': true, 'ts-nocheck': true, 'ts-check': false }
     ],
-    // `let x!: T`, and `x!: T` or `declare x: T` in a class, are `x!` once more
-    'no-restricted-syntax': [
-      'error',
-      {
-        selector: '[definite=true], PropertyDefinition[declare=true]',
-        message: 'Give it a value, or a type with null.'
-      }
-    ],
+    'no-restricted-syntax': syntax(refused),
     // A switch over a union names every member, those it does nothing for too, and a `default` doesn't stand in for
     // one: a message that is new in messages.py is then refused until somebody says who hears it
     '@typescript-eslint/switch-exhaustiveness-check': 'error',
     'wp/file-name': 'error',
     'wp/no-plain-map': 'error'
   }
-});
+};
+
+// React: a view draws with ui/, which is where popups, focus and the error boundary are seen to
+const views = {
+  files: ['web/src/**/*.tsx'],
+  extends: [hooks.configs.flat.recommended],
+  rules: { 'no-restricted-syntax': syntax([...refused, ...refusedInViews]) }
+};
+const outsideOfUi = {
+  files: ['web/src/**/*.{ts,tsx}'],
+  ignores: ['web/src/ui/**', 'web/src/ui-base.ts'],
+  rules: {
+    'no-restricted-imports': [
+      'error',
+      {
+        paths: [{ name: 'react-dom/client', message: 'mount() (ui/page.tsx) has the error boundary.' }],
+        patterns: [{ group: ['@base-ui/*'], message: 'Give it a component in web/src/ui/, and use that.' }]
+      }
+    ]
+  }
+};
+const ui = {
+  files: ['web/src/ui/**'],
+  rules: {
+    'no-restricted-imports': [
+      'error',
+      {
+        name: 'react',
+        importNames: ['createContext'],
+        message:
+          'Each entry has its own copy of ui/, so one would not hear the other: hand it down, or keep it in the view.'
+      }
+    ]
+  }
+};
+
+module.exports = defineConfig(everywhere, views, outsideOfUi, ui);

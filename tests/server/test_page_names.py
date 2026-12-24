@@ -41,6 +41,7 @@ OWN = {
     *("wp_admin", "__wpSettingsPart", "__wpSocket"),
     *("#box", "#c", "#l", "#movie", "#other", "#stage", "#v", "#vol", "#settings"),  # (the last is an address's)
     *("data-wp=setadmin", "data-wp=sethelp", "data-wp=setsignout"),  # looked for because they must not be there
+    "data-base-ui-portal",  # (Base UI's own, around each popup)
 }
 # these hold what people made (a name, a color), so a test's value for one is its own
 PEOPLES = {"data-user", "data-name", "data-hex", "data-d"}
@@ -54,6 +55,10 @@ COMPOSED = {
     "data-k=tile-0": "tile-",
     "data-k=tile-1": "tile-",
 }
+# ...and /admin's: made in one component (web/src/admin/), with the name of each where it is used. Both must be there.
+ADMIN_PAGES = {f"#{part}-{page}": page for part in ("nav", "page") for page in ("calls", "chat", "general", "rooms")}
+ADMIN_PAGES |= {"#nav-dashboard": "dashboard", "#page-dashboard": "dashboard"}
+FIELD_ERRORS = {"#historySizeErr": "historySize"}
 
 # a hook the pages read and the tests set: the others have to be assigned to somewhere, a type alone is no hook
 SET_BY_TESTS = {"__wpCallDebug"}
@@ -81,6 +86,10 @@ def in_source(name: str, pages: str) -> bool:
 
     if name in COMPOSED and has(re.escape(COMPOSED[name]) + r"(?:['\"]\s*\+|\$\{)"):
         return True
+    if name in ADMIN_PAGES:
+        return has(rf"\bid={{`{name[1:].split('-')[0]}-\$") and has(rf'page="{ADMIN_PAGES[name]}"')
+    if name in FIELD_ERRORS:
+        return has(r"\bid={`\$\{id}Err`") and in_source("#" + FIELD_ERRORS[name], pages)
     if name.startswith("__") and name not in SET_BY_TESTS:
         return has(rf"\b{name}\s*=(?![=>])")
     if name.startswith("#"):
@@ -133,7 +142,7 @@ def test_no_name_is_excused_for_nothing() -> None:
     names, pages = names_by_test(), pages_source()
     both = sorted(n for n in OWN if in_source(n, pages))
     assert not both, f"in OWN, but the pages have it, and nobody would see them drop it: {both}"
-    unused = sorted(n for n in (*OWN, *COMPOSED) if n not in names)
+    unused = sorted(n for n in (*OWN, *COMPOSED, *FIELD_ERRORS) if n not in names)
     assert not unused, f"in OWN or COMPOSED, and no test uses it any more: {unused}"
 
 
@@ -158,12 +167,14 @@ def test_what_the_pages_have() -> None:
       declare global { interface Window { __wpNotice?: Notice; __wpHost: Host } } const id = 'local';
       window.__wpOverlay =
         api; if (window.__wpRoom === undefined) window.__wpRoom => 1;
+      <a id={`nav-${page}`} /> <Link page="chat" /> <p id={`${id}Err`} /> <Text id="historySize" />
     """
     there = ("wp-pp", "__wpCall", "wp-set-chat", "data-k", "data-k=go", "#qc", "data-lc-total", "#adminForm")
     there += ("data-lc", "data-wp=callbtn", "#made", "#braced", "wp-info-lobby", "__wpOverlay")
+    there += ("#nav-chat", "#historySizeErr")
     assert [n for n in there if not in_source(n, pages)] == []
     gone = ("wp-p", "wp-pp-x", "__wpCallApp", "#v", "wp-info-card", "data-k=join", "data-wp=go-on", "data-lc-x")
-    gone += ("__wpNotice", "__wpHost", "__wpRoom", "#local", "wp_pop_peer")
+    gone += ("__wpNotice", "__wpHost", "__wpRoom", "#local", "wp_pop_peer", "#page-chat", "#nav-calls")
     assert [n for n in gone if in_source(n, pages)] == []
 
 

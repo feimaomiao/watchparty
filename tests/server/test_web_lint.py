@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from helpers import own_scripts
+from helpers import link_folder, own_scripts
 
 ROOT = Path(__file__).resolve().parents[2]
 # An exception is for one line and names its rules. A wider one would also turn off the rule that should refuse it,
@@ -54,6 +54,33 @@ BAD = {
         "    default:\n      return 2;\n  }\n}",
         "@typescript-eslint/switch-exhaustiveness-check",
     ),
+    "effect.tsx": (
+        "import { useEffect } from 'react';\nexport function A() {\n  useEffect(() => scrollTo(0, 0), []);\n"
+        "  return null;\n}",
+        "no-restricted-syntax",
+    ),
+    "hook.tsx": (
+        "import { useState } from 'react';\nexport function A({ b }: { b: boolean }) {\n  if (b) useState(1);\n"
+        "  return null;\n}",
+        "react-hooks/rules-of-hooks",
+    ),
+    "portal.tsx": (
+        "import { Dialog } from '@base-ui/react/dialog';\nexport const A = () => <Dialog.Portal keepMounted />;",
+        "no-restricted-syntax",
+    ),
+    "html.tsx": (
+        "export const A = ({ b }: { b: string }) => <p dangerouslySetInnerHTML={{ __html: b }} />;",
+        "no-restricted-syntax",
+    ),
+    "color.tsx": ('export const A = () => <p className="p-2 bg-[#ffb454]" />;', "no-restricted-syntax"),
+    "color_style.tsx": ("export const A = () => <p style={{ color: '#fff' }} />;", "no-restricted-syntax"),
+    "color_rgb.tsx": (
+        "export const A = ({ b }: { b: string }) => <p className={`${b} text-[rgb(1_2_3)]`} />;",
+        "no-restricted-syntax",
+    ),
+    "base_ui.tsx": ("export { Button } from '@base-ui/react/button';", "no-restricted-imports"),
+    "root.tsx": ("export { createRoot } from 'react-dom/client';", "no-restricted-imports"),
+    "../ui/context.ts": ("export { createContext } from 'react';", "no-restricted-imports"),
     "assigned.ts": ("export const a: Record<string, number> = Object.assign({}, { b: 1 });", "wp/no-plain-map"),
 }
 GOOD = """import type { Part } from './part.tsx';
@@ -80,6 +107,23 @@ export const ask = () => fetch('/', { headers: { Accept: 'x' } });
 """
 
 
+GOOD_VIEW = """import { useEffect } from 'react';
+export interface Part {
+  b: number;
+}
+export function A({ page }: { page: string }) {
+  useEffect(() => {
+    scrollTo(0, 0);
+  }, [page]);
+  return (
+    <a href="#chat" className="bg-page/20 [&>#x]:p-[3px]">
+      {page} #1
+    </a>
+  );
+}
+"""
+
+
 def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     here = tmp_path.resolve()  # (macOS: /var is a link)
     part = here / "web/src/part"
@@ -88,7 +132,9 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
         shutil.copy(ROOT / name, here)
     shutil.copy(ROOT / "web/src/css.d.ts", here / "web/src")
     (part / "look.css").write_text("", encoding="utf-8")
-    (part / "part.tsx").write_text("export interface Part {\n  b: number;\n}\n", encoding="utf-8")
+    (part / "part.tsx").write_text(GOOD_VIEW, encoding="utf-8")
+    (here / "web/src/ui").mkdir()
+    link_folder(here / "node_modules", ROOT / "node_modules")  # (React's types)
     (part / "ok.ts").write_text(GOOD, encoding="utf-8")
     for name, (code, _) in BAD.items():
         (part / name).write_text(code + "\n", encoding="utf-8")
@@ -101,7 +147,8 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     assert got.stdout, got.stderr
     found = {Path(f["filePath"]).name: {m["ruleId"] for m in f["messages"]} for f in json.loads(got.stdout)}
     assert found.pop("ok.ts") == found.pop("part.tsx") == set()
-    missed = {name: found.get(name) for name, (_, rule) in BAD.items() if rule not in found.get(name, set())}
+    found_in = {name: found.get(Path(name).name, set()) for name in BAD}
+    missed = {name: found_in[name] for name, (_, rule) in BAD.items() if rule not in found_in[name]}
     assert not missed
 
 

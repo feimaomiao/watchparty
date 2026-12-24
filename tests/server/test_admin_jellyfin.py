@@ -28,6 +28,9 @@ if TYPE_CHECKING:
     from watchparty.config import Config
     from watchparty.identity import AdminCheck, AdminLogin
 
+# which of its two pages /admin answered with
+ADMIN, SIGN_IN = 'id="adminData"', 'src="admin-signin.js"'
+
 type Answer = tuple[int, Message, str]  # helpers.http's
 type Users = Mapping[tuple[str, str], bool | None | Exception]  # what _jellyfin says of each
 type Tokens = Mapping[str, bool | None]  # what _tokens says of each
@@ -131,9 +134,9 @@ def test_a_jellyfin_administrator_opens_admin_with_their_own_sign_in() -> None:
     async def scenario() -> None:
         app, runner, base, get = await _start(USERS)
         st, h, body = await get()
-        assert st == 401 and 'id="signin"' in body  # (the sign-in page: see the tests below)
+        assert st == 401 and SIGN_IN in body  # (the sign-in page: see the tests below)
         st, _, body = await get(_as("alice", "hunter2"))
-        assert st == 200 and "<form" in body.lower()
+        assert st == 200 and ADMIN in body
         assert (await get(_as("alice", "hunter3")))[0] == 401  # a wrong password
         assert (await get(_as("viewer", "pw")))[0] == 401  # a real user, not an administrator
         assert (await get(_as("", "hunter2")))[0] == 401  # no name: nobody to ask about
@@ -260,7 +263,7 @@ def test_a_jellyfin_that_cannot_be_asked_is_not_a_wrong_sign_in() -> None:
             st, h, body = await get(_as("alice", "hunter2"), "/admin/calls.json")
             assert st == 503 and h["Retry-After"] == "5" and "Jellyfin can't be reached" in body
         st, h, body = await get(_as("alice", "hunter2"))  # /admin itself: the sign-in page, under that status
-        assert st == 503 and h["Retry-After"] == "5" and 'id="signin"' in body
+        assert st == 503 and h["Retry-After"] == "5" and SIGN_IN in body
         assert (await get(_as("boom", "x")))[0] == 503
         st, h, body, _ = await _session(base, body={"name": "alice", "password": "hunter2"})  # the page's form too
         assert st == 503 and h["Retry-After"] == "5" and "Jellyfin can't be reached" in json.loads(body)["error"]
@@ -305,10 +308,10 @@ def test_with_no_sign_in_admin_is_the_sign_in_page_and_never_a_browser_prompt() 
         _, runner, _, get = await _start(USERS, cfg=cfg)
         st, h, body = await get()
         assert st == 401 and h["WWW-Authenticate"] is None  # (a challenge would raise the browser's own prompt)
-        assert 'id="signin"' in body and 'data-mode="jellyfin"' in body and 'type="password"' in body
+        assert SIGN_IN in body and 'data-mode="jellyfin"' in body
         assert h["Cache-Control"] == "no-store" and "frame-ancestors" in h["Content-Security-Policy"]
         # nothing of the settings is on it
-        assert "adminForm" not in body and "jf.secret.example" not in body
+        assert ADMIN not in body and "jf.secret.example" not in body
         # the page's JSON and a wrong Basic sign-in: a 401 too, and no challenge either
         for hdr, path in (
             ({}, "/admin/calls.json"),
@@ -334,7 +337,7 @@ def test_the_jellyfin_sign_in_this_browser_has_opens_a_session() -> None:
         assert "path=/admin" in low and "secure" not in low and "max-age" not in low and "expires" not in low
         me = {"Cookie": _cookie(set_cookie)}
         st, h, body = await get(me)
-        assert st == 200 and "adminForm" in body and h["Cache-Control"] == "no-store"
+        assert st == 200 and ADMIN in body and h["Cache-Control"] == "no-store"
         assert '<script src="admin.js">' in body  # (its requests renew a session that ran out)
         assert (await get(me, "/admin/calls.json"))[0] == 200
         assert (await get(me, "/admin/session"))[0] == 200 and (await get({}, "/admin/session"))[0] == 401
@@ -395,7 +398,7 @@ def test_a_token_session_is_short_the_page_renews_it_and_a_lost_role_ends_it(mon
         assert (await get(me))[0] == 200  # (in use the whole time: use alone doesn't keep it)
         clock[0] += 2
         st, _, body = await get(me)
-        assert st == 401 and 'id="signin"' in body and app[keys.ADMIN_SESSIONS] == {}
+        assert st == 401 and SIGN_IN in body and app[keys.ADMIN_SESSIONS] == {}
         # a session that has run out and was not looked at since is not brought back by a renewal
         _, _, _, set_cookie = await _session(base, token=ADMIN_TOKEN)
         old = _cookie(set_cookie)
@@ -536,7 +539,6 @@ def test_without_jellyfin_sign_in_the_page_asks_for_the_password_alone() -> None
 
         st, h, body = await get()
         assert st == 401 and h["WWW-Authenticate"] is None and 'data-mode="password"' in body
-        assert '<div class="field" hidden><label for="name">' in body  # no name to give
         assert (await _session(base, body={"password": "nope"}))[0] == 401
         st, _, _, set_cookie = await _session(base, body={"password": "s3cret"})
         assert st == 200 and (await get({"Cookie": _cookie(set_cookie)}))[0] == 200
@@ -572,7 +574,7 @@ def test_quick_connect_is_offered_where_party_rooms_have_their_jellyfin_address(
         cfg["jellyfinPublicUrl"] = "https://jf.example"
         _, runner, _, get = await _start(USERS, cfg=cfg)
         body = (await get())[2]
-        assert 'data-qc="1"' in body and ">Use Quick Connect</button>" in body
+        assert 'data-qc="1"' in body
         await runner.cleanup()
         _, runner, _, get = await _start(USERS)  # no address yet (a first setup): the name and password
         assert 'data-qc=""' in (await get())[2]
@@ -686,9 +688,7 @@ def test_an_address_locked_for_wrong_basic_sign_ins_still_gets_the_sign_in_page(
         st, h, body = await get(_as("alice", "guess"), "/admin/calls.json")
         assert st == 429 and "try again" in body  # the page's JSON: the refusal, as text
         st, h, body = await get(_as("alice", "guess"))
-        assert (
-            st == 429 and h["Retry-After"] == "1" and 'id="signin"' in body
-        )  # /admin: the way in that no lock holds up
+        assert st == 429 and h["Retry-After"] == "1" and SIGN_IN in body  # /admin: the way in that no lock holds up
         assert (await _session(base, token=ADMIN_TOKEN))[0] == 200
         await runner.cleanup()
 

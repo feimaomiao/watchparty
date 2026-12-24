@@ -766,11 +766,6 @@ async def admin_refresh_emotes(request: web.Request) -> web.Response:
     )
 
 
-def _num(v: float) -> str:
-    """A number for a form field: 40, not 40.0."""
-    return str(int(v)) if float(v).is_integer() else str(v)
-
-
 def _esc(s: object) -> str:
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
@@ -819,45 +814,44 @@ def render_signin(app: web.Application) -> str:
         name=_esc(app[keys.CONFIG]["instanceName"]),
         mode="jellyfin" if jellyfin else "password",
         qc="1" if jellyfin and app[keys.CONFIG].get("jellyfinPublicUrl") else "",
-        lede="For Jellyfin administrators: sign in with your Jellyfin account."
-        if jellyfin
-        else "Enter this server's admin password.",
-        name_hidden="" if jellyfin else " hidden",
     )
+
+
+class PageStatus(TypedDict):
+    """The lines /admin shows as this server writes them."""
+
+    emotes: str
+    calls: str
+    jellyfin: str
+
+
+class AdminPage(TypedDict):
+    """What /admin is drawn from, as JSON in the page (web/src/admin/settings.ts reads it)."""
+
+    settings: dict[str, object]
+    kept: dict[str, bool]  # each secret: whether one is saved, never the secret
+    status: PageStatus
+
+
+# The settings on the page, by name: a new one stays off it until it is written here.
+_SHOWN = (
+    *("instanceName", "reactionSet", "sevenTv", "historySize", "callStun", "relayProbe", "partyCopies"),
+    *("roomGraceMin", "copyCacheGb", "copyCacheDays", "jellyfinPublicUrl", "jellyfinServerUrl", "jellyfinAuth"),
+    *("emotePollMin", "turnKeyId", "turnUrls", "turnTtlS", "turnForce", "ntfyUrl", "ntfyTopic", "clientIpHeader"),
+    "ffmpeg",
+)
+
+
+def admin_page(cfg: Config, cache: EmoteCache, ice_status: str = "", jellyfin_status: str = "") -> AdminPage:
+    have: dict[str, object] = {**cfgmod.DEFAULTS, **cfg}
+    return {
+        "settings": {k: have[k] for k in _SHOWN},
+        "kept": {k: bool(have[k]) for k in cfgmod.SECRET_KEYS},
+        "status": {"emotes": _emote_status(cache), "calls": ice_status, "jellyfin": jellyfin_status},
+    }
 
 
 def render_admin(cfg: Config, cache: EmoteCache, ice_status: str = "", jellyfin_status: str = "") -> str:
-    return _ADMIN_HTML.format(
-        name=_esc(cfg["instanceName"]),
-        reactions=_esc(" ".join(cfg["reactionSet"])),
-        seven_checked=("checked" if cfg["sevenTv"]["enabled"] else ""),
-        seven_setids=_esc("\n".join(cfg["sevenTv"]["setIds"])),
-        history=int(cfg["historySize"]),
-        status=_esc(_emote_status(cache)),
-        call_stun=_esc("\n".join(cfg.get("callStun", []))),
-        ice_status=_esc(ice_status),
-        probe_checked=("checked" if cfg.get("relayProbe") else ""),
-        copies_checked=("checked" if cfg.get("partyCopies") else ""),
-        room_grace=int(cfg.get("roomGraceMin", cfgmod.DEFAULTS["roomGraceMin"])),
-        jf_public=_esc(cfg.get("jellyfinPublicUrl", "")),
-        jf_server=_esc(cfg.get("jellyfinServerUrl", "")),
-        jf_server_open=" open" if cfg.get("jellyfinServerUrl") else "",
-        jellyfin_status=_esc(jellyfin_status),
-        auth_checked="checked disabled" if cfg.get("jellyfinAuth", True) else "",
-        pw_kept="1" if cfg.get("adminPassword") else "",
-        cache_gb=_esc(_num(cfg.get("copyCacheGb", 40))),
-        cache_days=_esc(_num(cfg.get("copyCacheDays", 30))),
-        poll_min=int(cfg.get("emotePollMin", 20)),
-        klipy_key_kept="1" if cfg.get("klipyKey") else "",
-        turn_key_id=_esc(cfg.get("turnKeyId", "")),
-        turn_token_kept="1" if cfg.get("turnKeyToken") else "",
-        turn_urls=_esc("\n".join(cfg.get("turnUrls", []))),
-        turn_secret_kept="1" if cfg.get("turnSecret") else "",
-        turn_ttl=int(cfg.get("turnTtlS", 86400)),
-        force_checked=("checked" if cfg.get("turnForce") else ""),
-        ntfy_url=_esc(cfg.get("ntfyUrl", "")),
-        ntfy_topic=_esc(cfg.get("ntfyTopic", "watchparty")),
-        ntfy_token_kept="1" if cfg.get("ntfyToken") else "",
-        ip_header=_esc(cfg.get("clientIpHeader", "X-Forwarded-For")),
-        ffmpeg=_esc(cfg.get("ffmpeg", "ffmpeg")),
-    )
+    data = json.dumps(admin_page(cfg, cache, ice_status, jellyfin_status))
+    # (in a <script>, only "<" could end it or open a comment, and in JSON it is always inside a string)
+    return _ADMIN_HTML.format(name=_esc(cfg["instanceName"]), data=data.replace("<", "\\u003c"))

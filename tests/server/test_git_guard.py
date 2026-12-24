@@ -172,6 +172,8 @@ def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp
     for name, script in (("tiny", "module.exports = 5;\n"), ("@some/tool", "")):
         (packages / name).mkdir(parents=True)
         (packages / name / "index.js").write_text(script, encoding="utf-8")
+        (packages / name / "package.json").write_text('{"name": "tiny", "version": "1.0.0"}', encoding="utf-8")
+        (packages / name / "LICENSE").write_text("Do as you like.", encoding="utf-8")
     vite = json.dumps(os.path.join(ROOT, "node_modules/vite/dist/node/index.js"))
     (packages / "vite").mkdir()
     (packages / "vite/index.js").write_text(f"module.exports = require({vite});\n", encoding="utf-8")

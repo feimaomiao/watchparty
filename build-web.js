@@ -1,6 +1,8 @@
 // Makes web/dist/, everything the server serves, out of web/:
 //   web/src/<name>.ts or .tsx    an entry: bundled with what it imports into one classic script, <name>.js
 //   web/src/<folder>/            what entries import; nothing of its own comes out
+//   web/src/ui-base.ts           an entry too: React and what else of npm a page has once (`onePage`), and ui-base.css
+//   the packages in all of them  packages-NOTICE.txt, their licenses
 //   web/<file>                   copied byte for byte: what hasn't moved to web/src/ yet, and vendored files
 // `npm run build`, or `npm run watch` to build again at every change (both through tests/toolchain.js,
 // which finds Vite from a worktree too). The Dockerfile runs this file itself.
@@ -21,6 +23,11 @@ const INPUTS = ['build-web.js', 'tsconfig.json', 'package-lock.json'];
 // Vite 8's own default, written down so that a new Vite doesn't move it unnoticed
 const BROWSERS = ['chrome111', 'edge111', 'firefox114', 'safari16.4', 'ios16.4'];
 
+// The script with the npm packages a page has once, and where it puts them for the others.
+const UI_BASE = 'ui-base',
+  UI_BASE_ON = 'window.__wpUiBase';
+const NOTICE = 'packages-NOTICE.txt';
+
 const seen = dir => fs.readdirSync(dir, { withFileTypes: true }).filter(e => !e.name.startsWith('.'));
 const files = dir => seen(dir).filter(e => e.isFile());
 // every file below it, as paths from it
@@ -36,11 +43,57 @@ function hashes(root) {
   return Object.fromEntries([...INPUTS, ...web.map(f => 'web/' + f)].map(f => [f, sha(f)]));
 }
 
+// '@base-ui/react/dialog' -> '@base-ui/react'
+const packageOf = id =>
+  id
+    .split('/')
+    .slice(0, id[0] === '@' ? 2 : 1)
+    .join('/');
+
+// What ui-base.ts imports under a name, which is what it puts on window.
+function inUiBase(root) {
+  const at = path.join(root, 'web/src', UI_BASE + '.ts');
+  if (!fs.existsSync(at)) return new Set();
+  return new Set([...fs.readFileSync(at, 'utf8').matchAll(/^import \* as \w+ from '([^']+)';$/gm)].map(m => m[1]));
+}
+
+// Every entry but ui-base.ts finds those on window. A second copy of React on a page breaks hooks and contexts, so a
+// part of one of these packages that ui-base.ts doesn't have stops the build.
+function onePage(shared) {
+  const packages = new Set([...shared].map(packageOf));
+  return {
+    name: 'one-page',
+    enforce: 'pre',
+    resolveId(id, from, { kind }) {
+      if (!packages.has(packageOf(id))) return null;
+      if (!shared.has(id)) return this.error(`${id} is not in web/src/${UI_BASE}.ts: add it there`);
+      // (left in the script as it is, and no browser has a require())
+      if (kind === 'require-call')
+        return this.error(`${from} takes ${id} with require(): import that package in web/src/${UI_BASE}.ts`);
+      return { id, external: true };
+    }
+  };
+}
+
+// The license of every package that has code in what is served; `packages` has the folder each one is in.
+function notice(packages) {
+  const said = [...packages].sort().map(dir => {
+    const file = fs.readdirSync(dir).find(f => /^licen[cs]e(\.(md|txt))?$/i.test(f));
+    const { name, version } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    if (!file) throw new Error(`${name} is in what is served, and its folder has no license to send along: ${dir}`);
+    const text = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n').trim();
+    return `${name} ${version}\nhttps://www.npmjs.com/package/${name}\n\n${text}\n`;
+  });
+  const line = '\n' + '-'.repeat(80) + '\n\n';
+  return ['The scripts and stylesheets served here have code of these npm packages in them.\n', ...said].join(line);
+}
+
 // One entry -> its files (the script, and a stylesheet if it imports one), as new as the newest of our files they
 // are made from. Not a package's, which are as new as the last `npm ci`: package-lock.json stands for them. Nor
 // Vite's own modules (\0...), which are no files. A stylesheet is as new as our newest one: Vite puts in what it
-// @imports without telling us what that was.
-async function compile(root, entry, inputsTime, stylesTime) {
+// @imports without telling us what that was, and Tailwind makes one out of the class names in the .tsx files.
+// `packages` gets the folder of each package whose code is in it.
+async function compile(root, entry, { inputsTime, stylesTime, shared, packages }) {
   const { build } = require('vite');
   const { name } = path.parse(entry);
   const web = path.join(root, 'web');
@@ -49,12 +102,18 @@ async function compile(root, entry, inputsTime, stylesTime) {
     name: 'newest-input',
     buildEnd() {
       for (const id of this.getModuleIds()) {
-        if (/\0|[\\/]node_modules[\\/]/.test(id)) continue;
+        if (/\0/.test(id)) continue;
+        const [folder] = /^.*[\\/]node_modules[\\/](@[^\\/]+[\\/])?[^\\/]+/.exec(id) || [];
+        if (folder) packages.add(path.normalize(folder));
+        if (folder) continue;
         const at = fs.statSync(id.split('?')[0], { throwIfNoEntry: false });
         if (at) time = Math.max(time, at.mtimeMs);
       }
     }
   };
+  const isBase = name === UI_BASE;
+  // (in the stylesheet, and no module says so)
+  if (isBase) packages.add(path.dirname(require.resolve('tailwindcss/package.json', { paths: [root] })));
   const { output } = await build({
     configFile: false,
     envDir: false, // the .env beside docker-compose.yml is the host's
@@ -62,7 +121,7 @@ async function compile(root, entry, inputsTime, stylesTime) {
     base: './', // a stylesheet finds its url()s beside itself: under a proxy's sub-path, and on a file:// page
     root: path.dirname(entry),
     logLevel: 'warn',
-    plugins: [newest],
+    plugins: [newest, isBase ? require('@tailwindcss/vite').default() : onePage(shared)],
     build: {
       write: false,
       minify: false,
@@ -73,11 +132,13 @@ async function compile(root, entry, inputsTime, stylesTime) {
       // a file of web/ is served, however small; anything else goes by Vite's own limit
       assetsInlineLimit: file => (path.dirname(path.resolve(file)) === web ? false : undefined),
       rolldownOptions: {
+        checks: { moduleLevelDirective: false }, // (React's 'use client' is for servers)
         cwd: root, // the output names its source files from here, whatever folder this runs in
         input: { [name]: entry },
         output: {
           format: 'iife',
           strict: true,
+          globals: id => `${UI_BASE_ON}[${JSON.stringify(id)}]`,
           entryFileNames: '[name].js',
           assetFileNames: a => (a.names.some(n => n.endsWith('.css')) ? name + '.css' : '[name][extname]')
         }
@@ -135,11 +196,12 @@ async function buildWeb(root = __dirname) {
     throw new Error(`web/src/${lost} would be left out: entries are .ts or .tsx, and their folders hold .css too`);
   const entries = files(src).filter(e => !e.name.endsWith('.d.ts'));
   const inputsTime = Math.max(...INPUTS.map(f => fs.statSync(path.join(root, f)).mtimeMs));
-  const sheets = Object.keys(inputs).filter(f => f.endsWith('.css'));
+  const sheets = Object.keys(inputs).filter(f => /\.(css|tsx)$/.test(f));
   const stylesTime = Math.max(0, ...sheets.map(f => fs.statSync(path.join(root, f)).mtimeMs));
-  const compiled = (
-    await Promise.all(entries.map(e => compile(root, path.join(src, e.name), inputsTime, stylesTime)))
-  ).flat();
+  const packages = new Set();
+  const all = { inputsTime, stylesTime, shared: inUiBase(root), packages };
+  const compiled = (await Promise.all(entries.map(e => compile(root, path.join(src, e.name), all)))).flat();
+  if (packages.size) compiled.push({ name: NOTICE, bytes: Buffer.from(notice(packages)), time: inputsTime });
   const out = new Map();
   for (const f of compiled) {
     if (out.has(f.name)) throw new Error('two entries of web/src/ make a ' + f.name);

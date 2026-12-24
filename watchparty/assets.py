@@ -55,6 +55,10 @@ WEB_ASSETS = (
     "admin.css",
     "admin.js",
     "admin-signin.js",
+    # React and the npm packages the React views have in common, and their stylesheet (web/src/ui-base.ts)
+    "ui-base.js",
+    "ui-base.css",
+    "packages-NOTICE.txt",
     # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
     "hls.min.js",
     "hls-NOTICE.txt",

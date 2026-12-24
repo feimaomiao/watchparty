@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -10,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from helpers import link_folder
 
 from watchparty import assets
 
@@ -91,11 +93,19 @@ def test_the_shell_does_not_pick_a_development_build(site: Path) -> None:
     assert subprocess.run(["node", page], env=env, capture_output=True, text=True).stdout == "production true\n"
 
 
+def add_package(site: Path, name: str, **files: str) -> Path:
+    package = site / "node_modules" / name
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "package.json").write_text(json.dumps({"name": name, "version": "1.2.3"}), encoding="utf-8")
+    (package / "LICENSE").write_text(f"The license of {name}.\n", encoding="utf-8")
+    for file, text in files.items():
+        (package / f"{file}.js").write_text(text, encoding="utf-8")
+    return package
+
+
 def test_a_package_does_not_date_the_script(site: Path) -> None:
     """Its files are as new as the last `npm ci`: a new image would give unchanged scripts another ETag."""
-    package = site / "node_modules/tiny"
-    package.mkdir(parents=True)
-    (package / "index.js").write_text("module.exports = 5;\n", encoding="utf-8")
+    package = add_package(site, "tiny", index="module.exports = 5;\n")
     (site / "web/src/page.ts").write_text("import five from 'tiny';\nconsole.log(five);\n", encoding="utf-8")
     for p in sources(site):
         os.utime(p, (LONG_AGO, LONG_AGO))
@@ -142,9 +152,65 @@ def test_a_stylesheet_uses_the_files_of_web(site: Path) -> None:
         assert after[name][1] == data
 
 
+def test_the_licenses_of_the_packages_are_served(site: Path) -> None:
+    """Of those whose code is in it alone: also of one another package brings along, and of one in a stylesheet."""
+    add_package(site, "tiny", index="module.exports = require('@some/deep') + 1;\n")
+    deep = add_package(site, "tiny/node_modules/@some/deep", index="module.exports = 5;\n")
+    (deep / "package.json").write_text('{"name": "@some/deep", "version": "0.1.0"}', encoding="utf-8")
+    add_package(site, "unused", index="module.exports = 5;\n")
+    (site / "web/src/page.ts").write_text("import six from 'tiny';\nconsole.log(six);\n", encoding="utf-8")
+    assert build(site).returncode == 0
+    said = served(site)["packages-NOTICE.txt"][1].decode()
+    assert re.findall(r"^(\S+ \d\S+)$", said, re.M) == ["tiny 1.2.3", "@some/deep 0.1.0"]
+    assert "The license of tiny." in said and "unused" not in said
+    (site / "node_modules/tiny/LICENSE").unlink()
+    got = build(site)
+    assert got.returncode != 0 and "tiny" in got.stderr and "no license" in got.stderr
+
+
+def with_ui_base(site: Path) -> None:
+    """`shared` once on a page: a stand-in for React (web/src/ui-base.ts)."""
+    add_package(site, "shared", index="module.exports = { n: 7 };\n", part="module.exports = { n: 8 };\n")
+    add_package(site, "uses-it", index="module.exports = require('shared').n;\n")
+    # (the real one's stylesheet is Tailwind's, which this one needn't have)
+    for name in ("tailwindcss", "@tailwindcss"):
+        link_folder(site / "node_modules" / name, ROOT / "node_modules" / name)
+    (site / "web/src/ui-base.ts").write_text(
+        "import * as shared from 'shared';\nObject.assign(window, { __wpUiBase: { shared } });\n", encoding="utf-8"
+    )
+
+
+def test_a_page_has_a_shared_package_once(site: Path) -> None:
+    with_ui_base(site)
+    (site / "web/src/page.ts").write_text("import { n } from 'shared';\nconsole.log(n);\n", encoding="utf-8")
+    (site / "web/src/other.ts").write_text("import { n } from 'shared';\nconsole.log(n + 1);\n", encoding="utf-8")
+    got = build(site)
+    assert got.returncode == 0 and not got.stderr, got.stderr
+    after = served(site)
+    assert [name for name, (_, bytes_) in after.items() if b"n: 7" in bytes_] == ["ui-base.js"]
+    js = "globalThis.window = globalThis;" + "".join(
+        f"require({json.dumps(str(site / 'web/dist' / name))});" for name in ("ui-base.js", "page.js", "other.js")
+    )
+    assert subprocess.run(["node", "-e", js], capture_output=True, text=True).stdout == "7\n8\n"
+
+
+@pytest.mark.parametrize(
+    ("code", "said"),
+    [
+        ("import { n } from 'shared/part.js';\nconsole.log(n);\n", "shared/part.js is not in web/src/ui-base.ts"),
+        # (what it leaves behind is a require(), and a browser has none)
+        ("import n from 'uses-it';\nconsole.log(n);\n", "import that package in web/src/ui-base.ts"),
+    ],
+)
+def test_a_second_copy_of_a_shared_package_stops_the_build(site: Path, code: str, said: str) -> None:
+    with_ui_base(site)
+    (site / "web/src/page.ts").write_text(code, encoding="utf-8")
+    got = build(site)
+    assert got.returncode != 0 and said in got.stderr, got.stderr
+
+
 def test_a_font_that_would_not_be_served_stops_the_build(site: Path) -> None:
-    package = site / "node_modules/tiny"
-    package.mkdir(parents=True)
+    package = add_package(site, "tiny")
     (package / "look.css").write_text("@font-face { font-family: T; src: url(./t.woff2) }\n", encoding="utf-8")
     (package / "t.woff2").write_bytes(b"\x00\xff" * 4000)
     (site / "web/src/page.ts").write_text("import 'tiny/look.css';\n", encoding="utf-8")
@@ -158,8 +224,7 @@ def test_a_checkout_behind_a_link_makes_the_same_script(site: Path, tmp_path_fac
     """Its comments name the source files: they named folders above the checkout."""
     before = served(site)
     link = tmp_path_factory.mktemp("elsewhere") / "link"
-    make = "require('fs').symlinkSync(process.argv[1], process.argv[2], 'junction')"  # (what Windows lets anyone make)
-    subprocess.run(["node", "-e", make, str(site), str(link)], check=True)
+    link_folder(link, site)
     js = "require(process.argv[1]).buildWeb(process.argv[2]).catch(e => { console.error(e); process.exitCode = 1; })"
     got = subprocess.run(["node", "-e", js, str(ROOT / "build-web.js"), str(link)], capture_output=True, text=True)
     assert got.returncode == 0, got.stderr

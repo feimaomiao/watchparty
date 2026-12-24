@@ -1,0 +1,103 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- web/src/ui/ on the room's stylesheet: the components take the room's colors as they are there (dark, light, a
+     dark area on a light page, a color of the room's own), room.css's rules for plain buttons and inputs don't get
+     through to them, and a popup lies where it can be seen. No page of the room draws with them yet, so /admin's
+     view stands in for one. -->
+    <title>running</title>
+    <link rel="stylesheet" href="../../web/dist/room.css" />
+    <link rel="stylesheet" href="../../web/dist/ui-base.css" />
+    <link rel="stylesheet" href="no-motion.css" />
+  </head>
+  <body>
+    <script src="admin-page.js"></script>
+    <script src="../../web/dist/ui-base.js"></script>
+    <script src="../../web/dist/admin.js"></script>
+    <script>
+      (async function () {
+        const root = document.documentElement,
+          app = el('app');
+        await until(() => el('refreshEmotes'));
+        location.hash = '#chat';
+        await until(() => !el('page-chat').hidden);
+        const look = e => getComputedStyle(e),
+          save = el('page-chat').querySelector('.save'),
+          box = el('historySize'),
+          plain = document.createElement('p');
+        app.append(plain);
+        // a variable of the palette, as a color where the components are
+        const color = name => ((plain.style.color = `var(${name})`), look(plain).color);
+        const colors = where => {
+          ok(
+            where + ': a solid button',
+            look(save).backgroundColor === color('--wp-fill') && look(save).color === color('--wp-on-accent'),
+            look(save).backgroundColor
+          );
+          ok(
+            where + ': a field',
+            look(box).backgroundColor === color('--wp-field') && look(box).color === color('--wp-text'),
+            look(box).backgroundColor
+          );
+          return [look(save).backgroundColor, look(box).backgroundColor].join();
+        };
+        const dark = colors('dark');
+        root.dataset.wpMode = 'light';
+        const light = colors('light');
+        app.classList.add('wp-dark');
+        ok('light and dark are not the same', light !== dark, [light, dark]);
+        ok('a dark area on a light page is dark', colors('.wp-dark') === dark);
+        app.classList.remove('wp-dark');
+        delete root.dataset.wpMode;
+        root.style.setProperty('--wp-dark-accent-rgb', '10, 200, 90');
+        ok(
+          "a room's own color",
+          (colors('a color of the room'), look(save).backgroundColor === 'rgb(10, 200, 90)'),
+          look(save).backgroundColor
+        );
+        root.style.removeProperty('--wp-dark-accent-rgb');
+        ok(
+          'sizes are px, whatever size the page has',
+          look(save).minHeight === '42px' && look(save).paddingLeft === '22px',
+          look(save).padding
+        );
+        ok(
+          "room.css's button and input stay outside",
+          look(save).borderTopWidth === '0px' && look(box).borderTopWidth === '2px',
+          [look(save).border, look(box).border]
+        );
+
+        // ---- where a popup goes (ui/container.ts), with the tooltip of the arrow at the top ----
+        const arrow = document.querySelector('header [aria-label="Back to the home page"]');
+        const tip = async () => {
+          arrow.focus();
+          await until(() => document.querySelector('[data-slot=tooltip]'));
+          const at = document.querySelector('[data-slot=tooltip]');
+          const holder = at && at.closest('[data-base-ui-portal]').parentElement;
+          arrow.blur();
+          await until(() => !document.querySelector('[data-slot=tooltip]'));
+          return holder;
+        };
+        let full = null;
+        Object.defineProperty(document, 'fullscreenElement', { get: () => full, configurable: true });
+        const inner = arrow.closest('header');
+        ok('popup: in the body', (await tip()) === document.body);
+        app.classList.add('wp-dark');
+        inner.classList.add('wp-dark');
+        ok('popup: in the dark area, the widest', (await tip()) === app);
+        full = inner;
+        ok('popup: in what is in fullscreen, never around it', (await tip()) === inner);
+        full = root;
+        ok('popup: in the dark area inside of that', (await tip()) === app);
+        app.classList.remove('wp-dark');
+        inner.classList.remove('wp-dark');
+        full = app;
+        ok('popup: in what is in fullscreen, with nothing dark', (await tip()) === app);
+        ok('nothing threw', !thrown.length, thrown);
+      })()
+        .catch(e => bad.push('threw ' + e.stack))
+        .then(() => done('UI'));
+    </script>
+  </body>
+</html>

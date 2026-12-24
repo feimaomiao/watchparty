@@ -1,0 +1,107 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- /admin, drawn by its real script: the example of how a React view is tested. What it decides is a Node test
+     (tests/web/test-admin-logic.js); here is what only a page shows: that the fields are wired to it, where the focus
+     goes, and what is there when a part of it breaks. With a server and real clicks: tests/e2e_call/admin_check.js. -->
+    <title>running</title>
+    <link rel="stylesheet" href="../../web/dist/admin.css" />
+    <link rel="stylesheet" href="../../web/dist/ui-base.css" />
+  </head>
+  <body>
+    <script src="admin-page.js"></script>
+    <script>
+      // the calls' dates can't be written: the table of Recent calls throws as it is drawn
+      var date = Date.prototype.toLocaleString;
+      Date.prototype.toLocaleString = function () {
+        throw new Error('no dates today');
+      };
+    </script>
+    <script src="../../web/dist/ui-base.js"></script>
+    <script src="../../web/dist/admin.js"></script>
+    <script>
+      (async function () {
+        await until(() => el('callsNow') && el('callsNow').querySelector('[role=alert]'));
+        // ---- a part that breaks (ui/page.tsx Boundary) ----
+        ok(
+          'broken: the error is heard as one nobody caught, once',
+          thrown.join() === 'Uncaught Error: no dates today',
+          thrown
+        );
+        ok('broken: the rest is there', el('sumName').textContent === 'Film club' && !!el('adminForm'));
+        Date.prototype.toLocaleString = date;
+        [...el('callsNow').querySelectorAll('button')].find(b => b.textContent === 'Try again').click();
+        await until(() => el('callsNow').querySelector('td'));
+        ok('broken: Try again draws it', /al \(camera\)/.test(el('callsNow').textContent), el('callsNow').textContent);
+
+        // ---- the pages ----
+        location.hash = '#chat';
+        await until(() => !el('page-chat').hidden);
+        ok('pages: one at a time', document.querySelectorAll('section.page:not([hidden])').length === 1);
+        ok('pages: the title says which', document.title === 'Chat · Film club server', document.title);
+        ok(
+          'fields: as they are saved',
+          el('historySize').value === '50' && el('sevenSetIds').value === 'global' && el('sevenEnabled').checked
+        );
+        ok(
+          'secret: one that is kept says so, and is not there',
+          el('klipyKey').value === '' && /^Saved/.test(el('klipyKey').placeholder)
+        );
+        for (const f of document.querySelectorAll('#adminForm input, #adminForm textarea')) {
+          ok('label: ' + f.id, f.labels.length === 1 && f.labels[0].textContent);
+          for (const id of (f.getAttribute('aria-describedby') || '').split(' '))
+            ok('described: ' + f.id + ' by ' + id, !!el(id));
+        }
+
+        // ---- a save ----
+        put('historySize', '60');
+        await until(() => el('nav-chat').classList.contains('changed'));
+        ok(
+          'edit: marked, there and at the top',
+          document.querySelectorAll('.nav.changed').length === 1 && !el('unsaved').hidden
+        );
+        const save = el('page-chat').querySelector('.save');
+        save.focus();
+        save.click();
+        await until(() => save.getAttribute('aria-disabled') === 'true');
+        save.click();
+        await until(() => el('toast').classList.contains('on'));
+        ok('save: once, with the edit', posts.length === 1 && posts[0].historySize === 60, posts);
+        ok('save: nothing is marked any more', !document.querySelector('.nav.changed') && el('unsaved').hidden);
+        ok(
+          'save: the button keeps the focus',
+          document.activeElement === save,
+          document.activeElement.outerHTML.slice(0, 80)
+        );
+
+        // ---- a refused one: on another page, in a part that is folded away ----
+        answers.save = () => ({ status: 400, body: { error: 'jellyfinServerUrl must be an http address' } });
+        save.click();
+        await until(() => !el('page-jellyfin').hidden && document.activeElement === el('jellyfinServerUrl'));
+        const field = el('jellyfinServerUrl');
+        ok('refused: unfolded', field.closest('details').open);
+        ok(
+          'refused: said under the field',
+          el('jellyfinServerUrlErr').textContent === 'Address this server uses must be an http address'
+        );
+        ok('refused: marked, for the eye and for a screen reader', field.getAttribute('aria-invalid') === 'true');
+        put('jellyfinServerUrl', 'http://jf.example.com');
+        await until(() => !field.hasAttribute('aria-invalid'));
+        ok('refused: an edit takes it away', el('jellyfinServerUrlErr').textContent === '');
+
+        // ---- a secret, cleared: its button goes, and the focus with it ----
+        location.hash = '#chat';
+        await until(() => !el('page-chat').hidden);
+        const clear = document.querySelector('.clr[data-for="klipyKey"]');
+        clear.focus();
+        clear.click();
+        await until(() => clear.hidden);
+        ok('clear: the focus is in its field', document.activeElement === el('klipyKey'), document.activeElement.id);
+        ok('nothing else threw', thrown.length === 1, thrown);
+      })()
+        .catch(e => bad.push('threw ' + e.stack))
+        .then(() => done('ADMIN'));
+    </script>
+  </body>
+</html>
