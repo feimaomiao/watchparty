@@ -41,7 +41,7 @@ class Writer:
             self.declare(t)
             return [t.__name__]
         origin, args = typing.get_origin(t), typing.get_args(t)
-        if origin is messages.Unchecked:  # a T from an honest page, which ours is
+        if origin in (messages.Unchecked, messages.Sent):  # a T from an honest page, which ours is
             return self.ts(args[0])
         if origin is typing.Literal:
             return ["'%s'" % a if isinstance(a, str) else str(a).lower() for a in args]
@@ -84,6 +84,7 @@ class Writer:
             while typing.get_origin(hint) in (typing.Required, typing.NotRequired):
                 needed = typing.get_origin(hint) is typing.Required
                 hint = typing.get_args(hint)[0]
+            needed = needed or typing.get_origin(hint) is messages.Sent
             lines.append(union("  %s%s:" % (key, "" if needed else "?"), self.ts(hint), "    "))
         return "".join(lines) + "}\n"
 

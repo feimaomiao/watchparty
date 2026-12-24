@@ -119,7 +119,7 @@ export function applySync(): void {
   } else {
     p.syncPrev = subOffset();
     const drifts = Math.abs(scale - 1) >= 0.0005;
-    if (drifts) send({ type: 'subfile', item: p.item, sub: p.subNow, key, fmt });
+    if (drifts) send({ type: 'subfile', item: p.item, sub: p.subNow, key: key ?? null, fmt });
     send({ type: 'suboffset', item: p.item, s: drifts ? 0 : toRoomOffset(offset) });
   }
   renderSync();

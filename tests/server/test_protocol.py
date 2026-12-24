@@ -15,8 +15,11 @@ from watchparty.messages import ServerMessage, message_types
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = Path("web/src/shared")
-# How a page reads messages: a switch that names every one, those it leaves to others too
+# How a page reads messages, a switch that names every one, those it leaves to others too; and how it sends them
 PAGE = """import { neverHeard, readServerMessage } from './shared/message.ts';
+import type { PageMessage } from './shared/protocol.gen.ts';
+export const ready = (rev: number): PageMessage => ({ type: 'tl-ready', rev });
+export const pause = (): PageMessage => ({ type: 'tl-cmd', op: 'pause' });
 export function hear(text: string): string {
   const m = readServerMessage(text);
   if (!m) return '';
@@ -79,8 +82,12 @@ def test_a_page_that_names_every_message_passes(tmp_path: Path) -> None:
             ),
             "'NewOut' is not assignable to parameter of type 'never'",
         ),
+        (
+            ("watchparty/messages.py", "    op: Sent[str]\n    pos:", "    op: Sent[str]\n    by: Sent[str]\n    pos:"),
+            "'by' is missing",
+        ),
     ],
-    ids=["a renamed field", "a renamed phase", "a new message"],
+    ids=["a renamed field", "a renamed phase", "a new message", "a field every page has to send"],
 )
 def test_a_change_on_the_server_that_a_page_missed_fails_tsc(
     tmp_path: Path, edit: tuple[str, str, str], says: str

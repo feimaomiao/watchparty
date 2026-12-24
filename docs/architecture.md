@@ -105,7 +105,8 @@ Source of truth: route registration in `watchparty/app.py`.
 
 Source of truth: `watchparty/messages.py`, where every message is a type: `PageMessage` is what a page
 sends and `ServerMessage` what the server sends. A field a page sends is `Unchecked` until its handler has
-looked at it. `Hub.handle()` in `watchparty/chat/hub.py` runs the connection.
+looked at it; one marked `Sent` is as unchecked, but `tsc` stops a page that leaves it out.
+`Hub.handle()` in `watchparty/chat/hub.py` runs the connection.
 
 ### Handshake and connection lifecycle
 1. A client connects to `/ws` (when `jellyfinAuth: false`, cross-origin `Origin` headers are

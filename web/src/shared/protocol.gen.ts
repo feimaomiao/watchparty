@@ -9,8 +9,8 @@
  */
 export interface HelloIn {
   type: 'hello';
-  groupId?: string;
-  user?: string;
+  groupId: string;
+  user: string;
   token?: string;
   player?: boolean;
   back?: object;
@@ -76,57 +76,57 @@ export interface KlipyAttached {
 
 export interface ReactIn {
   type: 'react';
-  id?: string;
-  emoji?: string;
+  id: string;
+  emoji: string;
 }
 
 export interface NickIn {
   type: 'nick';
-  nick?: string;
+  nick: string;
 }
 
 export interface ColorIn {
   type: 'color';
-  color?: string;
+  color: string;
 }
 
 export interface TypingIn {
   type: 'typing';
-  state?: boolean;
+  state: boolean;
 }
 
 export interface StickerIn {
   type: 'sticker';
   e?: string;
   gif?: Attached;
-  x?: number;
-  y?: number;
-  s?: number;
+  x: number;
+  y: number;
+  s: number;
 }
 
 export interface UnstickerIn {
   type: 'unsticker';
-  id?: string;
+  id: string;
 }
 
 export interface SuboffsetIn {
   type: 'suboffset';
-  item?: string;
-  s?: number;
+  item: string;
+  s: number;
 }
 
 /** key None: Jellyfin's own subtitle again. */
 export interface SubfileIn {
   type: 'subfile';
-  item?: string;
+  item: string;
   sub?: number;
-  key?: string | null;
+  key: string | null;
   fmt?: string;
 }
 
 export interface ClockIn {
   type: 'clock';
-  c?: number;
+  c: number;
 }
 
 /** A change in Settings, This room or Shows: only what is there changes (party.edit_meta). */
@@ -146,7 +146,7 @@ export interface RoomMetaIn {
 
 export interface ShowsIn {
   type: 'shows';
-  op?: string;
+  op: string;
   series?: string;
   next?: string | null;
   movie?: string;
@@ -154,41 +154,41 @@ export interface ShowsIn {
 
 export interface CopyPrefIn {
   type: 'copy-pref';
-  streamOnly?: boolean;
+  streamOnly: boolean;
 }
 
 export interface CopyStateIn {
   type: 'copy-state';
-  item?: string;
-  mode?: string;
-  ahead?: number;
-  held?: number;
-  budget?: number;
-  state?: string;
-  eta?: number | null;
+  item: string;
+  mode: string;
+  ahead: number;
+  held: number;
+  budget: number;
+  state: string;
+  eta: number | null;
 }
 
 export interface TlPlayerIn {
   type: 'tl-player';
-  on?: boolean;
+  on: boolean;
 }
 
 export type TimelineIn = TlLoadIn | TlCmdIn | TlReadyIn | TlWaitIn | TlEndedIn | TlNextIn;
 
 export interface TlLoadIn {
   type: 'tl-load';
-  item?: string;
-  pos?: number;
+  item: string;
+  pos: number;
   audio?: number;
   sub?: number;
-  queue?: string[];
-  play?: boolean;
+  queue: string[];
+  play: boolean;
 }
 
 /** via: what was pressed, for the log. */
 export interface TlCmdIn {
   type: 'tl-cmd';
-  op?: string;
+  op: string;
   pos?: number;
   rev?: number;
   via?: string;
@@ -196,25 +196,25 @@ export interface TlCmdIn {
 
 export interface TlReadyIn {
   type: 'tl-ready';
-  rev?: number;
+  rev: number;
 }
 
 export interface TlWaitIn {
   type: 'tl-wait';
-  rev?: number;
-  on?: boolean;
+  rev: number;
+  on: boolean;
 }
 
 export interface TlEndedIn {
   type: 'tl-ended';
-  rev?: number;
+  rev: number;
 }
 
 export interface TlNextIn {
   type: 'tl-next';
-  op?: string;
-  item?: string;
-  rev?: number;
+  op: string;
+  item: string;
+  rev: number;
   pos?: number;
 }
 
@@ -224,9 +224,9 @@ export type CallIn = CallJoinIn | CallLeaveIn | CallMediaIn | CallPureIn | RtcIn
 export interface CallJoinIn {
   type: 'call-join';
   id?: string;
-  cam?: boolean;
-  mic?: boolean;
-  photos?: boolean;
+  cam: boolean;
+  mic: boolean;
+  photos: boolean;
   resume?: boolean;
   pure?: boolean;
 }
@@ -237,64 +237,64 @@ export interface CallLeaveIn {
 
 export interface CallMediaIn {
   type: 'call-media';
-  cam?: boolean;
-  mic?: boolean;
-  photos?: boolean;
+  cam: boolean;
+  mic: boolean;
+  photos: boolean;
 }
 
 /** paused: switching to it paused the room's playback. */
 export interface CallPureIn {
   type: 'call-pure';
-  on?: boolean;
-  paused?: boolean;
+  on: boolean;
+  paused: boolean;
 }
 
 /** data: the pages' own, passed on as it is. */
 export interface RtcIn {
   type: 'rtc';
-  to?: string;
-  kind?: string;
-  data?: unknown;
+  to: string;
+  kind: string;
+  data: unknown;
 }
 
 export type PhotoIn = PhotoReqIn | PhotoPartIn | PhotoEndIn | PhotoNoIn;
 
 export interface PhotoReqIn {
   type: 'call-photo-req';
-  to?: string;
-  rid?: string;
+  to: string;
+  rid: string;
   p2p?: boolean;
 }
 
 export interface PhotoPartIn {
   type: 'call-photo-part';
-  rid?: string;
-  seq?: number;
-  data?: string;
+  rid: string;
+  seq: number;
+  data: string;
 }
 
 export interface PhotoEndIn {
   type: 'call-photo-end';
-  rid?: string;
-  w?: number;
-  h?: number;
+  rid: string;
+  w: number;
+  h: number;
   p2p?: boolean;
 }
 
 export interface PhotoNoIn {
   type: 'call-photo-no';
-  rid?: string;
-  reason?: string;
+  rid: string;
+  reason: string;
 }
 
 export interface CallStatsIn {
   type: 'call-stats';
-  data?: object;
+  data: object;
 }
 
 export interface CallEventIn {
   type: 'call-event';
-  data?: object;
+  data: object;
 }
 
 export type ServerMessage =
