@@ -1130,12 +1130,10 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   };
   const piece = (...t) => ab([...box('moof', ...t), ...box('mdat', zeros(4))]);
   const tracks = r.pieceTracks(init);
-  eq('pieceTracks', Object.fromEntries(tracks), {
-    1: { scale: 24000, sound: false },
-    2: { scale: 48000, sound: true }
-  });
+  eq('pieceTracks', Object.fromEntries(tracks), { 1: 24000, 2: 48000 });
   eq('pieceTracks: not an init', [r.pieceTracks(ab(zeros(4))), r.pieceTracks(piece())], [null, null]);
-  eq('pieceTime: by its sound', r.pieceTime(piece(traf(1, 24000 * 2891), traf(2, 48000 * 2890.5)), tracks), 2890.5);
+  eq('pieceTime: its sound first', r.pieceTime(piece(traf(1, 24000 * 2891), traf(2, 48000 * 2890.5)), tracks), 2890.5);
+  eq('pieceTime: its picture first', r.pieceTime(piece(traf(1, 24000 * 90), traf(2, 48000 * 90.5)), tracks), 90);
   eq('pieceTime: no sound, by its picture', r.pieceTime(piece(traf(1, 24000 * 2891)), tracks), 2891);
   eq('pieceTime: past 32 bits', r.pieceTime(piece(traf(2, 48000 * 100000)), tracks), 100000);
   eq('pieceTime: the AAC frame before 0', r.pieceTime(piece(traf(2, -1024)), tracks), -1024 / 48000);
@@ -1174,6 +1172,12 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   const I = { sn: 'initSegment', data: init, playlistOffset: 0 };
   const P = (sn, at, data) => ({ sn, playlistOffset: sn * 3, data: data || piece(traf(2, 48000 * at)) });
   eq('trueTimeLoader: joined mid-movie', run([I, P(965, 2889), P(966, 2892)]).slice(1), [2889, 2892]);
+  // (Jellyfin 12.0 to 12.4: an encode's first piece has its sound from 0.5 s after its picture)
+  eq(
+    'trueTimeLoader: a piece whose sound begins late has its picture in its place',
+    run([I, P(30, 0, piece(traf(1, 24000 * 90), traf(2, 48000 * 90.5))), P(31, 93)]).slice(1),
+    [90, 93]
+  );
   eq('trueTimeLoader: from the start', run([I, P(0, 0, piece(traf(2, -1024))), P(1, 3)]).slice(1), [0, 3]);
   eq('trueTimeLoader: an item that begins late', run([I, P(0, 1.5), P(1, 4.5)]).slice(1), [0, 3]);
   eq('trueTimeLoader: no init seen, or not fMP4: left', run([P(965, 2889), I, P(9, 0, ab(zeros(8)))]), [2895, 0, 27]);
@@ -2186,7 +2190,7 @@ eq(
   // 2026-12-09: a paused jump from 4:24 back to 0:00 on a Jellyfin stream loads it again at 0:00, and
   // so does a short one back out of what's loaded (2026-12-15); one inside it, or a copy, stays a seek
   {
-    const mk = (P, target) => {
+    const mk = (P, target, at) => {
       const reloads = [];
       const v = {
         currentTime: 264.3,
@@ -2195,7 +2199,8 @@ eq(
         paused: true,
         seeking: false,
         buffered: ranges([[260.6, 600]]),
-        pause() {}
+        pause() {},
+        ...at
       };
       const { R } = load({
         TL: { item: 'i', phase: 'paused', pos: target, at: 0, rev: 9 },
@@ -2217,6 +2222,18 @@ eq(
     ]);
     eq('a jump inside what is loaded: a seek', mk({ kind: 'hls', jf: true, ptsShift: 0 }, 400), [[], 400, true]);
     eq('a movie in pieces: a seek', mk({ kind: 'hls', ptsShift: 0 }, 0), [[], 0, true]);
+    // (Jellyfin's first piece may end short of the place: it was loaded again and again, 2026-12-24)
+    const fresh = { currentTime: 0, buffered: ranges([[290, 297.2]]) };
+    eq(
+      "a load's first jump, to its own place: a seek, whatever is in",
+      mk({ kind: 'hls', jf: true, ptsShift: 0, startAt: 300 }, 300, fresh),
+      [[], 300, true]
+    );
+    eq('and far from there: loaded again', mk({ kind: 'hls', jf: true, ptsShift: 0, startAt: 300 }, 900, fresh), [
+      [[900, 'far-seek']],
+      0,
+      false
+    ]);
   }
   // 2026-12-09: a Jellyfin stream paused in a hole short of the start, 25 s looked at: loaded again where
   // the room is; a copy never
@@ -3277,8 +3294,9 @@ function playerPage() {
       this.selected = !!s;
     }
   }
-  const Hls = function () {
+  const Hls = function (config) {
     page.hls = this;
+    this.config = config;
     this.h = {};
   };
   Hls.isSupported = () => !page.noMse;
@@ -3392,6 +3410,24 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.last().fire('canplay');
     t.R.stopItem();
     eq('copy: one row per load', t.rows.length, 1);
+  }
+  // a converted stream loads from a little before its place: in the half second after a piece begins there may be no
+  // sound (Jellyfin 12.0 to 12.4), and hls.js would ask for the piece before out of another encode
+  {
+    const from = async start => {
+      const t = playerPage();
+      Object.assign(t.page.ms, { SupportsDirectPlay: false, TranscodingUrl: '/videos/i1/master.m3u8' });
+      t.R.loadItem('i1', { start, trigger: 'far-seek' });
+      await t.settle();
+      return t.page.hls.config.startPosition;
+    };
+    const at = await from(90.2);
+    eq(
+      'a converted stream: loads from before the half second, not from far before',
+      [at < 89.5, at > 85],
+      [true, true]
+    );
+    eq('a converted stream: never from before 0', await from(0.2), 0);
   }
   // an item left while it was still asking its questions: it has no <video> yet to take away
   {
