@@ -262,10 +262,10 @@ What each viewer sees is in the help page; this is what the server does.
 - **During a call,** episodes downloaded ahead and movies in pieces are paced (half of what the
   connection brings, at most 16 Mbit/s): a bulk download fills the connection and the call backs off
   for it. Paced, a download asks for half a second's worth at a time (about two rows a second
-  in the access log; Jellyfin's activity log keeps to one row a download, as only the first request of
-  an original is a `/Download`, the rest `/File`): Chrome takes in about 60 MB of a response that nobody reads, so reading one
-  slowly doesn't slow it down. Each of those also says what the connection brings, looked at every
-  4 s. A conversion straight from Jellyfin (no copy cache) can't be asked for in stretches and is only
+  in the access log; Jellyfin's activity log gets one row each time a download starts or goes on, as
+  only the first request of an original is a `/Download`, the rest `/File`): Chrome takes in about
+  60 MB of a response that nobody reads, so reading one slowly doesn't slow it down. Each of those
+  also says what the connection brings, looked at every 4 s. A conversion straight from Jellyfin (no copy cache) can't be asked for in stretches and is only
   read slowly. A download you picked yourself stays at full speed, and so does a movie with less than
   two minutes here.
 - **Notices (optional):** with an ntfy server set (`/admin` → Notifications), the server pushes one ntfy message per

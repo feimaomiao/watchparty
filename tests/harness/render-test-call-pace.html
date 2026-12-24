@@ -31,7 +31,9 @@
         });
       }, TICK);
       function flow(bytes, signal) {
-        var f = { waiting: 0, left: bytes, want: null },
+        // (the first of it comes with the answer, in no time at all)
+        var first = Math.min(bytes, 16384),
+          f = { waiting: first, left: bytes - first, want: null },
           some = new Uint8Array(CHUNK);
         function over() {
           f.left = 0;
@@ -53,6 +55,7 @@
         signal.addEventListener('abort', function () {
           f.cut(new DOMException('stopped', 'AbortError'));
         });
+        link.sent += first;
         link.flows.push(f);
         return {
           getReader: function () {
@@ -182,6 +185,10 @@
           });
         if (/copies\/file/.test(url)) return bytes(q.get('to') - q.get('from'), 206, o.signal);
         if (/Download$/.test(url)) link.downloads++;
+        if (/(Download|File)$/.test(url) && link.bad) {
+          link.bad = false;
+          return Promise.resolve({ ok: false, status: 503 });
+        }
         if (/(Download|File)$/.test(url)) {
           var r = /bytes=(\d+)-(\d*)/.exec(o.headers.Range || '');
           return bytes(r ? (r[2] ? +r[2] + 1 : SIZE) - r[1] : SIZE, r ? 206 : 200, o.signal);
@@ -190,7 +197,7 @@
       };
 
       var rs = window.__wpHost,
-        prefs = { wp_lc_quality: 'full', wp_lc_budget_gb: '1000' };
+        prefs = { wp_lc_quality: 'full', wp_lc_budget_gb: '1000', wp_lc_partsize: '4194304' }; // (small parts: the pace goes on from one to the next)
       rs.roomSetting = function () {
         return true;
       };
@@ -297,6 +304,9 @@
         copies.setRoomList([{ Id: EPISODE, Name: 'Episode', Type: 'Episode' }]);
         for (var n = 0; n < 60 && !copies.job(); n++) await wait(1);
         if (!copies.job()) throw new Error('the episode did not start');
+        var LC = window.__wpLocalCopyApp;
+        await wait(1);
+        if (LC.linkNow() > 1.2 * link.bps) fails.push('one chunk was taken for the link: ' + LC.linkNow() + ' bytes/s');
         await story('an episode ahead');
         // each /Download is a row in Jellyfin's activity log: not one for every small request
         if (link.downloads > 5) fails.push('asked Jellyfin for /Download ' + link.downloads + ' times');
@@ -306,8 +316,14 @@
         await wait(0.2);
         var line = (copies.job() || { text: 'stopped' }).text;
         if (!/^\d/.test(line)) fails.push('a request that broke off: ' + line);
+        // a proxy's 503 to one of them: it goes on from what is here, not from the top
+        var had = LC.st.job.rec.bytes;
+        link.bad = true;
+        await wait(20);
+        if (link.bad || !LC.st.job || LC.st.job.rec.bytes < had) fails.push('a 503 lost what was here');
+        if (link.downloads > 6) fails.push('after a 503: /Download ' + link.downloads + ' times');
         copies.setRoomList([]);
-        window.__wpLocalCopyApp.stop('test');
+        LC.stop('test');
         await wait(5);
 
         if (!(await copies.roll(MOVIE, { pos: 0 }))) throw new Error('the movie did not open: ' + copies.rollWhy());

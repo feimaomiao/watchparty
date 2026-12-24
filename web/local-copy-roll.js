@@ -953,12 +953,7 @@
                 // a burst in a call is held to the call's pace, unless the movie was nearly out of parts
                 // when this one started
                 limit: function () {
-                  var lim = rollPace(job.ahead0, callOn(), paceRate());
-                  if (lim) {
-                    job.lim = lim;
-                    job.paced = true;
-                  }
-                  return lim;
+                  return rollPace(job.ahead0, callOn(), paceRate());
                 },
                 ask: function (x, y) {
                   return fetch(
