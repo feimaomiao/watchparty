@@ -18,11 +18,9 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const { chromium } = require('../toolchain').playwright;
-const { CHROME, buildWeb } = require('../toolchain');
+const { CHROME, WEB_DIST } = require('../toolchain');
 
 const OLD = process.argv.includes('--old');
-buildWeb();
-const WEB = path.join(__dirname, '..', '..', 'web', 'dist');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-hls-'));
 const PIECE = 3.003;
 const LEN = 420;
@@ -168,8 +166,8 @@ function late() { // how far behind its own clock the picture is, s
       r.end(b || '');
     };
     if (u === '/') return send(PAGE, 'text/html');
-    if (u === '/hls.js') return send(fs.readFileSync(WEB + '/hls.min.js'), 'text/javascript');
-    if (u === '/room.js') return send(fs.readFileSync(WEB + '/room.js'), 'text/javascript');
+    if (u === '/hls.js') return send(fs.readFileSync(WEB_DIST + '/hls.min.js'), 'text/javascript');
+    if (u === '/room.js') return send(fs.readFileSync(WEB_DIST + '/room.js'), 'text/javascript');
     const m = /^\/(s\d+)\/(m\.m3u8|init\.mp4|(\d+)\.mp4)$/.exec(u);
     if (!m) return send(null);
     if (m[2] === 'm.m3u8') return send(list, 'application/vnd.apple.mpegurl');

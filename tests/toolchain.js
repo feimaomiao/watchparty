@@ -1,13 +1,14 @@
 // The one place that knows where this checkout's Python, Google Chrome and npm packages are, on macOS, Linux
 // and Windows. Every script that starts one asks here; tests/server/test_toolchain.py fails on a copy.
-//   const { PY, CHROME, playwright, portsFree } = require('../toolchain');
-//   await portsFree(8797);      before a script starts a server there: it builds web/dist/ too
+//   const { PY, CHROME, playwright, WEB_DIST, portsFree } = require('../toolchain');
+//   await portsFree(8797);      before a script starts a server there
+// All of these but PY build web/dist/ first (once), so that nothing is checked on pages built earlier.
 //   node tests/toolchain.js build [--watch]      makes web/dist/ (build-web.js; `npm run build`)
 //   node tests/toolchain.js tsc|eslint [...]     runs that package's command
 //   node tests/toolchain.js python|chrome|modules      prints the path (run-tests.sh uses it)
 //   node tests/toolchain.js run <script.js|.py> [...]   runs a script kept anywhere, a scratch folder
-//       included, with Playwright, the .venv's Python and PY / CHROME in place
-// PY and CHROME in the environment win.
+//       included, with web/dist/ built, Playwright, the .venv's Python and PY / CHROME in place
+// PY and CHROME in the environment win. Packages in NODE_PATH come after the checkout's own.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
   path = require('path');
@@ -36,9 +37,12 @@ function python(env = process.env, platform = process.platform) {
   return [REPO, mainCheckout()].map(root => pythonIn(root, platform)).find(p => fs.existsSync(p)) || null;
 }
 
-// `npm install` too is only in the main checkout
+// `npm install` too is often only in the main checkout. NODE_PATH before that one: what already found the
+// packages passes them on (on-commit.js, whose throwaway worktree has none).
 function modules() {
-  return [REPO, mainCheckout()].map(root => path.join(root, 'node_modules')).find(p => fs.existsSync(p)) || null;
+  const passed = (process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean);
+  const places = [path.join(REPO, 'node_modules'), ...passed, path.join(mainCheckout(), 'node_modules')];
+  return places.find(p => fs.existsSync(p)) || null;
 }
 
 // A package's own folder: one from before it was added has the others and not it
@@ -61,6 +65,20 @@ function buildWeb(root = REPO, args = [], stdio = ['ignore', 'ignore', 'inherit'
   if (!fs.existsSync(script)) return;
   pkg('vite');
   if (node(script, args, { cwd: root, stdio })) throw new Error('web/dist was not built (' + script + ')');
+}
+
+// This checkout's, once for each script, however many of the things below it takes. A script that can't have
+// it ends here: thrown, it would read as a missing package, which run-realtime.js only skips.
+let built = false;
+function builtWeb() {
+  if (built) return;
+  try {
+    buildWeb();
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
+  built = true;
 }
 
 const COMMANDS = { tsc: ['typescript', 'bin/tsc'], eslint: ['eslint', 'bin/eslint.js'] };
@@ -94,9 +112,16 @@ module.exports = {
     return need('.venv', python(), 'run uv sync');
   },
   get playwright() {
-    return require(pkg('playwright'));
+    const dir = pkg('playwright');
+    builtWeb();
+    return require(dir);
+  },
+  get WEB_DIST() {
+    builtWeb();
+    return path.join(REPO, 'web', 'dist');
   },
   get CHROME() {
+    builtWeb();
     return need('Google Chrome', chrome(), 'install it, or set CHROME to its path');
   }
 };
@@ -115,7 +140,7 @@ const listening = port =>
 // word: the checks then pass or fail on old code. Refuses to start (one just killed gets 3 s to go). An old
 // web/dist/ is old code as well, so it is built first.
 async function portsFree(...ports) {
-  buildWeb();
+  builtWeb();
   for (const port of ports) {
     const end = Date.now() + 3000;
     while (await listening(port)) {
@@ -129,6 +154,7 @@ async function portsFree(...ports) {
 }
 
 function run(script, args) {
+  builtWeb();
   const env = Object.assign({}, process.env, { PY: module.exports.PY, NODE_PATH: modules() || '' });
   if (chrome()) env.CHROME = chrome();
   const py = /\.py$/.test(script);

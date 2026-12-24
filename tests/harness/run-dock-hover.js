@@ -20,15 +20,14 @@ try {
   console.log('SKIP dock hover: playwright not installed (npm install)');
   process.exit(2);
 }
-const { CHROME } = require('../toolchain');
-const dir = __dirname,
-  web = path.join(__dirname, '..', '..', 'web', 'dist'); // the stub page here, what it loads in web/dist/
+const { CHROME, WEB_DIST } = require('../toolchain');
+const dir = __dirname; // the stub page here, what it loads in web/dist/
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 // served from loopback, not file:// (keeps localStorage and the page origin ordinary)
 const srv = http
   .createServer((q, r) => {
     const name = path.basename(q.url.split('?')[0]);
-    const f = path.join(fs.existsSync(path.join(dir, name)) ? dir : web, name);
+    const f = path.join(fs.existsSync(path.join(dir, name)) ? dir : WEB_DIST, name);
     fs.readFile(f, (e, b) => {
       if (e) {
         r.writeHead(404);

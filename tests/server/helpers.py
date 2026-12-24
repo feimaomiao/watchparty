@@ -11,11 +11,13 @@ import atexit
 import itertools
 import json
 import os
+import re
 import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from email.message import Message
+from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, cast, get_args, get_origin, get_type_hints
 
 from aiohttp import web
@@ -35,7 +37,24 @@ _SCRATCH = tempfile.TemporaryDirectory(prefix="wp-tests-")
 atexit.register(_SCRATCH.cleanup)
 
 
+def vendored_scripts() -> set[str]:
+    """Other people's files in web/, by name: the ones prettier leaves alone."""
+    return set(re.findall(r"^web/(\S+\.js)$", Path(settings.ROOT, ".prettierignore").read_text(encoding="utf-8"), re.M))
+
+
+def own_scripts() -> list[Path]:
+    """The browser code that is ours, as it is written: what is still in web/, and what has moved to web/src/.
+
+    A check over all of it asks here, so that a file doesn't drop out of the check by moving.
+    """
+    web = Path(settings.ROOT, "web")
+    moved = [p for p in (web / "src").rglob("*") if p.suffix in (".ts", ".tsx")]
+    vendored = vendored_scripts()
+    return [p for p in web.glob("*.js") if p.name not in vendored] + moved
+
+
 def web_file(name: str) -> str:
+    """A served file, as built."""
     with open(os.path.join(settings.WEB_DIR, name), encoding="utf-8") as f:
         return f.read()
 

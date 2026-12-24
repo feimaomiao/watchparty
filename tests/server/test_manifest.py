@@ -15,11 +15,11 @@ from __future__ import annotations
 import glob
 import os
 import re
-import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
+
+from helpers import own_scripts, vendored_scripts
 
 from watchparty import assets
 
@@ -56,11 +56,15 @@ def files_in(folder: str) -> set[str]:
     return {n for n in os.listdir(d) if os.path.isfile(os.path.join(d, n)) and not n.startswith(".")}
 
 
+def stamp() -> assets.Built:
+    got = assets.built()
+    assert got is not None  # (conftest.py)
+    return got
+
+
 def compiled() -> set[str]:
     """What web/src/ was built into: a script for each entry, and a stylesheet if it imports one (build-web.js)."""
-    why, _ = assets.web_trouble()
-    assert not why, why
-    return set(Path(ROOT, "web/dist/.built").read_text(encoding="utf-8").split())
+    return set(stamp()["compiled"])
 
 
 def dockerfile() -> str:
@@ -114,38 +118,14 @@ def test_web_dist_is_built_and_what_is_not_compiled_is_copied_byte_for_byte() ->
             assert a.read() == b.read(), name
 
 
-def test_whoever_runs_from_a_checkout_is_told_to_build(tmp_path: Path) -> None:
-    src, dist = tmp_path / "web" / "src" / "call", tmp_path / "web" / "dist"
-    src.mkdir(parents=True)
-    paths = [src / "x.ts", tmp_path / "web" / "room.js", tmp_path / "package-lock.json"]
-    for p in paths:
-        p.write_text("", encoding="utf-8")
-
-    def at(t: int, *files: Path) -> None:
-        for f in files:
-            os.utime(f, (t, t))
-
-    why, can_serve = assets.web_trouble(str(tmp_path))
-    assert "npm run build" in why and "\n" not in why and not can_serve
-    dist.mkdir()
-    (dist / ".built").write_text("", encoding="utf-8")
-    at(1000, *paths, src, src.parent)
-    at(2000, dist / ".built")
-    assert assets.web_trouble(str(tmp_path)) == ("", True)
-    for p in [*paths, src]:  # (the folder: a file taken out of it)
-        at(3000, p)
-        why, can_serve = assets.web_trouble(str(tmp_path))
-        assert p.name in why and "npm run build" in why and "\n" not in why and can_serve
-        at(1000, p)
-    shutil.rmtree(src.parent)  # the image: web/dist/ alone
-    at(3000, tmp_path / "web" / "room.js")
-    assert assets.web_trouble(str(tmp_path)) == ("", True)
+def test_the_image_has_all_the_build_uses() -> None:
+    assert {f for f in stamp()["inputs"] if not f.startswith("web/")} <= set(image_inputs())
 
 
-def test_the_build_and_the_server_agree_on_what_dist_is_made_from() -> None:
-    m = re.search(r"const INPUTS = \[([^\]]+)\]", open(os.path.join(ROOT, "build-web.js"), encoding="utf-8").read())
-    assert m is not None and tuple(re.findall(r"'([^']+)'", m.group(1))) == assets.BUILD_INPUTS
-    assert set(assets.BUILD_INPUTS) <= set(image_inputs())
+def test_a_check_over_our_scripts_misses_none_that_is_served() -> None:
+    """Moved to web/src/ or not: the checks for Jellyfin's old headers and for plain maps ask own_scripts()."""
+    served = {n.removesuffix(".js") for n in assets.WEB_ASSETS if n.endswith(".js") and n not in vendored_scripts()}
+    assert served <= {p.stem for p in own_scripts()}
 
 
 def test_the_dockerfile_compresses_web_dist_by_extension() -> None:

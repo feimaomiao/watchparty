@@ -1,10 +1,11 @@
 // The relay probe (web/src/call/probe-worker.ts): its summary, and its Worker's program run here against a
 // made-up clock and made-up sockets. Then the page's part as it is served (web/dist/call-relayprobe.js), with
-// the program it really pastes. Run: node tests/web/test-relayprobe-logic.js (after npm run build)
+// the program it really pastes. Run: node tests/web/test-relayprobe-logic.js
 'use strict';
 const fs = require('fs'),
   path = require('path'),
   vm = require('vm');
+const { WEB_DIST } = require('../toolchain');
 const p = require('../../web/src/call/probe-worker.ts');
 let failures = 0;
 function eq(name, got, want) {
@@ -285,7 +286,7 @@ eq('and posts nothing more', w.posted, []);
     setTimeout,
     clearTimeout
   };
-  const file = path.join(__dirname, '../../web/dist/call-relayprobe.js');
+  const file = path.join(WEB_DIST, 'call-relayprobe.js');
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), page, { filename: file });
   eq('served: it says it has loaded', C.parts, { relayprobe: true });
   C.relayStart({ path: 'https://elsewhere/', ticket: 'T1' });

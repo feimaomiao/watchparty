@@ -19,7 +19,10 @@ OWNER = "tests/toolchain.js"
 HARD_CODED = re.compile(
     r"\.venv[/\\]+(bin|Scripts)\b|Google Chrome\.app|chrome\.exe|channel: *['\"]chrome|require\(['\"]playwright"
     r"|node_modules/|(from|import) *['\"](playwright|vite|eslint|typescript)"
+    r"|web['\"/\\, ]+dist\b"
 )
+# the build itself, and what a harness page loads, which only a browser of toolchain.js opens
+OWN_DIST = ("build-web.js", "tests/harness/room-host-stub.js")
 
 
 def scripts() -> list[str]:
@@ -33,18 +36,19 @@ def scripts() -> list[str]:
     return [f for f in got.stdout.split() if f != OWNER and not f.startswith((".claude/skills/", ".agents/"))]
 
 
-def test_no_script_finds_its_own_python_chrome_or_playwright() -> None:
+def test_no_script_finds_its_own_python_chrome_playwright_or_pages() -> None:
     assert "run-tests.sh" in scripts()
     bad = []
-    for f in scripts():
+    for f in (f for f in scripts() if f not in OWN_DIST):
         with open(os.path.join(ROOT, f), encoding="utf-8", errors="replace") as fh:
             for n, line in enumerate(fh, 1):
                 code = line.split("#")[0] if f.endswith(".sh") else re.sub(r"(^|\s)//.*", "", line)
                 if HARD_CODED.search(code):
                     bad.append("%s:%d" % (f, n))
     assert not bad, (
-        "found on one system or in the main checkout only: use `const { PY, CHROME, playwright } = "
-        "require('../toolchain')`, or `node tests/toolchain.js python` in a shell script, at %s" % bad
+        "found on one system or in the main checkout only, or web/dist/ as it was left: use `const { PY, CHROME, "
+        "playwright, WEB_DIST } = require('../toolchain')`, or `node tests/toolchain.js python` in a shell script, "
+        "at %s" % bad
     )
 
 
@@ -84,37 +88,53 @@ def test_a_scratch_script_finds_what_the_repo_uses(tmp_path: Path) -> None:
         assert (got.returncode, got.stdout.strip()) == (0, said), got.stderr
 
 
-def test_the_build_finds_vite_from_a_checkout_without_packages(tmp_path: Path) -> None:
-    """A worktree has none of its own: build-web.js alone, copied out of the repo, only has what it is given."""
-    (tmp_path / "web" / "src" / "part").mkdir(parents=True)
-    for name in ("build-web.js", "tsconfig.json", "package-lock.json"):
-        shutil.copy(os.path.join(ROOT, name), tmp_path / name)
-    # an entry of two files and a stylesheet; and what isn't ported yet, copied
-    (tmp_path / "web/src/part/sum.ts").write_text("export const sum = (a: number, b: number): number => a + b;\n")
-    (tmp_path / "web/src/part/look.css").write_text("p { color: red }\n")
-    page = "import './part/look.css';\nimport { sum } from './part/sum.ts';\nconsole.log(sum(1, 2));\n"
-    (tmp_path / "web/src/page.ts").write_text(page)
-    (tmp_path / "web/old.js").write_text("var OLD = 1;\n")
-    (tmp_path / "web/page.js").write_text("the file page.ts replaced, left behind\n")
-    js = "require(process.argv[1]).buildWeb(process.argv[2])"
-    build = ["node", "-e", js, os.path.join(ROOT, OWNER), str(tmp_path)]
-    dist = tmp_path / "web" / "dist"
-    subprocess.run(build, check=True)
-    assert {p.name for p in dist.iterdir()} == {".built", "page.js", "page.css", "old.js"}
-    assert "color: red" in (dist / "page.css").read_text()
-    assert subprocess.run(["node", str(dist / "page.js")], capture_output=True, text=True).stdout == "3\n"
-    # built again with nothing changed, every file keeps its time: the server's ETag is made of it, and
-    # viewers would download everything again after each deploy
-    times = {p.name: p.stat().st_mtime_ns for p in dist.iterdir() if p.name != ".built"}
-    os.utime(dist / "old.js")
-    subprocess.run(build, check=True)
-    assert {p.name: p.stat().st_mtime_ns for p in dist.iterdir() if p.name != ".built"} == times
-    # what is gone from web/ goes from dist/ too, and a build that fails is one
-    (tmp_path / "web/old.js").unlink()
-    subprocess.run(build, check=True)
-    assert not (dist / "old.js").exists()
-    (tmp_path / "web/src/page.ts").write_text("import './nowhere.ts';\n")
-    assert subprocess.run(build, capture_output=True).returncode != 0
+def checkout(tmp_path: Path, build: str = "") -> Path:
+    """tests/toolchain.js alone in a folder, with a build that leaves a mark and packages that do nothing."""
+    for name in ("vite", "playwright", "typescript/bin"):
+        (tmp_path / "packages" / name).mkdir(parents=True)
+    (tmp_path / "packages/playwright/index.js").write_text("", encoding="utf-8")
+    (tmp_path / "packages/typescript/bin/tsc").write_text("console.log('tsc');", encoding="utf-8")
+    (tmp_path / "repo/tests").mkdir(parents=True)
+    shutil.copy(os.path.join(ROOT, OWNER), tmp_path / "repo/tests")
+    (tmp_path / "repo/build-web.js").write_text(build + "\nconsole.error('BUILT');", encoding="utf-8")
+    (tmp_path / "repo/scratch.js").write_text("console.log('ran');", encoding="utf-8")
+    return tmp_path / "repo"
+
+
+def node(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ, NODE_PATH=str(repo.parent / "packages"), CHROME="chrome", PY="python")
+    return subprocess.run(["node", *args], cwd=repo, env=env, capture_output=True, text=True)
+
+
+def test_packages_named_in_the_environment_are_found(tmp_path: Path) -> None:
+    """tests/on-commit.js runs a commit's own toolchain.js in a throwaway worktree, which has no packages."""
+    got = node(checkout(tmp_path), OWNER, "tsc")
+    assert (got.returncode, got.stdout) == (0, "tsc\n"), got.stderr
+
+
+HANDLES = ("CHROME", "playwright", "WEB_DIST")  # what a script needs to look at a page
+
+
+def test_no_script_gets_at_the_pages_without_a_build(tmp_path: Path) -> None:
+    """The harness runners passed on an old web/dist/ when run by themselves."""
+    repo = checkout(tmp_path)
+    for name in HANDLES:
+        got = node(repo, "-e", "const t = require('./tests/toolchain'); t[process.argv[1]]; t.WEB_DIST", name)
+        assert (got.returncode, got.stderr) == (0, "BUILT\n"), name  # once
+    got = node(repo, OWNER, "run", "scratch.js")
+    assert (got.stdout, got.stderr) == ("ran\n", "BUILT\n")
+
+
+def test_a_build_that_fails_stops_the_script(tmp_path: Path) -> None:
+    """Even one that takes a missing package for a reason to skip (run-realtime.js)."""
+    repo = checkout(tmp_path, "process.exit(1);")
+    for name in HANDLES:
+        got = node(
+            repo, "-e", "try { require('./tests/toolchain')[process.argv[1]] } catch {}; console.log('on')", name
+        )
+        assert (got.returncode, got.stdout) == (1, "") and "web/dist" in got.stderr, name
+    got = node(repo, OWNER, "run", "scratch.js")
+    assert (got.returncode, got.stdout) == (1, "")
 
 
 def test_the_python_it_finds_runs_the_server() -> None:

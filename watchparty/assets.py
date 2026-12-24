@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Awaitable, Callable, Iterable
+from typing import TypedDict
 
 from aiohttp import web
 
@@ -70,8 +72,20 @@ WEB_ASSETS = (
 )
 
 
-# what web/dist/ is made from besides web/ itself, from the repo's root (the same list as build-web.js INPUTS)
-BUILD_INPUTS = ("build-web.js", "tsconfig.json", "package-lock.json")
+class Built(TypedDict):
+    """web/dist/.built, which build-web.js writes last."""
+
+    inputs: dict[str, str]  # what web/dist/ is made from: a path from the repo's root -> its SHA-256
+    compiled: list[str]  # the names in web/dist/ that come from web/src/
+
+
+def built(root: str = settings.ROOT) -> Built | None:
+    """What web/dist/ was made from; None: it isn't built."""
+    try:
+        with open(os.path.join(root, "web", "dist", ".built"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
 
 
 def web_trouble(root: str = settings.ROOT) -> tuple[str, bool]:
@@ -79,25 +93,30 @@ def web_trouble(root: str = settings.ROOT) -> tuple[str, bool]:
 
     For whoever runs the server from a checkout. The Docker image has web/dist/ alone, built with it.
     """
-    web_dir = os.path.join(root, "web")
-    try:
-        built = os.stat(os.path.join(web_dir, "dist", ".built")).st_mtime  # when the last whole build started
-    except OSError:
+    stamp = built(root)
+    if stamp is None:
         return "web/dist/ is not built, so there are no pages to serve. Run: npm install && npm run build", False
+    web_dir = os.path.join(root, "web")
     if not os.path.isdir(os.path.join(web_dir, "src")):
         return "", True
-    sources = [os.path.join(root, name) for name in BUILD_INPUTS]
+    was = stamp["inputs"]
+    paths = {os.path.join(root, f) for f in was}
     for folder, dirs, names in os.walk(web_dir):
-        if folder == web_dir:
-            dirs.remove("dist")
-        else:
-            sources.append(folder)  # (a file taken out of web/src/ leaves its time on the folder)
-        sources += [os.path.join(folder, n) for n in names if not n.startswith(".")]
-    newer = [f for f in sources if os.path.exists(f) and os.stat(f).st_mtime > built]
-    if not newer:
-        return "", True
-    changed = os.path.relpath(newer[0], root).replace(os.sep, "/")
-    return "web/dist/ is older than %s: viewers get the old pages. Run: npm run build" % changed, True
+        dirs[:] = [d for d in dirs if d[0] != "." and (folder, d) != (web_dir, "dist")]
+        paths |= {os.path.join(folder, n) for n in names if n[0] != "."}
+    for path in sorted(paths):
+        name = os.path.relpath(path, root).replace(os.sep, "/")
+        if was.get(name) != _sha256(path):
+            return f"web/dist/ is older than {name}: viewers get the old pages. Run: npm run build", True
+    return "", True
+
+
+def _sha256(path: str) -> str | None:
+    try:
+        with open(path, "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()
+    except OSError:
+        return None  # gone
 
 
 def web_build(names: Iterable[str] = WEB_ASSETS, web_dir: str | None = None) -> str:

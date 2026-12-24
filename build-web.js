@@ -9,20 +9,35 @@
 // reload. The code isn't minified: error reports carry stacks, and their function names have to say something.
 'use strict';
 const fs = require('fs'),
-  path = require('path');
+  path = require('path'),
+  { createHash } = require('crypto');
 
-// Its time is when the last whole build started, which assets.web_trouble() compares. In it: the names that were
-// compiled, not copied, which tests/server/test_manifest.py wants to have no other source.
+// Written last, as JSON. `inputs`: what the output is made from, each file's path and SHA-256, which
+// assets.web_trouble() compares (not file times: a copy, a checkout or `npm install` sets those as it likes).
+// `compiled`: the names that were not copied.
 const STAMP = '.built';
-// what the output is made from besides web/ itself, the same list as assets.BUILD_INPUTS
+// what the output is made from besides web/ itself
 const INPUTS = ['build-web.js', 'tsconfig.json', 'package-lock.json'];
 // Vite 8's own default, written down so that a new Vite doesn't move it unnoticed
 const BROWSERS = ['chrome111', 'edge111', 'firefox114', 'safari16.4', 'ios16.4'];
 
-const files = dir => fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile() && !e.name.startsWith('.'));
+const seen = dir => fs.readdirSync(dir, { withFileTypes: true }).filter(e => !e.name.startsWith('.'));
+const files = dir => seen(dir).filter(e => e.isFile());
+// every file below it, as paths from it
+const tree = dir =>
+  seen(dir).flatMap(e => (e.isDirectory() ? tree(path.join(dir, e.name)).map(f => e.name + '/' + f) : e.name));
+
+function hashes(root) {
+  const web = tree(path.join(root, 'web')).filter(f => !f.startsWith('dist/'));
+  const sha = f =>
+    createHash('sha256')
+      .update(fs.readFileSync(path.join(root, f)))
+      .digest('hex');
+  return Object.fromEntries([...INPUTS, ...web.map(f => 'web/' + f)].map(f => [f, sha(f)]));
+}
 
 // One entry -> its files (the script, and a stylesheet if it imports one), as new as the newest thing they
-// are made from: the server's ETag is made of that time, so building again must not change it by itself.
+// are made from.
 async function compile(root, entry, inputsTime) {
   const { build } = require('vite');
   const { name } = path.parse(entry);
@@ -65,16 +80,17 @@ async function compile(root, entry, inputsTime) {
   return output.map(o => ({ name: o.fileName, bytes: Buffer.from(o.type === 'chunk' ? o.code : o.source), time }));
 }
 
-// File by file, each put in place whole and only when it changed: a server running on dist/ never misses one.
+// File by file, each put in place whole: a server running on dist/ never misses one. Its ETag is a file's time
+// and size, so the same bytes keep the time they have, and other bytes never get one that isn't newer.
 function put(dist, { name, bytes, time }) {
   const to = path.join(dist, name);
   const was = fs.statSync(to, { throwIfNoEntry: false });
-  if (!was || !fs.readFileSync(to).equals(bytes)) {
-    const part = path.join(dist, '.' + name + '.' + process.pid);
-    fs.writeFileSync(part, bytes);
-    fs.utimesSync(part, time / 1000, time / 1000);
-    fs.renameSync(part, to);
-  } else if (Math.abs(was.mtimeMs - time) >= 1) fs.utimesSync(to, time / 1000, time / 1000);
+  if (was && fs.readFileSync(to).equals(bytes)) return;
+  if (was && time <= was.mtimeMs) time = Math.max(Date.now(), was.mtimeMs + 1000);
+  const part = path.join(dist, '.' + name + '.' + process.pid);
+  fs.writeFileSync(part, bytes);
+  fs.utimesSync(part, time / 1000, time / 1000);
+  fs.renameSync(part, to);
 }
 
 async function buildWeb(root = __dirname) {
@@ -82,7 +98,13 @@ async function buildWeb(root = __dirname) {
     src = path.join(web, 'src'),
     dist = path.join(web, 'dist');
   const started = Date.now();
-  const entries = files(src).filter(e => /\.tsx?$/.test(e.name) && !e.name.endsWith('.d.ts'));
+  // Node runs the sources in the tests, so it has to be one that strips types
+  if (!process.features.typescript) throw new Error('Node 22.18 or newer is needed, this is ' + process.version);
+  const inputs = hashes(root); // before anything is read: a file saved from here on makes this build an old one
+  const lost = tree(src).find(f => !(f.includes('/') ? /\.(tsx?|css)$/ : /\.tsx?$/).test(f));
+  if (lost)
+    throw new Error(`web/src/${lost} would be left out: entries are .ts or .tsx, and their folders hold .css too`);
+  const entries = files(src).filter(e => !e.name.endsWith('.d.ts'));
   const inputsTime = Math.max(...INPUTS.map(f => fs.statSync(path.join(root, f)).mtimeMs));
   const compiled = (await Promise.all(entries.map(e => compile(root, path.join(src, e.name), inputsTime)))).flat();
   const out = new Map();
@@ -97,11 +119,16 @@ async function buildWeb(root = __dirname) {
     out.set(name, { name, bytes: fs.readFileSync(from), time: fs.statSync(from).mtimeMs });
   }
   fs.mkdirSync(dist, { recursive: true });
+  const stamp = from =>
+    put(dist, {
+      name: STAMP,
+      bytes: Buffer.from(JSON.stringify({ inputs: from, compiled: compiled.map(f => f.name) }, null, 1) + '\n'),
+      time: started
+    });
+  stamp({}); // made from nothing we have, until it is whole
   for (const f of out.values()) put(dist, f);
   for (const { name } of files(dist)) if (!out.has(name)) fs.rmSync(path.join(dist, name));
-  const stamp = path.join(dist, STAMP);
-  fs.writeFileSync(stamp, compiled.map(f => f.name + '\n').join(''));
-  fs.utimesSync(stamp, started / 1000, started / 1000);
+  stamp(inputs);
   console.log(`web/dist: ${out.size} files, ${entries.length} compiled, ${Date.now() - started} ms`);
 }
 
