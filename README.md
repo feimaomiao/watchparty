@@ -218,7 +218,9 @@ or as a sticker. It gets no name and no address of this server's pages.
 ## License
 
 [MIT](LICENSE). The libraries and fonts vendored into `web/` keep their own licenses (Apache-2.0, MIT,
-BSD, LGPL-2.1+, OFL-1.1 and others): see the `web/*-NOTICE.txt` files. The Docker image also builds
+BSD, LGPL-2.1+, OFL-1.1 and others): see the `web/*-NOTICE.txt` files.
+React and the other npm packages built into the pages have theirs in `packages-NOTICE.txt`, which the build makes and the
+server serves. The Docker image also builds
 FFmpeg (LGPL-2.1+) and installs ffsubsync (MIT) and its dependencies.
 
 Not affiliated with Jellyfin or 7TV.

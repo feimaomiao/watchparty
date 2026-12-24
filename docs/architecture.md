@@ -220,12 +220,17 @@ Vite) makes it out of `web/`:
   A stylesheet it imports becomes `<name>.css`. A `url()` in one names a file of `web/` by its path from the
   stylesheet (`../../material-icons.woff2`): that file is served, not a copy, and is found beside the built stylesheet.
   A package's own font or picture stops the build until there is a copy in `web/` (Vite puts in those under 4 KiB).
+- **`web/src/ui-base.ts`** is an entry too: React and what else of npm a page has once, and `ui-base.css`
+  ([React views](#react-views)).
+- **The packages in all of them** have their licenses in `packages-NOTICE.txt`, which is served. One without a license in
+  its folder stops the build.
 - **Every other file of `web/`** is copied byte for byte: the vendored libraries, styles, pages, and the scripts
   not ported yet, which are plain ES5-style IIFEs.
 
 The server's `ETag` is made of a file's time and size. The first build gives a file in `web/dist/` the time of the
 newest of our files it is made from; `package-lock.json` counts, the packages' own files don't, and for a built
-stylesheet every stylesheet of `web/` counts (Vite doesn't tell which ones it `@import`ed). A later build leaves
+stylesheet every stylesheet and `.tsx` of `web/` counts (Vite doesn't tell which ones it `@import`ed, and Tailwind makes
+one out of the class names in the `.tsx` files). A later build leaves
 the file alone while its bytes are the same, so building again makes nobody download anything. Other bytes get a time
 at least a second newer, because `Last-Modified` has whole seconds. An image is always a
 first build: there a changed `package-lock.json` gives the compiled files a new time, whatever is in them.
@@ -236,6 +241,43 @@ milliseconds at the start); the files' dates don't matter.
 
 A function whose text is started elsewhere (the relay probe's Worker, `web/src/call/probe-worker.ts`) may use only
 its arguments: a bundler can rename what is outside it.
+
+### React views
+
+A view is drawn by React from a store: `ui/store.ts` holds what it shows, plain modules change that (what the server
+says, a clock, what is typed), and components read it with `useStore`. What a view does works without React, so Node
+tests it. Players, sockets and timers stay in modules like that; an effect in a component is for the page alone (the
+focus, the scroll, the title). The first ones are `/admin` and its sign-in page (`web/src/admin/`): `admin.py` puts the
+settings into the page as JSON (`<script type="application/json" id="adminData">`, with `<` written `\u003c`, so that no
+setting can end it), and never a secret, only whether there is one.
+
+**One React per page.** `ui-base.js` puts React, React DOM, the parts of Base UI in use, `cva` and `cn` on
+`window.__wpUiBase`. Every other entry finds them there: the build takes `import ... from 'react'` for that, and stops at
+a part that `ui-base.ts` doesn't have, so there can't be a second copy. A page loads `ui-base.js` before the entries that
+draw, and `ui-base.css` as its last stylesheet. Two Reacts on a page don't work together (hooks, contexts), and each
+costs. Measured with two entries, Brotli sizes, script time with the processor slowed down 4 times:
+
+| | Download | Script | Memory |
+| --- | --- | --- | --- |
+| Shared: `ui-base.js` and two entries | 169 KB | 86 ms | 2.9 MB |
+| A copy in each entry | 255 KB | 140 ms | 3.3 MB |
+
+Each further view on the page would add as much again. `web/src/ui/` itself is in every entry that uses it (a few KB), so a
+component there keeps nothing outside of itself, no React context either.
+
+**Tailwind without its reset.** `web/src/ui/base.css` makes `ui-base.css` out of the class names in the `.tsx` files. Its
+tokens are the page's own palette (`bg-elev` is `var(--wp-elev)`), so light mode, `.wp-dark`, a room's colors and `/admin`'s
+Jellyfin palette (`web/admin.css`) need nothing in a component. There is no preflight: it would restyle the older views.
+What it would have done for our components is done for `[data-slot]` alone, in `:where()`. The utilities are in no
+`@layer`, since a rule for a plain element that is in none (`room.css`'s `button { ... }`) beats any layer.
+
+**Popups have a container.** A library puts a popup in `<body>`. There it is unseen while something is in fullscreen,
+has a light page's colors over the picture, and is in the wrong window for a view in a second one. `ui/container.ts` finds the place
+from what the popup belongs to: the widest `.wp-dark` area around it, else the element in fullscreen, else the body of its own document.
+
+**What breaks stays small.** `mount()` and `Boundary` (`ui/page.tsx`) take a part that throws while it draws off the page,
+say so with **Try again** and **Reload the page**, and hand the error to `window` (`reportError`), where telemetry
+and the tests hear it as one nobody caught.
 
 ### Boot chain and split-file namespaces
 

@@ -2,7 +2,7 @@
 
 ```bash
 uv sync                                   # .venv (Python 3.13) from uv.lock, with the dev group
-npm install                               # Vite (the build), Playwright, tsc, eslint, prettier, c8
+npm install                               # React, Vite and Tailwind (the build), Playwright, tsc, eslint, prettier, c8
 npm run build                             # web/dist/, what the server serves
 .venv/bin/pre-commit install              # the commit hooks (.pre-commit-config.yaml); worktrees share them
 git config blame.ignoreRevsFile .git-blame-ignore-revs
@@ -81,7 +81,8 @@ The layers, individually:
   end-to-end scripts use `web/dist/`. Run by themselves, scripts build it when they take Chrome, Playwright,
   `WEB_DIST` or a port from `tests/toolchain.js`, and `pytest` stops with the command to run when it is missing or old.
 - **tsc and eslint** (`tsconfig.json`, `eslint.config.js`) — `web/src/`: strict types, no `any`, no casts, no plain
-  object as a map. `tests/server/test_web_lint.py` shows each rule on a file that breaks it.
+  object as a map; in a `.tsx` also React's rules, no written-out color, and no popup without its container.
+  `tests/server/test_web_lint.py` shows each rule on a file that breaks it.
   `node tests/toolchain.js tsc -p .` and `node tests/toolchain.js eslint web/src`. TypeScript stays on 6.0 until
   typescript-eslint takes a newer one.
 - **The messages of `/ws`** (`web/src/shared/protocol.gen.ts`) are written from `watchparty/messages.py`:
@@ -145,7 +146,8 @@ one finds watched. One at a time: they share ports and Jellyfin's accounts.
   beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
   a half; the same ports as `e2e_call.js`.
 - `node tests/e2e_call/admin_check.js`: `/admin` and its sign-in page in a real browser, entered with the admin
-  password: the pages, a save, a value the server refuses, a secret, the calls table. A few seconds; port 8797.
+  password: the pages, a save, a value the server refuses, a secret, the calls table; the keyboard alone; the menu on a
+  phone; a slow server and one that is gone, a session that ended, two admins at once. About 10 seconds; port 8797.
 - `.venv/bin/python tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
   against a real Jellyfin (the throwaway one; `WP_SPTEST_URL` for another): an administrator
   gets in, a viewer and a wrong password don't, a Jellyfin that is down is a 503 and no wrong
@@ -275,6 +277,7 @@ measure anything.
   `../../web/dist/`. Set `document.title` to `<NAME>_OK` or `<NAME>_FAIL: <reasons>`. Add
   `<meta name="virtual-time-budget" content="30000">` if the harness needs more than the default
   15 s of virtual time.
+- **A React view**: [Writing a React view](#writing-a-react-view).
 - **A check over all our browser code**: take the files from `own_scripts()` (`tests/server/helpers.py`), which has
   them in `web/` and in `web/src/`, so none drops out by moving.
 - **Manifest checks (`tests/server/test_manifest.py`)**: verifies that every file in `web/` or directly in
@@ -282,6 +285,40 @@ measure anything.
   `__init__.py`. If a host maintains a separate deploy file list (`FILES=(...)` / `VERIFY_PAIRS=(...)`),
   pointing `WP_DEPLOY_CONF` or `git config watchparty.deployConf` at it enables an extra parity
   check; it skips automatically when unset.
+
+## Writing a React view
+
+`/admin` is the example (`web/src/admin/`, `web/src/admin.tsx`). Why it is built like this:
+[architecture.md](architecture.md#react-views).
+
+- **Where things go**: what the view does in `.ts` modules over a store (`model.ts`), its components in `.tsx` beside them,
+  and the entry `web/src/<name>.tsx` puts the two together with `mount()`. What more than one view can use goes in
+  `web/src/ui/`: buttons, fields, dialogs, tooltips, icons. Its props are what a view needs today, no more.
+- **A new part of an npm package** (`@base-ui/react/menu`): a line in `web/src/ui-base.ts`, under the name it is imported
+  by, and a component in `web/src/ui/`. A component made for Base UI's parts takes `data-slot`, as those there do: that is what
+  gives it `box-sizing` and the page's font.
+- **The page** loads `ui-base.js` before the entry, and `ui-base.css` after its own stylesheets. An entry that is loaded
+  later (`loadScriptOnce`) needs `ui-base.js` first too.
+- **Colors, sizes, radii** are the tokens of `web/src/ui/base.css`: `bg-elev`, `text-dim`, `hover:bg-ink/8`, `text-sm`, `rounded-lg`.
+  Lengths are px (`p-4` is 16 px). A shade that isn't there gets a variable in `room.css`'s palette and a token.
+  `room.css`'s own `button:hover` beats a plain `bg-...`: write the `hover:` too.
+- **Popups**: a `Portal` gets `container={usePopupContainer(anchor)}`.
+- **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
+  and React calls that when the effect ends.
+- **`useStore(store, pick)`**: `pick` takes something out of the store and makes no new object or list, or React draws without end.
+- **Names**: the ids, classes and attributes the tests use stay ([The names tests hold on to](#the-names-tests-hold-on-to)). A name put together
+  in a component (`nav-${page}`) is listed in `test_page_names.py`, with what must be in the source instead.
+
+It is tested in three places. **Node** (`tests/web/test-admin-logic.js`) has what the `.ts` modules decide: what is sent, what
+an answer changes. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
+are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.js`) has it with the
+server, a mouse, a finger and the keyboard. `tests/harness/render-test-ui.html` is for `web/src/ui/` itself: the tokens, `room.css` beside
+the utilities, the containers. In a harness:
+
+- Chrome draws next to no frames under virtual time, and Base UI waits for one before it takes a popup away:
+  `admin-page.js` puts a timer behind `requestAnimationFrame`.
+- Its window is 800 px wide: a page that asks `matchMedia` is a narrow one there.
+- A field's value is set as `put()` there does it. React doesn't hear `field.value = ...`.
 
 ## Moving a file to TypeScript
 
@@ -436,7 +473,7 @@ watchparty/                     # the server (aiohttp)
   messages.py                   # the messages on /ws: a type for each one a page or the server sends
   filestore.py                  # uploaded pictures as files under random ids: account pictures, GIFs
   admin.py                      # /admin, for Jellyfin's administrators: sessions, the settings saved, its pages filled in
-  pages/                        # the HTML of /admin and of its sign-in page, with {names} admin.py fills in
+  pages/                        # the HTML around /admin and its sign-in page, with {names} admin.py fills in
   telemetry.py                  # telemetry sink, the chat socket's RTT
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
@@ -466,6 +503,14 @@ web/                            # what the browser loads; nothing else lives her
     call-relayprobe.ts          # another: the relay probe
     stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
     css.d.ts                    # lets an entry import a stylesheet
+    ui-base.ts                  # React and what else of npm a page has once (window.__wpUiBase), and ui-base.css
+    ui/                         # the components of every React view (button, field, dialog, tooltip, icon, ...); base.css:
+                                #   the tokens; store.ts, use-store.ts; container.ts: where a popup goes; page.tsx:
+                                #   mount(), and what is there when a view breaks
+    admin.tsx, admin-signin.tsx # /admin and its sign-in page (the HTML around them: watchparty/pages/)
+    admin/                      # theirs. Without React: model.ts (what is typed, Save), settings.ts (the fields, what is
+                                #   sent), session.ts, signin.ts, calls.ts (the tables). Components: app.tsx, pages.tsx,
+                                #   parts.tsx, calls-view.tsx, signin-view.tsx, brand.tsx
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
                                 #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
     call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's
@@ -492,7 +537,7 @@ web/                            # what the browser loads; nothing else lives her
   local-copy-dialog.js          # its manager dialog, loaded at the first open
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
-  admin.css, admin.js, admin-signin.js   # /admin and its sign-in page (their HTML: watchparty/pages/)
+  admin.css                     # /admin's palette, Jellyfin's, and the page itself
   room.html, room.css           # the party room page
   room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-info.js   # its other parts, loaded in the order room.html has
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
@@ -506,6 +551,7 @@ tests/
   harness/                      # browser harnesses, loaded from file:// against ../../web/dist
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
     no-motion.css, render-*.css #   the harness pages' own styles
+    admin-page.js               #   /admin's page without a server, for render-test-admin.html
     room-host-stub.js           #   what the pages load first: the stub window.__wpHost, no server, callStub()
     realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.js)
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
@@ -523,7 +569,7 @@ tests/
 run-tests.sh                    # every automated check (see above); --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image
-build-web.js                    # the build: web/ -> web/dist/ (Vite)
+build-web.js                    # the build: web/ -> web/dist/ (Vite, Tailwind)
 package.json                    # dependencies: what the pages are built with; devDependencies: the tests' tools
 tsconfig.json, eslint.config.js # type and lint rules for web/src/
 .c8rc.json                      # c8: the Node tests' coverage of web/*.js and web/src/ (--coverage)

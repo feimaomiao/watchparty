@@ -24,7 +24,7 @@ Documentation map (keep each fact in its home doc and link rather than duplicate
 
 ```bash
 uv sync                                        # .venv (Python 3.13) from uv.lock: aiohttp + dev group
-npm install                                    # Vite for the build; Playwright, tsc, eslint, prettier, c8
+npm install                                    # React; Vite and Tailwind for the build; Playwright, tsc, eslint, prettier, c8
 npm run build                                  # web/ -> web/dist/, what the server serves (npm run watch: at every change)
 .venv/bin/pre-commit install                   # commit + merge hooks
 git config blame.ignoreRevsFile .git-blame-ignore-revs
@@ -112,6 +112,12 @@ another process is editing.
 | No `any`, no cast (`as X`, `x!`, `let x!: T`, `declare x: T` in a class) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
 | Only syntax that can be erased, and imports that name the file as it is (`./part/x.ts`, not `x.js`): Node runs the `.ts` files in the tests | `tsc`; `eslint` |
 | The served code is not minified and its functions keep their names (error reports carry stacks); file names carry no hash | You |
+| A React view draws with the components of `web/src/ui/`: Base UI and `createRoot` are used there alone, and an npm package a page has once is a line of `web/src/ui-base.ts` ([how to write a view](docs/development.md#writing-a-react-view)) | `eslint`; the build stops at a second copy; `test_ui_base.py` that a page loads `ui-base.js` first and `ui-base.css` last |
+| What a view does (players, sockets, timers, requests) is in `.ts` modules over a store (`ui/store.ts`); an effect is for the page alone (focus, scroll, title), and its arrow has braces | You; `eslint` for the braces |
+| A color in a `.tsx` is a token of `web/src/ui/base.css`, and a new shade a variable of `room.css`'s palette first. Tailwind makes no class an older view has | `eslint`; `render-test-ui.html`; `test_ui_base.py` |
+| A popup's `Portal` has `container={usePopupContainer(anchor)}`: in `<body>` it is unseen in fullscreen and light over the picture | `eslint` that there is one; `render-test-ui.html` for the place |
+| A component of `web/src/ui/` keeps nothing outside of itself, no context either: every entry has its own copy | `eslint` for `createContext`; `test_web_lint.py` for a `let` or a container |
+| Every npm package in what is served has its license in `packages-NOTICE.txt`. The build writes it | the build |
 | Two entries that import one module each hold a copy of it: share only what keeps no state. State goes on the namespace they share on `window`; modules bound to one entry's state go in its own folder (`room/page/`: `room.ts`; `room/<part>/`: `room-<part>.ts`), which no other entry imports | `test_web_lint.py` for `web/src/room/`'s folders and for the call's `state.ts` and `parts.ts`, and anywhere for a `let` or a container that isn't typed `Readonly`; you for the rest |
 | Read `window.__wpHost` at call time, never at module load. Split modules share a namespace on `window` (`__wpRoomApp`, `__wpOverlayApp`, `__wpCallApp`, `__wpLocalCopyApp`), and load order matters | You |
 | Maps start as `Object.create(null)`, `dict()` or a `Map` (in `web/src/` a `Map`), above all when people choose the keys (usernames, call ids, emote and show names) | `test_browser_maps.py` (no new `{}` maps in `web/`); `eslint` in `web/src/` |
