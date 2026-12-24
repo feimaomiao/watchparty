@@ -106,7 +106,7 @@ another process is editing.
 | --- | --- |
 | New code is TypeScript in `web/src/`; a `.js` still in `web/` is a plain ES5-style IIFE, copied as it is | You |
 | `web/src/<name>.ts` or `.tsx` is an entry, built into the classic script `<name>.js`. What entries import goes in a folder of `web/src/`, as `.ts`, `.tsx` or `.css` | the build stops at any other file |
-| No `any`, no cast (`as X`, `x!`, `let x!: T`) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
+| No `any`, no cast (`as X`, `x!`, `let x!: T`, `declare x: T` in a class) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
 | Only syntax that can be erased, and imports that name the file as it is (`./part/x.ts`, not `x.js`): Node runs the `.ts` files in the tests | `tsc`; `eslint` |
 | The served code is not minified and its functions keep their names (error reports carry stacks); file names carry no hash | You |
 | Two entries that import one module each hold a copy of it: share only what keeps no state | You |

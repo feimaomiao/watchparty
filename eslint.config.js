@@ -22,20 +22,30 @@ const fileName = {
 };
 
 // `{}` finds things nobody put there (`{}['constructor']`), and people choose the keys (usernames, emote names).
-// A map is what a string can index: {} where such a type is expected, {} with no type yet, { [key]: x }.
+// A map is what a string can index: {} where such a type is expected, {} with no type yet, { [key]: x }, and what
+// Object.fromEntries() and Object.assign({}, ...) make.
 const noPlainMap = {
   create(context) {
     const { program, esTreeNodeToTSNodeMap } = context.sourceCode.parserServices;
     const types = program.getTypeChecker();
     const isMap = t => !!t && (t.isUnion() ? t.types : [t]).some(x => x.getStringIndexType());
+    const message = 'A plain object is no map: use a Map.';
     return {
+      CallExpression(node) {
+        const made = context.sourceCode.getText(node.callee);
+        const first = node.arguments[0];
+        const fresh = made === 'Object.assign' && !!first && first.type === 'ObjectExpression';
+        if (made !== 'Object.fromEntries' && !fresh) return;
+        const at = esTreeNodeToTSNodeMap.get(node);
+        if (isMap(types.getContextualType(at)) || isMap(types.getTypeAtLocation(at))) context.report({ node, message });
+      },
       ObjectExpression(node) {
         const empty = !node.properties.length;
         if (!empty && !node.properties.some(p => p.computed)) return;
         const at = esTreeNodeToTSNodeMap.get(node);
         const wanted = types.getContextualType(at);
         if (isMap(wanted) || isMap(types.getTypeAtLocation(at)) || (empty && !wanted))
-          context.report({ node, message: 'A plain object is no map: use a Map.' });
+          context.report({ node, message });
       }
     };
   }
@@ -56,10 +66,13 @@ module.exports = defineConfig({
       'error',
       { 'ts-expect-error': true, 'ts-ignore': true, 'ts-nocheck': true, 'ts-check': false }
     ],
-    // `let x!: T` and `x!: T` in a class are `x!` once more
+    // `let x!: T`, and `x!: T` or `declare x: T` in a class, are `x!` once more
     'no-restricted-syntax': [
       'error',
-      { selector: '[definite=true]', message: 'Give it a value, or a type with null.' }
+      {
+        selector: '[definite=true], PropertyDefinition[declare=true]',
+        message: 'Give it a value, or a type with null.'
+      }
     ],
     'wp/file-name': 'error',
     'wp/no-plain-map': 'error'
