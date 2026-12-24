@@ -86,6 +86,7 @@
         }
         return {
           kind: 'directory',
+          kids: kids,
           values: async function* () {
             yield* Object.values(kids);
           },
@@ -326,8 +327,24 @@
         LC.stop('test');
         await wait(5);
 
-        if (!(await copies.roll(MOVIE, { pos: 0 }))) throw new Error('the movie did not open: ' + copies.rollWhy());
+        var roll = await copies.roll(MOVIE, { pos: 0 });
+        if (!roll) throw new Error('the movie did not open: ' + copies.rollWhy());
         await story('a movie in pieces');
+        // a seek far away while a part is coming: that part is stopped, and no file of it stays
+        for (n = 0; n < 500 && !link.flows.length; n++) await wait(0.01);
+        inCall = false;
+        link.bps = 0.2 * MB;
+        roll.at(15000, true);
+        await wait(2);
+        var stored = Object.values(Object.values(disk.kids)[0].kids).filter(function (d) {
+          return d.kind === 'directory' && d.kids.init;
+        })[0];
+        var known = Object.values(LC.st.idx.rolls)[0].parts,
+          under = Object.keys(stored.kids).filter(function (f) {
+            return /^p\d/.test(f) && !known[f.slice(1)];
+          });
+        // (the one coming now, where the room went, is the only one not finished)
+        if (under.length !== 1 || under[0].slice(1) < 3000) fails.push('files of stopped parts: ' + under.join(' '));
 
         if (uncaught.length) fails.push(uncaught.join('; '));
         document.body.textContent = said.join('\n');

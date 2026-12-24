@@ -1018,8 +1018,14 @@
       })
       .then(null, function (e) {
         calm();
-        if (w) w.abort().catch(function () {});
         if (late || !ctrl.signal.aborted) failed(s, late ? err('stall') : e);
+        // (its file is there from the moment it is opened, empty until it is closed; a closed session's
+        // folder may be another tab's by now)
+        return (w ? w.abort() : resolved())
+          .then(function () {
+            return s.closed || s.rec.parts[i] ? null : s.dir.removeEntry('p' + i);
+          })
+          .catch(function () {});
       })
       .then(function () {
         if (s.fetch === job) s.fetch = null;
