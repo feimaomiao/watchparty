@@ -1134,7 +1134,7 @@ const ck = (n, c, info) => {
       const btn = `.wp-tile:not(.wp-tile--self):has(.wp-tile-name:text-is("${name}")) [data-wp="shot"]`;
       const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 25000 }), A.click(btn)]);
       const file = await dl.path();
-      return { name: dl.suggestedFilename(), size: jpegSize(require('fs').readFileSync(file)) };
+      return { name: dl.suggestedFilename(), size: jpegSize(require('fs').readFileSync(file)), file };
     };
     const camB = await B.evaluate(() => {
       const t = __wpCall._debug.S.local.getVideoTracks()[0],
@@ -1190,6 +1190,48 @@ const ck = (n, c, info) => {
       !pev.some(e => / dark$/.test(e.detail || '')),
       pev.map(e => e.user + ':' + e.detail)
     );
+    // a pair without its photo channel: the photo comes over the server, in base64 parts, and is whole. (The fake
+    // camera's flat picture is one part, 80 KB; with a real one's grain it is several.)
+    await A.evaluate(id => __wpCall._debug.peers()[id].photoCh.close(), await B.evaluate(() => __wpCall.snapshot().id));
+    await B.evaluate(() => {
+      const grab = ImageCapture.prototype.grabFrame;
+      ImageCapture.prototype.grabFrame = async function () {
+        const frame = await grab.call(this),
+          pic = new OffscreenCanvas(frame.width, frame.height),
+          g = pic.getContext('2d'),
+          grain = new ImageData(1000, 600);
+        g.drawImage(frame, 0, 0);
+        for (let i = 0; i < grain.data.length; i++) grain.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+        g.putImageData(grain, 0, 0);
+        return pic.transferToImageBitmap();
+      };
+    });
+    await sleep(2200);
+    const ps = await shoot('Bob').catch(e => ({ err: e.message }));
+    const whole =
+      ps.file &&
+      (await A.evaluate(
+        async b64 => {
+          const jpeg = await (await fetch('data:image/jpeg;base64,' + b64)).blob();
+          return createImageBitmap(jpeg).then(
+            pic => ({ w: pic.width, h: pic.height }),
+            () => null
+          );
+        },
+        require('fs').readFileSync(ps.file, 'base64')
+      ));
+    const bytes = ps.file ? require('fs').statSync(ps.file).size : 0;
+    ck(
+      'photos: one that comes over the server, in several parts, is whole, at the same size',
+      !!whole && !!pb.size && whole.w === pb.size.w && whole.h === pb.size.h && bytes > 400000,
+      { ps, whole, bytes }
+    );
+    let ofBob = [];
+    for (let i = 0; i < 10 && ofBob.length < 2; i++) {
+      await sleep(500);
+      ofBob = (await calls()).events.filter(e => e.user === 'Bob' && /^of-me/.test(e.detail || '')).map(e => e.detail);
+    }
+    ck('photos: ...and it did come that way', ofBob.length === 2 && ofBob.some(d => /ms$/.test(d)), ofBob);
     await B.evaluate(() => __wpCall.setPhotos(false));
     for (let i = 0; i < 20; i++) {
       await sleep(300);
