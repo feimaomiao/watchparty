@@ -75,8 +75,10 @@ repository, or in a worktree without `node_modules`, runs with `node tests/toolc
 The layers, individually:
 
 - **The build** (`build-web.js`) — `npm run build`, always first: the server's tests, the harnesses and the
-  end-to-end scripts use `web/dist/`.
-- **tsc and eslint** (`tsconfig.json`, `eslint.config.js`) — `web/src/`: strict types, no `any`, no casts.
+  end-to-end scripts use `web/dist/`. Run by themselves, scripts build it when they take Chrome, Playwright,
+  `WEB_DIST` or a port from `tests/toolchain.js`, and `pytest` stops with the command to run when it is missing or old.
+- **tsc and eslint** (`tsconfig.json`, `eslint.config.js`) — `web/src/`: strict types, no `any`, no casts, no plain
+  object as a map. `tests/server/test_web_lint.py` shows each rule on a file that breaks it.
   `node tests/toolchain.js tsc -p .` and `node tests/toolchain.js eslint web/src`. TypeScript stays on 6.0 until
   typescript-eslint takes a newer one.
 - **ty** (every Python file, config `[tool.ty]` in `pyproject.toml`) — the type check. `.venv/bin/ty check`.
@@ -249,6 +251,8 @@ measure anything.
   `../../web/dist/`. Set `document.title` to `<NAME>_OK` or `<NAME>_FAIL: <reasons>`. Add
   `<meta name="virtual-time-budget" content="30000">` if the harness needs more than the default
   15 s of virtual time.
+- **A check over all our browser code**: take the files from `own_scripts()` (`tests/server/helpers.py`), which has
+  them in `web/` and in `web/src/`, so none drops out by moving.
 - **Manifest checks (`tests/server/test_manifest.py`)**: verifies that every file in `web/` or directly in
   `web/src/` is on `WEB_ASSETS` (or a `*-NOTICE.txt`), that no served file has two sources, that `web/dist/` is built, and that every Python folder under `watchparty/` has an
   `__init__.py`. If a host maintains a separate deploy file list (`FILES=(...)` / `VERIFY_PAIRS=(...)`),
@@ -261,7 +265,7 @@ measure anything.
    load order don't change.
 2. Put what is worth testing, or will be shared, in modules of a folder (`web/src/<folder>/`), which export it. Leave
    the entry what touches the page. `web/src/call-relayprobe.ts` is an example.
-3. In its Node test, `require()` those modules; the assertions stay as they are. Lower its count in `test_browser_maps.py`.
+3. In its Node test, `require()` those modules; the assertions stay as they are. Take its count out of `test_browser_maps.py`.
 4. `npm run build`, then the full `./run-tests.sh` and the end-to-end scripts of AGENTS.md's verification guide.
 
 A stylesheet an entry imports comes out as `<name>.css`. A worktree whose sources import an npm package needs its own

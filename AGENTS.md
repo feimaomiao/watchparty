@@ -74,7 +74,8 @@ another process is editing.
 | Rule | Enforced by |
 | --- | --- |
 | Python, Chrome, Playwright, Vite, `tsc` and `eslint` come from `tests/toolchain.js`, never from a path of your own. `build-web.js` and `eslint.config.js` name their packages, and are started through it | `test_toolchain.py` |
-| A script that starts a server calls `portsFree()` first; it also builds `web/dist/`, so no check runs on old pages | `test_toolchain.py` |
+| A script that starts a server calls `portsFree()` first. It builds `web/dist/`, as `CHROME`, `playwright` and `WEB_DIST` do, so no check runs on old pages; no script names that folder itself | `test_toolchain.py` |
+| `pytest` runs on a `web/dist/` built from `web/` as it is now | `conftest.py` stops it |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |
@@ -104,13 +105,13 @@ another process is editing.
 | Rule | Enforced by |
 | --- | --- |
 | New code is TypeScript in `web/src/`; a `.js` still in `web/` is a plain ES5-style IIFE, copied as it is | You |
-| `web/src/<name>.ts` or `.tsx` is an entry, built into the classic script `<name>.js`. What entries import goes in a folder of `web/src/` | `test_manifest.py` |
-| No `any`, no cast (`as X`, `x!`) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`) |
-| Only syntax that can be erased, and imports that name the file (`./part/x.ts`): Node runs the sources in the tests | `tsc`; `eslint` |
+| `web/src/<name>.ts` or `.tsx` is an entry, built into the classic script `<name>.js`. What entries import goes in a folder of `web/src/`, as `.ts`, `.tsx` or `.css` | the build stops at any other file |
+| No `any`, no cast (`as X`, `x!`, `let x!: T`) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
+| Only syntax that can be erased, and imports that name the file as it is (`./part/x.ts`, not `x.js`): Node runs the sources in the tests | `tsc`; `eslint` |
 | The served code is not minified and its functions keep their names (error reports carry stacks); file names carry no hash | You |
 | Two entries that import one module each hold a copy of it: share only what keeps no state | You |
 | Read `window.__wpHost` at call time, never at module load. Split modules share a namespace on `window` (`__wpRoomApp`, `__wpOverlayApp`, `__wpCallApp`, `__wpLocalCopyApp`), and load order matters | You |
-| Maps start as `Object.create(null)`, `dict()` or a `Map`, above all when people choose the keys (usernames, call ids, emote and show names) | `test_browser_maps.py` (no new `{}` maps) |
+| Maps start as `Object.create(null)`, `dict()` or a `Map` (in `web/src/` a `Map`), above all when people choose the keys (usernames, call ids, emote and show names) | `test_browser_maps.py` (no new `{}` maps in `web/`); `eslint` in `web/src/` |
 | `room.css` and `chat-overlay.css` take colors from the palette's variables, never written out, so light mode works. What lies over the picture is in a `.wp-dark` area (see [docs/architecture.md](docs/architecture.md#light-and-dark)) | `test-room-logic.js`; `render-test-layout.html` for which areas are dark |
 | Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html` and `render-test-room-home.html` for what they cover; you for the rest |
 | Helpers copied on purpose across standalone modules (`softClipCurve`, `connKind`, `ahead`, `fallbackProfile`, `directSound`, JS/Python `replyExcerpt`) change together | the Node tests |
