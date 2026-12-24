@@ -8,7 +8,8 @@
 // which finds Vite from a worktree too). The Dockerfile runs this file itself.
 //
 // No hashes in the names: a page's address stays, and web_build() (watchparty/assets.py) tells an old tab to
-// reload. The code isn't minified: error reports carry stacks, and their function names have to say something.
+// reload. The code isn't minified, but for ui-base.js, which has none of ours: error reports carry stacks, and their
+// function names have to say something.
 'use strict';
 const fs = require('fs'),
   path = require('path'),
@@ -124,7 +125,8 @@ async function compile(root, entry, { inputsTime, stylesTime, shared, packages }
     plugins: [newest, isBase ? require('@tailwindcss/vite').default() : onePage(shared)],
     build: {
       write: false,
-      minify: false,
+      minify: isBase,
+      cssMinify: false,
       target: BROWSERS,
       modulePreload: false,
       cssCodeSplit: false, // a stylesheet of its own: with `true`, Vite puts it into the script

@@ -215,13 +215,13 @@ Vite) makes it out of `web/`:
 
 - **`web/src/<name>.ts` or `.tsx`**, an entry, is bundled with what it imports from the folders of `web/src/` into
   `<name>.js`: one classic script (an IIFE), so load order, lazy loading and `file://` pages work as they do for a
-  file that hasn't moved. It isn't minified, because error reports carry stacks. Its name has no hash:
+  file that hasn't moved. It isn't minified, because error reports carry stacks (`ui-base.js` is: nothing in it is ours). Its name has no hash:
   `web_build()` tells old tabs to reload. Two entries that import one module each hold a copy of it.
   A stylesheet it imports becomes `<name>.css`. A `url()` in one names a file of `web/` by its path from the
   stylesheet (`../../material-icons.woff2`): that file is served, not a copy, and is found beside the built stylesheet.
   A package's own font or picture stops the build until there is a copy in `web/` (Vite puts in those under 4 KiB).
-- **`web/src/ui-base.ts`** is an entry too: React and what else of npm a page has once, and `ui-base.css`
-  ([React views](#react-views)).
+- **`web/src/ui-base.ts`** is an entry too: React and what else of npm a page has once, minified as `hls.min.js` is, and
+  `ui-base.css` ([React views](#react-views)).
 - **The packages in all of them** have their licenses in `packages-NOTICE.txt`, which is served. One without a license in
   its folder stops the build.
 - **Every other file of `web/`** is copied byte for byte: the vendored libraries, styles, pages, and the scripts
@@ -255,12 +255,13 @@ setting can end it), and never a secret, only whether there is one.
 `window.__wpUiBase`. Every other entry finds them there: the build takes `import ... from 'react'` for that, and stops at
 a part that `ui-base.ts` doesn't have, so there can't be a second copy. A page loads `ui-base.js` before the entries that
 draw, and `ui-base.css` as its last stylesheet. Two Reacts on a page don't work together (hooks, contexts), and each
-costs. Measured with two entries, Brotli sizes, script time with the processor slowed down 4 times:
+costs. Measured with two small entries (a dialog, a tooltip), sizes as the image sends them (Brotli), script time with the
+processor slowed down 4 times:
 
 | | Download | Script | Memory |
 | --- | --- | --- | --- |
-| Shared: `ui-base.js` and two entries | 169 KB | 86 ms | 2.9 MB |
-| A copy in each entry | 255 KB | 140 ms | 3.3 MB |
+| Shared: `ui-base.js` (103 KB; 168 KB if it weren't minified) and two entries | 107 KB | 80 ms | 3.0 MB |
+| A copy in each entry | 287 KB | 162 ms | 3.7 MB |
 
 Each further view on the page would add as much again. `web/src/ui/` itself is in every entry that uses it (a few KB), so a
 component there keeps nothing outside of itself, no React context either.

@@ -182,16 +182,22 @@ def with_ui_base(site: Path) -> None:
 
 def test_a_page_has_a_shared_package_once(site: Path) -> None:
     with_ui_base(site)
-    (site / "web/src/page.ts").write_text("import { n } from 'shared';\nconsole.log(n);\n", encoding="utf-8")
+    (site / "web/src/page.ts").write_text(
+        "import { n } from 'shared';\nfunction sayIt(what: number) {\n  console.log(what);\n}\nsayIt(n);\nsayIt(n);\n",
+        encoding="utf-8",
+    )
     (site / "web/src/other.ts").write_text("import { n } from 'shared';\nconsole.log(n + 1);\n", encoding="utf-8")
     got = build(site)
     assert got.returncode == 0 and not got.stderr, got.stderr
     after = served(site)
-    assert [name for name, (_, bytes_) in after.items() if b"n: 7" in bytes_] == ["ui-base.js"]
+    # minified, which no other script is: a stack in an error report names our functions
+    assert [name for name, (_, bytes_) in after.items() if b"n:7" in bytes_] == ["ui-base.js"]
+    assert b"n: 7" not in b"".join(bytes_ for _, bytes_ in after.values())
+    assert b"function sayIt(what) {\n" in after["page.js"][1]
     js = "globalThis.window = globalThis;" + "".join(
         f"require({json.dumps(str(site / 'web/dist' / name))});" for name in ("ui-base.js", "page.js", "other.js")
     )
-    assert subprocess.run(["node", "-e", js], capture_output=True, text=True).stdout == "7\n8\n"
+    assert subprocess.run(["node", "-e", js], capture_output=True, text=True).stdout == "7\n7\n8\n"
 
 
 @pytest.mark.parametrize(
