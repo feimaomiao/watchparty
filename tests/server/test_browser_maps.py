@@ -2,18 +2,17 @@
 
 A viewer, emote or show by such a name found somebody else's entry, and froze every other viewer's call
 once. Maps in web/ start as Object.create(null) (dict() where the module has it), or are a Map. The ones below were there
-first, and are keyed by ids or by names the code itself picks: their number may only go down.
+first, and are keyed by ids or by names the code itself picks: their number may only go down. In web/src/ eslint
+refuses them (wp/no-plain-map in eslint.config.js), which knows from the types what is a map.
 """
 
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
-WEB = Path(__file__).resolve().parents[2] / "web"
-VENDORED = re.compile(r"^(hls\.min|subtitles-octopus|libpgs|rnnoise)")
+from helpers import own_scripts
+
 PLAIN = re.compile(r"([\w$]+)\s*[=:]\s*\{\}")
-TYPED = re.compile(r"(?:let|const)\s+([\w$]+)\s*:[^=;]+=\s*\{\}")  # TypeScript: the name's type stands between
 LEFT = {
     "call.js": 6,
     "chat-overlay.js": 13,
@@ -31,21 +30,15 @@ LEFT = {
 }
 
 
-def _started(line: str) -> set[str]:
-    return set(PLAIN.findall(line) + TYPED.findall(line))
-
-
 def plain_maps(code: str) -> list[int]:
     """The lines that start a name off as `{}` where the file looks something up in it by a variable."""
     lines = code.split("\n")
     looked_up = set(re.findall(r"([\w$]+)\[(?![\"'\d\]])", code))
-    return [n for n, line in enumerate(lines, 1) if looked_up & _started(line.split("//")[0])]
+    return [n for n, line in enumerate(lines, 1) if looked_up & set(PLAIN.findall(line.split("//")[0]))]
 
 
 def test_no_new_map_starts_as_a_plain_object() -> None:
-    files = [p for p in WEB.glob("*.js") if not VENDORED.match(p.name)]
-    files += [p for p in (WEB / "src").rglob("*") if p.suffix in (".ts", ".tsx")]
-    found = {p.relative_to(WEB).as_posix(): plain_maps(p.read_text(encoding="utf-8")) for p in files}
+    found = {p.name: plain_maps(p.read_text(encoding="utf-8")) for p in own_scripts() if p.suffix == ".js"}
     more = {f: at for f, at in found.items() if len(at) > LEFT.get(f, 0)}
     assert not more, (
         "a map that starts as `{}` finds things nobody put there (`{}['constructor']`): start it as "
@@ -57,6 +50,4 @@ def test_no_new_map_starts_as_a_plain_object() -> None:
 
 def test_what_counts() -> None:
     assert plain_maps("var a = {};\na[name] = 1;") == [1]
-    assert plain_maps("const a: Record<string, number> = {};\na[name] = 1;") == [1]
-    assert plain_maps("const a: Record<string, number> = { b: 1 };\na[name] = 1;") == []
     assert plain_maps("var a = Object.create(null);\na[name] = 1;\nvar b = {};\nb.x = 1; b['y'] = 2;") == []

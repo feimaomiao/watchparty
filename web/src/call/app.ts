@@ -9,7 +9,7 @@ export interface ProbeOffer {
 export interface CallApp {
   log(...what: unknown[]): void;
   reportError(where: string, e: unknown): void;
-  parts?: Record<string, boolean>;
+  parts?: { photos?: boolean; relayprobe?: boolean }; // which have loaded
   // the relay probe's (call-relayprobe.ts)
   relayStart?(offer: ProbeOffer | null | undefined): void;
   relayStop?(): void;
