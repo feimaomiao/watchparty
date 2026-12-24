@@ -3337,7 +3337,8 @@ function playerPage() {
       getElementById: $,
       createElement: t => (t === 'video' ? mkVideo() : mkEl()),
       addEventListener: heard.addEventListener.bind(heard),
-      removeEventListener: heard.removeEventListener.bind(heard)
+      // (Node 22 looks for `capture` in the object alone: a plain `true` removes nothing there)
+      removeEventListener: (type, fn, capture) => heard.removeEventListener(type, fn, { capture: !!capture })
     },
     navigator: {
       sendBeacon: (u, b) => {
