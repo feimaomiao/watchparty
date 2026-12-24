@@ -16,9 +16,14 @@ export interface CallApp {
   relayTake?(cb: (stats: object | null) => void): void;
 }
 
+/** The call (window.__wpCall), as far as a script in TypeScript asks it. The overlay uses the rest of it. */
+export interface Call {
+  inCall(): boolean;
+}
+
 declare global {
   interface Window {
     __wpCallApp?: CallApp;
-    __wpBase?: string;
+    __wpCall?: Call;
   }
 }

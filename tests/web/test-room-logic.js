@@ -1305,6 +1305,8 @@ eq(
     [true, true, true, true]
   );
   eq('clip: symmetric', +(at(1.2) + at(-1.2)).toFixed(6), 0);
+  const { clipCurve } = require('../../web/src/shared/clip-curve.ts');
+  eq('clip: copy agrees with shared/clip-curve.ts', Array.from(c), Array.from(clipCurve(1.5)));
 }
 
 // ---- subtitle sync (subsync.py's answers) ----

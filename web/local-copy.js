@@ -106,7 +106,7 @@
   }
 
   // This browser's profile: what it can decode, per canPlayType. Keeps HEVC to the ranges a browser
-  // shows right. (A copy of room.js's fallbackProfile: test-room-logic.js checks they agree.)
+  // shows right. (A copy of src/shared/jellyfin.ts: test-localcopy-logic.js checks they agree.)
   function fallbackProfile(can) {
     var v = ['h264'].concat(can.hevc ? ['hevc'] : [], can.vp9 ? ['vp9'] : [], can.av1 ? ['av1'] : []).join(',');
     var a = 'aac,mp3,opus,flac',
@@ -197,7 +197,7 @@
   // FIRST audio track whatever the default flags say, but an MP4's default-flagged one (two-tone
   // files, Chrome 154, 2026-11-10: Show A S2's dual-audio MKVs, Japanese first and English flagged default,
   // played Japanese under "English"). Known only when the two agree (one track, or none flagged).
-  // (A copy of room.js's directSound: test-room-logic.js checks they agree.)
+  // (A copy of src/shared/jellyfin.ts: test-localcopy-logic.js checks they agree.)
   function directSound(ms) {
     var a = ((ms && ms.MediaStreams) || []).filter(function (s) {
       return s.Type === 'Audio' && !s.IsExternal;
@@ -838,7 +838,7 @@
       return b;
     });
   }
-  // Identical copy in stall-telemetry.js (test-telemetry-logic.js checks they agree).
+  // A copy of src/shared/buffer.ts (test-localcopy-logic.js checks they agree).
   function bufferAhead(buffered, t) {
     try {
       for (var i = 0; i < buffered.length; i++) {
@@ -906,7 +906,7 @@
   // Timing entry: 'n' a new one had to be opened (the browser had dropped that one too: Chrome closes
   // every HTTP/2 connection when the OS reports a network change), 'r' the old one was reused (only
   // the download's went), '' the entry doesn't say (no timing across origins, an old browser).
-  // (stall-telemetry.js has a copy for its probe: keep them the same.)
+  // (A copy of src/shared/connection.ts: test-localcopy-logic.js checks they agree.)
   function connKind(entry) {
     if (!entry || !(entry.connectEnd > 0)) return '';
     return entry.connectEnd > entry.connectStart ? 'n' : 'r';

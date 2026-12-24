@@ -674,7 +674,7 @@
   }
 
   // A soft clipper's curve over its input domain ±1 (the voice scaled by 1/max): linear below 0.6,
-  // bounded by ±1. A copy of room.js clipCurve (test-call-logic.js checks they agree).
+  // bounded by ±1. A copy of src/shared/clip-curve.ts (test-call-logic.js checks they agree).
   function softClipCurve(max, n) {
     var c = new Float32Array(n);
     for (var i = 0; i < n; i++) {

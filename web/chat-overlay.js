@@ -596,7 +596,7 @@
   // The movie <video>: the first one that is NOT ours. The chat panel carries its own videos
   // (call self-view and tiles) and is usually built before the player, so it comes first in
   // the DOM; with floating video they sit in the floating .wp-float instead.
-  // Identical copy in chat-overlay.js and stall-telemetry.js.
+  // A copy of src/shared/movie-video.ts (test-telemetry-logic.js checks they agree).
   function movieVideo(doc) {
     var vs = (doc || document).getElementsByTagName('video');
     for (var i = 0; i < vs.length; i++) {

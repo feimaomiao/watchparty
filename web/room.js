@@ -181,7 +181,7 @@
     return { seek: false, rate: +(1 - clamp(drift / 2, -DRIFT_RATE_MAX, DRIFT_RATE_MAX)).toFixed(4) };
   }
   // Seconds of buffered media ahead of position t, from the TimeRanges-like `buffered`
-  // (the same copy as stall-telemetry.js's; test-room-logic.js checks they agree).
+  // (a copy of src/shared/buffer.ts: test-room-logic.js checks they agree).
   function bufferAhead(buffered, t) {
     try {
       for (var i = 0; i < buffered.length; i++) {
@@ -541,7 +541,7 @@
       mkv: c('video/x-matroska') || c('video/mkv')
     };
   }
-  // A device profile from what the browser decodes (the same copy as local-copy.js's; test-room-logic.js
+  // A device profile from what the browser decodes (a copy of src/shared/jellyfin.ts: test-room-logic.js
   // checks they agree). Keeps HEVC to the ranges a browser shows right.
   function fallbackProfile(can) {
     var v = ['h264'].concat(can.hevc ? ['hevc'] : [], can.vp9 ? ['vp9'] : [], can.av1 ? ['av1'] : []).join(',');
@@ -616,7 +616,7 @@
   // makes the first one listed.
   // A soft clipper's curve for a sound boosted up to max x, over a WaveShaper's input domain ±1 (the
   // sound scaled by 1/max): exactly linear below 0.6 of full scale, peaks rounded off above it (the
-  // shape call.js's boosted voices use, a copy of its softClipCurve: test-call-logic.js checks they
+  // shape call.js's boosted voices use: a copy of src/shared/clip-curve.ts, test-room-logic.js checks they
   // agree; a DynamicsCompressor's make-up gain made 1.5x come out 0.9x).
   // How far down the call's depth 0..1 takes the movie, linear in dB: a gain, never above 1.
   function duckGain(depth, amountDb) {
@@ -734,7 +734,7 @@
   // files, Chrome 154, 2026-11-10: Show A S2's dual-audio MKVs, Japanese first and English flagged default,
   // played Japanese under "English - Default"). So it's known only when the two agree (one track, or
   // none flagged); a file where they don't is streamed with the track asked for. (A copy of
-  // local-copy.js's directSound: test-room-logic.js checks they agree.)
+  // src/shared/jellyfin.ts: test-room-logic.js checks they agree.)
   function directSound(ms) {
     var a = ((ms && ms.MediaStreams) || []).filter(function (s) {
       return s.Type === 'Audio' && !s.IsExternal;
