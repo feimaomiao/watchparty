@@ -376,7 +376,7 @@ can stub it cleanly:
   play.
 - **Jellyfin fMP4 `tfhd` `base-data-offset` vs. Chrome MSE**: Jellyfin's converted fragments carry
   an absolute `base-data-offset` in each `tfhd` box, which Chrome MSE rejects. `mseFix()` in
-  `web/local-copy-roll.js` patches fragments in place (same byte length, replacing the offset with
+  `web/src/copies/mse.ts` patches fragments in place (same byte length, replacing the offset with
   `default-base-is-moof` and an 8-byte `free` box).
 - **HLS timestamp shifts across encode restarts**: when Jellyfin restarts a transcode mid-stream,
   segment timestamps can diverge from playlist offsets. `trueTimeLoader()` in `web/src/room/true-time.ts` places
@@ -390,5 +390,5 @@ can stub it cleanly:
   older `X-Emby-Token` and `api_key=` unless its `EnableLegacyAuthorization` is on
   (`tests/server/test_jellyfin_auth.py` keeps them out).
 - **Jellyfin 10.11 track selection**: `PlaybackInfo` only honors `AudioStreamIndex` when
-  `MediaSourceId` is included in the request (`web/src/room/player/asks.ts`, `web/local-copy.js`); otherwise
+  `MediaSourceId` is included in the request (`web/src/room/player/asks.ts`, `web/src/copies/plans.ts`); otherwise
   Jellyfin falls back to the account's last remembered track.

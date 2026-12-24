@@ -9,3 +9,6 @@ export function dict<T>(): Record<string, T> {
   if (isEmpty<T>(made)) return made;
   throw new Error('unreachable: a new object is empty');
 }
+
+/** What is in one there may not be. */
+export const valuesOf = <T>(map: Record<string, T> | null | undefined): T[] => (map ? Object.values(map) : []);

@@ -1,6 +1,24 @@
-// Pure-helper tests for local-copy.js (party copies). Run: node tests/web/test-localcopy-logic.js
+// Party copies (web/src/copies/): the pure helpers, and local-copy.js and local-copy-roll.js as built, each on a
+// stub page. Run: node tests/web/test-localcopy-logic.js
 'use strict';
-const h = require('../../web/local-copy.js');
+const fs = require('fs'),
+  path = require('path');
+const { WEB_DIST } = require('../toolchain');
+const { directSound, fallbackProfile } = require('../../web/src/shared/jellyfin.ts');
+const h = {
+  ...require('../../web/src/copies/check.ts'),
+  ...require('../../web/src/copies/cuts.ts'),
+  ...require('../../web/src/copies/held.ts'),
+  ...require('../../web/src/copies/index-file.ts'),
+  ...require('../../web/src/copies/plan.ts'),
+  ...require('../../web/src/copies/play.ts'),
+  ...require('../../web/src/copies/profile.ts'),
+  ...require('../../web/src/copies/record.ts'),
+  ...require('../../web/src/copies/sink.ts'),
+  ...require('../../web/src/copies/spare.ts'),
+  ...require('../../web/src/copies/words.ts')
+};
+const built = name => fs.readFileSync(path.join(WEB_DIST, name), 'utf8');
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -73,7 +91,7 @@ const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.s
 
 // ---- fallbackProfile: what this browser can decode ----
 {
-  const f = h.fallbackProfile({ hevc: true, mkv: false });
+  const f = fallbackProfile({ hevc: true, mkv: false });
   ok('fallbackProfile: hevc when the browser decodes it', /hevc/.test(f.DirectPlayProfiles[0].VideoCodec));
   ok(
     'fallbackProfile: no mkv direct play when the browser says no',
@@ -81,51 +99,12 @@ const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.s
   );
   ok(
     "fallbackProfile: no hevc when the browser can't",
-    !/hevc/.test(h.fallbackProfile({}).DirectPlayProfiles[0].VideoCodec)
-  );
-}
-// ---- what the scripts have in common (test-shared-logic.js): local-copy.js still carries copies of its own ----
-{
-  const { directSound, fallbackProfile } = require('../../web/src/shared/jellyfin.ts');
-  const { bufferAhead } = require('../../web/src/shared/buffer.ts');
-  [{ hevc: true, vp9: true, av1: false, mkv: true }, { av1: true }].forEach(can =>
-    eq('fallbackProfile copy agrees with shared/jellyfin.ts', h.fallbackProfile(can), fallbackProfile(can))
-  );
-  const sound = (Index, o) => Object.assign({ Index, Type: 'Audio' }, o);
-  const flagged = { IsDefault: true };
-  [
-    [sound(1), sound(2, flagged)],
-    [sound(1, flagged), sound(2, flagged)],
-    [sound(1), sound(2)],
-    [sound(1), sound(2, { IsDefault: true, IsExternal: true })],
-    [{ Index: 0, Type: 'Subtitle', IsDefault: true }, sound(2)],
-    []
-  ].forEach((MediaStreams, i) =>
-    eq(
-      `directSound copy agrees with shared/jellyfin.ts, case ${i}`,
-      h.directSound({ MediaStreams }),
-      directSound({ Id: 's', MediaStreams })
-    )
-  );
-  const ranges = pairs => ({ length: pairs.length, start: i => pairs[i][0], end: i => pairs[i][1] });
-  [
-    [
-      [
-        [0, 10],
-        [12, 40]
-      ],
-      20
-    ],
-    [[[0, 10]], 10.1],
-    [[[5, 9]], 4.8],
-    [[], 3]
-  ].forEach(([r, at]) =>
-    eq(`bufferAhead copies agree @${at}`, h.bufferAhead(ranges(r), at), bufferAhead(ranges(r), at))
+    !/hevc/.test(fallbackProfile({}).DirectPlayProfiles[0].VideoCodec)
   );
 }
 // ---- downloadProfile (on fallbackProfile's, as local-copy.js calls it): one progressive mp4 for the HLS target ----
 {
-  const f = h.fallbackProfile({ hevc: true, mkv: true });
+  const f = fallbackProfile({ hevc: true, mkv: true });
   const before = JSON.stringify(f);
   const p = h.downloadProfile(f);
   eq(
@@ -687,6 +666,129 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
   eq('shareBudget: no speed known yet: try them all', h.shareBudget(1300, [1452, 1452], o(0, 5e5)), [null, null]);
 }
 
+// ---- readIndexFile: people's downloads hang on what other versions of the page wrote ----
+{
+  // (as a file has it: written by that version's code, its fields in its order)
+  const first = {
+    // 2026-10-13, the first version: no rolls yet, and a record has no level, dl, ver, type or title
+    v: 1,
+    copies: {
+      a1: {
+        itemId: 'a1',
+        msId: 'm1',
+        name: 'Show A S1E1 – One',
+        kind: 'original',
+        cap: 0,
+        container: 'mkv',
+        audio: null,
+        expected: 1234,
+        estimate: 1234,
+        bytes: 1234,
+        parts: [1000, 234],
+        complete: true,
+        sourceSize: 1234,
+        runTicks: 1.2e10,
+        dir: 'Show A S1E1 [a1]',
+        added: 1791900000000,
+        done: 1791900300000
+      }
+    }
+  };
+  const now = {
+    v: 1,
+    copies: {
+      b2: {
+        itemId: 'b2',
+        msId: 'm2',
+        name: 'M',
+        kind: 'convert',
+        cap: 0,
+        level: 5e6,
+        container: 'mp4',
+        audio: { index: 1, codec: 'aac', channels: 2, lang: '' },
+        expected: null,
+        estimate: 5e8,
+        bytes: 3e7,
+        parts: [3e7],
+        complete: false,
+        sourceSize: null,
+        runTicks: 0,
+        dir: 'M [b2]',
+        added: 2,
+        dl: null,
+        ver: 'abc123',
+        type: '',
+        title: '',
+        lease: 'L'
+      },
+      c3: {
+        itemId: 'c3',
+        dir: 'E [c3]',
+        bytes: 8,
+        parts: [4, 4],
+        pre: 'p',
+        dl: { device: 'd', session: 's' },
+        ver: null,
+        type: 'Episode',
+        seriesId: null,
+        series: '',
+        season: 0,
+        episode: 0,
+        stale: true,
+        staleAt: 5,
+        watched: 6,
+        seen: 7,
+        'from a later version': { x: [null, 1] }
+      }
+    },
+    done: { e1: 10, e2: -20 },
+    rolls: {
+      d4: {
+        itemId: 'd4',
+        name: 'N',
+        ver: 'v',
+        dir: 'N (in pieces) [d4]',
+        parts: { 0: 100, 7: 50 },
+        init: 1000,
+        runTicks: 9,
+        added: 1,
+        cap: 0,
+        level: 0,
+        used: 3,
+        copy: { msId: 'm4', cap: 0, container: 'mp4', audio: null, estimate: null, sourceSize: 77 },
+        size: 9000,
+        ix: { ok: true, done: true, ver: 'v', init: 1000, whole: true, secs: 60, size: 9000 },
+        full: 4,
+        nofit: 5
+      }
+    }
+  };
+  const written = JSON.stringify(now);
+  eq(
+    'readIndexFile: nothing in the file is lost or moved',
+    JSON.stringify(h.readIndexFile(JSON.parse(written))),
+    written
+  );
+  const old = h.readIndexFile(JSON.parse(JSON.stringify(first)));
+  eq("...nor in the first version's", JSON.stringify(old.copies), JSON.stringify(first.copies));
+  eq('...which gets what it had none of', [old.v, old.rolls, old.done], [1, {}, {}]);
+  eq('noCopies is one it reads', h.readIndexFile(JSON.parse(JSON.stringify(h.noCopies()))), h.noCopies());
+  // one that can't be read: the whole file isn't, so no save writes over the copies in it
+  const broken = part => h.readIndexFile({ ...now, copies: { ...now.copies, b2: { ...now.copies.b2, ...part } } });
+  eq(
+    "readIndexFile: a record that can't be found or added up: none",
+    [{ dir: null }, { itemId: 5 }, { bytes: '8' }, { parts: { 0: 4 } }, { parts: [4, null] }].map(
+      p => broken(p) === undefined
+    ),
+    [true, true, true, true, true]
+  );
+  eq(
+    'readIndexFile: not an index',
+    [null, 5, 'x', [], {}, { copies: [] }, { copies: { a: null } }].map(x => h.readIndexFile(x) === undefined),
+    [true, true, true, true, true, true, true]
+  );
+}
+
 // ---- mergeIndex: two tabs, one index file ----
 {
   const J = JSON.stringify,
@@ -1124,23 +1226,6 @@ function fakeDir() {
         h.cutsNote(worst).length
       );
     }
-    eq(
-      "connKind: copy agrees with shared/connection.ts, which the telemetry's probe uses",
-      [
-        { connectStart: 1, connectEnd: 9 },
-        { connectStart: 4, connectEnd: 4 },
-        { connectStart: 0, connectEnd: 0 },
-        null,
-        {}
-      ].map(require('../../web/src/shared/connection.ts').connKind),
-      [
-        { connectStart: 1, connectEnd: 9 },
-        { connectStart: 4, connectEnd: 4 },
-        { connectStart: 0, connectEnd: 0 },
-        null,
-        {}
-      ].map(h.connKind)
-    );
     const plan = { how: 'convert', msId: 'm1' };
     for (const [why, rec, pl, ver, want] of [
       ['the same file again', conv, plan, 'abc123', true],
@@ -1288,7 +1373,7 @@ function fakeDir() {
       storageReport() {}
     };
     // local-copy-roll.js loaded on an LC, on a stub page (over: the page's own, for one case)
-    const rollSrc = require('fs').readFileSync(__dirname + '/../../web/local-copy-roll.js', 'utf8');
+    const rollSrc = built('local-copy-roll.js');
     const sandbox = (app, over) =>
       vm.runInNewContext(
         rollSrc,
@@ -1532,7 +1617,7 @@ function fakeDir() {
         return Date.now() + page.skew;
       }
     }
-    vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/local-copy.js', 'utf8'), {
+    vm.runInNewContext(built('local-copy.js'), {
       window: win,
       console,
       Promise,

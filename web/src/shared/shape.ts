@@ -1,4 +1,5 @@
 // Shapes for JSON from outside: one declaration is both the check and the type (`Shaped<typeof readItem>`).
+import { dict } from './dict.ts';
 
 /** What x is as a T; undefined when it is no T. */
 export type Reader<T> = (x: unknown) => T | undefined;
@@ -16,6 +17,35 @@ export const flag: Reader<boolean> = x => (typeof x === 'boolean' ? x : undefine
 /** A list, without what isn't one of its kind. */
 export function listOf<T>(one: Reader<T>): Reader<T[]> {
   return x => (Array.isArray(x) ? x.map(one).filter(v => v !== undefined) : undefined);
+}
+
+/** A T, or null where that says something of its own. */
+export const orNull =
+  <T>(one: Reader<T>): Reader<T | null> =>
+  x =>
+    x === null ? null : one(x);
+
+/** A list all of one kind: undefined when one of them isn't, so what is at i stays at i. */
+export function everyOf<T>(one: Reader<T>): Reader<T[]> {
+  return x => {
+    if (!Array.isArray(x)) return undefined;
+    const all = x.map(one).filter(v => v !== undefined);
+    return all.length === x.length ? all : undefined;
+  };
+}
+
+/** An object used as a map, all of one kind: undefined when one of them isn't, so nothing is lost without a word. */
+export function recordOf<T>(one: Reader<T>): Reader<Record<string, T>> {
+  return x => {
+    if (typeof x !== 'object' || x === null || Array.isArray(x)) return undefined;
+    const all = dict<T>();
+    for (const [k, v] of Object.entries(x)) {
+      const got = one(v);
+      if (got === undefined) return undefined;
+      all[k] = got;
+    }
+    return all;
+  };
 }
 
 /**

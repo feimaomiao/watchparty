@@ -258,8 +258,9 @@ measure anything.
   - The headless-Chrome layers (`tests/harness/*`, run by Chrome from the command line) aren't
     measured, so 26.8% isn't the whole picture of the browser code's testing. Several files at 0%
     here, such as `overlay-call.js` and `room-home.js`, are exercised by those harnesses.
-  - Code a test loads with `vm.runInNewContext` and no filename isn't credited to its file. This is
-    part of `test-localcopy-logic.js`, so `local-copy*.js` reads low.
+  - Code a test loads with `vm.runInNewContext` and no filename isn't credited to its file. That is how
+    `test-localcopy-logic.js` runs `local-copy.js` and `local-copy-roll.js` as built, so what of
+    `web/src/copies/` only a page reaches reads low.
 - Coverage output (`.coverage`, `htmlcov/`, `coverage/`) is gitignored and stays out of the Docker
   image (`.dockerignore`).
 
@@ -503,6 +504,8 @@ web/                            # what the browser loads; nothing else lives her
     call.ts                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
     call-photos.ts              # a part of it, loaded when needed: call photos
     call-relayprobe.ts          # another: the relay probe
+    local-copy.ts               # party copies: download ahead, play the copy (OPFS/folder store)
+    local-copy-roll.ts          # its movies in pieces: parts within a storage budget, hls.js loaders
     stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
     css.d.ts                    # lets an entry import a stylesheet
     ui-base.ts                  # React and what else of npm a page has once (window.__wpUiBase), and ui-base.css
@@ -522,7 +525,9 @@ web/                            # what the browser loads; nothing else lives her
                                 #   they share: their entries import only types of these). Pure: tiers.ts, pressure.ts,
                                 #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send). Of
                                 #   call photos: photo-channel.ts, still.ts. The probe's Worker: probe-worker.ts
-    copies/                     # the party copies': app.ts (what others ask them)
+    copies/                     # the party copies': app.ts (what others ask them), core.ts (what it puts on the namespace),
+                                #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
+                                #   alone: local-copy-roll.js imports only what keeps nothing), pieces/ (local-copy-roll.js's)
     room.ts                     # the party room page's core: Quick Connect, the socket, the bars (served at /room/<id>)
     room-sync.ts                # a part of it: the room's timeline, followed by this page's player
     room-player.ts              # another: that player, its tracks and subtitles, the bar
@@ -535,9 +540,7 @@ web/                            # what the browser loads; nothing else lives her
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
   overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
   chat-overlay.css              # panel + button styles
-  local-copy.js                 # party copies: download ahead, play the copy (OPFS/folder store)
-  local-copy-dialog.js          # its manager dialog, loaded at the first open
-  local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
+  local-copy-dialog.js          # the party copies' manager dialog, loaded at the first open
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   admin.css                     # /admin's palette, Jellyfin's, and the page itself
   room.html, room.css           # the party room page
