@@ -62,10 +62,14 @@
           document.querySelectorAll('.nav.changed').length === 1 && !el('unsaved').hidden
         );
         const save = el('page-chat').querySelector('.save');
+        // (told only once the second click is in: an answer of its own could come before anyone looked at the button)
+        let tell;
+        answers.save = () => new Promise(r => (tell = r));
         save.focus();
         save.click();
         await until(() => save.getAttribute('aria-disabled') === 'true');
         save.click();
+        tell({ status: 200, body: { ok: true, secrets: {} } });
         await until(() => el('toast').classList.contains('on'));
         ok('save: once, with the edit', posts.length === 1 && posts[0].historySize === 60, posts);
         ok('save: nothing is marked any more', !document.querySelector('.nav.changed') && el('unsaved').hidden);

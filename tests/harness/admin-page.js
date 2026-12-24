@@ -1,7 +1,7 @@
 // /admin's page for a harness, without a server: the settings the server puts in it, and answers to what it asks. The
 // harness loads its stylesheets, this, ui-base.js and admin.js, in that order. As globals: posts (what Save sent),
-// answers.save(body) (what it is told), ok(name, fine, info), wait(ms), until(what), put(id, value) (types into a field)
-// and done(TITLE). Not a harness itself (run-tests.sh runs render-*.html).
+// answers.save(body) (what it is told, or a promise of it), ok(name, fine, info), wait(ms), until(what),
+// put(id, value) (types into a field) and done(TITLE). Not a harness itself (run-tests.sh runs render-*.html).
 var posts = [],
   bad = [],
   thrown = [], // what nobody caught, taken off Chrome's log: a harness looks whether it was to be expected
@@ -52,8 +52,8 @@ window.fetch = function (url, opts) {
     posts.push(JSON.parse(opts.body));
     a = answers.save(posts[posts.length - 1]);
   }
-  return wait(20).then(function () {
-    return new Response(JSON.stringify(a.body), { status: a.status });
+  return Promise.all([a, wait(20)]).then(function (got) {
+    return new Response(JSON.stringify(got[0].body), { status: got[0].status });
   });
 };
 function ok(name, fine, info) {
