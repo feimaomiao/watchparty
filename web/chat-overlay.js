@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var POLL_MS = 4000;
+  const POLL_MS = 4000;
 
   // Maps keyed by what other people choose (call ids, user names) are prototype-free, and are
   // iterated with own(): a key like "hasOwnProperty" must not shadow the method every loop calls
@@ -19,7 +19,7 @@
   // What's wrong with a camera tile that should be showing a live picture (all plain numbers,
   // see checkTiles): [] when fine. 'stuck' needs two samples of the frame counter.
   function tileTrouble(i) {
-    var out = [];
+    const out = [];
     if (!i.connected) out.push('detached');
     else if (i.hidden) out.push('hidden');
     else if (!(i.w > 0 && i.h > 0)) out.push('zero-size');
@@ -34,13 +34,13 @@
   // broken one, so each has its own words. There's no telling when a link comes back: a lost one counts
   // down to the fresh connection that's then made (call.js GRACE_MS).
   function linkNote(p, shownMs) {
-    var secs = function (ms) {
+    const secs = function (ms) {
       return Math.max(1, Math.floor(ms / 1000)) + ' s';
     };
     if (p.state !== 'connected') {
       if (p.grace) return { text: 'They lost the connection. Waiting for them…', over: false };
       if (typeof p.badMs !== 'number') return { text: 'Connecting…', over: false };
-      var left = p.retryMs - p.badMs;
+      const left = p.retryMs - p.badMs;
       return {
         text:
           'Connection lost. Reconnecting…' + (p.badMs >= 3000 && left >= 1000 ? ' A fresh try in ' + secs(left) : ''),
@@ -48,7 +48,7 @@
       };
     }
     if (p.held && !p.hasVideo) return { text: shownMs < 4000 ? '' : 'Camera paused to protect the movie', over: false };
-    var still = typeof p.stillMs === 'number' ? p.stillMs : null;
+    const still = typeof p.stillMs === 'number' ? p.stillMs : null;
     if (still >= 3000 && still < 60000) {
       if (p.quietMs >= 3000) return { text: 'Nothing is coming through. Waiting… ' + secs(still), over: true };
       return { text: 'Picture stopped, the sound still works… ' + secs(still), over: true };
@@ -62,7 +62,7 @@
     return n + ' new message' + (n === 1 ? '' : 's');
   }
   function reactionView(users, me) {
-    var list = Array.isArray(users) ? users : [];
+    const list = Array.isArray(users) ? users : [];
     return { count: list.length, mine: list.indexOf(me) !== -1 };
   }
   // ---- emoticons ----
@@ -73,7 +73,7 @@
   // mechanism, and it is why the set's own `:3` / `>:3` emotes keep their 7TV images.
   // Case-sensitive on purpose: ':P' and ':p' are separate keys, and lowercasing would
   // collide with real emote names (the set has `xdd`).
-  var EMOTICONS = [
+  const EMOTICONS = [
     [':)', '🙂', 'smile'],
     [':-)', '🙂', 'smile'],
     ['=)', '🙂', 'smile'],
@@ -103,25 +103,25 @@
     ['<3', '❤️', 'heart'],
     ['</3', '💔', 'broken heart']
   ];
-  var EMOTICON_INDEX = (function () {
-    var o = {};
-    for (var i = 0; i < EMOTICONS.length; i++) o[EMOTICONS[i][0]] = EMOTICONS[i];
+  const EMOTICON_INDEX = (function () {
+    const o = {};
+    for (let i = 0; i < EMOTICONS.length; i++) o[EMOTICONS[i][0]] = EMOTICONS[i];
     return o;
   })();
   function emoticonToken(word) {
-    var w = String(word == null ? '' : word);
+    const w = String(word == null ? '' : word);
     if (!w || !Object.prototype.hasOwnProperty.call(EMOTICON_INDEX, w)) return null;
-    var e = EMOTICON_INDEX[w];
+    const e = EMOTICON_INDEX[w];
     return { type: 'emoji', name: e[0], char: e[1], label: e[2] };
   }
   // Picker list: matches the emoticon as typed (case-sensitive, so `:P` and `:p` stay
   // distinct) or its label (case-insensitive, so "heart" finds `<3`). limit 0 = all.
   function emoticonList(query, limit) {
-    var q = String(query == null ? '' : query);
-    var ql = q.toLowerCase();
-    var out = [];
-    for (var i = 0; i < EMOTICONS.length; i++) {
-      var e = EMOTICONS[i];
+    const q = String(query == null ? '' : query);
+    const ql = q.toLowerCase();
+    const out = [];
+    for (let i = 0; i < EMOTICONS.length; i++) {
+      const e = EMOTICONS[i];
       if (!q || e[0].indexOf(q) !== -1 || e[2].indexOf(ql) !== -1) {
         out.push({ name: e[0], char: e[1], label: e[2] });
       }
@@ -134,24 +134,24 @@
   // and need no completion. An exact match is excluded: once `:)` is fully typed there is
   // nothing left to complete, and an open dropdown would just cover the messages.
   function emoticonAcItems(query, limit) {
-    var q = String(query == null ? '' : query);
-    var lim = limit || 8;
+    const q = String(query == null ? '' : query);
+    const lim = limit || 8;
     if (!q || ':;<>='.indexOf(q.charAt(0)) === -1) return [];
-    var out = [];
-    for (var i = 0; i < EMOTICONS.length && out.length < lim; i++) {
-      var e = EMOTICONS[i];
+    const out = [];
+    for (let i = 0; i < EMOTICONS.length && out.length < lim; i++) {
+      const e = EMOTICONS[i];
       if (e[0] !== q && e[0].indexOf(q) === 0) out.push({ name: e[0], char: e[1], label: e[2] });
     }
     return out;
   }
 
   function tokenizeEmotes(text, map) {
-    var s = String(text == null ? '' : text);
-    var parts = s.split(/(\s+)/); // keep whitespace runs as their own tokens
-    var out = [];
-    for (var i = 0; i < parts.length; i++) {
-      var w = parts[i],
-        tok;
+    const s = String(text == null ? '' : text);
+    const parts = s.split(/(\s+)/); // keep whitespace runs as their own tokens
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const w = parts[i];
+      let tok;
       if (w && map && Object.prototype.hasOwnProperty.call(map, w)) {
         tok = { type: 'emote', name: w, url: map[w].url, srcset: map[w].srcset, zw: !!map[w].zw };
         out.push(map[w].gif ? asGif(tok, map[w]) : tok);
@@ -170,21 +170,21 @@
   // id, ext, w, h}. So does one of a GIF picked on KLIPY: {kind: 'klipy', id, url, w, h, name}.
   // One's address on this server (roomgifs.py gif_get, mygifs.py my_gif_get); '' for anything else.
   function gifPath(g) {
-    var id = String((g && g.id) || ''),
+    const id = String((g && g.id) || ''),
       ext = String((g && g.ext) || ''),
       at = !g || !g.kind ? '/gifs/' : g.kind === 'mine' ? '/profile-gifs/' : '';
     return at && /^[0-9a-f]{32}$/.test(id) && /^(gif|webp)$/.test(ext) ? at + id + '.' + ext : '';
   }
   // A picture's address on KLIPY, or '' when it isn't one (the server has checked too: gifs.py _klipy).
   function klipyUrl(url) {
-    var on = /^https:\/\/static[12]?\.klipy\.com\/[A-Za-z0-9._~:\/?=&%+@-]{1,500}$/;
+    const on = /^https:\/\/static[12]?\.klipy\.com\/[A-Za-z0-9._~:\/?=&%+@-]{1,500}$/;
     return typeof url === 'string' && on.test(url) ? url : '';
   }
   // Where an attached GIF's picture is, or ''; and what it is known by when it is gone (one from KLIPY by its
   // address: the id is its sender's word, and could be somebody else's GIF's).
   function gifUrl(g, base) {
     if (g.kind === 'klipy') return klipyUrl(g.url);
-    var path = gifPath(g);
+    const path = gifPath(g);
     return path && (base || '') + path;
   }
   function gifKey(g) {
@@ -198,17 +198,17 @@
   }
   // What an attached GIF is drawn as: its picture, or its name when there is none (`gone`: not any more).
   function gifTokens(g, base, gone) {
-    var url = gone ? '' : gifUrl(g, base);
+    const url = gone ? '' : gifUrl(g, base);
     if (!url) return [{ type: 'text', value: String(g.name || 'GIF') }];
     return [asGif({ type: 'emote', name: g.name, url: url, zw: false }, g)];
   }
   // What a word can be drawn as: the server's 7TV map and the room's GIFs in one, a GIF winning a name
   // both have. A GIF's entry is marked, and has its size: {url, gif: true, w, h}.
   function mergeEmotes(map7, gifs, base) {
-    var out = dict();
-    for (var n in map7 || {}) if (own(map7, n)) out[n] = map7[n];
+    const out = dict();
+    for (const n in map7 || {}) if (own(map7, n)) out[n] = map7[n];
     (gifs || []).forEach(function (g) {
-      var path = gifPath(g);
+      const path = gifPath(g);
       if (path) out[g.name] = asGif({ url: (base || '') + path }, g);
     });
     return out;
@@ -221,9 +221,9 @@
   }
   // The picture of a message that is one GIF and nothing else (then drawn large), or null.
   function onlyGif(tokens) {
-    var gif = null;
-    for (var i = 0; i < tokens.length; i++) {
-      var t = tokens[i];
+    let gif = null;
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
       if (t.type === 'text' && /^\s*$/.test(t.value)) continue;
       if (!t.gif || gif) return null;
       gif = t;
@@ -237,11 +237,11 @@
 
   // 7TV's emotes by name; the room's GIFs have a section of their own (gifGrid)
   function filterEmotes(map, query) {
-    var q = String(query == null ? '' : query).toLowerCase();
-    var out = [];
-    var names = map ? Object.keys(map) : [];
-    for (var i = 0; i < names.length; i++) {
-      var name = names[i];
+    const q = String(query == null ? '' : query).toLowerCase();
+    const out = [];
+    const names = map ? Object.keys(map) : [];
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i];
       if (map[name].gif) continue;
       if (!q || name.toLowerCase().indexOf(q) !== -1)
         out.push({ name: name, url: map[name].url, srcset: map[name].srcset });
@@ -251,12 +251,12 @@
   // Old vs new emote map -> up to two system lines naming what changed. Pure: the caller
   // decides whether to print (it stays silent on first load) and handles the unread badge.
   function emoteChangeLines(oldMap, newMap, cap) {
-    var o = oldMap || {},
+    const o = oldMap || {},
       n = newMap || {};
-    var lim = typeof cap === 'number' && cap > 0 ? cap : 6;
+    const lim = typeof cap === 'number' && cap > 0 ? cap : 6;
     function missingFrom(a, b) {
       // names present in b, absent from a
-      var out = [];
+      const out = [];
       Object.keys(b).forEach(function (k) {
         if (!Object.prototype.hasOwnProperty.call(a, k)) out.push(k);
       });
@@ -264,24 +264,24 @@
     }
     function line(verb, names) {
       if (!names.length) return null;
-      var extra = names.length - lim;
+      const extra = names.length - lim;
       return (
         '— emotes ' + verb + ': ' + names.slice(0, lim).join(', ') + (extra > 0 ? ' (+' + extra + ' more)' : '') + ' —'
       );
     }
-    var out = [];
-    var added = line('added', missingFrom(o, n));
-    var removed = line('removed', missingFrom(n, o));
+    const out = [];
+    const added = line('added', missingFrom(o, n));
+    const removed = line('removed', missingFrom(n, o));
     if (added) out.push(added);
     if (removed) out.push(removed);
     return out;
   }
   function groupEmoteStacks(tokens) {
-    var groups = [];
-    var cur = null; // currently-open stack group, or null
-    var list = Array.isArray(tokens) ? tokens : [];
-    for (var i = 0; i < list.length; i++) {
-      var t = list[i];
+    const groups = [];
+    let cur = null; // currently-open stack group, or null
+    const list = Array.isArray(tokens) ? tokens : [];
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
       if (t && t.type === 'emote') {
         if (t.zw && cur) {
           cur.overlays.push({ name: t.name, url: t.url, srcset: t.srcset });
@@ -296,8 +296,8 @@
         groups.push({ type: 'emoji', name: t.name, char: t.char, label: t.label });
         cur = null;
       } else {
-        var isWs = !!(t && t.type === 'text' && /^\s+$/.test(t.value));
-        var next = list[i + 1];
+        const isWs = !!(t && t.type === 'text' && /^\s+$/.test(t.value));
+        const next = list[i + 1];
         if (isWs && cur && next && next.type === 'emote' && next.zw) {
           continue; // absorb the gap before a stacking overlay
         }
@@ -308,25 +308,25 @@
     return groups;
   }
   function currentWord(text, caret) {
-    var s = String(text == null ? '' : text);
-    var c = caret == null ? s.length : caret;
+    const s = String(text == null ? '' : text);
+    let c = caret == null ? s.length : caret;
     if (c < 0) c = 0;
     if (c > s.length) c = s.length;
-    var start = c;
+    let start = c;
     while (start > 0 && !/\s/.test(s.charAt(start - 1))) start--;
     return { word: s.slice(start, c), start: start, end: c };
   }
   // (the colon some type before an emote's name is not part of it)
   function emoteSuggestions(map, query, limit) {
-    var q = String(query == null ? '' : query)
+    const q = String(query == null ? '' : query)
       .toLowerCase()
       .replace(/^:/, '');
-    var lim = limit || 8;
+    const lim = limit || 8;
     if (!map || q.length < 2) return [];
-    var pre = [],
+    const pre = [],
       sub = [];
     Object.keys(map).forEach(function (name) {
-      var i = name.toLowerCase().indexOf(q);
+      const i = name.toLowerCase().indexOf(q);
       if (i === 0) pre.push(name);
       else if (i > 0) sub.push(name);
     });
@@ -339,8 +339,8 @@
   }
 
   function parseCommand(text) {
-    var s = String(text == null ? '' : text);
-    var m = s.match(/^\/(nick|nickname)(?:\s+([\s\S]*))?$/i);
+    const s = String(text == null ? '' : text);
+    let m = s.match(/^\/(nick|nickname)(?:\s+([\s\S]*))?$/i);
     if (m) return { cmd: 'nick', arg: (m[2] || '').trim() };
     m = s.match(/^\/(colou?r)(?:\s+([\s\S]*))?$/i);
     if (m) return { cmd: 'color', arg: (m[2] || '').trim() };
@@ -349,7 +349,7 @@
     return null;
   }
   function displayName(nick, user) {
-    var n = (nick == null ? '' : String(nick)).trim();
+    const n = (nick == null ? '' : String(nick)).trim();
     return n || (user == null ? '' : String(user));
   }
 
@@ -360,7 +360,7 @@
 
   // Curated CSS color names -> readable-on-dark hex. Lives only on the client; only hex
   // crosses the wire. Keep in sync with nothing — the server validates hex independently.
-  var COLOR_NAMES = {
+  const COLOR_NAMES = {
     red: '#ff4d4d',
     orange: '#ff9f40',
     yellow: '#ffd93d',
@@ -379,12 +379,12 @@
     gold: '#ffca28'
   };
   function parseColor(input) {
-    var s = String(input == null ? '' : input)
+    const s = String(input == null ? '' : input)
       .trim()
       .toLowerCase();
     if (!s) return null;
     if (Object.prototype.hasOwnProperty.call(COLOR_NAMES, s)) return COLOR_NAMES[s];
-    var hex = s.charAt(0) === '#' ? s.slice(1) : s;
+    const hex = s.charAt(0) === '#' ? s.slice(1) : s;
     if (/^[0-9a-f]{3}$/.test(hex)) {
       return '#' + hex.charAt(0) + hex.charAt(0) + hex.charAt(1) + hex.charAt(1) + hex.charAt(2) + hex.charAt(2);
     }
@@ -400,17 +400,17 @@
       n = Math.floor(Number(n));
       return (n < 10 ? '0' : '') + n;
     }
-    var hasS = np.season != null && isFinite(Number(np.season));
-    var hasE = np.episode != null && isFinite(Number(np.episode));
-    var title = (np.title == null ? '' : String(np.title)).trim();
+    const hasS = np.season != null && isFinite(Number(np.season));
+    const hasE = np.episode != null && isFinite(Number(np.episode));
+    const title = (np.title == null ? '' : String(np.title)).trim();
     if (hasS && hasE) {
-      var label = 'S' + pad2(np.season) + 'E' + pad2(np.episode);
+      const label = 'S' + pad2(np.season) + 'E' + pad2(np.episode);
       return title ? label + ' · ' + title : label;
     }
     return title;
   }
   function typingLabel(names) {
-    var list = (Array.isArray(names) ? names : []).filter(function (n) {
+    const list = (Array.isArray(names) ? names : []).filter(function (n) {
       return n;
     });
     if (list.length === 0) return '';
@@ -427,18 +427,18 @@
   // Does this message address me? Substring scan with word-boundary checks rather than a
   // built regex, so a username containing regex metacharacters can't blow up or over-match.
   function mentionsMe(text, names) {
-    var s = String(text == null ? '' : text).toLowerCase();
-    var list = Array.isArray(names) ? names : [];
-    for (var i = 0; i < list.length; i++) {
-      var n = String(list[i] == null ? '' : list[i])
+    const s = String(text == null ? '' : text).toLowerCase();
+    const list = Array.isArray(names) ? names : [];
+    for (let i = 0; i < list.length; i++) {
+      const n = String(list[i] == null ? '' : list[i])
         .trim()
         .toLowerCase();
       if (!n) continue;
-      var from = 0,
+      let from = 0,
         idx;
       while ((idx = s.indexOf(n, from)) !== -1) {
-        var before = idx > 0 ? s.charAt(idx - 1) : '';
-        var after = idx + n.length < s.length ? s.charAt(idx + n.length) : '';
+        const before = idx > 0 ? s.charAt(idx - 1) : '';
+        const after = idx + n.length < s.length ? s.charAt(idx + n.length) : '';
         if (!isWordChar(before) && !isWordChar(after)) return true;
         from = idx + 1;
       }
@@ -448,12 +448,12 @@
   // One whitespace-delimited token that names me — "@Alice", "Alice:", "alice". Used to tint
   // the word itself; multi-word nicknames still light the row up via mentionsMe.
   function mentionToken(word, names) {
-    var core = String(word == null ? '' : word).replace(/^[@]+/, '');
+    let core = String(word == null ? '' : word).replace(/^[@]+/, '');
     while (core && !isWordChar(core.charAt(core.length - 1))) core = core.slice(0, -1); // "Alice:" "José!"
     core = core.toLowerCase();
     if (!core) return false;
-    var list = Array.isArray(names) ? names : [];
-    for (var i = 0; i < list.length; i++) {
+    const list = Array.isArray(names) ? names : [];
+    for (let i = 0; i < list.length; i++) {
       if (
         core ===
         String(list[i] == null ? '' : list[i])
@@ -465,7 +465,7 @@
     return false;
   }
 
-  var REPLY_EXCERPT_MAX = 120; // code points, ellipsis included — mirrors the server
+  const REPLY_EXCERPT_MAX = 120; // code points, ellipsis included — mirrors the server
   // Mirror of the server's reply_excerpt(). The match() splits the string into code
   // POINTS (a surrogate pair counts as one), so the cap lands exactly where Python's
   // len()/slice puts it and an emoji is never cut into a replacement glyph. ES5 on
@@ -481,11 +481,11 @@
   // hand-rolling both, for a mismatch that's cosmetic and needs BOM or NEL in a chat message
   // to even surface.
   function replyExcerpt(text) {
-    var s = String(text == null ? '' : text)
+    const s = String(text == null ? '' : text)
       .replace(/[\u0000-\u001f\u007f]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    var cp = s.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
+    const cp = s.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
     if (cp.length <= REPLY_EXCERPT_MAX) return s;
     return (
       cp
@@ -498,7 +498,7 @@
   // units and can cut an emoji in half: the lone surrogate left over wedged profiles.json
   // server-side (a 63-character /nick plus an emoji; review 2026-10-10).
   function cutCodePoints(s, n) {
-    var cp = String(s == null ? '' : s).match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
+    const cp = String(s == null ? '' : s).match(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g) || [];
     return cp.slice(0, n).join('');
   }
   // A name as typed -> as the server will keep it (wire.py _clean_field): no control characters,
@@ -519,8 +519,8 @@
     if (cur.reply) return false; // a reply must show its author above the quote
     if (!prev.user || prev.user !== cur.user) return false;
     if (prev.name !== cur.name) return false;
-    var g = typeof gapSec === 'number' && gapSec > 0 ? gapSec : 300;
-    var a = Number(prev.ts),
+    const g = typeof gapSec === 'number' && gapSec > 0 ? gapSec : 300;
+    const a = Number(prev.ts),
       b = Number(cur.ts);
     if (!isFinite(a) || !isFinite(b) || b < a) return false; // out-of-order → don't group
     return b - a <= g;
@@ -530,13 +530,13 @@
   // there is no link. Only ever http/https — the caller assigns the result to an <a>.href,
   // so a javascript:/data: token must never survive this function.
   function splitLink(word) {
-    var w = String(word == null ? '' : word);
-    var m = /https?:\/\/[^\s]+/i.exec(w);
+    const w = String(word == null ? '' : word);
+    const m = /https?:\/\/[^\s]+/i.exec(w);
     if (!m) return null;
-    var pre = w.slice(0, m.index),
-      url = m[0],
+    const pre = w.slice(0, m.index);
+    let url = m[0],
       post = '';
-    var trail = /[.,!?;:'"“”‘’]+$/.exec(url);
+    const trail = /[.,!?;:'"“”‘’]+$/.exec(url);
     if (trail) {
       post = trail[0];
       url = url.slice(0, url.length - trail[0].length);
@@ -552,9 +552,9 @@
 
   // Most-recent-first, de-duplicated, capped. Persisted per-browser for the picker.
   function pushRecent(list, name, cap) {
-    var n = String(name == null ? '' : name);
-    var c = typeof cap === 'number' && cap > 0 ? cap : 16;
-    var out = (Array.isArray(list) ? list : []).filter(function (x) {
+    const n = String(name == null ? '' : name);
+    const c = typeof cap === 'number' && cap > 0 ? cap : 16;
+    const out = (Array.isArray(list) ? list : []).filter(function (x) {
       return typeof x === 'string' && x && x !== n;
     });
     if (n) out.unshift(n);
@@ -565,9 +565,9 @@
   // One step per mouse notch (a big delta); a trackpad's run of small deltas steps every WHEEL_STEP_PX,
   // carried in `acc` (reset when the direction turns). Copied in room.js and chat-overlay.js (a test
   // checks they agree).
-  var WHEEL_STEP_PX = 40;
+  const WHEEL_STEP_PX = 40;
   function wheelSteps(acc, dy, mode) {
-    var px = (+dy || 0) * (mode === 1 ? 33 : mode === 2 ? 400 : 1);
+    const px = (+dy || 0) * (mode === 1 ? 33 : mode === 2 ? 400 : 1);
     if (!px) return { steps: 0, acc: acc || 0 };
     if (Math.abs(px) >= WHEEL_STEP_PX) return { steps: px < 0 ? 1 : -1, acc: 0 };
     acc = (acc || 0) * px > 0 ? acc + px : px;
@@ -578,11 +578,11 @@
   // stays small so it can't take over the panel. Emoticons count — a bare `<3` gets the
   // same jumbo treatment a bare emote does.
   function isEmoteOnly(tokens, cap) {
-    var list = Array.isArray(tokens) ? tokens : [];
-    var lim = typeof cap === 'number' && cap > 0 ? cap : 6;
-    var emotes = 0;
-    for (var i = 0; i < list.length; i++) {
-      var t = list[i];
+    const list = Array.isArray(tokens) ? tokens : [];
+    const lim = typeof cap === 'number' && cap > 0 ? cap : 6;
+    let emotes = 0;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
       if (t && (t.type === 'emote' || t.type === 'emoji')) {
         emotes++;
         continue;
@@ -598,8 +598,8 @@
   // the DOM; with floating video they sit in the floating .wp-float instead.
   // A copy of src/shared/movie-video.ts (test-telemetry-logic.js checks they agree).
   function movieVideo(doc) {
-    var vs = (doc || document).getElementsByTagName('video');
-    for (var i = 0; i < vs.length; i++) {
+    const vs = (doc || document).getElementsByTagName('video');
+    for (let i = 0; i < vs.length; i++) {
       if (!(vs[i].closest && vs[i].closest('.wp-panel, .wp-float'))) return vs[i];
     }
     return null;
@@ -620,29 +620,28 @@
   // other slots go to whoever spoke most recently, with hysteresis so tiles don't flicker:
   // speech counts after ROT_TALK_MS of continuous talking, a tile stays at least ROT_MIN_ON_MS
   // before a newer speaker can take its slot, and a large tile that has spoken holds ROT_LARGE_MS.
-  var ROT_TALK_MS = 1500,
+  const ROT_TALK_MS = 1500,
     ROT_MIN_ON_MS = 10000,
     ROT_LARGE_MS = 3000;
   function rotateCams(cams, prefs, prev, now) {
     cams = cams || [];
     prefs = prefs || {};
     prev = prev || {};
-    var max = prefs.max > 0 ? prefs.max : Infinity,
+    const max = prefs.max > 0 ? prefs.max : Infinity,
       pick = prefs.pick || {};
-    var pTalk = prev.talk || {},
+    const pTalk = prev.talk || {},
       pLast = prev.last || {},
       pOn = prev.on || {};
-    var talk = {},
+    const talk = {},
       last = {},
       on = {},
       started = {},
       ids = [],
       pinned = [],
-      rest = [],
-      i,
-      id;
+      rest = [];
+    let i, id;
     for (i = 0; i < cams.length; i++) {
-      var c = cams[i],
+      const c = cams[i],
         who = c.user || c.id;
       id = c.id;
       ids.push(id);
@@ -654,15 +653,15 @@
       if (pick[who] === 'hide') continue;
       (pick[who] === 'pin' ? pinned : rest).push(id);
     }
-    var recent = function (a, b) {
+    const recent = function (a, b) {
       return last[b] - last[a] || ids.indexOf(a) - ids.indexOf(b);
     };
-    var slots = Math.max(0, max - pinned.length);
-    var inc = rest.filter(function (x) {
+    const slots = Math.max(0, max - pinned.length);
+    let inc = rest.filter(function (x) {
       return pOn[x] !== undefined;
     });
     if (inc.length > slots) inc = inc.slice().sort(recent).slice(0, slots); // max was lowered
-    var out = rest
+    const out = rest
       .filter(function (x) {
         return inc.indexOf(x) === -1;
       })
@@ -670,11 +669,11 @@
     while (inc.length < slots && out.length) inc.push(out.shift()); // free slots
     // a newer speaker takes the slot of the stalest incumbent that has had its minimum time
     for (i = 0; i < out.length; i++) {
-      var ch = out[i],
-        weak = null;
+      const ch = out[i];
+      let weak = null;
       if (!last[ch]) break; // sorted: nobody after this spoke
-      for (var j = 0; j < inc.length; j++) {
-        var x = inc[j];
+      for (let j = 0; j < inc.length; j++) {
+        const x = inc[j];
         if (last[x] >= last[ch] || started[x] || now - (pOn[x] !== undefined ? pOn[x] : now) < ROT_MIN_ON_MS) continue;
         if (weak === null || recent(x, weak) > 0) weak = x;
       }
@@ -683,25 +682,25 @@
       out[i] = weak;
       started[ch] = true; // its clock starts now
     }
-    var shownSet = {};
+    const shownSet = {};
     pinned.concat(inc).forEach(function (x) {
       shownSet[x] = true;
       on[x] = !started[x] && pOn[x] !== undefined ? pOn[x] : now;
     });
-    var shown = ids.filter(function (x) {
+    const shown = ids.filter(function (x) {
       return shownSet[x];
     });
-    var extra = ids.filter(function (x) {
+    const extra = ids.filter(function (x) {
       return !shownSet[x];
     });
-    var large = null,
+    let large = null,
       largeSince = prev.largeSince || now;
     if (prefs.speaker && shown.length) {
-      var spot = null;
+      let spot = null;
       for (i = 0; i < cams.length; i++)
         if (prefs.spot && (cams[i].user || cams[i].id) === prefs.spot && shownSet[cams[i].id]) spot = cams[i].id;
-      var cur = prev.large && shownSet[prev.large] ? prev.large : null;
-      var best = shown.slice().sort(recent)[0];
+      const cur = prev.large && shownSet[prev.large] ? prev.large : null;
+      const best = shown.slice().sort(recent)[0];
       if (spot) large = spot;
       else if (!cur) large = best;
       else if (best !== cur && last[best] > last[cur] && (!last[cur] || now - largeSince >= ROT_LARGE_MS)) large = best;
@@ -724,38 +723,38 @@
   // Where each camera goes on the stage, as rects inside it (W x H). Everyone: the grid whose
   // 16:9 pictures come out biggest, centred, a short last row centred too. Speaker: the first
   // camera as large as fits above a one-row strip of the others.
-  var STAGE_PAD = 12,
+  const STAGE_PAD = 12,
     STAGE_GAP = 8;
   function fitGrid(n, W, H, gap) {
-    var best = null;
-    for (var cols = 1; cols <= n; cols++) {
-      var rows = Math.ceil(n / cols);
-      var w = Math.min((W - gap * (cols - 1)) / cols, (((H - gap * (rows - 1)) / rows) * 16) / 9);
+    let best = null;
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = Math.ceil(n / cols);
+      const w = Math.min((W - gap * (cols - 1)) / cols, (((H - gap * (rows - 1)) / rows) * 16) / 9);
       if (w > 0 && (!best || w > best.w + 0.5)) best = { cols: cols, rows: rows, w: w, h: (w * 9) / 16 };
     }
     return best;
   }
   function stageRects(n, W, H, speaker) {
-    var out = [],
+    const out = [],
       P = STAGE_PAD,
       G = STAGE_GAP,
       iw = W - 2 * P,
-      ih = H - 2 * P,
-      i;
+      ih = H - 2 * P;
+    let i;
     if (!(n > 0) || iw <= 0 || ih <= 0) return out;
-    var R = Math.round;
-    var grid = function (count, x0, y0, aw, ah) {
-      var g = fitGrid(count, aw, ah, G);
+    const R = Math.round;
+    const grid = function (count, x0, y0, aw, ah) {
+      const g = fitGrid(count, aw, ah, G);
       if (!g) return;
-      var tw = g.cols * g.w + (g.cols - 1) * G,
+      const tw = g.cols * g.w + (g.cols - 1) * G,
         th = g.rows * g.h + (g.rows - 1) * G;
-      var left = x0 + (aw - tw) / 2,
+      const left = x0 + (aw - tw) / 2,
         top = y0 + (ah - th) / 2;
-      for (var k = 0; k < count; k++) {
-        var r = Math.floor(k / g.cols),
+      for (let k = 0; k < count; k++) {
+        const r = Math.floor(k / g.cols),
           c = k % g.cols;
-        var inRow = r === g.rows - 1 ? count - r * g.cols : g.cols;
-        var rowLeft = left + (tw - (inRow * g.w + (inRow - 1) * G)) / 2;
+        const inRow = r === g.rows - 1 ? count - r * g.cols : g.cols;
+        const rowLeft = left + (tw - (inRow * g.w + (inRow - 1) * G)) / 2;
         out.push({ left: R(rowLeft + c * (g.w + G)), top: R(top + r * (g.h + G)), width: R(g.w), height: R(g.h) });
       }
     };
@@ -763,11 +762,11 @@
       grid(n, P, P, iw, ih);
       return out;
     }
-    var stripH = Math.max(72, Math.min(200, R(ih * 0.2)));
+    const stripH = Math.max(72, Math.min(200, R(ih * 0.2)));
     grid(1, P, P, iw, ih - stripH - G);
-    var sw = Math.min((stripH * 16) / 9, (iw - G * (n - 2)) / (n - 1)),
+    const sw = Math.min((stripH * 16) / 9, (iw - G * (n - 2)) / (n - 1)),
       sh = (sw * 9) / 16;
-    var x = P + (iw - ((n - 1) * sw + (n - 2) * G)) / 2,
+    const x = P + (iw - ((n - 1) * sw + (n - 2) * G)) / 2,
       y = P + ih - stripH + (stripH - sh) / 2;
     for (i = 1; i < n; i++) out.push({ left: R(x + (i - 1) * (sw + G)), top: R(y), width: R(sw), height: R(sh) });
     return out;
@@ -775,7 +774,7 @@
   // A camera on its way from one place to another (overlay-call.js flyTiles): its box p (0..1) of the
   // way, quick at first and easing in.
   function flyBox(from, to, p) {
-    var e = 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3),
+    const e = 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3),
       at = function (k) {
         return from[k] + (to[k] - from[k]) * e;
       };
@@ -789,10 +788,10 @@
   // ---- call photos (spec 2026-10-10 §3) ----
   // "watchparty-Bob-20261010-221502.jpg" (local time; the name keeps letters, digits, - and _)
   function photoFileName(name, d) {
-    var p2 = function (n) {
+    const p2 = function (n) {
       return (n < 10 ? '0' : '') + n;
     };
-    var who =
+    const who =
       String(name || 'call')
         .replace(/[^0-9A-Za-z_-]+/g, '-')
         .replace(/^-+|-+$/g, '')
@@ -816,7 +815,7 @@
   function photoStatus(photos, inCall, mine) {
     if (!inCall || !photos) return mine ? 'On. Photos work once everyone in the call has this on.' : '';
     if (photos.allOn) return 'On for everyone: hover a camera and press its photo button.';
-    var off = (photos.off || []).slice(0, 6).join(', ') + ((photos.off || []).length > 6 ? '…' : '');
+    const off = (photos.off || []).slice(0, 6).join(', ') + ((photos.off || []).length > 6 ? '…' : '');
     if (!photos.mine) return 'Off for you' + (off ? ' (also off: ' + off + ')' : '') + '.';
     return off ? 'Waiting for: ' + off + '.' : 'Needs at least two people in the call.';
   }
@@ -827,11 +826,11 @@
   //                   of calls). The chat can also be switched off during a call.
   //   video sidebar = one column section per camera; float = one draggable window per camera.
   // The sidebar docks on the side of the screen the chat button was last dragged to.
-  var MODES = ['sidebar', 'float'];
+  const MODES = ['sidebar', 'float'];
   function effectiveLayout(prefs, inCall) {
-    var cm = prefs && MODES.indexOf(prefs.chatMode) !== -1 ? prefs.chatMode : 'sidebar';
-    var vm = prefs && MODES.indexOf(prefs.videoMode) !== -1 ? prefs.videoMode : 'sidebar';
-    var chat = !inCall || !(prefs && prefs.chat === false); // chat can only be off in a call
+    const cm = prefs && MODES.indexOf(prefs.chatMode) !== -1 ? prefs.chatMode : 'sidebar';
+    const vm = prefs && MODES.indexOf(prefs.videoMode) !== -1 ? prefs.videoMode : 'sidebar';
+    const chat = !inCall || !(prefs && prefs.chat === false); // chat can only be off in a call
     // pure call: the cameras take the main screen (the stage) instead of the video layout, which
     // is kept for when it's switched off
     return {
@@ -845,10 +844,10 @@
   // Positions are stored as fractions of the free space (0 = left/top edge, 1 = right/bottom
   // edge) of the area over the movie (x0 = where it starts, past a left column), so a box
   // keeps its corner through window resizes, fullscreen and the column moving sides.
-  var FLOAT_MARGIN = 8;
-  var DOCK_SHOW_GUARD_MS = 600; // clicks the dock ignores right after reappearing (renderDockLook)
+  const FLOAT_MARGIN = 8;
+  const DOCK_SHOW_GUARD_MS = 600; // clicks the dock ignores right after reappearing (renderDockLook)
   function floatPlace(fx, fy, w, h, vw, vh, x0) {
-    var M = FLOAT_MARGIN,
+    const M = FLOAT_MARGIN,
       cl = function (v) {
         return Math.min(1, Math.max(0, +v || 0));
       };
@@ -858,17 +857,17 @@
     };
   }
   function floatFrac(left, top, w, h, vw, vh, x0) {
-    var M = FLOAT_MARGIN,
+    const M = FLOAT_MARGIN,
       fw = vw - w - 2 * M,
       fh = vh - h - 2 * M;
-    var cl = function (v) {
+    const cl = function (v) {
       return Math.min(1, Math.max(0, v));
     };
     return { fx: fw > 0 ? cl((left - (x0 || 0) - M) / fw) : 0, fy: fh > 0 ? cl((top - M) / fh) : 0 };
   }
   function chatWidth(w, vw) {
     // 260 px up to half the window (640 px cap)
-    var max = Math.max(260, Math.min(640, Math.round(vw * 0.5)));
+    const max = Math.max(260, Math.min(640, Math.round(vw * 0.5)));
     return Math.min(max, Math.max(260, Math.round(+w || 340)));
   }
   function chatHeight(h, room) {
@@ -877,14 +876,14 @@
   }
   function floatWidth(w, vw) {
     // 200 px up to 60% of the window (960 px cap)
-    var max = Math.max(200, Math.min(960, Math.round(vw * 0.6)));
+    const max = Math.max(200, Math.min(960, Math.round(vw * 0.6)));
     return Math.min(max, Math.max(200, Math.round(+w || 320)));
   }
   // The header Join button from a call.js snapshot. A live call only COLORS the button (the
   // call appears silently: no chat line, no sound).
   function callButtonView(snap) {
     if (!snap) return { state: 'hidden', text: '', title: '', disabled: true };
-    var n = (snap.members || []).length;
+    const n = (snap.members || []).length;
     // In the call the count lives in the tooltip: the header is ~330 px and the "N here" pill
     // already shows presence, so a short label keeps the title readable.
     if (snap.inCall)
@@ -900,9 +899,9 @@
   // The call's people for the join / leave pop-ups (12-10): Jellyfin user -> the name shown,
   // without this viewer (by call id, and by name: their own join is their own click).
   function callRoster(members, selfId, selfUser) {
-    var out = dict();
-    for (var i = 0; i < (members || []).length; i++) {
-      var m = members[i];
+    const out = dict();
+    for (let i = 0; i < (members || []).length; i++) {
+      const m = members[i];
       if (!m || !m.user || m.id === selfId || (selfUser && m.user === selfUser)) continue;
       out[m.user] = m.nick || m.user;
     }
@@ -912,10 +911,10 @@
   // happened) counts. The one found on a (re)connect is merged in silently and drops no one: after a
   // server restart the call is rebuilt one resume at a time, and a later live roster settles who went.
   function rosterStep(seen, now, live) {
-    var next = dict(),
+    const next = dict(),
       joined = [],
-      left = [],
-      k;
+      left = [];
+    let k;
     for (k in now) if (own(now, k)) next[k] = now[k];
     if (!live) {
       for (k in seen) if (own(seen, k) && !own(next, k)) next[k] = seen[k];
@@ -929,13 +928,13 @@
   // ---- stickers + message pop-ups over the movie (pure parts) ----
   // Mirrors the server's numbers (watchparty_server.py STICKER_*): the server decides, these
   // only drive the drag preview.
-  var STICKER_BUDGET = 5,
+  const STICKER_BUDGET = 5,
     STICKER_S_MIN = 0.5,
     STICKER_S_MAX = 2,
     STICKER_S_STEP = 0.25;
-  var STICKER_BASE = 0.1; // a 1x sticker is this fraction of the picture's height
+  const STICKER_BASE = 0.1; // a 1x sticker is this fraction of the picture's height
   function snapScale(s) {
-    var v = Number(s);
+    let v = Number(s);
     if (!isFinite(v)) return 1;
     v = Math.round(v / STICKER_S_STEP) * STICKER_S_STEP;
     return Math.min(STICKER_S_MAX, Math.max(STICKER_S_MIN, v));
@@ -948,15 +947,15 @@
   function contentRect(r, vw, vh) {
     if (!(vw > 0 && vh > 0 && r.width > 0 && r.height > 0))
       return { left: r.left, top: r.top, width: r.width, height: r.height };
-    var k = Math.min(r.width / vw, r.height / vh),
+    const k = Math.min(r.width / vw, r.height / vh),
       w = vw * k,
       h = vh * k;
     return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h };
   }
   // Sticker centre (x, y in 0..1 of the picture) and scale -> its square box, kept inside.
   function stickerBox(rect, x, y, s) {
-    var size = Math.max(8, rect.height * STICKER_BASE * s);
-    var left = rect.left + x * rect.width - size / 2,
+    const size = Math.max(8, rect.height * STICKER_BASE * s);
+    let left = rect.left + x * rect.width - size / 2,
       top = rect.top + y * rect.height - size / 2;
     left = Math.min(rect.left + rect.width - size, Math.max(rect.left, left));
     top = Math.min(rect.top + rect.height - size, Math.max(rect.top, top));
@@ -965,7 +964,7 @@
   // A drop point (viewport px) -> {x, y} in 0..1 of the picture, or null when outside it.
   function stickerFrac(rect, cx, cy) {
     if (!rect || !(rect.width > 0 && rect.height > 0)) return null;
-    var x = (cx - rect.left) / rect.width,
+    const x = (cx - rect.left) / rect.width,
       y = (cy - rect.top) / rect.height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return null;
     return { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
@@ -983,10 +982,10 @@
   // CORS), or null (another script's: hls.js's, an extension's, or the browser's own with no file,
   // such as ResizeObserver's loop warning).
   function errSource(filename, base, msg) {
-    var f = String(filename || '');
+    let f = String(filename || '');
     if (!f) return /^(Uncaught )?Script error\.?$/.test(String(msg || '')) ? '' : null;
     f = f.split(/[?#]/)[0];
-    var b = String(base || '').replace(/\/+$/, '');
+    const b = String(base || '').replace(/\/+$/, '');
     if (b && f.indexOf(b + '/') === 0) return f.slice(b.length + 1).slice(0, 40);
     return null;
   }
@@ -994,7 +993,7 @@
   // shortened, and of another site's URL only which site (KLIPY's have the host's key in the path); at most
   // max chars. base: this server, whose own keep their path
   function cleanErrText(text, max, base) {
-    var b = String(base || '').replace(/\/+$/, '');
+    const b = String(base || '').replace(/\/+$/, '');
     return String(text == null ? '' : text)
       .replace(/(blob:[^\s)'"]*)/g, 'blob:')
       .replace(/([a-z][a-z0-9+.-]*:\/\/)([^\s\/?#)'"]*)[^\s"]*/gi, function (url, scheme, site) {
@@ -1007,7 +1006,7 @@
   }
   // the first stack lines that are this server's (a frame "at f (https://wp/x.js:1:2)" -> "at f (x.js:1:2)")
   function errStack(stack, base, lines) {
-    var b = String(base || '').replace(/\/+$/, ''),
+    const b = String(base || '').replace(/\/+$/, ''),
       out = [];
     String(stack || '')
       .split('\n')
@@ -1099,27 +1098,27 @@
 
   // This server, whole: room.html sets __WATCHPARTY_BASE to the path it is served under ('' at the
   // root), and a script error's file is a whole URL (errSource matches it against this).
-  var BASE = String(window.__WATCHPARTY_BASE || '').replace(/\/+$/, '');
+  let BASE = String(window.__WATCHPARTY_BASE || '').replace(/\/+$/, '');
   if (!/^[a-z][a-z0-9+.-]*:/i.test(BASE)) BASE = location.origin + BASE; // a path, or nothing
   window.__wpBase = BASE; // call.js loads the voice-isolation worklet/wasm from here
   // Within 40px of the end counts as "following along": new rows keep it pinned there.
   function nearBottom(box) {
     return box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   }
-  var MAX_MSG_ROWS = 400; // cap on .wp-msg rows kept in the DOM/rowsById
-  var GROUP_GAP_SEC = 300; // same author inside 5 min renders as one block
-  var RECENT_CAP = 16; // emotes remembered for the picker's "Recent" row
-  var WARM_MAX = 300; // 7TV pictures fetched ahead (warmEmotes): ~40 KB each, so ~12 MB, once per browser
-  var WARM_AT_ONCE = 3; // (a few: the movie may be starting on the same connection)
+  const MAX_MSG_ROWS = 400; // cap on .wp-msg rows kept in the DOM/rowsById
+  const GROUP_GAP_SEC = 300; // same author inside 5 min renders as one block
+  const RECENT_CAP = 16; // emotes remembered for the picker's "Recent" row
+  const WARM_MAX = 300; // 7TV pictures fetched ahead (warmEmotes): ~40 KB each, so ~12 MB, once per browser
+  const WARM_AT_ONCE = 3; // (a few: the movie may be starting on the same connection)
 
   // ---- browser state ----
   // Three parts of this file (window.__wpOverlayApp, O): overlay-call.js (the call's UI), overlay-stickers.js
   // and overlay-gifsearch.js, loaded beside it, in order, before start()'s second half. State a part
   // changes lives on O; a part reads the core's helpers once (they're in place before it loads) and
   // the core calls the parts through O, which only happens after they're in.
-  var O = (window.__wpOverlayApp = {});
+  const O = (window.__wpOverlayApp = {});
   // call / stk: what only overlay-call.js / overlay-stickers.js keep (they fill them in)
-  var state = {
+  const state = {
     call: {},
     stk: {},
     groupId: null,
@@ -1184,7 +1183,7 @@
   }
   // What's playing, for the episode label on a sent message: the room page knows its item.
   function refreshNowPlaying() {
-    var it = host().nowItem();
+    const it = host().nowItem();
     if (it) state.nowPlaying = { season: it.ParentIndexNumber, episode: it.IndexNumber, title: it.Name || '' };
   }
 
@@ -1198,14 +1197,14 @@
   // arrives as a `profile` frame (which also carries the server's legibility-corrected
   // color, so what you see is what everyone else sees).
   function applyNick(p, arg) {
-    var n = cleanNick(arg);
+    const n = cleanNick(arg);
     if (!sendControl({ type: 'nick', nick: n })) {
       addSystemLine(p, '— not connected; nickname not changed —');
     }
   }
   function applyColor(p, arg) {
-    var raw = String(arg || '').trim();
-    var hex = raw ? parseColor(raw) : '';
+    const raw = String(arg || '').trim();
+    const hex = raw ? parseColor(raw) : '';
     if (raw && !hex) {
       addSystemLine(p, '— unknown color —');
       return;
@@ -1217,7 +1216,7 @@
   // The server is the only keeper of nick/color (profiles.json, per Jellyfin account): the browser
   // keeps no copy, so a sign-out leaves nothing of one viewer's profile for the next.
   function applyProfile(m, announce) {
-    var prevNick = state.nick,
+    const prevNick = state.nick,
       prevColor = state.color;
     if (typeof m.nick === 'string') state.nick = m.nick;
     if (typeof m.color === 'string') state.color = m.color;
@@ -1242,12 +1241,12 @@
   // (10-31). The chat keeps what answers the viewer (/help, nick, not connected, auth, reload).
   // A key folds a notice into the one still showing with that key (playback's coalescing; the
   // copies' single toast). window.__wpNotice is the stack, for local-copy.js too.
-  var NOTICE_MS = 5000,
-    NOTICE_MAX = 4,
-    noticeSeq = 0;
-  var notices = []; // the ones showing: {key, el, timer}
+  const NOTICE_MS = 5000,
+    NOTICE_MAX = 4;
+  let noticeSeq = 0;
+  let notices = []; // the ones showing: {key, el, timer}
   function noticeBox() {
-    var box = document.querySelector('.wp-notices');
+    let box = document.querySelector('.wp-notices');
     if (!box) {
       box = document.createElement('div');
       box.className = 'wp-notices wp-dark';
@@ -1264,7 +1263,7 @@
   function notice(text, key, icon) {
     text = sysDisplayText(text);
     if (!text) return null;
-    var n =
+    let n =
       key != null
         ? notices.filter(function (x) {
             return x.key === key;
@@ -1292,10 +1291,10 @@
   // the harnesses' record (they run on compressed time: a pop-up may be gone before they look):
   // __WATCHPARTY_TEST__.notices = [{key, text, icon}], a fold updating its notice's entry
   function noticeLog(fold, key, text, icon) {
-    var T = window.__WATCHPARTY_TEST__;
+    const T = window.__WATCHPARTY_TEST__;
     if (!T) return;
-    var log = (T.notices = T.notices || []);
-    for (var i = log.length - 1; fold && i >= 0; i--)
+    const log = (T.notices = T.notices || []);
+    for (let i = log.length - 1; fold && i >= 0; i--)
       if (log[i].key === key) {
         log[i].text = text;
         log[i].icon = icon;
@@ -1308,7 +1307,7 @@
   // (before the element's text, or after it), so the text itself stays plain. '' takes it off.
   // Written only on a change: the renders that call this run about once a second.
   function setIcon(el, name, after) {
-    var attr = after ? 'data-wp-icon-after' : 'data-wp-icon';
+    const attr = after ? 'data-wp-icon-after' : 'data-wp-icon';
     if (!el || (el.getAttribute(attr) || '') === (name || '')) return;
     if (name) el.setAttribute(attr, name);
     else el.removeAttribute(attr);
@@ -1322,12 +1321,12 @@
   }
   window.__wpNotice = { show: notice };
   function addSystemLine(p, text) {
-    var box = p && p.querySelector('[data-wp="msgs"]');
+    const box = p && p.querySelector('[data-wp="msgs"]');
     if (!box) return null;
-    var atBottom = nearBottom(box);
-    var row = document.createElement('div');
+    const atBottom = nearBottom(box);
+    const row = document.createElement('div');
     row.className = 'wp-sys';
-    var t = document.createElement('span');
+    const t = document.createElement('span');
     t.className = 'wp-sys-t'; // the flanking hairlines are ::before/::after on the row
     t.textContent = sysDisplayText(text); // textContent — XSS-safe
     row.appendChild(t);
@@ -1349,9 +1348,9 @@
     }
     if (b !== state.build) staleReport();
     if (b === state.build || !state.panel || state.panel.querySelector('[data-wp="reload"]')) return; // (joined + config.json: one line)
-    var row = addSystemLine(state.panel, 'Watch party was updated — reload this page for the new version.');
+    const row = addSystemLine(state.panel, 'Watch party was updated — reload this page for the new version.');
     if (!row) return;
-    var btn = document.createElement('button');
+    const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'wp-sys-reload';
     btn.textContent = 'Reload';
@@ -1365,17 +1364,17 @@
   // arrives while the panel is closed, and cleared once you've engaged again (closed the
   // panel, sent something, or rejoined) so the next batch gets a fresh one.
   function addDivider(box) {
-    var row = document.createElement('div');
+    const row = document.createElement('div');
     row.className = 'wp-divider';
     row.textContent = 'New messages'; // textContent — XSS-safe
     box.appendChild(row);
     state.dividerShown = true;
   }
   function clearDivider() {
-    var box = state.panel && state.panel.querySelector('[data-wp="msgs"]');
+    const box = state.panel && state.panel.querySelector('[data-wp="msgs"]');
     if (box) {
-      var olds = box.querySelectorAll('.wp-divider');
-      for (var i = 0; i < olds.length; i++) {
+      const olds = box.querySelectorAll('.wp-divider');
+      for (let i = 0; i < olds.length; i++) {
         if (olds[i].parentNode) olds[i].parentNode.removeChild(olds[i]);
       }
     }
@@ -1385,7 +1384,7 @@
   // session). rowsById entries for evicted chat rows are dropped alongside the DOM node.
   function trimMsgRows(box) {
     while (state.msgRowCount > MAX_MSG_ROWS) {
-      var oldest = box.querySelector('.wp-msg, .wp-sys');
+      const oldest = box.querySelector('.wp-msg, .wp-sys');
       if (!oldest) break;
       if (oldest.dataset && oldest.dataset.wpId) delete state.rowsById[oldest.dataset.wpId];
       if (oldest.parentNode) oldest.parentNode.removeChild(oldest);
@@ -1404,10 +1403,10 @@
     return true;
   }
   function sendCurrent(p) {
-    var inp = p.querySelector('[data-wp="input"]');
-    var text = inp.value.trim();
+    const inp = p.querySelector('[data-wp="input"]');
+    const text = inp.value.trim();
     if (!text) return;
-    var cmd = parseCommand(text);
+    const cmd = parseCommand(text);
     if (cmd && cmd.cmd === 'nick') {
       // /nickname asks the server; a profile frame answers
       applyNick(p, cmd.arg);
@@ -1426,13 +1425,13 @@
     }
     if (cmd && cmd.cmd === 'help') {
       // /help is local-only, never broadcast
-      var helpRow = addSystemLine(
+      const helpRow = addSystemLine(
         p,
         '/nickname <name> (reset with no arg) · /color <name|#hex> (reset with no arg) · /help · '
       );
       if (helpRow) {
         // the viewers' guide (web/help.html); a new tab, so a party room's own tab stays in the room
-        var helpA = document.createElement('a');
+        const helpA = document.createElement('a');
         helpA.href = BASE + '/help.html';
         helpA.target = '_blank';
         helpA.rel = 'noopener';
@@ -1459,16 +1458,16 @@
     }
   }
   function insertAtCursor(ta, text) {
-    var start = ta.selectionStart != null ? ta.selectionStart : ta.value.length;
-    var end = ta.selectionEnd != null ? ta.selectionEnd : ta.value.length;
+    const start = ta.selectionStart != null ? ta.selectionStart : ta.value.length;
+    const end = ta.selectionEnd != null ? ta.selectionEnd : ta.value.length;
     ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
-    var pos = start + text.length;
+    const pos = start + text.length;
     ta.selectionStart = ta.selectionEnd = pos;
   }
   // ---- recently-used emotes (per browser) ----
   function loadRecent() {
     try {
-      var v = JSON.parse(localStorage.getItem('wp_recent_emotes') || '[]');
+      const v = JSON.parse(localStorage.getItem('wp_recent_emotes') || '[]');
       if (!Array.isArray(v)) return [];
       return v
         .filter(function (x) {
@@ -1481,7 +1480,7 @@
   }
   // name -> its 7TV emote, or null (a GIF by that name hides it)
   function plainEmote(name) {
-    var e = own(state.emoteMap, name) ? state.emoteMap[name] : null;
+    const e = own(state.emoteMap, name) ? state.emoteMap[name] : null;
     return e && !e.gif ? e : null;
   }
   function noteRecent(name) {
@@ -1498,20 +1497,20 @@
     autoGrow(ta);
   }
   function mkEmoteHead(label) {
-    var h = document.createElement('div');
+    const h = document.createElement('div');
     h.className = 'wp-emote-head';
     h.textContent = label;
     return h;
   }
   function mkEmoteSection(items, ta) {
-    var grid = document.createElement('div');
+    const grid = document.createElement('div');
     grid.className = 'wp-emote-grid';
     items.forEach(function (e) {
-      var b = document.createElement('button');
+      const b = document.createElement('button');
       b.type = 'button';
       b.className = 'wp-emote-pick';
       b.title = e.name;
-      var img = document.createElement('img');
+      const img = document.createElement('img');
       img.className = 'wp-emote';
       img.src = e.url;
       img.alt = e.name;
@@ -1530,14 +1529,14 @@
   // NOT go through insertEmote(), whose noteRecent() feeds a "Recent" row that only knows
   // how to look names up in the emote map.
   function mkEmoticonSection(items, ta) {
-    var grid = document.createElement('div');
+    const grid = document.createElement('div');
     grid.className = 'wp-emote-grid';
     items.forEach(function (e) {
-      var b = document.createElement('button');
+      const b = document.createElement('button');
       b.type = 'button';
       b.className = 'wp-emote-pick';
       b.title = e.name + ' · ' + e.label;
-      var sp = document.createElement('span');
+      const sp = document.createElement('span');
       sp.className = 'wp-emoji';
       sp.textContent = e.char; // textContent — XSS-safe
       b.appendChild(sp);
@@ -1555,19 +1554,19 @@
   // rebuilt on every open and keystroke, it was the picker's whole cost. One delegated listener.
   // filterAll(cache, q) -> how many are shown.
   function allGrid(key, build) {
-    var map = state.emoteMap,
+    const map = state.emoteMap,
       c = state.allGrids[key];
     if (c && c.map === map) return c;
-    var grid = document.createElement('div'),
+    const grid = document.createElement('div'),
       items = [];
     grid.className = 'wp-emote-grid';
     filterEmotes(map, '').forEach(function (e) {
-      var b = document.createElement('button');
+      const b = document.createElement('button');
       b.type = 'button';
       b.className = 'wp-emote-pick';
       b.title = e.name;
       b.setAttribute('data-name', e.name);
-      var img = document.createElement('img');
+      const img = document.createElement('img');
       img.className = 'wp-emote';
       img.src = e.url;
       img.alt = e.name;
@@ -1584,9 +1583,9 @@
   // {el, grid, items}, one per place and set, made once (build(grid) adds what is that place's own). Its cells
   // stay the same elements as the list changes, which it can do while one is dragged or has the focus.
   function gifGrid(place, mine, build) {
-    var key = place + (mine ? '-mine' : ''),
-      list = mine ? state.myGifs : state.gifs,
-      c = state.gifGrids[key];
+    const key = place + (mine ? '-mine' : ''),
+      list = mine ? state.myGifs : state.gifs;
+    let c = state.gifGrids[key];
     if (!c) {
       c = state.gifGrids[key] = { el: document.createElement('div'), grid: document.createElement('div'), items: [] };
       c.el.className = 'wp-gifs';
@@ -1597,7 +1596,7 @@
     }
     if (c.list === list) return c;
     c.list = list;
-    var had = dict();
+    const had = dict();
     c.items.forEach(function (it) {
       had[it.id] = it;
     });
@@ -1606,24 +1605,24 @@
         return gifPath(g);
       })
       .map(function (g) {
-        var it = had[g.id] || { id: g.id, lower: g.name.toLowerCase(), el: mkGifPick(g), shown: true };
+        const it = had[g.id] || { id: g.id, lower: g.name.toLowerCase(), el: mkGifPick(g), shown: true };
         delete had[g.id];
         return it;
       });
-    for (var gone in had) c.grid.removeChild(had[gone].el);
+    for (const gone in had) c.grid.removeChild(had[gone].el);
     c.items.forEach(function (it, i) {
       if (c.grid.children[i] !== it.el) c.grid.insertBefore(it.el, c.grid.children[i] || null);
     });
     return c;
   }
   function mkGifPick(g) {
-    var b = document.createElement('button');
+    const b = document.createElement('button');
     b.type = 'button';
     b.className = 'wp-emote-pick wp-gif-pick';
     b.title = g.name;
     b.setAttribute('data-name', g.name);
     b._wpGif = g;
-    var img = document.createElement('img');
+    const img = document.createElement('img');
     img.className = 'wp-emote';
     img.loading = 'lazy'; // (up to 8 MB each)
     img.draggable = false;
@@ -1634,10 +1633,10 @@
   }
   // Both for one place, as `q` leaves them: {el, n: how many}. all: a set with none is shown too.
   function gifSets(place, q, build, all) {
-    var el = state.gifSets[place] || (state.gifSets[place] = document.createElement('div')),
-      n = 0;
+    const el = state.gifSets[place] || (state.gifSets[place] = document.createElement('div'));
+    let n = 0;
     [false, true].forEach(function (mine) {
-      var c = gifGrid(place, mine, build),
+      const c = gifGrid(place, mine, build),
         some = filterAll(c, q);
       c.el.style.display = some || all ? '' : 'none';
       if (c.el.parentNode !== el) el.appendChild(c.el);
@@ -1647,20 +1646,20 @@
   }
   // The picker's: a click sends the GIF, and the last tile adds one (host().gifForm, room-gifs.js).
   function pickerGifs(q) {
-    var sets = gifSets('picker', q, pickerButtons, !q),
+    const sets = gifSets('picker', q, pickerButtons, !q),
       adds = sets.el.querySelectorAll('.wp-gif-add');
-    for (var i = 0; i < adds.length; i++) adds[i].style.display = q ? 'none' : '';
+    for (let i = 0; i < adds.length; i++) adds[i].style.display = q ? 'none' : '';
     return sets;
   }
   function pickerButtons(grid, mine) {
     grid.addEventListener('click', function (ev) {
-      var hit = pickedName(ev, grid);
+      const hit = pickedName(ev, grid);
       if (!hit) return;
       ev.stopPropagation();
       if (hit.el._wpGif) sendGif(state.panel, hit.el._wpGif);
       else openGifForm(state.panel, mine);
     });
-    var add = document.createElement('button');
+    const add = document.createElement('button');
     add.type = 'button';
     add.className = 'wp-emote-pick wp-gif-pick wp-gif-add';
     add.setAttribute('data-wp-icon', 'add_photo_alternate');
@@ -1680,7 +1679,7 @@
   // Adding one: the form takes the picker's place until it's saved or given up (a click elsewhere only hides
   // both, and what was filled in stays).
   function openGifForm(p, mine) {
-    var picker = p.querySelector('[data-wp="emotepicker"]'),
+    const picker = p.querySelector('[data-wp="emotepicker"]'),
       box = p.querySelector('[data-wp="gifform"]');
     picker.classList.add('wp-emote-picker--form');
     host().gifForm(box, mine, function () {
@@ -1690,10 +1689,10 @@
     });
   }
   function filterAll(c, q) {
-    var lq = String(q || '').toLowerCase(),
-      n = 0;
-    for (var i = 0; i < c.items.length; i++) {
-      var it = c.items[i],
+    const lq = String(q || '').toLowerCase();
+    let n = 0;
+    for (let i = 0; i < c.items.length; i++) {
+      const it = c.items[i],
         on = !lq || it.lower.indexOf(lq) !== -1;
       if (on !== it.shown) {
         it.shown = on;
@@ -1704,14 +1703,14 @@
     return n;
   }
   function pickedName(e, root) {
-    var b = e.target && e.target.closest ? e.target.closest('.wp-emote-pick') : null;
+    const b = e.target && e.target.closest ? e.target.closest('.wp-emote-pick') : null;
     return b && root.contains(b) ? { el: b, name: b.getAttribute('data-name') } : null;
   }
   // typing in a search box: one render once the typing pauses, not one per key
   function debounced(fn, ms) {
-    var t = null;
+    let t = null;
     return function () {
-      var a = arguments,
+      const a = arguments,
         self = this;
       clearTimeout(t);
       t = setTimeout(function () {
@@ -1719,31 +1718,31 @@
       }, ms);
     };
   }
-  var SEARCH_DEBOUNCE_MS = 80;
+  const SEARCH_DEBOUNCE_MS = 80;
   function renderEmoteGrid(panel, query) {
-    var scroll = panel.querySelector('[data-wp="emotescroll"]');
+    const scroll = panel.querySelector('[data-wp="emotescroll"]');
     if (!scroll) return;
     scroll.innerHTML = '';
-    var ta = panel.querySelector('[data-wp="input"]');
-    var q = String(query == null ? '' : query);
-    var cache = allGrid('picker', function (grid) {
+    const ta = panel.querySelector('[data-wp="input"]');
+    const q = String(query == null ? '' : query);
+    const cache = allGrid('picker', function (grid) {
       grid.addEventListener('click', function (ev) {
-        var hit = pickedName(ev, grid);
+        const hit = pickedName(ev, grid);
         if (!hit) return;
         ev.stopPropagation();
         insertEmote((state.panel || panel).querySelector('[data-wp="input"]'), hit.name); // no re-render: the grid must not reshuffle under the cursor
       });
     });
-    var nAll = filterAll(cache, q);
-    var ticons = emoticonList(q, 0);
-    var gifs = pickerGifs(q);
+    const nAll = filterAll(cache, q);
+    const ticons = emoticonList(q, 0);
+    const gifs = pickerGifs(q);
     scroll.appendChild(gifs.el);
-    var headed = !q || gifs.n > 0; // any section printed above "All emotes"
+    let headed = !q || gifs.n > 0; // any section printed above "All emotes"
     if (!q) {
       // "Recent" only on the unfiltered view
-      var recent = [];
+      const recent = [];
       state.recentEmotes.forEach(function (n) {
-        var e = plainEmote(n);
+        const e = plainEmote(n);
         if (e) recent.push({ name: n, url: e.url, srcset: e.srcset });
       });
       if (recent.length) {
@@ -1761,7 +1760,7 @@
       // Only when the whole panel would otherwise be blank — "No emotes loaded" printed
       // under a full emoticon grid reads as a contradiction.
       if (!ticons.length && !gifs.n) {
-        var empty = document.createElement('div');
+        const empty = document.createElement('div');
         empty.className = 'wp-emote-empty';
         empty.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
         scroll.appendChild(empty);
@@ -1772,13 +1771,13 @@
     scroll.appendChild(cache.grid);
   }
   function togglePicker(panel) {
-    var picker = panel.querySelector('[data-wp="emotepicker"]');
+    const picker = panel.querySelector('[data-wp="emotepicker"]');
     if (!picker) return;
-    var show = picker.style.display === 'none';
+    const show = picker.style.display === 'none';
     if (!show) return closePicker(panel);
     picker.style.display = '';
     hideAc(panel);
-    var search = panel.querySelector('[data-wp="emotesearch"]');
+    const search = panel.querySelector('[data-wp="emotesearch"]');
     search.value = '';
     renderEmoteGrid(panel, '');
     // (a GIF being added when it was closed is still there, and so is a search for one)
@@ -1791,51 +1790,51 @@
     return p.querySelector('[data-wp="ac"]');
   }
   function acOpen(p) {
-    var el = acEl(p);
+    const el = acEl(p);
     return !!(el && el.style.display !== 'none' && state.acItems.length);
   }
   // The textarea is a combobox over the .wp-ac listbox: aria-expanded says whether the list shows,
   // aria-activedescendant names the highlighted option (focus never leaves the textarea).
   function acAria(p) {
-    var ta = p.querySelector('[data-wp="input"]');
+    const ta = p.querySelector('[data-wp="input"]');
     if (!ta) return;
-    var open = acOpen(p);
+    const open = acOpen(p);
     ta.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open && state.acIndex >= 0) ta.setAttribute('aria-activedescendant', 'wp-ac-opt-' + state.acIndex);
     else ta.removeAttribute('aria-activedescendant');
   }
   function hideAc(p) {
-    var el = acEl(p);
+    const el = acEl(p);
     if (el) el.style.display = 'none';
     state.acItems = [];
     state.acIndex = -1;
     acAria(p);
   }
   function renderAc(p) {
-    var el = acEl(p);
+    const el = acEl(p);
     if (!el) return;
     el.innerHTML = '';
     state.acItems.forEach(function (it, i) {
-      var row = document.createElement('div');
+      const row = document.createElement('div');
       row.className = 'wp-ac-item' + (i === state.acIndex ? ' wp-ac-item--active' : '');
       row.id = 'wp-ac-opt-' + i;
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', i === state.acIndex ? 'true' : 'false');
       if (it.char) {
         // emoticon: a glyph, not an image
-        var sp = document.createElement('span');
+        const sp = document.createElement('span');
         sp.className = 'wp-emoji';
         sp.textContent = it.char; // textContent — XSS-safe
         row.appendChild(sp);
       } else {
-        var img = document.createElement('img');
+        const img = document.createElement('img');
         img.className = 'wp-emote';
         img.src = it.url;
         img.alt = it.name;
         if (it.srcset) img.srcset = it.srcset;
         row.appendChild(img);
       }
-      var nm = document.createElement('span');
+      const nm = document.createElement('span');
       nm.textContent = it.name;
       row.appendChild(nm);
       row.addEventListener('mousedown', function (e) {
@@ -1849,17 +1848,17 @@
     acAria(p);
   }
   function updateAc(p) {
-    var ta = p.querySelector('[data-wp="input"]');
-    var cw = currentWord(ta.value, ta.selectionStart);
+    const ta = p.querySelector('[data-wp="input"]');
+    const cw = currentWord(ta.value, ta.selectionStart);
     // Emoticons complete from ONE character (`:` offers `:)`, `:D`, …) — emoticonAcItems
     // only accepts a punctuation-led word, so this can't fire on ordinary prose.
-    var items = emoticonAcItems(cw.word, 8);
+    let items = emoticonAcItems(cw.word, 8);
     items = items.concat(emoteSuggestions(state.emoteMap, cw.word, 8 - items.length));
     if (!items.length) {
       hideAc(p);
       return;
     }
-    var pk = p.querySelector('[data-wp="emotepicker"]');
+    const pk = p.querySelector('[data-wp="emotepicker"]');
     if (pk) pk.style.display = 'none';
     state.acItems = items;
     state.acIndex = 0;
@@ -1869,30 +1868,30 @@
     if (!state.acItems.length) return;
     state.acIndex = (state.acIndex + d + state.acItems.length) % state.acItems.length;
     // Move the highlight on the rows already there; rebuilding would refetch every <img>.
-    var el = acEl(p);
-    var rows = el ? el.children : [];
+    const el = acEl(p);
+    const rows = el ? el.children : [];
     if (rows.length !== state.acItems.length) {
       renderAc(p);
       return;
     }
-    for (var i = 0; i < rows.length; i++) {
-      var on = i === state.acIndex;
+    for (let i = 0; i < rows.length; i++) {
+      const on = i === state.acIndex;
       rows[i].classList.toggle('wp-ac-item--active', on);
       rows[i].setAttribute('aria-selected', on ? 'true' : 'false');
     }
     acAria(p);
   }
   function acceptAc(p) {
-    var ta = p.querySelector('[data-wp="input"]');
-    var it = state.acItems[state.acIndex];
+    const ta = p.querySelector('[data-wp="input"]');
+    const it = state.acItems[state.acIndex];
     if (!it) {
       hideAc(p);
       return;
     }
-    var cw = currentWord(ta.value, ta.selectionStart);
-    var insert = it.name + ' ';
+    const cw = currentWord(ta.value, ta.selectionStart);
+    const insert = it.name + ' ';
     ta.value = ta.value.slice(0, cw.start) + insert + ta.value.slice(cw.end);
-    var pos = cw.start + insert.length;
+    const pos = cw.start + insert.length;
     ta.selectionStart = ta.selectionEnd = pos;
     if (!it.char) noteRecent(it.name); // "Recent" resolves names against the emote map
     hideAc(p);
@@ -1900,7 +1899,7 @@
     autoGrow(ta);
   }
   function buildPanel() {
-    var p = document.createElement('div');
+    const p = document.createElement('div');
     p.className = 'wp-panel';
     p.innerHTML =
       '<div class="wp-head">' +
@@ -1933,7 +1932,7 @@
     p.querySelector('.wp-head').addEventListener('pointerdown', function (e) {
       chatPointerDown(e, false);
     });
-    var chatGrip = document.createElement('div');
+    const chatGrip = document.createElement('div');
     chatGrip.className = 'wp-chat-size';
     chatGrip.title = 'Drag to resize';
     p.appendChild(chatGrip);
@@ -1955,8 +1954,8 @@
     p.addEventListener('focusout', function () {
       wakeChat();
     });
-    var form = p.querySelector('[data-wp="form"]');
-    var input = p.querySelector('[data-wp="input"]');
+    const form = p.querySelector('[data-wp="form"]');
+    const input = p.querySelector('[data-wp="input"]');
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       sendCurrent(p);
@@ -2038,25 +2037,25 @@
       'wheel',
       function (e) {
         e.stopPropagation();
-        var sc = e.target && e.target.closest && e.target.closest('[data-wp="msgs"],[data-wp="ac"],.wp-emote-scroll');
+        const sc = e.target && e.target.closest && e.target.closest('[data-wp="msgs"],[data-wp="ac"],.wp-emote-scroll');
         if (!sc) e.preventDefault();
       },
       { passive: false }
     );
-    var msgsBox = p.querySelector('[data-wp="msgs"]');
-    var newbar = p.querySelector('[data-wp="newbar"]');
+    const msgsBox = p.querySelector('[data-wp="msgs"]');
+    const newbar = p.querySelector('[data-wp="newbar"]');
     newbar.addEventListener('click', function () {
       jumpToLatest(p);
     });
     msgsBox.addEventListener('scroll', function () {
       if (nearBottom(msgsBox)) clearNewbar(p);
     });
-    var emotebtn = p.querySelector('[data-wp="emotebtn"]');
+    const emotebtn = p.querySelector('[data-wp="emotebtn"]');
     emotebtn.addEventListener('click', function (e) {
       e.stopPropagation();
       togglePicker(p);
     });
-    var emotesearch = p.querySelector('[data-wp="emotesearch"]');
+    const emotesearch = p.querySelector('[data-wp="emotesearch"]');
     emotesearch.addEventListener(
       'input',
       debounced(function () {
@@ -2069,16 +2068,16 @@
         e.preventDefault();
         // Follows the grid's own order (GIFs, then Emoticons, then All emotes), so Enter always
         // takes the item the user can see first. Nothing typed: no GIF, which would be sent at once.
-        var ta2 = p.querySelector('[data-wp="input"]');
-        var lq = emotesearch.value.toLowerCase();
-        var gif =
+        const ta2 = p.querySelector('[data-wp="input"]');
+        const lq = emotesearch.value.toLowerCase();
+        const gif =
           lq &&
           state.gifs.concat(state.myGifs).filter(function (g) {
             return gifPath(g) && g.name.toLowerCase().indexOf(lq) !== -1;
           })[0];
         if (gif) return sendGif(p, gif);
-        var tic = emoticonList(emotesearch.value, 1)[0];
-        var first = tic || filterEmotes(state.emoteMap, emotesearch.value)[0];
+        const tic = emoticonList(emotesearch.value, 1)[0];
+        const first = tic || filterEmotes(state.emoteMap, emotesearch.value)[0];
         if (first) {
           if (tic) {
             insertAtCursor(ta2, tic.name + ' ');
@@ -2091,18 +2090,18 @@
       }
       if (e.key === 'Escape') {
         togglePicker(p);
-        var ta = p.querySelector('[data-wp="input"]');
+        const ta = p.querySelector('[data-wp="input"]');
         if (ta) ta.focus();
       }
     });
     state.gifView = O.gifSearchInto(p.querySelector('[data-wp="emotepicker"]'), function (grid) {
       grid.addEventListener('click', function (e) {
-        var hit = pickedName(e, grid);
+        const hit = pickedName(e, grid);
         if (hit) sendGif(p, hit.el._wpGif);
       });
     });
     p._wpDismissPicker = function (e) {
-      var picker = p.querySelector('[data-wp="emotepicker"]');
+      const picker = p.querySelector('[data-wp="emotepicker"]');
       if (!picker || picker.style.display === 'none') return;
       if (picker.contains(e.target) || emotebtn.contains(e.target)) return;
       closePicker(p);
@@ -2110,7 +2109,7 @@
     document.addEventListener('mousedown', p._wpDismissPicker);
     state.panel = p;
     if (state.instanceName) {
-      var wpTitle = p.querySelector('.wp-title');
+      const wpTitle = p.querySelector('.wp-title');
       if (wpTitle) wpTitle.textContent = state.instanceName;
     }
   }
@@ -2118,26 +2117,26 @@
   // Deterministic per-user color: same username always maps to the same hue,
   // tuned for readability on the dark panel.
   function colorForUser(name) {
-    var h = 0;
+    let h = 0;
     name = String(name || '');
-    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
     return 'hsl(' + h + ', 70%, 66%)';
   }
 
   function clearNewbar(p) {
     state.newInPanel = 0;
-    var bar = p && p.querySelector('[data-wp="newbar"]');
+    const bar = p && p.querySelector('[data-wp="newbar"]');
     if (bar) bar.style.display = 'none';
   }
   function showNewbar(p) {
-    var bar = p && p.querySelector('[data-wp="newbar"]');
+    const bar = p && p.querySelector('[data-wp="newbar"]');
     if (!bar) return;
     bar.textContent = newMsgLabel(state.newInPanel);
     setIcon(bar, 'arrow_downward', true);
     bar.style.display = '';
   }
   function jumpToLatest(p) {
-    var box = p && p.querySelector('[data-wp="msgs"]');
+    const box = p && p.querySelector('[data-wp="msgs"]');
     if (!box) return;
     box.scrollTop = box.scrollHeight;
     clearNewbar(p);
@@ -2155,7 +2154,7 @@
   }
   function sendTyping(active) {
     if (active) {
-      var t = Date.now();
+      const t = Date.now();
       if (state.typingActive && t - state.lastTypingSent < 2000) return; // throttle refreshes
       state.typingActive = true;
       state.lastTypingSent = t;
@@ -2167,9 +2166,9 @@
     }
   }
   function renderTyping(users) {
-    var el = state.panel && state.panel.querySelector('[data-wp="typing"]');
+    const el = state.panel && state.panel.querySelector('[data-wp="typing"]');
     if (!el) return;
-    var names = (Array.isArray(users) ? users : [])
+    const names = (Array.isArray(users) ? users : [])
       .filter(function (u) {
         return u && u.user !== state.user;
       })
@@ -2184,14 +2183,14 @@
     }
   }
   function renderReacts(row) {
-    var box = row.querySelector('[data-wp="reacts"]');
+    const box = row.querySelector('[data-wp="reacts"]');
     if (!box) return;
     box.innerHTML = '';
-    var reactions = row._wpReactions || {};
+    const reactions = row._wpReactions || {};
     Object.keys(reactions).forEach(function (emoji) {
-      var v = reactionView(reactions[emoji], state.user);
+      const v = reactionView(reactions[emoji], state.user);
       if (v.count <= 0) return;
-      var chip = document.createElement('button');
+      const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'wp-chip' + (v.mine ? ' wp-chip--mine' : '');
       chip.textContent = emoji + ' ' + v.count;
@@ -2215,7 +2214,7 @@
       name: name
     };
     renderReplyChip();
-    var inp = state.panel && state.panel.querySelector('[data-wp="input"]');
+    const inp = state.panel && state.panel.querySelector('[data-wp="input"]');
     if (inp) inp.focus();
   }
   function cancelReply() {
@@ -2223,23 +2222,23 @@
     renderReplyChip();
   }
   function renderReplyChip() {
-    var el = state.panel && state.panel.querySelector('[data-wp="replychip"]');
+    const el = state.panel && state.panel.querySelector('[data-wp="replychip"]');
     if (!el) return;
     el.innerHTML = ''; // static markup only; content is built as nodes
-    var rt = state.replyTo;
+    const rt = state.replyTo;
     if (!rt) {
       el.style.display = 'none';
       return;
     }
     el.style.display = '';
-    var lab = document.createElement('span');
+    const lab = document.createElement('span');
     lab.className = 'wp-quote-user wp-named';
     lab.textContent = 'Replying to ' + rt.name; // textContent — XSS-safe
     lab.style.setProperty('--wp-name', validColor(rt.color) || colorForUser(rt.user));
-    var body = document.createElement('span');
+    const body = document.createElement('span');
     body.className = 'wp-quote-text';
     body.textContent = replyExcerpt(rt.text); // textContent — XSS-safe
-    var x = document.createElement('button');
+    const x = document.createElement('button');
     x.type = 'button';
     x.className = 'wp-reply-x';
     x.setAttribute('data-wp-icon', 'close');
@@ -2254,16 +2253,16 @@
     el.appendChild(x);
   }
   function mkQuote(rt) {
-    var q = document.createElement('div');
+    const q = document.createElement('div');
     q.className = 'wp-quote';
     q.setAttribute('role', 'button');
     q.tabIndex = 0;
     q.title = 'Jump to message';
-    var name = document.createElement('span');
+    const name = document.createElement('span');
     name.className = 'wp-quote-user wp-named';
     name.textContent = displayName(rt.nick, rt.user); // textContent — XSS-safe
     name.style.setProperty('--wp-name', validColor(rt.color) || colorForUser(rt.user));
-    var body = document.createElement('span');
+    const body = document.createElement('span');
     body.className = 'wp-quote-text';
     drawQuote(body, rt);
     q.appendChild(name);
@@ -2285,12 +2284,12 @@
   // someone else's quoted words is noise, and the row itself already carries the ping.
   // An attached GIF's is its name: only a word, whatever else goes by it.
   function drawQuote(el, rt) {
-    var text = String(rt.text == null ? '' : rt.text);
+    const text = String(rt.text == null ? '' : rt.text);
     el.textContent = rt.gif ? text : ''; // textContent — XSS-safe
     if (!rt.gif) appendEmoteRun(el, text, state.emoteMap, []);
   }
   function jumpToMessage(id) {
-    var row = state.rowsById[String(id)];
+    const row = state.rowsById[String(id)];
     if (!row) return; // parent trimmed from the DOM (or never in this session) — no-op
     row.scrollIntoView({ block: 'center' });
     // Own the timer: a re-click within the previous flash's window must cancel that timer,
@@ -2309,16 +2308,16 @@
   }
 
   function openPicker(row) {
-    var existing = row.querySelector('[data-wp="picker"]');
+    const existing = row.querySelector('[data-wp="picker"]');
     if (existing) {
       existing.parentNode.removeChild(existing);
       return;
     } // toggle
-    var picker = document.createElement('div');
+    const picker = document.createElement('div');
     picker.className = 'wp-react-picker';
     picker.setAttribute('data-wp', 'picker');
     state.reactionSet.forEach(function (emoji) {
-      var b = document.createElement('button');
+      const b = document.createElement('button');
       b.type = 'button';
       b.textContent = emoji;
       b.addEventListener('click', function (e) {
@@ -2332,7 +2331,7 @@
   }
 
   function mkEmoteImg(e) {
-    var img = document.createElement('img');
+    const img = document.createElement('img');
     img.className = 'wp-emote';
     if (klipyUrl(e.url)) img.referrerPolicy = 'no-referrer';
     img.src = e.url;
@@ -2350,10 +2349,10 @@
   // with createElement + textContent and an href that splitLink has already restricted to
   // http(s) — no innerHTML on message content, ever.
   function appendTextValue(parent, value, names) {
-    var link = splitLink(value);
+    const link = splitLink(value);
     if (link) {
       if (link.pre) parent.appendChild(document.createTextNode(link.pre));
-      var a = document.createElement('a');
+      const a = document.createElement('a');
       a.className = 'wp-link';
       a.href = link.url;
       a.textContent = link.url; // textContent — XSS-safe
@@ -2364,7 +2363,7 @@
       return;
     }
     if (names && names.length && mentionToken(value, names)) {
-      var sp = document.createElement('span');
+      const sp = document.createElement('span');
       sp.className = 'wp-mention';
       sp.textContent = value; // textContent — XSS-safe
       parent.appendChild(sp);
@@ -2373,7 +2372,7 @@
     parent.appendChild(document.createTextNode(value));
   }
   function mkEmojiEl(g) {
-    var sp = document.createElement('span');
+    const sp = document.createElement('span');
     sp.className = 'wp-emoji';
     sp.textContent = g.char; // textContent — XSS-safe
     sp.title = g.name; // hover shows the emoticon that produced it
@@ -2395,11 +2394,11 @@
         parent.appendChild(mkEmoteImg(g.base));
         return;
       }
-      var wrap = document.createElement('span');
+      const wrap = document.createElement('span');
       wrap.className = 'wp-emote-stack';
       wrap.appendChild(mkEmoteImg(g.base));
       g.overlays.forEach(function (ov) {
-        var oi = mkEmoteImg(ov);
+        const oi = mkEmoteImg(ov);
         oi.className = 'wp-emote wp-emote-zw';
         wrap.appendChild(oi);
       });
@@ -2418,14 +2417,14 @@
   }
   // What a message says, in its row, first or again. Nothing but emotes: larger; one GIF alone: large.
   function drawText(row, txt, m) {
-    var tokens = m.gif ? attachedTokens(m.gif) : tokenizeEmotes(m.text, state.emoteMap),
+    const tokens = m.gif ? attachedTokens(m.gif) : tokenizeEmotes(m.text, state.emoteMap),
       gif = onlyGif(tokens);
     txt.textContent = '';
     appendTokens(txt, tokens, myNames());
     row.classList.toggle('wp-msg--gif', !!gif);
     row.classList.toggle('wp-msg--jumbo', !gif && isEmoteOnly(tokens));
     if (!gif) return;
-    var img = txt.querySelector('.wp-gif');
+    const img = txt.querySelector('.wp-gif');
     img.style.width = gifWidth(gif.w, gif.h) + 'px';
     if (m.gif)
       img.onerror = function () {
@@ -2441,17 +2440,17 @@
   // quote, so reactions, an open picker and the row's place in a group are left alone.
   function redrawMsgEmotes() {
     if (!state.panel) return;
-    var box = state.panel.querySelector('[data-wp="msgs"]');
+    const box = state.panel.querySelector('[data-wp="msgs"]');
     if (!box) return;
-    var atBottom = nearBottom(box);
-    var rows = box.querySelectorAll('.wp-msg');
-    for (var i = 0; i < rows.length; i++) {
-      var row = rows[i],
+    const atBottom = nearBottom(box);
+    const rows = box.querySelectorAll('.wp-msg');
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i],
         m = row._wpMsg;
       if (!m) continue;
-      var txt = row.querySelector('.wp-text');
+      const txt = row.querySelector('.wp-text');
       if (txt) drawText(row, txt, m);
-      var qb = m.replyTo && row.querySelector('.wp-quote-text');
+      const qb = m.replyTo && row.querySelector('.wp-quote-text');
       if (qb) drawQuote(qb, m.replyTo);
     }
     if (atBottom) box.scrollTop = box.scrollHeight;
@@ -2461,28 +2460,28 @@
   // '' when they have none). What's on screen follows: the chat's rows here, the call's name cards at
   // their next drawing (overlay-call.js).
   function notePics(m) {
-    var changed = false;
+    let changed = false;
     function note(user, pic) {
       if ((state.pics[user] || '') !== pic) changed = true;
       state.pics[user] = pic;
     }
-    for (var u in m.pics || {}) if (own(m.pics, u)) note(u, String(m.pics[u]));
+    for (const u in m.pics || {}) if (own(m.pics, u)) note(u, String(m.pics[u]));
     (m.who || []).forEach(function (p) {
       note(p.user, String(p.pic || ''));
     });
     if (!changed || !state.panel) return;
-    var rows = state.panel.querySelectorAll('.wp-msg');
-    for (var i = 0; i < rows.length; i++)
+    const rows = state.panel.querySelectorAll('.wp-msg');
+    for (let i = 0; i < rows.length; i++)
       if (rows[i]._wpMsg) facePic(rows[i].querySelector('.wp-user'), rows[i]._wpMsg.user);
   }
   function picUrl(user) {
-    var path = picPath(own(state.pics, user) ? state.pics[user] : '');
+    const path = picPath(own(state.pics, user) ? state.pics[user] : '');
     return path ? BASE + path : '';
   }
   // the author's picture before their name `who` (none: the name alone); the one there is kept if it's still theirs
   function facePic(who, user) {
     if (!who) return; // (a follow-up in a block: no name)
-    var url = picUrl(user),
+    const url = picUrl(user),
       img = who.previousSibling && who.previousSibling.className === 'wp-user-pic' ? who.previousSibling : null;
     if (img && img.src === url) return;
     if (img) img.remove();
@@ -2490,7 +2489,7 @@
   }
   // doc: the call's video tab has a document of its own
   function mkPic(url, cls, doc) {
-    var img = doc.createElement('img');
+    const img = doc.createElement('img');
     img.className = cls;
     img.alt = '';
     img.draggable = false;
@@ -2502,7 +2501,7 @@
   }
   // The names that count as "me" for mention highlighting: Jellyfin account + local nickname.
   function myNames() {
-    var out = [];
+    const out = [];
     if (state.user) out.push(String(state.user));
     if (state.nick && String(state.nick) !== String(state.user)) out.push(String(state.nick));
     return out;
@@ -2525,43 +2524,43 @@
 
   function addMessage(m, replay) {
     if (!state.panel) return;
-    var box = state.panel.querySelector('[data-wp="msgs"]');
+    const box = state.panel.querySelector('[data-wp="msgs"]');
     // History replay (onJoined) scrolls and redraws the badge once after the whole backlog, so
     // no per-row layout read here.
-    var atBottom = !replay && nearBottom(box);
-    var dn = displayName(m.nick, m.user);
-    var meta = { user: m.user, name: dn, ts: Number(m.ts) || 0, reply: !!m.replyTo };
-    var grouped = shouldGroupMessage(state.lastMsgMeta, meta, GROUP_GAP_SEC);
-    var names = myNames();
-    var mine = !!(m.user && state.user && m.user === state.user);
-    var repliedToMe = !!(m.replyTo && state.user && m.replyTo.user === state.user);
-    var mention = !mine && (repliedToMe || (!m.gif && mentionsMe(m.text, names))); // (a GIF's name calls nobody)
+    const atBottom = !replay && nearBottom(box);
+    const dn = displayName(m.nick, m.user);
+    const meta = { user: m.user, name: dn, ts: Number(m.ts) || 0, reply: !!m.replyTo };
+    let grouped = shouldGroupMessage(state.lastMsgMeta, meta, GROUP_GAP_SEC);
+    const names = myNames();
+    const mine = !!(m.user && state.user && m.user === state.user);
+    const repliedToMe = !!(m.replyTo && state.user && m.replyTo.user === state.user);
+    const mention = !mine && (repliedToMe || (!m.gif && mentionsMe(m.text, names))); // (a GIF's name calls nobody)
     // First unread while the panel is closed gets a "New messages" rule above it. Never
     // during history replay — that would put the marker at the top of the whole backlog.
     if (!replay && !state.open && !state.dividerShown) {
       addDivider(box);
       grouped = false; // the first unread names its author, even mid-burst
     }
-    var row = document.createElement('div');
+    const row = document.createElement('div');
     row.className = 'wp-msg' + (grouped ? ' wp-msg--cont' : '') + (mention ? ' wp-msg--mention' : '');
     if (m.replyTo) row.appendChild(mkQuote(m.replyTo)); // first child: its own line, above
-    var who = document.createElement('span');
+    const who = document.createElement('span');
     who.className = 'wp-user wp-named';
     who.textContent = dn; // textContent — XSS-safe
     who.style.setProperty('--wp-name', validColor(m.color) || colorForUser(m.user)); // chosen color, else hue keyed on identity
-    var txt = document.createElement('span');
+    const txt = document.createElement('span');
     txt.className = 'wp-text';
     drawText(row, txt, m);
-    var wall = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
-    var time = document.createElement('span');
+    const wall = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
+    const time = document.createElement('span');
     time.className = 'wp-time';
     time.textContent = wall; // local wall-clock time
-    var tip = m.item || wall; // hover: SxxExx · title -> local time
+    const tip = m.item || wall; // hover: SxxExx · title -> local time
     if (tip) time.title = tip;
     if (time.textContent) row.appendChild(time);
     if (!grouped) {
       // follow-ups in a block drop the name
-      var sep = document.createElement('span');
+      const sep = document.createElement('span');
       sep.className = 'wp-sep';
       sep.textContent = ': ';
       row.appendChild(who);
@@ -2579,11 +2578,11 @@
     }
     trimMsgRows(box);
     row._wpReactions = m.reactions || {};
-    var reacts = document.createElement('div');
+    const reacts = document.createElement('div');
     reacts.className = 'wp-reacts';
     reacts.setAttribute('data-wp', 'reacts');
     row.appendChild(reacts);
-    var add = document.createElement('button');
+    const add = document.createElement('button');
     add.type = 'button';
     add.className = 'wp-react-add';
     add.setAttribute('data-wp-icon', 'add_reaction');
@@ -2594,7 +2593,7 @@
       openPicker(row);
     });
     row.appendChild(add);
-    var rep = document.createElement('button');
+    const rep = document.createElement('button');
     rep.type = 'button';
     rep.className = 'wp-reply-add';
     rep.setAttribute('data-wp-icon', 'reply');
@@ -2626,7 +2625,7 @@
 
   // live=false dims the status dot, so "reconnecting…" doesn't sit behind a green light.
   function setStatus(s, live) {
-    var el = state.panel && state.panel.querySelector('[data-wp="status"]');
+    const el = state.panel && state.panel.querySelector('[data-wp="status"]');
     if (el) {
       el.textContent = s;
       el.title = '';
@@ -2637,16 +2636,16 @@
   function setPresence(users) {
     state.present = Array.isArray(users) ? users : [];
     setStatus(state.present.length + ' here', true);
-    var el = state.panel && state.panel.querySelector('[data-wp="status"]');
+    const el = state.panel && state.panel.querySelector('[data-wp="status"]');
     if (el) el.title = state.present.length ? state.present.join('\n') : '';
   }
 
   function renderBadge() {
-    var on = state.unread > 0 && !chatVisible();
+    const on = state.unread > 0 && !chatVisible();
     if (!state.btn) return;
     state.btn.classList.toggle('wp-btn--open', !!chatVisible());
     state.btn.setAttribute('aria-pressed', chatVisible() ? 'true' : 'false');
-    var b = state.btn.querySelector('.wp-badge');
+    const b = state.btn.querySelector('.wp-badge');
     state.btn.classList.toggle('wp-btn--alert', on);
     if (on) {
       b.textContent = state.unread > 99 ? '99+' : state.unread;
@@ -2661,11 +2660,11 @@
   // who's in the call (one each), canCall}. 'wp-overlay' on window says the view changed (from renderBadge, which every
   // layout change, message and call snapshot passes through).
   function overlayView() {
-    var snap = state.callSnap,
+    const snap = state.callSnap,
       cv = callButtonView(snap),
       names = [];
     ((snap && snap.members) || []).forEach(function (m) {
-      var n = m && (m.nick || m.user);
+      const n = m && (m.nick || m.user);
       if (n && names.indexOf(n) === -1) names.push(n);
     });
     return {
@@ -2676,9 +2675,9 @@
       canCall: cv.state !== 'hidden' && !cv.disabled
     };
   }
-  var announced = '';
+  let announced = '';
   function announce() {
-    var s = JSON.stringify(overlayView());
+    const s = JSON.stringify(overlayView());
     if (s === announced) return;
     announced = s;
     try {
@@ -2701,7 +2700,7 @@
   // ---- layout (see effectiveLayout): where the chat and the cameras go ----
   function prefGet(k, def) {
     try {
-      var v = localStorage.getItem(k);
+      const v = localStorage.getItem(k);
       return v === null ? def : v;
     } catch (e) {
       return def;
@@ -2713,9 +2712,9 @@
     } catch (e) {}
   }
   function layoutPrefs() {
-    var cm = prefGet('wp_chat_mode', 'sidebar'),
+    const cm = prefGet('wp_chat_mode', 'sidebar'),
       vm = prefGet('wp_video_mode', 'sidebar');
-    var mx = Number(prefGet('wp_cam_max', '4'));
+    const mx = Number(prefGet('wp_cam_max', '4'));
     return {
       chatMode: cm,
       videoMode: vm,
@@ -2729,17 +2728,17 @@
     };
   }
   // How many cameras the rotation shows (0 = all) and per-person Pin / Hide, by user name.
-  var CAM_MAX = [1, 2, 3, 4, 6, 0];
+  const CAM_MAX = [1, 2, 3, 4, 6, 0];
   function camPicks() {
     try {
-      var o = JSON.parse(prefGet('wp_cam_pick', '{}'));
+      const o = JSON.parse(prefGet('wp_cam_pick', '{}'));
       return o && typeof o === 'object' ? o : {};
     } catch (e) {
       return {};
     }
   }
   function setCamPick(user, v) {
-    var o = camPicks();
+    const o = camPicks();
     if (v === 'pin' || v === 'hide') o[user] = v;
     else delete o[user];
     prefSet('wp_cam_pick', JSON.stringify(o));
@@ -2750,18 +2749,18 @@
   // camera that is mounted sideways or upside down. Only on this viewer's screen; nothing is sent.
   function camTurns() {
     try {
-      var o = JSON.parse(prefGet('wp_cam_turn', '{}'));
+      const o = JSON.parse(prefGet('wp_cam_turn', '{}'));
       return o && typeof o === 'object' ? o : {};
     } catch (e) {
       return {};
     }
   }
   function camTurn(user) {
-    var v = camTurns()[user];
+    const v = camTurns()[user];
     return v === 90 || v === 180 || v === 270 ? v : 0;
   }
   function setCamTurn(user, deg) {
-    var o = camTurns();
+    const o = camTurns();
     if (deg) o[user] = deg;
     else delete o[user];
     prefSet('wp_cam_turn', JSON.stringify(o));
@@ -2779,7 +2778,7 @@
   }
 
   function chatAlpha() {
-    var a = Number(prefGet('wp_chat_alpha', '0.42'));
+    const a = Number(prefGet('wp_chat_alpha', '0.42'));
     return isFinite(a) ? Math.min(0.95, Math.max(0.1, a)) : 0.42;
   }
   function applyChatAlpha() {
@@ -2789,20 +2788,20 @@
   // Runs on every call.js snapshot (~1/s while anyone talks): nothing here may restart timers
   // or re-place boxes unless something actually changed.
   function applyLayout() {
-    var p = state.panel,
+    const p = state.panel,
       b = document.body;
     if (!p) return;
-    var eff = currentLayout(),
+    const eff = currentLayout(),
       inCall = !!(state.callSnap && state.callSnap.inCall);
     // The column: the chat panel when the chat is docked and open (cameras on top of it with
     // Sidebar video); otherwise, in a call with Sidebar video, a column for the cameras alone.
-    var panelDocked = eff.chat && !eff.chatFloat && state.open;
+    const panelDocked = eff.chat && !eff.chatFloat && state.open;
     // the party room's info view can give the call half the page (overlay-call.js slotEl): no column then
-    var slot = !!(O.slotEl && O.slotEl());
-    var camColumn = inCall && eff.videoMode === 'sidebar' && !panelDocked && !eff.pure && !slot;
+    const slot = !!(O.slotEl && O.slotEl());
+    const camColumn = inCall && eff.videoMode === 'sidebar' && !panelDocked && !eff.pure && !slot;
     // Switching sides moves the HIDDEN panel from off-screen right to off-screen left (or back);
     // with its slide transition it would sweep across the screen. No animation for that jump.
-    var left = sidePref() === 'left';
+    const left = sidePref() === 'left';
     if (b.classList.contains('wp-side-left') !== left) {
       b.classList.add('wp-side-switch');
       b.classList.toggle('wp-side-left', left);
@@ -2822,14 +2821,14 @@
     b.classList.toggle('wp-pure', eff.pure);
     if (eff.pure) O.ensureStage();
     b.classList.toggle('wp-callslot', slot); // (room.css splits the info view on it)
-    var C = window.__wpCall;
+    const C = window.__wpCall;
     if (C && C.setPure && state.pureSent !== eff.pure) {
       state.pureSent = eff.pure;
       C.setPure(eff.pure);
     }
-    var call = state.callRoot;
+    const call = state.callRoot;
     if (call) {
-      var home = camColumn ? O.ensureCamCol() : p;
+      const home = camColumn ? O.ensureCamCol() : p;
       if (call.parentNode !== home) {
         if (home === p) p.insertBefore(call, p.querySelector('[data-wp="msgs"]'));
         else home.appendChild(call);
@@ -2842,7 +2841,7 @@
     b.classList.toggle('wp-chat-float', eff.chatFloat && state.open);
     // Everything floating is placed relative to the area over the movie: re-place it all when
     // that area (or the floating chat's presence) changes, not on every snapshot.
-    var sig = [
+    const sig = [
       sidePref(),
       window.innerWidth,
       window.innerHeight,
@@ -2864,7 +2863,7 @@
   function placeAll() {
     if (document.body.classList.contains('wp-chat-float')) placeChat();
     else unplaceChat();
-    for (var k in state.boxes) if (state.boxes.hasOwnProperty(k)) state.boxes[k].place();
+    for (const k in state.boxes) if (state.boxes.hasOwnProperty(k)) state.boxes[k].place();
     O.placeStage();
     placeDock();
   }
@@ -2874,7 +2873,7 @@
   // armChatIdle is the passive path (layout re-applied on every call snapshot): it starts the
   // countdown if none is running but never restarts one — otherwise talking keeps it awake.
   function armChatIdle() {
-    var b = document.body;
+    const b = document.body;
     if (!b.classList.contains('wp-chat-float')) {
       if (state.chatIdleTimer) {
         clearTimeout(state.chatIdleTimer);
@@ -2888,7 +2887,7 @@
   }
   // Activity (hover, focus, a new message, opening it): restart the countdown.
   function wakeChat(fresh) {
-    var b = document.body;
+    const b = document.body;
     if (state.chatIdleTimer) {
       clearTimeout(state.chatIdleTimer);
       state.chatIdleTimer = null;
@@ -2897,13 +2896,13 @@
       b.classList.remove('wp-chat-idle');
       return;
     }
-    var p = state.panel,
+    const p = state.panel,
       busy = state.chatHover || (p && p.contains(document.activeElement));
     if (fresh || busy) b.classList.remove('wp-chat-idle');
     if (busy) return;
     state.chatIdleTimer = setTimeout(function () {
       state.chatIdleTimer = null;
-      var pp = state.panel;
+      const pp = state.panel;
       if (state.chatHover || (pp && pp.contains(document.activeElement))) return;
       document.body.classList.add('wp-chat-idle');
     }, 8000);
@@ -2933,14 +2932,14 @@
     el.addEventListener(
       'wheel',
       function (e) {
-        var r = e.target && e.target.closest && e.target.closest(sel);
+        const r = e.target && e.target.closest && e.target.closest(sel);
         if (!r || r.type !== 'range' || r.disabled) return;
         e.preventDefault();
         e.stopPropagation();
-        var w = wheelSteps(r._wpWheel, e.deltaY || e.deltaX, e.deltaMode);
+        const w = wheelSteps(r._wpWheel, e.deltaY || e.deltaX, e.deltaMode);
         r._wpWheel = w.acc;
         if (!w.steps) return;
-        var lo = +r.min || 0,
+        const lo = +r.min || 0,
           hi = r.max === '' ? 100 : +r.max,
           v = Math.max(lo, Math.min(hi, +r.value + w.steps * (e.shiftKey ? 1 : 5)));
         if (String(v) === r.value) return;
@@ -2951,30 +2950,30 @@
     );
   }
   O.wheelRange = wheelRange;
-  var NO_DRAG = 'button, select, input, label, a, textarea, .wp-call-q';
+  const NO_DRAG = 'button, select, input, label, a, textarea, .wp-call-q';
   // Pointer drag: move, or resize from a corner grip (o.resize: width, plus height when
   // o.height is given). Clamped to o.view() (default: the area over the movie); done(rect) runs
   // once the pointer is released after a real move (4 px), so a plain click stays a click.
   function dragBox(e, el, o, done) {
     e.stopPropagation();
-    var r = el.getBoundingClientRect(),
+    const r = el.getBoundingClientRect(),
       x0 = e.clientX,
-      y0 = e.clientY,
-      moved = false,
-      M = FLOAT_MARGIN;
+      y0 = e.clientY;
+    let moved = false;
+    const M = FLOAT_MARGIN;
     function move(ev) {
-      var dx = ev.clientX - x0,
+      const dx = ev.clientX - x0,
         dy = ev.clientY - y0;
       if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
       if (!moved) {
         moved = true;
         el.classList.add('wp-box--drag');
       }
-      var v = (o.view || floatView)(),
+      const v = (o.view || floatView)(),
         lo = v.x0 + M,
         hi = v.x0 + v.w - M;
       if (o.resize) {
-        var w = o.width(o.left ? r.width - dx : r.width + dx, v.w);
+        const w = o.width(o.left ? r.width - dx : r.width + dx, v.w);
         el.style.width = w + 'px';
         if (o.left) el.style.left = Math.max(lo, r.right - w) + 'px';
         if (o.height) el.style.height = o.height(r.height + dy, v.h - r.top - M) + 'px';
@@ -3001,13 +3000,13 @@
   // The column at the screen edge (docked chat panel, or the camera column), if any.
   function columnWidth() {
     if (!document.body.classList.contains('wp-open')) return 0;
-    var c = state.camcol,
+    const c = state.camcol,
       el = c && c.classList.contains('wp-in-call') ? c : state.panel;
     return el ? el.getBoundingClientRect().width : 0;
   }
   // The area over the movie: the window minus the column, on whichever side it is.
   function floatView() {
-    var c = columnWidth();
+    const c = columnWidth();
     return {
       x0: document.body.classList.contains('wp-side-left') ? c : 0,
       w: Math.max(0, window.innerWidth - c),
@@ -3019,21 +3018,21 @@
   }
   // Stored "fx,fy" (+ optional sizes) → numbers, or null when never set.
   function savedPos(key) {
-    var v = prefGet(key, null);
+    const v = prefGet(key, null);
     if (v === null) return null;
-    var a = String(v).split(',');
+    const a = String(v).split(',');
     return a.length >= 2 && a[0] !== '' ? a : null;
   }
   function savePos(key, el, extra) {
-    var q = el.getBoundingClientRect(),
+    const q = el.getBoundingClientRect(),
       v = floatView();
-    var fr = floatFrac(q.left, q.top, q.width, q.height, v.w, v.h, v.x0);
+    const fr = floatFrac(q.left, q.top, q.width, q.height, v.w, v.h, v.x0);
     prefSet(key, fr.fx.toFixed(4) + ',' + fr.fy.toFixed(4) + (extra ? ',' + extra : ''));
   }
 
   // ---- floating chat (the panel itself, dragged by its header) ----
   function chatPointerDown(e, resize) {
-    var p = state.panel;
+    const p = state.panel;
     if (!p || e.button !== 0 || !document.body.classList.contains('wp-chat-float')) return;
     if (!resize && e.target.closest && e.target.closest('button, a, input, select, textarea')) return;
     dragBox(
@@ -3049,17 +3048,17 @@
   }
   // Default: bottom-right of the movie, above the room's control bar.
   function placeChat() {
-    var p = state.panel;
+    const p = state.panel;
     if (!p || p.classList.contains('wp-box--drag')) return;
-    var v = floatView(),
+    const v = floatView(),
       M = FLOAT_MARGIN;
-    var sz = String(prefGet('wp_chat_size', '')).split(',');
-    var w = chatWidth(sz[0] || 340, v.w),
+    const sz = String(prefGet('wp_chat_size', '')).split(',');
+    const w = chatWidth(sz[0] || 340, v.w),
       h = chatHeight(sz[1] || Math.min(v.h * 0.52, 520), v.h - 2 * M);
     p.style.width = w + 'px';
     p.style.height = h + 'px';
-    var pos = savedPos('wp_chat_pos'),
-      at;
+    const pos = savedPos('wp_chat_pos');
+    let at;
     if (pos) at = floatPlace(pos[0], pos[1], w, h, v.w, v.h, v.x0);
     // default: bottom corner on the chat button's side, leaving the button's lane (64 px) free
     else if (sidePref() === 'left') at = { left: v.x0 + 72, top: Math.max(M, v.h - h - 104) };
@@ -3069,7 +3068,7 @@
     p.classList.toggle('wp-chat--grip-left', at.left + w / 2 > v.x0 + v.w / 2);
   }
   function unplaceChat() {
-    var p = state.panel;
+    const p = state.panel;
     if (!p) return;
     p.style.left = p.style.top = p.style.width = p.style.height = '';
     p.classList.remove('wp-chat--grip-left');
@@ -3080,8 +3079,8 @@
   // The chat button is the pill's first button (unread badge on it); the pill is dragged by
   // its grip or background, and the half of the screen it's left on picks the sidebar's side.
   function buildButton() {
-    var d = buildDock();
-    var b = document.createElement('button');
+    const d = buildDock();
+    const b = document.createElement('button');
     b.type = 'button';
     b.className = 'wp-btn';
     b.title = 'Watch Party chat';
@@ -3101,7 +3100,7 @@
   // ⚙ settings; Call / Join + 📹 when you're not in the call; mic, camera, hide video, chat and
   // Leave when you are; voice-only people as name chips.
   function buildDock() {
-    var d = document.createElement('div');
+    const d = document.createElement('div');
     d.className = 'wp-dock wp-dark';
     d.setAttribute('role', 'toolbar');
     d.setAttribute('aria-label', 'Watch Party controls');
@@ -3132,8 +3131,8 @@
       if (e.button !== 0 || (e.target.closest && e.target.closest(NO_DRAG))) return;
       dragBox(e, d, { view: wholeView }, function (q) {
         // the sidebar docks on the half of the screen the pill was left on
-        var side = q.left + q.width / 2 < window.innerWidth / 2 ? 'left' : 'right';
-        var changed = side !== sidePref();
+        const side = q.left + q.width / 2 < window.innerWidth / 2 ? 'left' : 'right';
+        const changed = side !== sidePref();
         if (changed) prefSet('wp_side', side);
         savePos('wp_dock_pos', d);
         if (changed) O.relayout();
@@ -3154,14 +3153,14 @@
   // Kept in the area over the movie. Default: the screen edge on the sidebar's side, middle —
   // where the chat button always was.
   function placeDock() {
-    var d = state.dock;
+    const d = state.dock;
     if (!d || d.classList.contains('wp-box--drag')) return;
-    var v = floatView(),
+    const v = floatView(),
       pos = savedPos('wp_dock_pos') || [sidePref() === 'left' ? 0 : 1, 0.5];
     // Measure at the left edge: a fixed box shrinks to the room right of it, so measured where it
     // sat near the right edge, the dock wrapped into rows and was placed that way.
     d.style.left = '0px';
-    var at = floatPlace(pos[0], pos[1], d.offsetWidth, d.offsetHeight, v.w, v.h, v.x0);
+    const at = floatPlace(pos[0], pos[1], d.offsetWidth, d.offsetHeight, v.w, v.h, v.x0);
     d.style.left = at.left + 'px';
     d.style.top = at.top + 'px';
     state.dockW = d.offsetWidth;
@@ -3174,7 +3173,7 @@
   // or the browser wants a click to enable call audio).
   // Settings > Hide these controls: '3' / '10' = hide after that many seconds, '0' = never
   function dockIdleMs() {
-    var v = prefGet('wp_dock_hide', '3');
+    const v = prefGet('wp_dock_hide', '3');
     return v === '0' ? 0 : v === '10' ? 10000 : 3000;
   }
   // ...and stays while the page has no movie to keep out of (the party room's info view: __wpHost.infoUp())
@@ -3182,14 +3181,14 @@
     return host().infoUp() ? 0 : dockIdleMs();
   }
   function dockBusy() {
-    var d = state.dock,
+    const d = state.dock,
       m = d && d.querySelector('[data-wp="callmenu"]');
     // keyboard focus only: a clicked button keeps focus too, and must not pin the dock open
-    var f = d && d.contains(document.activeElement) && document.activeElement;
+    let f = d && d.contains(document.activeElement) && document.activeElement;
     try {
       f = f && f.matches(':focus-visible');
     } catch (e) {}
-    var t = state.tray;
+    const t = state.tray;
     if (state.stkDrag || (t && t.style.display !== 'none')) return true;
     return !!(
       d &&
@@ -3201,9 +3200,9 @@
     );
   }
   function renderDockLook() {
-    var d = state.dock;
+    const d = state.dock;
     if (!d) return;
-    var shown = !dockHideMs() || dockBusy() || state.dockHover || state.dockAwake;
+    const shown = !dockHideMs() || dockBusy() || state.dockHover || state.dockAwake;
     if (shown && !state.dockAwake) wakeDock(); // busy: count down again once it's done
     // Reappearing under a still-moving mouse: the click aimed at the room page beneath it
     // must not land on Leave, so for a moment only the chat button takes a click.
@@ -3212,7 +3211,7 @@
     if (d.offsetWidth !== state.dockW) placeDock();
   }
   function wakeDock() {
-    var now = Date.now();
+    const now = Date.now();
     if (state.dockAwake && now - (state.dockWokeAt || 0) < 250) return; // mousemove fires a lot
     state.dockWokeAt = now;
     if (state.dockIdleTimer) clearTimeout(state.dockIdleTimer);
@@ -3351,10 +3350,10 @@
     );
   }
   function buildSettings() {
-    var s = document.createElement('div');
+    const s = document.createElement('div');
     s.className = 'wp-setpanel';
     s.setAttribute('data-wp', 'laymenu');
-    var SITS = [
+    const SITS = [
       ['sidebar', 'Sidebar'],
       ['float', 'Floating']
     ];
@@ -3472,7 +3471,7 @@
           setTick('Echo cancellation', 'With headphones, your voice is cleaner with this off.', 'procec') +
           setTick('Automatic volume', '', 'procagc')
       );
-    var slot = null;
+    let slot = null;
     try {
       slot = host().settingsSlot ? host().settingsSlot() : null;
     } catch (e) {}
@@ -3481,7 +3480,7 @@
     // up already (a reload at #settings): its wp-settings came before this listened
     state.setOpen = document.body.classList.contains('wp-settings-open');
     window.addEventListener('wp-settings', function (e) {
-      var up = !!(e.detail && e.detail.open),
+      const up = !!(e.detail && e.detail.open),
         part = e.detail && e.detail.part;
       if (up === state.setOpen) {
         if (up && part && part !== 'devices' && state.micTest) {
@@ -3513,16 +3512,16 @@
   // Mirrors the prefs into the parts whenever the layout is applied (in or out of a call), while the
   // sheet is up.
   function renderSettings() {
-    var s = state.setPanel,
+    const s = state.setPanel,
       btn = state.dock && state.dock.querySelector('[data-wp="settings"]');
     if (!s || !btn) return;
     btn.classList.toggle('wp-cb--on', !!state.setOpen);
     if (!state.setOpen) return;
-    var prefs = layoutPrefs(),
+    const prefs = layoutPrefs(),
       inCall = !!(state.callSnap && state.callSnap.inCall);
-    var seg = function (name, cur) {
-      var bs = s.querySelectorAll('[data-wp="' + name + '"] [data-mode]');
-      for (var i = 0; i < bs.length; i++)
+    const seg = function (name, cur) {
+      const bs = s.querySelectorAll('[data-wp="' + name + '"] [data-mode]');
+      for (let i = 0; i < bs.length; i++)
         bs[i].setAttribute('aria-checked', bs[i].getAttribute('data-mode') === cur ? 'true' : 'false');
     };
     seg('setdockhide', String(dockIdleMs() / 1000));
@@ -3531,34 +3530,34 @@
     seg('setchat', prefs.chatMode);
     seg('setvideo', prefs.videoMode);
     seg('setview', prefs.view);
-    var cm = s.querySelector('[data-wp="setcammax"]');
+    const cm = s.querySelector('[data-wp="setcammax"]');
     if (!cm.options.length)
       CAM_MAX.forEach(function (n) {
-        var o = document.createElement('option');
+        const o = document.createElement('option');
         o.value = String(n);
         o.textContent = n ? String(n) : 'All';
         cm.appendChild(o);
       });
     if (document.activeElement !== cm) cm.value = String(prefs.camMax);
     s.querySelector('[data-wp="layalpharow"]').style.display = prefs.chatMode === 'float' ? '' : 'none';
-    var al = s.querySelector('[data-wp="layalpha"]'),
+    const al = s.querySelector('[data-wp="layalpha"]'),
       pct = String(Math.round(chatAlpha() * 100));
     if (al.value !== pct && document.activeElement !== al) al.value = pct;
     s.querySelector('[data-wp="layalphaval"]').textContent = al.value + '%';
     s.querySelector('[data-wp="layself"]').checked = prefs.self;
     s.querySelector('[data-wp="setpure"]').checked = prefs.pure;
     s.querySelector('[data-wp="setpuresec"]').style.display = inCall ? '' : 'none';
-    var ph = state.callSnap && state.callSnap.photos,
+    const ph = state.callSnap && state.callSnap.photos,
       phMine = ph ? !!ph.mine : prefGet('wp_call_photos', '0') === '1';
     s.querySelector('[data-wp="setphotos"]').checked = phMine;
-    var phNote = photoStatus(ph, inCall, phMine),
+    const phNote = photoStatus(ph, inCall, phMine),
       phEl = s.querySelector('[data-wp="photonote"]');
     phEl.textContent = phNote;
     phEl.style.display = phNote ? '' : 'none';
     // voice isolation: the setting, and in a call what actually happened
-    var vi = state.callSnap && state.callSnap.local && state.callSnap.local.voiceIso;
+    const vi = state.callSnap && state.callSnap.local && state.callSnap.local.voiceIso;
     s.querySelector('[data-wp="setvoiceiso"]').checked = vi ? !!vi.want : prefGet('wp_voiceiso', '0') === '1';
-    var viNote =
+    const viNote =
       !inCall || !vi || !vi.want
         ? ''
         : vi.state === 'on'
@@ -3571,14 +3570,14 @@
     s.querySelector('[data-wp="voiceisonote"]').textContent = viNote;
     s.querySelector('[data-wp="voiceisonote"]').style.display = viNote ? '' : 'none';
     // call quality needs a call: shown only while in one
-    var q = s.querySelector('[data-wp="callqpanel"]');
+    const q = s.querySelector('[data-wp="callqpanel"]');
     q.style.display = inCall ? '' : 'none';
     if (inCall) O.renderCallQuality();
     O.renderDevices(s, inCall);
     O.renderPeople(s, inCall);
     // the level meter: your live call mic, or the pre-join test stream
-    var snapL = state.callSnap && state.callSnap.local;
-    var live =
+    const snapL = state.callSnap && state.callSnap.local;
+    const live =
       inCall && snapL && snapL.stream
         ? snapL.stream.getAudioTracks()[0]
         : state.micTest
@@ -3595,7 +3594,7 @@
     return String(host().token() || '');
   }
   // The server's refusal of a hello: it couldn't confirm who this is.
-  var AUTH_TEXT = {
+  const AUTH_TEXT = {
     'not-invited': 'This room is invite-only.',
     'room-deleted': 'This room was deleted.',
     auth: "Couldn't confirm your Jellyfin sign-in. Reload the page (sign in again if it keeps happening).",
@@ -3628,7 +3627,7 @@
     // message, or none at all. The chip lives in the form, not in [data-wp="msgs"], so
     // it survives this reset on its own and must be cleared alongside it.
     cancelReply();
-    var box = state.panel.querySelector('[data-wp="msgs"]');
+    const box = state.panel.querySelector('[data-wp="msgs"]');
     box.innerHTML = '';
     state.goneGifs = dict();
     (m.goneGifs || []).forEach(function (id) {
@@ -3657,7 +3656,7 @@
     noteBuild(m.build);
   }
   function onReact(m) {
-    var rrow = state.rowsById[String(m.id)];
+    const rrow = state.rowsById[String(m.id)];
     if (rrow) {
       rrow._wpReactions = rrow._wpReactions || {};
       if (m.users && m.users.length) rrow._wpReactions[m.emoji] = m.users;
@@ -3665,7 +3664,7 @@
       renderReacts(rrow);
     }
   }
-  var FRAMES = {
+  const FRAMES = {
     joined: onJoined,
     msg: function (m) {
       addMessage(m);
@@ -3683,7 +3682,7 @@
     },
     gifs: function (m) {
       setGifs(m.gifs);
-      var who = m.user === state.user ? 'You' : displayName(m.nick, m.user);
+      const who = m.user === state.user ? 'You' : displayName(m.nick, m.user);
       notice(who + (m.op === 'remove' ? ' removed the GIF ' : ' added the GIF ') + m.name, null, 'gif');
     },
     'my-gifs': function (m) {
@@ -3719,7 +3718,7 @@
     if (state.ws) return;
     setStatus(connStatus('connecting…'));
     // a channel on the room page's own socket: one socket per tab
-    var ws = host().socket();
+    const ws = host().socket();
     state.ws = ws;
     ws.onopen = function () {
       if (!state.authFail) state.backoff = 1000;
@@ -3733,7 +3732,7 @@
       );
     };
     ws.onmessage = function (e) {
-      var m;
+      let m;
       try {
         m = JSON.parse(e.data);
       } catch (x) {
@@ -3743,8 +3742,8 @@
         onAuthError(m);
         return;
       }
-      var t = String(m.type); // (own keys only: a 'constructor' frame is nothing)
-      var h = own(O.CALL_FRAMES, t) ? O.toCall : own(FRAMES, t) ? FRAMES[t] : null;
+      const t = String(m.type); // (own keys only: a 'constructor' frame is nothing)
+      const h = own(O.CALL_FRAMES, t) ? O.toCall : own(FRAMES, t) ? FRAMES[t] : null;
       if (h) h(m);
     };
     ws.onclose = function () {
@@ -3777,7 +3776,7 @@
   // A party room's map can be its own (its 7TV sets, in Settings): ?room=<id>; the server falls back to its
   // default for a room without any. Read at call time (__wpHost).
   function emotesUrl() {
-    var group = host().group();
+    const group = host().group();
     return BASE + '/emotes.json?room=' + group.replace(/^room:/, '');
   }
   // What names draw has changed (a new 7TV map, a GIF added or removed): the one place state.emoteMap is
@@ -3809,24 +3808,24 @@
   // Once the page has loaded: a picture asked for before that holds `load` back, and the tab's spinner with it.
   function warmEmotes() {
     if (document.readyState !== 'complete') return window.addEventListener('load', warmEmotes, { once: true });
-    var map = state.emotes7,
+    const map = state.emotes7,
       left = state.recentEmotes
         .concat(Object.keys(map))
         .filter(function (name) {
-          var fresh = own(map, name) && !state.warmed[map[name].url];
+          const fresh = own(map, name) && !state.warmed[map[name].url];
           if (fresh) state.warmed[map[name].url] = true;
           return fresh;
         })
         .slice(0, WARM_MAX);
     function next() {
       if (!left.length) return;
-      var e = map[left.shift()],
+      const e = map[left.shift()],
         img = new Image();
       img.onload = img.onerror = next;
       if (e.srcset) img.srcset = e.srcset;
       img.src = e.url;
     }
-    for (var i = 0; i < WARM_AT_ONCE; i++) next();
+    for (let i = 0; i < WARM_AT_ONCE; i++) next();
   }
   // The server resolves 7TV sets now; the client just consumes the merged map. Config and
   // emotes are independent fetches so a slow/failed one can't hold up the other.
@@ -3838,7 +3837,7 @@
         if (cfg) pageReport(cfg);
         if (cfg && cfg.instanceName) {
           state.instanceName = cfg.instanceName;
-          var t = state.panel && state.panel.querySelector('.wp-title');
+          const t = state.panel && state.panel.querySelector('.wp-title');
           if (t) t.textContent = cfg.instanceName;
         }
       })
@@ -3857,15 +3856,15 @@
     state.emoteFetching = true;
     // room.html starts this same fetch as the page loads (window.__wpEmotesPrefetch), well before
     // this script runs: the first load takes it over. Once only: anything later wants a newer map.
-    var url = emotesUrl(),
+    const url = emotesUrl(),
       pre = window.__wpEmotesPrefetch;
     window.__wpEmotesPrefetch = null;
     // (resolved first: at the server's root room.html's base is '' and this one is absolute)
-    var same = false;
+    let same = false;
     try {
       same = !!(pre && pre.p) && new URL(pre.url, location.href).href === new URL(url, location.href).href;
     } catch (e) {}
-    var req = same
+    const req = same
       ? pre.p.catch(function () {
           return fetch(url);
         })
@@ -3876,14 +3875,14 @@
         return r.json();
       })
       .then(function (d) {
-        var next = (d && d.emotes) || {};
+        const next = (d && d.emotes) || {};
         state.emoteRev = (d && d.rev) || 0;
         // Silent on first load — otherwise every viewer is told "1500 emotes added". This also
         // covers the empty -> full transition after a cold start or a 7TV outage: as long as
         // state.emotes7 was empty, that's indistinguishable from a genuine first load, so it
         // stays silent too.
         if (state.emoteMapLoaded && Object.keys(state.emotes7).length) {
-          var lines = emoteChangeLines(state.emotes7, next, 6);
+          const lines = emoteChangeLines(state.emotes7, next, 6);
           if (lines.length) notice(lines.map(sysDisplayText).join(' · ')); // one pop-up per change
         }
         state.emotes7 = next;
@@ -3906,7 +3905,7 @@
   // onload: the styles are in (a browser's first visit: well after the dock is up)
   function ensureStyles(onload) {
     if (document.querySelector('link[data-wp-style]')) return;
-    var l = document.createElement('link');
+    const l = document.createElement('link');
     l.addEventListener('load', onload);
     l.rel = 'stylesheet';
     l.setAttribute('data-wp-style', '1');
@@ -3919,7 +3918,7 @@
   // ---- a page started, and errors in this server's scripts (telemetry; 2026-11-11: a viewer's room
   // in a second browser profile had no copies, and nothing said it was another browser) ----
   function telPost(row) {
-    var body = JSON.stringify(row);
+    const body = JSON.stringify(row);
     try {
       if (navigator.sendBeacon && navigator.sendBeacon(BASE + '/telemetry', body)) return;
     } catch (e) {}
@@ -3934,10 +3933,10 @@
       return null;
     }
   }
-  var pageSent = false,
+  let pageSent = false,
     staleSent = false;
   function pageRow(cfg) {
-    var so = host().streamOnly();
+    const so = host().streamOnly();
     return {
       type: 'page',
       ts: new Date().toISOString(),
@@ -3963,12 +3962,12 @@
     telPost(Object.assign(pageRow(cfg), { reason: 'start' }));
   }
   // one row per error (its first time), again at its 10th and 100th; at most ERR_MAX rows a page
-  var ERR_MAX = 12,
+  const ERR_MAX = 12,
     errs = { sent: 0, seen: {} };
   function onPageError(msg, file, line, col, stack) {
-    var src = errSource(file, BASE, msg);
+    const src = errSource(file, BASE, msg);
     if (src === null) return; // not ours
-    var key = msg + '|' + src + '|' + line,
+    const key = msg + '|' + src + '|' + line,
       n = (errs.seen[key] = (errs.seen[key] || 0) + 1);
     if ((n !== 1 && n !== 10 && n !== 100) || errs.sent >= ERR_MAX) return;
     errs.sent++;
@@ -3990,10 +3989,10 @@
       onPageError(e.message || 'error', e.filename, e.lineno, e.colno, e.error && e.error.stack);
     });
     window.addEventListener('unhandledrejection', function (e) {
-      var r = e && e.reason,
+      const r = e && e.reason,
         stack = r && r.stack ? String(r.stack) : '';
       // whose: the first stack frame naming a file
-      var m = /(https?:\/\/[^\s)]+?):(\d+):(\d+)/.exec(stack);
+      const m = /(https?:\/\/[^\s)]+?):(\d+):(\d+)/.exec(stack);
       if (!m) return; // (a rejection with no stack: can't tell whose)
       onPageError('unhandled rejection: ' + ((r && (r.message || r.name)) || String(r)), m[1], +m[2], +m[3], stack);
     });
@@ -4001,7 +4000,7 @@
 
   // Voice/video call: loaded with the chat, inert until someone clicks Join — see call.js.
   function loadCall() {
-    var s = document.createElement('script');
+    const s = document.createElement('script');
     s.src = BASE + '/call.js';
     document.head.appendChild(s);
   }
@@ -4095,9 +4094,9 @@
   O.wakeChat = wakeChat;
   O.wakeDock = wakeDock;
   // the parts, in order (async = false); a part that won't load is asked for again
-  var PARTS = ['call', 'stk', 'gifsearch'],
-    partsIn = {},
-    partsDone = null;
+  const PARTS = ['call', 'stk', 'gifsearch'],
+    partsIn = {};
+  let partsDone = null;
   O.ready = function (part) {
     partsIn[part] = true;
     if (
@@ -4106,7 +4105,7 @@
         return partsIn[p];
       })
     ) {
-      var f = partsDone;
+      const f = partsDone;
       partsDone = null;
       f();
     }
@@ -4115,7 +4114,7 @@
     partsDone = done;
     ['overlay-call.js', 'overlay-stickers.js', 'overlay-gifsearch.js'].forEach(function (f, i) {
       if (partsIn[PARTS[i]]) return;
-      var s = document.createElement('script');
+      const s = document.createElement('script');
       s.src = BASE + '/' + f;
       s.async = false;
       s.onerror = function () {
@@ -4132,7 +4131,7 @@
     });
   }
 
-  var started = false;
+  let started = false;
   function start() {
     if (started) return;
     started = true;
@@ -4144,7 +4143,7 @@
   // once more, on the next animation frame, for any that came in between: one layout pass a frame,
   // not one an event. (The leading call keeps a single event's effect synchronous.)
   function oncePerFrame(fn) {
-    var pending = false,
+    let pending = false,
       again = false,
       at = 0;
     return function () {
@@ -4183,14 +4182,14 @@
     }); // back in front: check now
     // Everything floating keeps its corner through window resizes and fullscreen (which resizes
     // too): a changed view re-places it all.
-    var onView = function () {
+    const onView = function () {
       state.viewSig = null;
       applyLayout();
       O.reportDisplaySize();
       O.placeFx();
       O.placeTray();
     };
-    var onResize = oncePerFrame(onView);
+    const onResize = oncePerFrame(onView);
     window.addEventListener('resize', onResize);
     document.addEventListener('fullscreenchange', onResize);
     // Placed by its size, so again once it has its styles: without them the dock is as wide as the window,
