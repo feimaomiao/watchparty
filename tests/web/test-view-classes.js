@@ -11,7 +11,10 @@ const SRC = path.join(__dirname, '../../web/src').replace(/\\/g, '/');
 
 // What has no rule there: the tests find an element by it, or another stylesheet has the rule (.material-icons, and
 // .bad in signin-view.tsx's own [&>.bad]).
-const HOOKS = ['bad', 'changed', 'clr', 'material-icons', 'nav', 'note', 'on', 'page', 'save', 'saveNote'];
+const HOOKS = [
+  ...['bad', 'changed', 'clr', 'material-icons', 'nav', 'note', 'on', 'page', 'save', 'saveNote'],
+  ...['wp-ed-find', 'wp-ed-res', 'wp-whole']
+];
 
 /**
  * word -> where it is written, for the classes in `files` (`made`: a file that is on no disk, for the test of this): what

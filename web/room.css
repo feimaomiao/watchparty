@@ -972,11 +972,12 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-ed-row select:nth-of-type(2) { grid-column: 2 / -1; grid-row: 2; min-width: 0; width: 100%; }
 .wp-ed-row button { padding: 2px 6px; }
 .wp-ed-row.wp-ed-movie select:nth-of-type(1) { grid-column: 1 / -1; max-width: none; justify-self: start; }
-.wp-ed-find { position: relative; margin: 10px 0; }
-.wp-ed-find input { width: 100%; box-sizing: border-box; }
-.wp-ed-res { position: absolute; left: 0; right: 0; top: 105%; z-index: var(--wp-z-pop); background: var(--wp-elev); border: 1px solid var(--line); border-radius: 8px; max-height: 40vh; overflow: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, calc(.5 * var(--wp-shadow))); }
-.wp-ed-res button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 8px 10px; white-space: normal; }
-.wp-ed-res button:hover { background: var(--wp-elev-2); }
+/* (the React ones, with a data-slot, have their own looks: web/src/shows/) */
+.wp-ed-find:where(:not([data-slot])) { position: relative; margin: 10px 0; }
+.wp-ed-find input:where(:not([data-slot])) { width: 100%; box-sizing: border-box; }
+.wp-ed-res:where(:not([data-slot])) { position: absolute; left: 0; right: 0; top: 105%; z-index: var(--wp-z-pop); background: var(--wp-elev); border: 1px solid var(--line); border-radius: 8px; max-height: 40vh; overflow: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, calc(.5 * var(--wp-shadow))); }
+.wp-ed-res button:where(:not([data-slot])) { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 8px 10px; white-space: normal; }
+.wp-ed-res button:where(:not([data-slot])):hover { background: var(--wp-elev-2); }
 .wp-ed-res .wp-dim { margin: 0; padding: 8px 10px; }
 /* stays at the dialog's bottom edge while a long form scrolls under it: Save is always in reach */
 .wp-ed-foot { display: flex; gap: 8px; justify-content: flex-end; position: sticky; bottom: 0; z-index: 1; margin: 12px -16px -16px; padding: 12px 16px 16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }

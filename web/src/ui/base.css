@@ -68,7 +68,7 @@
 :where([data-slot]) {
   box-sizing: border-box;
 }
-:where(button, input, textarea):where([data-slot]) {
+:where(button, input, select, textarea):where([data-slot]) {
   margin: 0;
   font: inherit;
 }

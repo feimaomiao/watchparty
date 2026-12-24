@@ -560,6 +560,10 @@ web/                            # what the browser loads; nothing else lives her
                                 #   sent), session.ts, signin.ts, watch-calls.ts (asks for the calls), calls.ts (their
                                 #   tables). Components: app.tsx, pages.tsx, parts.tsx, calls-view.tsx, signin-view.tsx,
                                 #   brand.tsx
+    shows/                      # what New room and Settings, Shows have in common, and no state of its own: the search that
+                                #   adds one (search.ts, search-box.tsx), the lists a show's episode is picked in
+                                #   (episode-picker.ts, lists.tsx), a row's name and buttons (row.tsx), library.ts (what is
+                                #   asked of Jellyfin)
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
                                 #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
     call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's

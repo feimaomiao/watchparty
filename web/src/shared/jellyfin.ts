@@ -57,6 +57,7 @@ export const readItem = shape(
     IsFolder: flag,
     SeriesId: text,
     SeriesName: text,
+    SeasonId: text,
     ParentIndexNumber: number, // the season
     IndexNumber: number, // the episode
     RunTimeTicks: number,
