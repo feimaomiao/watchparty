@@ -20,7 +20,7 @@ export function shareReport(action: string, fields: Fields, type: RowType = 'cop
     if (navigator.sendBeacon?.(BASE + '/telemetry', body)) return;
   } catch {}
   try {
-    void fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true });
+    fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true }).catch(() => {}); // (a row the network lost)
   } catch {}
 }
 /** Bytes as a row's MB, to one place. */

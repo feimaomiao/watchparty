@@ -473,6 +473,14 @@ const stepsOf = kind => STEPS.filter(s => s !== 'slot' || kind !== 'original');
     roll.close();
   }
 
+  {
+    const p = await page({ kind: 'original' });
+    unhandled = [];
+    p.offline = true;
+    await p.lc.downloadNow();
+    await turns();
+    eq('a telemetry row the network loses is no error of the page', unhandled, []);
+  }
   eq('no promise failed unheard', unhandled, []);
   reachedEnd = true;
   if (failures) {
