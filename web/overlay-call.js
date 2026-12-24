@@ -674,6 +674,7 @@
       t.video.srcObject = null;
       t.el.remove();
       delete state.call.callTiles[key];
+      if (state.call.tileBad) delete state.call.tileBad[key]; // checkTiles counts this tile's frames; the next one starts at 0
     }
     dropBox(key);
   }
