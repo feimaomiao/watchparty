@@ -105,6 +105,13 @@ create() {
     -e DOTNET_EnableHWIntrinsic=0 -v "wp-sptest$S-config:/config" -v "wp-sptest$S-cache:/cache" \
     -v "wp-sptest$S-media:/media" -v "wp-sptest$S-tv:/tv" "$IMAGE" >/dev/null </dev/null
 }
+lost() { # was it for the name, taken just now? Docker keeps a name a moment before it knows the container
+  for _ in 1 2 3 4 5; do
+    ! docker container inspect "$NAME" >/dev/null 2>&1 || return 0
+    sleep 1
+  done
+  return 1
+}
 claim() {
   local n seen id status owner held=
   if mine; then # its volumes stay: "down" first for a fresh one
@@ -126,7 +133,7 @@ claim() {
     # (a volume in use can't be removed: somebody is making movies there)
     volumes_gone || { held+="  $NAME: its volumes are in use"$'\n'; continue; }
     if create; then return; fi
-    docker container inspect "$NAME" >/dev/null 2>&1 || exit 1 # not a lost race: docker has said what it is
+    lost || exit 1 # docker has said what it is
     held+="  $NAME: another checkout, just now"$'\n'
   done
   printf 'no throwaway Jellyfin to spare, all %s are taken:\n%s' "$MAX" "$held" >&2
@@ -230,13 +237,19 @@ j "$URL/Library/VirtualFolders" | grep -q '"Name":"Shows"' ||
          "TypeOptions":[{"Type":"Series","MetadataFetchers":[],"ImageFetchers":[]},
                         {"Type":"Season","MetadataFetchers":[],"ImageFetchers":[]},
                         {"Type":"Episode","MetadataFetchers":[],"ImageFetchers":[]}]}}'
-# a library made by an earlier run doesn't see files added since without a scan
-j -X POST "$URL/Library/Refresh" >/dev/null
+count() { j "$URL/Items?Recursive=true&IncludeItemTypes=$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])'; }
+scanning() {
+  j "$URL/ScheduledTasks" | python3 -c 'import json,sys; sys.exit(all(t["State"] == "Idle" for t in json.load(sys.stdin) if t["Key"] == "RefreshLibrary"))'
+}
+# A new library is scanned by itself; one made by an earlier run doesn't see files added since without a scan.
+# Asked for during a scan, Jellyfin 12.4 can cancel that one and find nothing (2026-12-24).
 n=0; e=0
 for i in $(seq 1 120); do
-  n=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Movie" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
-  e=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Episode" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])')
+  n=$(count Movie)
+  e=$(count Episode)
   [ "$n" -ge 4 ] && [ "$e" -ge 5 ] && break
+  scanning || j -X POST "$URL/Library/Refresh" >/dev/null
   sleep 1
 done
+[ "$n" -ge 4 ] && [ "$e" -ge 5 ] || { echo "only $n of 4 movies and $e of 5 episodes turned up in the library" >&2; exit 1; }
 echo "$NAME up on $URL with $n movies and $e episodes (accounts wp-alice, wp-bob)"

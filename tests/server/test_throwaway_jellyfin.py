@@ -30,6 +30,7 @@ import json, os, sys
 path = os.environ["FAKE_DOCKER"]
 have = json.load(open(path, encoding="utf-8"))
 args = sys.argv[1:]
+LATER = {"named": "named, still", "named, still": "created"}
 if args[0] == "version":
     print("amd64")
 elif args[0] == "ps":
@@ -39,6 +40,10 @@ elif args[:2] == ["container", "inspect"]:
     if args[-1] not in have:
         sys.exit("no such container")
     c = have[args[-1]]
+    if c["status"] in LATER:
+        c["status"] = LATER[c["status"]]
+        json.dump(have, open(path, "w", encoding="utf-8"))
+        sys.exit("no such container")
     print("id-%%s|%%s|%%s" %% (args[-1], c["status"], c["owner"]))
 elif args[0] == "create":
     name = args[args.index("--name") + 1]
@@ -133,6 +138,13 @@ def test_one_nobody_uses_is_taken(m: Machine) -> None:
     m.put({"wp-sptest": {"status": "running", "owner": m.a + "-removed"}})
     m.sh(m.b, "up")
     assert m.owners() == {"wp-sptest": m.b}
+
+
+def test_the_loser_of_a_race_goes_on_to_the_next(m: Machine) -> None:
+    """Docker keeps the name for the winner a moment before it knows the container: that is not another failure."""
+    m.put({"wp-sptest": {"status": "named", "owner": m.b}})
+    m.sh(m.a, "up")
+    assert m.owners() == {"wp-sptest": m.b, "wp-sptest-1": m.a}
 
 
 def test_one_from_before_the_labels_is_left_alone(m: Machine) -> None:
