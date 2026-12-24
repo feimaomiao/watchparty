@@ -100,7 +100,9 @@ function addTo(C: CallApp): void {
     if (f.p2p) return; // (the bytes come on the photo channel: onPhotoData)
     let blob: Blob;
     try {
-      const bytes = Uint8Array.from(atob(rq.parts.join('')), ch => ch.charCodeAt(0));
+      const raw = atob(rq.parts.join('')),
+        bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i); // (Uint8Array.from: 100 ms for 3 MB)
       blob = new Blob([bytes], { type: 'image/jpeg' });
     } catch {
       endPhotoReq(f.rid, null, 'garbled');
