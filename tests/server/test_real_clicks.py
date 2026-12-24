@@ -11,18 +11,21 @@ import re
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
-# (a locator's own `.click()` is awaited, and is on the line of its `locator(`)
 SCRIPTED = re.compile(r"\.click\(\)|\bclick\(.*force: *true|dispatchEvent\([^)]*['\"]click|\.dispatchEvent\(['\"]click")
-LOCATOR = re.compile(r"await \w+\.(locator|getBy\w+)\([^;]*\)\.click\(\)")
+# a locator's own click, over several lines too: `await p.locator('#x').nth(1).click()`, nothing but strings and plain
+# values in its parentheses (in `evaluate(() => ...)` the click is the page's)
+ARGS = r"""\((?:'[^'\n]*'|"[^"\n]*"|`[^`]*`|[^'"`()])*\)"""
+LOCATOR = re.compile(rf"await \w+\s*\.(?:locator|getBy\w+){ARGS}(?:\s*\.\w+{ARGS})*?\s*\.click\(\)")
 REASON = "// clicked by script: "
 
 
 def scripted(code: str) -> list[int]:
     """The lines with a click made by a script, and no reason beside it."""
+    code = LOCATOR.sub(lambda m: "\n" * m[0].count("\n"), code)
     return [
         n
         for n, line in enumerate(code.splitlines(), 1)
-        if SCRIPTED.search(re.sub(r"(^|\s)//.*", "", line)) and not LOCATOR.search(line) and REASON not in line
+        if SCRIPTED.search(re.sub(r"(^|\s)//.*", "", line)) and REASON not in line
     ]
 
 
@@ -47,5 +50,10 @@ def test_what_counts() -> None:
       e.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       b.click(); // clicked by script: the tab is hidden
       await p.locator('#x').evaluate(e => e.click());
+      await p.locator('#x').evaluate(() => document.querySelector('#x').click());
+      await p
+        .locator('.wp-row:has(b)', { hasText: 'Bob' })
+        .first()
+        .click();
     """
-    assert scripted(code) == [5, 6, 7, 8, 10]
+    assert scripted(code) == [5, 6, 7, 8, 10, 11]
