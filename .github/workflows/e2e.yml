@@ -18,12 +18,14 @@ on:
     paths:
       - 'web/**'
       - 'watchparty/**'
+      - watchparty_server.py
       - 'tests/e2e_*/**'
       - tests/toolchain.js
       - package.json
       - package-lock.json
       - build-web.js
       - tsconfig.json
+      - pyproject.toml
       - uv.lock
       - .github/workflows/e2e.yml
   workflow_dispatch:

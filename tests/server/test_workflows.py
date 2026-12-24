@@ -96,7 +96,7 @@ PARTS = {
 
 def sim_runs() -> list[str]:
     """Each line of tests/e2e_sim/run.sh's list: a script and its arguments."""
-    listed = re.search(r"^runs='\n(.+?)^'", (ROOT / "tests/e2e_sim/run.sh").read_text(encoding="utf-8"), re.M | re.S)
+    listed = re.search(r"^runs='(.+?)'$", (ROOT / "tests/e2e_sim/run.sh").read_text(encoding="utf-8"), re.M | re.S)
     assert listed
     return listed[1].splitlines()
 

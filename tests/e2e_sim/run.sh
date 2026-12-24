@@ -7,8 +7,7 @@
 # .github/workflows/e2e.yml shares these runs out over its jobs; tests/server/test_workflows.py checks that none is
 # left out.
 cd "$(dirname "$0")/../.." || exit 1
-runs='
-start_hidden_tab.js
+runs='start_hidden_tab.js
 start_hidden_tab.js solo
 hidden_next.js
 hidden_next.js off
@@ -28,13 +27,12 @@ camera_glide.js
 camera_glide.js float
 pure_popout.js pop-first
 pure_popout.js pure-first
-pure_popout.js night
-'
+pure_popout.js night'
 out=$(mktemp)
 fail=0
 [ $# -gt 0 ] || set -- .
 for want in "$@"; do
-  chosen=$(grep -E "^$want" <<< "$runs") || { fail=1; echo "FAIL  no run in this file begins with: $want"; continue; }
+  chosen=$(grep -E "^($want)" <<< "$runs") || { fail=1; echo "FAIL  no run in this file begins with: $want"; continue; }
   while read -r script args; do
     # shellcheck disable=SC2086 # the arguments are words
     if node "tests/e2e_sim/$script" $args > "$out" 2>&1 < /dev/null; then
