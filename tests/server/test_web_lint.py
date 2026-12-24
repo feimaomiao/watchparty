@@ -128,7 +128,7 @@ def test_what_counts_as_wide() -> None:
 IMPORT = re.compile(r"^import\s+(?!type\b)[^;]*?['\"](\./[^'\"]+|\.\./[^'\"]+)['\"]", re.M)
 # what a module keeps as it loads: a `let`, or a container that is empty or that its type lets anybody change
 STATE = re.compile(
-    r"^(?:export )?(?:let |const (\w+)(?!: ?Readonly)[^=\n]*= (?:new (?:Map|Set|WeakMap|WeakSet)\b|\[\]|\{\}))", re.M
+    r"^(?:export )?(?:let |const \w+\b(?!: ?Readonly)[^=\n]*= (?:new (?:Map|Set|WeakMap|WeakSet)\b|\[\]|\{\}))", re.M
 )
 
 
@@ -160,7 +160,7 @@ def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
     kept = ["let n = 1;", "export const n: T[] = [];", "const n = new Map<string, T>();", "export const n: T = {};"]
     plain = [
         "const n = 1;",
-        "export const n: ReadonlySet<T> = new Set<T>(['a']);",
+        "export const TYPES: ReadonlySet<string> = new Set<T['type']>([\n  'a'\n]);",
         "const f = () => {\n  let n = 1;\n};",
     ]
     for text in kept:

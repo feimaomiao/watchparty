@@ -46,8 +46,22 @@ export interface LocalCopy {
   soundPick(show: string, source: unknown, index: number): void;
 }
 
+/**
+ * What local-copy.js and its two parts share (window.__wpLocalCopyApp, LC): the first makes it, each part adds its own
+ * once it has loaded. Here is what the dialog, still in JavaScript, puts there; the rest is for the port of the other
+ * two to write down, state (`st`, `share`) included.
+ */
+export interface CopiesApp {
+  parts?: { dialog?: boolean; roll?: boolean }; // which have loaded
+  dlg?: HTMLElement | null; // the manager, while it is open
+  openManager?(): void;
+  renderManager?(): void;
+  settingsInto?(box: HTMLElement): void;
+}
+
 declare global {
   interface Window {
+    __wpLocalCopyApp?: CopiesApp;
     /** There once local-copy.js is: the room goes on without it. */
     __wpLocalCopy?: LocalCopy;
     /** A download shares the connection with the stream now, or did a moment ago. */

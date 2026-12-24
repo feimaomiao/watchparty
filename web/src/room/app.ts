@@ -1,7 +1,7 @@
 // What the party room's scripts share on the page (window.__wpRoomApp, R): room.js makes it, each part puts its own
 // functions on it, and R.ready starts the page once the last one has. Here is what room.js and room-sync.js use that
 // is not theirs: the player as the parts see it, and what the parts still in JavaScript put there. The rest is
-// written in those two, and typed by what is written.
+// written in those two; whoever moves them types it, and declares window.__wpRoomApp of both.
 import type { RollSession } from '../copies/app.ts';
 import type { Item, ItemSource } from '../shared/jellyfin.ts';
 import type { Gif, OwnGif, ShowWire, Theme, TimelineOut } from '../shared/protocol.gen.ts';

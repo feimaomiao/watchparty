@@ -70,6 +70,8 @@ eq(
 );
 eq('direct sound: no source', [directSound(null), directSound({ Id: 's' })], [null, null]);
 
+eq('config: a part of it is one', shared('config').readConfig({ partyCopies: true }), { partyCopies: true });
+
 // ---- errors, storage ----
 eq(
   'error: its code, its text, no name of its own',
