@@ -272,7 +272,7 @@ def show_key(x: Mapping[str, object]) -> object:
 def clean_shows(v: object) -> list[Listed]:
     """The room's list: shows {series, next, by} and, since 2026-11-02, movies {movie, by}.
 
-    Each browser downloads a movie's first stretch ahead, in pieces (web/local-copy-roll.js).
+    Each browser downloads a movie's first stretch ahead, in pieces (web/src/copies/pieces/).
     """
     if not isinstance(v, list):
         return []

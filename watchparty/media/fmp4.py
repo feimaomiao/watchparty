@@ -4,7 +4,7 @@ Jellyfin's one-file conversion (copies.py) is ffmpeg with -movflags frag_keyfram
 (checked 2026-11-02 on 10.11.11): ftyp, a moov with no samples, then one moof+mdat per GOP -- each
 starting on a keyframe, each moof with a tfdt per track -- and an mfra at the very end. So a browser
 can play any fragment once it has the init bytes (ftyp+moov), and a movie copy can be fetched in
-pieces from any point (web/local-copy-roll.js) -- if something says which bytes hold which time.
+pieces from any point (web/src/copies/pieces/) -- if something says which bytes hold which time.
 That is this: FragIndex reads the file's top-level boxes as the bytes go by (the copy cache feeds
 it while it fetches) and records each complete fragment as (byte offset, length, start s, length s),
 the start from the video track's tfdt, the length from its trun. Pure; no I/O but scan_file.
@@ -309,7 +309,7 @@ class FragIndex:
 
         {init, frags (from `since` on), n, end, done, secs, whole}. secs: where the last complete fragment
         ends, in seconds; whole: the closing mfra is in (the conversion wasn't cut off). With done they are
-        what a tab's own check of its copy looks for (web/local-copy.js cacheVerdict), for a tab that can't
+        what a tab's own check of its copy looks for (web/src/copies/check.ts), for a tab that can't
         look itself.
         """
         frags = self.complete()

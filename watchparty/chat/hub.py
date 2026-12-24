@@ -868,7 +868,7 @@ class Hub:
         """What a page holds of what the room plays, and how its player is doing.
 
         {item, mode stream|copy|pieces, ahead s here past the room, held bytes, budget bytes}
-        (web/local-copy-roll.js: a movie in pieces, as much as that browser's storage budget allows).
+        (web/src/copies/pieces/: a movie in pieces, as much as that browser's storage budget allows).
         The room hears everyone's (copy-states), so who would be next to stall shows before it happens.
         A page that stops sending drops out with its socket. How its player is doing: state
         (PLAYER_STATES), eta s until that's over (for low, until it runs dry), None when it can't tell:

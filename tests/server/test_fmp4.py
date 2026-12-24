@@ -60,7 +60,7 @@ def test_mid_fetch_the_view_has_what_is_here_from_a_given_fragment_on() -> None:
 
 
 def test_the_view_says_how_long_it_is_and_whether_it_is_whole() -> None:
-    # web/local-copy.js cacheVouches: a hidden tab saves its copy on these (2026-11-09)
+    # web/src/copies/check.ts cacheVouches: a hidden tab saves its copy on these (2026-11-09)
     body = _body()
     ix = fmp4.FragIndex()
     ix.feed(body[:30000])

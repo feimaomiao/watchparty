@@ -106,7 +106,7 @@ def test_each_member_chooses_streaming_only_for_this_room_alone() -> None:
 
 
 def test_movies_go_on_the_rooms_list_beside_shows() -> None:
-    # 2026-11-02: a movie listed is downloaded ahead in pieces by every browser (web/local-copy-roll.js)
+    # 2026-11-02: a movie listed is downloaded ahead in pieces by every browser (web/src/copies/pieces/)
     M1, M2 = "a" * 32, "b" * 32
     p = PartyRoom()
     assert p.shows_edit("add", S1, E1, who="alice")

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("watchparty")
 
 
-# ---- /copies/slot: one party-copy conversion at a time (web/local-copy.js) ----
+# ---- /copies/slot: one party-copy conversion at a time (web/src/copies/slot.ts) ----
 # A conversion makes Jellyfin write the whole converted movie into its transcode cache (ffmpeg runs
 # ~80x ahead) and serve the viewer's download from there, so each one in progress holds about the
 # movie's size on the server's disk (a 4K movie: 50-80 GB). The overlay books this one slot before
@@ -413,7 +413,7 @@ def _slot_json(data: Mapping[str, object], status: int = 200) -> web.Response:
 async def copies_rooms_post(request: web.Request) -> web.Response:
     """What the party rooms this viewer may join are on: {token} -> {ok, items: [item id]}.
 
-    A browser keeps a watched copy of one of these (web/local-copy.js sweepWatched; 2026-11-26: a viewer's
+    A browser keeps a watched copy of one of these (web/src/copies/watched.ts; 2026-11-26: a viewer's
     copy of the episode a room was still on was deleted from another room's page, then streamed).
     """
     data = await read_json_object(request, COPY_SLOT_BODY_MAX)
@@ -616,7 +616,7 @@ async def _copy_slot_ctx(app: web.Application) -> AsyncIterator[None]:
             pass
 
 
-# ---- the copy cache: one conversion, every viewer (web/local-copy.js) ----
+# ---- the copy cache: one conversion, every viewer (web/src/copies/) ----
 # Each viewer's conversion of a title used to be its own Jellyfin encoding, one at a time (the slot):
 # five viewers preparing one movie waited about an hour in turn. With the cache, the server fetches
 # a conversion from Jellyfin ONCE, at full speed, into the data volume, and every viewer whose
@@ -638,7 +638,7 @@ COPY_REFUSED_HOLD_S = 6 * 3600  # a whole conversion short of the runtime isn't 
 # wrong runtime would fail every time, and a room left open would keep asking
 COPY_CUT_HOLD_S = 600  # one cut off may be a passing failure: a shorter wait (a movie in pieces
 # has no other way to get it, and streams meanwhile)
-# a conversion read this recently is a movie someone is watching in pieces (web/local-copy-roll.js):
+# a conversion read this recently is a movie someone is watching in pieces (web/src/copies/pieces/):
 # its tab fetches the next part as the movie plays, so evicting it would cut the movie off
 COPY_PIN_S = 3 * 3600
 # (Jellyfin writes the item id in the URL as a dashed GUID: /videos/85bf5a79-3047-af6a-.../stream.mp4)
@@ -728,7 +728,7 @@ def fill_short(ix: fmp4.FragIndex, run_s: float | None) -> str | None:
 
     Every conversion ends in an mfra (checked on 12 cached copies), which ffmpeg stopped mid-way never writes;
     one stopped cleanly does, so its fragments are also held to the item's runtime, when that's known, with
-    the tolerance web/local-copy.js's copy check has. Only for a fragmented mp4 this index could read. Asked
+    the tolerance of web/src/copies/check.ts. Only for a fragmented mp4 this index could read. Asked
     of a fill only: copies already on disk were stored before it and stay (scan_file sees the same boxes).
     """
     if ix.init_end is None or ix.bad is not None:
@@ -1105,7 +1105,7 @@ async def copies_file(request: web.Request) -> web.StreamResponse:
     &from=<byte>&ver=<the ver the slot gave>: the rest of a download that stopped part-way, as 206 -- only
     from that very file; another fetch of it (ver changed) comes whole, as 200, and the tab starts over.
     Query, not a Range header, like the ticket. &to=<byte> (with &ver): only up to there, exclusive -- one
-    part of a movie fetched in pieces (web/local-copy-roll.js), as 206, waiting for the fetch from Jellyfin to
+    part of a movie fetched in pieces (web/src/copies/pieces/), as 206, waiting for the fetch from Jellyfin to
     get there if need be.
     """
     cache = request.app[keys.COPY_CACHE]
