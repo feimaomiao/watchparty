@@ -125,7 +125,7 @@ eq(
   ],
   [true, false, false, false, false]
 );
-eq("PIECES_SAFE_S is the roll's urgent line", c.PIECES_SAFE_S, require('../../web/local-copy-roll.js').ROLL_URGENT_S);
+eq("PIECES_SAFE_S is the roll's urgent line", c.PIECES_SAFE_S, require('../../web/src/shared/buffer.ts').PIECES_SAFE_S);
 // ---- shedOrder: camera goes first, audio keeps a floor ----
 eq(
   'shed 0..3 (no pressure = the top tier: a link is still capped by what its viewer asks)',
@@ -905,18 +905,14 @@ eq(
   eq('ice: relay only with no servers = not forced', c.rtcConfig(null, true), { iceServers: [] });
 }
 
-// ---- the boosted voice's soft clipper: a copy of room.js clipCurve (the movie's volume boost) ----
+// ---- the boosted voice's soft clipper: a copy of shared/clip-curve.ts (the movie's volume boost too) ----
 {
-  const room = require('../../web/room.js');
+  const { clipCurve } = require('../../web/src/shared/clip-curve.ts');
   [
     [2, 4097],
     [1.5, 101]
   ].forEach(([max, n]) =>
-    eq(
-      `softClipCurve copies agree, max ${max}`,
-      Array.from(c.softClipCurve(max, n)),
-      Array.from(room.clipCurve(max, n))
-    )
+    eq(`softClipCurve copies agree, max ${max}`, Array.from(c.softClipCurve(max, n)), Array.from(clipCurve(max, n)))
   );
 }
 

@@ -2,8 +2,9 @@
 'use strict';
 const r = require('../../web/room.js');
 const colors = require('../../web/room-colors.js');
-const lc = require('../../web/local-copy.js');
-const tel = require('../../web/stall-telemetry.js');
+// what the scripts have in common (test-shared-logic.js): room.js still carries copies of its own
+const { bufferAhead, PIECES_SAFE_S } = require('../../web/src/shared/buffer.ts');
+const { directSound, fallbackProfile } = require('../../web/src/shared/jellyfin.ts');
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -969,9 +970,9 @@ const twoRanges = ranges([
   [40, 50]
 ]);
 eq(
-  'ahead: copy agrees with stall-telemetry.js',
+  'ahead: copy agrees with shared/buffer.ts',
   [5, 35, 45, 60].map(t => r.bufferAhead(twoRanges, t)),
-  [5, 35, 45, 60].map(t => tel.bufferAhead(twoRanges, t))
+  [5, 35, 45, 60].map(t => bufferAhead(twoRanges, t))
 );
 
 // ---- ready at a start whose buffer begins a little late (2026-11-10: Chrome plays across the gap; the room never called it ready) ----
@@ -1250,7 +1251,7 @@ eq(
 );
 eq('pieces: unknown end', r.piecesHere({ aheadS: 30, done: true }, 7170, 0), 30);
 eq('pieces: no info yet', r.piecesHere(null, 0, 7200), 0);
-eq("pieces: the line is call.js's", r.PIECES_SAFE_S, require('../../web/call.js').PIECES_SAFE_S);
+eq('pieces: the line is the one every script has', r.PIECES_SAFE_S, PIECES_SAFE_S);
 
 // ---- subtitles: who draws what ----
 eq(
@@ -1279,7 +1280,7 @@ eq('vtt: hours', r.parseVtt('WEBVTT\n\n01:00:00.000 --> 01:00:01.000\nH\n')[0].s
 
 // ---- the device profile ----
 const can = { hevc: true, vp9: true, av1: false, mkv: true };
-eq('profile: fallbackProfile copy agrees with local-copy.js', r.fallbackProfile(can), lc.fallbackProfile(can));
+eq('profile: fallbackProfile copy agrees with shared/jellyfin.ts', r.fallbackProfile(can), fallbackProfile(can));
 const p = r.roomProfile(can, false, 8e6);
 eq('profile: bitrate cap', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [8e6, 8e6]);
 eq('profile: HEVC stays in HLS', p.TranscodingProfiles[0].VideoCodec.split(',').indexOf('hevc') >= 0, true);
@@ -1476,10 +1477,10 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
   eq('direct sound: no sound at all', [idx({ MediaStreams: [v] }), idx({})], [null, null]);
   const all = [mixed, agree, none, one, ext, { MediaStreams: [v] }];
   eq(
-    'direct sound: copy agrees with local-copy.js',
+    'direct sound: copy agrees with shared/jellyfin.ts',
     all.map(idx),
     all.map(ms => {
-      const t = lc.directSound(ms);
+      const t = directSound(ms);
       return t ? t.Index : null;
     })
   );

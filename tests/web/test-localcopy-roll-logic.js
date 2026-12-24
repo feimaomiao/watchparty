@@ -19,6 +19,9 @@ process.on('exit', () => {
   process.exitCode = 1;
 });
 
+// shared/buffer.ts has the one the call and the room go by
+eq('ROLL_URGENT_S', h.ROLL_URGENT_S, require('../../web/src/shared/buffer.ts').PIECES_SAFE_S);
+
 // the fixture is shaped like Jellyfin's conversion (frag_keyframe+empty_moov+delay_moov): 8 fragments of 1 s
 const body = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'frag.mp4'));
 function top(buf) {

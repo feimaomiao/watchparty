@@ -84,6 +84,45 @@ const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.s
     !/hevc/.test(h.fallbackProfile({}).DirectPlayProfiles[0].VideoCodec)
   );
 }
+// ---- what the scripts have in common (test-shared-logic.js): local-copy.js still carries copies of its own ----
+{
+  const { directSound, fallbackProfile } = require('../../web/src/shared/jellyfin.ts');
+  const { bufferAhead } = require('../../web/src/shared/buffer.ts');
+  [{ hevc: true, vp9: true, av1: false, mkv: true }, { av1: true }].forEach(can =>
+    eq('fallbackProfile copy agrees with shared/jellyfin.ts', h.fallbackProfile(can), fallbackProfile(can))
+  );
+  const sound = (Index, o) => Object.assign({ Index, Type: 'Audio' }, o);
+  const flagged = { IsDefault: true };
+  [
+    [sound(1), sound(2, flagged)],
+    [sound(1, flagged), sound(2, flagged)],
+    [sound(1), sound(2)],
+    [sound(1), sound(2, { IsDefault: true, IsExternal: true })],
+    [{ Index: 0, Type: 'Subtitle', IsDefault: true }, sound(2)],
+    []
+  ].forEach((MediaStreams, i) =>
+    eq(
+      `directSound copy agrees with shared/jellyfin.ts, case ${i}`,
+      h.directSound({ MediaStreams }),
+      directSound({ Id: 's', MediaStreams })
+    )
+  );
+  const ranges = pairs => ({ length: pairs.length, start: i => pairs[i][0], end: i => pairs[i][1] });
+  [
+    [
+      [
+        [0, 10],
+        [12, 40]
+      ],
+      20
+    ],
+    [[[0, 10]], 10.1],
+    [[[5, 9]], 4.8],
+    [[], 3]
+  ].forEach(([r, at]) =>
+    eq(`bufferAhead copies agree @${at}`, h.bufferAhead(ranges(r), at), bufferAhead(ranges(r), at))
+  );
+}
 // ---- downloadProfile (on fallbackProfile's, as local-copy.js calls it): one progressive mp4 for the HLS target ----
 {
   const f = h.fallbackProfile({ hevc: true, mkv: true });
@@ -1086,14 +1125,14 @@ function fakeDir() {
       );
     }
     eq(
-      "connKind: the telemetry probe's copy agrees",
+      "connKind: copy agrees with shared/connection.ts, which the telemetry's probe uses",
       [
         { connectStart: 1, connectEnd: 9 },
         { connectStart: 4, connectEnd: 4 },
         { connectStart: 0, connectEnd: 0 },
         null,
         {}
-      ].map(require('../../web/stall-telemetry.js').connKind),
+      ].map(require('../../web/src/shared/connection.ts').connKind),
       [
         { connectStart: 1, connectEnd: 9 },
         { connectStart: 4, connectEnd: 4 },
