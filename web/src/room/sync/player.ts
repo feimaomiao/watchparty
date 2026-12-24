@@ -46,8 +46,10 @@ function seekTo(t: number, asked = false): void {
   const p = R.P,
     v = p?.v;
   if (!p || !v) return;
-  // a jump out of what a Jellyfin stream has loaded: a fresh load there (loading.ts farSeek)
-  if (p.jf && p.kind === 'hls' && farSeek(v.buffered, v.currentTime, t, p.ptsShift != null, asked)) {
+  // a jump out of what a Jellyfin stream has loaded: a fresh load there (loading.ts farSeek). A load's <video> stands
+  // at 0 until its first jump, to where it was loaded for: no jump from 0, with a first piece in that ends before there
+  const cur = v.currentTime || p.startAt;
+  if (p.jf && p.kind === 'hls' && farSeek(v.buffered, cur, t, p.ptsShift != null, asked)) {
     R.reloadAt(t, 'far-seek');
     return;
   }

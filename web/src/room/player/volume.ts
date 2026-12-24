@@ -39,9 +39,15 @@ function context(): AudioContext | null {
   ctx.onstatechange = applyVolume;
   return ctx;
 }
-// (every press until the context runs: a phone just woken, or an output that changed, can refuse the first)
+// (every press until the context runs: a phone just woken, or an output that changed, can refuse the first.
+// pointerup too: a finger counts as a click only once it's lifted)
 function pressed(): void {
   ctx?.resume().then(applyVolume, () => {});
+}
+function hearPresses(on: boolean): void {
+  for (const type of ['pointerdown', 'pointerup'])
+    if (on) document.addEventListener(type, pressed, true);
+    else document.removeEventListener(type, pressed, true);
 }
 function route(v: HTMLVideoElement, through: AudioContext): Boost | null {
   try {
@@ -74,8 +80,8 @@ export function applyVolume(): void {
   const through = p.boost || v > 1 ? context() : null;
   if (through && through.state !== 'running') {
     through.resume().catch(() => {});
-    document.addEventListener('pointerdown', pressed, true);
-  } else document.removeEventListener('pointerdown', pressed, true);
+    hearPresses(true);
+  } else hearPresses(false);
   if (!p.boost && through?.state === 'running') p.boost = route(p.v, through);
   if (p.boost) {
     p.v.volume = 1;

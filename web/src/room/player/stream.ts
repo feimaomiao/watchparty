@@ -4,7 +4,7 @@ import { directSound } from '../../shared/jellyfin.ts';
 import type { Player } from '../app.ts';
 import { hlsRecovery, lateLoad } from '../loading.ts';
 import { streamSoundOk } from '../tracks.ts';
-import { trueTimeLoader } from '../true-time.ts';
+import { loadFrom, trueTimeLoader } from '../true-time.ts';
 import { directUrl, fromHere } from './asks.ts';
 import type { PlayAnswer } from './asks.ts';
 import { copyHere } from './copies.ts';
@@ -55,7 +55,7 @@ async function converted(me: Player, v: HTMLVideoElement, url: string): Promise<
   // a deep buffer (600 s; the byte cap above Chrome's MSE quota): a stall-proof bank, and
   // what downloads alongside the stream judge by
   const hls = (me.hls = new Hls({
-    startPosition: me.startAt,
+    startPosition: loadFrom(me.startAt), // (the room's own jump to startAt follows: sync/player.ts apply)
     fLoader: trueTimeLoader(Hls.DefaultConfig.loader), // each piece at its real time
     maxBufferLength: 600,
     maxMaxBufferLength: 600,
