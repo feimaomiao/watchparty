@@ -81,6 +81,10 @@ const refused = [
   ["JSXAttribute[name.name='dangerouslySetInnerHTML']", 'Text goes in as text.']
 ];
 const refusedInViews = [
+  [
+    "CallExpression[callee.name='createStore']",
+    'What a view does (requests, timers, what is in its store) is a .ts module beside it: Node tests it there.'
+  ],
   [`Literal[value=${COLOR}]`, "A color is a token of ui/base.css, or light mode and a room's own colors miss it."],
   [`TemplateElement[value.raw=${COLOR}]`, 'A color is a token of ui/base.css.'],
   [

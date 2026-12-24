@@ -104,6 +104,10 @@ BAD = {
         "export const A = ({ b }: { b: string }) => <p className={`${b} text-[rgb(1_2_3)]`} />;",
         "no-restricted-syntax",
     ),
+    "store.tsx": (
+        "import { createStore } from '../ui/store.ts';\nexport const watch = () => createStore({ n: 0 });",
+        "no-restricted-syntax",
+    ),
     "base_ui.tsx": ("export { Button } from '@base-ui/react/button';", "no-restricted-imports"),
     "root.tsx": ("export { createRoot } from 'react-dom/client';", "no-restricted-imports"),
     "../ui/context.ts": ("export { createContext } from 'react';", "no-restricted-imports"),

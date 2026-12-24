@@ -15,7 +15,6 @@ const button = cva(
       },
       size: {
         default: 'px-2.25 py-1 text-base',
-        lg: 'min-h-11 rounded-lg px-6 py-2 text-base',
         icon: 'size-10 rounded-full p-0'
       }
     },

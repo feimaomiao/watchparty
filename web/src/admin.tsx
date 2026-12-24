@@ -2,11 +2,11 @@
 // session it answers with admin-signin.tsx's page instead.
 import { mount } from './ui/page.tsx';
 import { App } from './admin/app.tsx';
-import { watchCalls } from './admin/calls-view.tsx';
-import { createAdmin } from './admin/model.ts';
+import { createAdmin, unsaved } from './admin/model.ts';
 import { adminPath } from './admin/path.ts';
 import { createSession, type Session } from './admin/session.ts';
 import { pageData } from './admin/settings.ts';
+import { watchCalls } from './admin/watch-calls.ts';
 
 declare global {
   interface Window {
@@ -40,9 +40,9 @@ else {
     location.hash = '#' + shown;
   });
   addEventListener('beforeunload', e => {
-    if (!admin.unsaved().size) return;
+    if (!unsaved(admin.store.get()).size) return;
     e.preventDefault();
     e.returnValue = ''; // (Chrome before 119 asks for this one)
   });
-  mount(node, <App admin={admin} calls={watchCalls(session)} />);
+  mount(node, <App admin={admin} calls={watchCalls(session).store} />);
 }

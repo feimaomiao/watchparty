@@ -53,7 +53,7 @@ ADMIN_LOGINS_MAX = 64
 # Basic challenge (the browser's own password prompt never shows), to a browser that has neither.
 # What is kept here is a hash of the session's id.
 # - A token's session lasts ADMIN_SESSION_S from the moment Jellyfin was asked. The open page renews
-#   it with the token (web/admin.js renew), so a role taken away in Jellyfin ends it within that time.
+#   it with the token (web/src/admin/session.ts, renew), so a role taken away in Jellyfin ends it within that time.
 # - A typed sign-in can't be renewed without typing again: it lasts as a Basic one does (unused for
 #   ADMIN_LOGIN_IDLE_S, or ADMIN_LOGIN_MAX_S old).
 # The cookie: HttpOnly, SameSite=Strict (no other site's request carries it; saving also needs the

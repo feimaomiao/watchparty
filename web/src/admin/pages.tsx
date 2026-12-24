@@ -50,6 +50,7 @@ function Jellyfin({ shown }: { shown: Page }) {
       <Notice id="jfStatus">{status}</Notice>
       <TextField
         id="jellyfinPublicUrl"
+        spellCheck={false}
         label="Jellyfin address"
         kind="url"
         placeholder="https://jellyfin.example.ts.net"
@@ -60,6 +61,7 @@ function Jellyfin({ shown }: { shown: Page }) {
         <summary className="mb-[1em] cursor-pointer text-dim">Address this server uses</summary>
         <TextField
           id="jellyfinServerUrl"
+          spellCheck={false}
           label="Address this server uses"
           kind="url"
           placeholder="Found by itself"
@@ -244,6 +246,7 @@ function Calls({ shown }: { shown: Page }) {
       </Lede>
       <TextField
         id="turnKeyId"
+        spellCheck={false}
         label="Cloudflare TURN key ID"
         desc="From Cloudflare's dashboard: Realtime → TURN Server. With its API token below, it wins over a server of your own."
       />
@@ -283,12 +286,13 @@ const Notifications = ({ shown }: { shown: Page }) => (
     </Lede>
     <TextField
       id="ntfyUrl"
+      spellCheck={false}
       label="ntfy server"
       kind="url"
       placeholder="https://ntfy.sh"
       desc="Its base address, as this server reaches it (e.g. http://host.docker.internal:2586 for one on the Docker host). Empty: no notifications."
     />
-    <TextField id="ntfyTopic" label="Topic" />
+    <TextField id="ntfyTopic" spellCheck={false} label="Topic" />
     <SecretField
       id="ntfyToken"
       label="Access token"
@@ -302,6 +306,7 @@ const Advanced = ({ shown }: { shown: Page }) => (
   <Sheet page="advanced" shown={shown} title="Advanced">
     <TextField
       id="clientIpHeader"
+      spellCheck={false}
       label="Viewer address header"
       desc="The header the proxy in front of this server puts each viewer's address in (its last entry is taken), for the logs and the sign-in lock: X-Forwarded-For behind Tailscale Serve and most proxies, CF-Connecting-IP behind a Cloudflare Tunnel."
     />

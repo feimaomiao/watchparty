@@ -9,6 +9,9 @@ export interface Store<T> {
   readonly subscribe: (heard: () => void) => () => void;
 }
 
+/** What a view gets of it. */
+export type Readable<T> = Pick<Store<T>, 'get' | 'subscribe'>;
+
 export function createStore<T extends object>(first: T): Store<T> {
   let now = first;
   const all = new Set<() => void>();
@@ -23,4 +26,15 @@ export function createStore<T extends object>(first: T): Store<T> {
       return () => void all.delete(heard);
     }
   };
+}
+
+/**
+ * What `pick` takes out of a store. One that makes a new list or object each time is a change each time: React draws
+ * again until it gives up, with an error that doesn't say why ("Minified React error #185"). This one does.
+ */
+export function picked<T, P>(store: Readable<T>, pick: (now: T) => P): P {
+  const part = pick(store.get());
+  if (!Object.is(part, pick(store.get())))
+    throw new Error('useStore: pick made something new. Take what the store holds, and make the rest with useMemo');
+  return part;
 }

@@ -2,12 +2,13 @@
 import { thrown } from '../shared/errors.ts';
 import { parseJson } from '../shared/json.ts';
 import { flag, number, shape, text } from '../shared/shape.ts';
-import { createStore, type Store } from '../ui/store.ts';
+import { createStore, type Readable } from '../ui/store.ts';
 import { adminPath, here } from './path.ts';
 import type { Session } from './session.ts';
 import {
   changedPages,
   drafted,
+  eachSecret,
   pageData,
   payload,
   refusal,
@@ -51,17 +52,20 @@ export interface State {
   readonly toast: { readonly text: string; readonly on: boolean };
 }
 
+/** The pages with something on them that isn't saved. */
+export const unsaved = ({ draft, secrets, saved }: State): ReadonlySet<Page> =>
+  changedPages(payload(draft, secrets), saved);
+
 export interface Admin {
   /** The settings as the page came with them. */
   readonly first: Settings;
-  readonly store: Pick<Store<State>, 'get' | 'subscribe'>;
+  readonly store: Readable<State>;
   readonly type: (id: TextId, value: string) => void;
   readonly tick: (id: FlagId, on: boolean) => void;
   readonly typeSecret: (id: SecretId, value: string) => void;
   readonly clearSecret: (id: SecretId) => void;
   readonly save: () => Promise<void>;
   readonly refreshEmotes: () => Promise<void>;
-  readonly unsaved: () => ReadonlySet<Page>;
 }
 
 const readJellyfin = shape({ Id: text }, { ServerName: text });
@@ -87,7 +91,6 @@ export function createAdmin(page: AdminPage, session: Session, show: (page: Page
     refreshed: null,
     toast: { text: '', on: false }
   });
-  const typed = () => payload(store.get().draft, store.get().secrets);
 
   /** What was wrong with a field goes once it is edited. */
   function without(id: FieldId): ReadonlyMap<FieldId, string> {
@@ -156,35 +159,22 @@ export function createAdmin(page: AdminPage, session: Session, show: (page: Page
     });
   }
 
-  /** What was sent is saved now; what was typed since then isn't. */
-  function kept(sent: Payload, answer: ReturnType<typeof readSaved>) {
-    const now = typed(),
-      typedNow = store.get().secrets,
+  /** What was sent is saved now; what was typed since then isn't. `draft`: the fields as they were sent. */
+  function kept(draft: Draft, sent: Payload, answer: ReturnType<typeof readSaved>) {
+    const { secrets } = store.get(),
+      now = payload(store.get().draft, secrets),
       fresh = secretsOf(answer?.secrets ?? {});
-    const after = (id: SecretId) => (now[id] === sent[id] ? fresh[id] : { ...typedNow[id], kept: fresh[id].kept });
     store.set({
-      secrets: {
-        adminPassword: after('adminPassword'),
-        klipyKey: after('klipyKey'),
-        turnKeyToken: after('turnKeyToken'),
-        turnSecret: after('turnSecret'),
-        ntfyToken: after('ntfyToken')
-      },
-      saved: {
-        ...sent,
-        adminPassword: undefined,
-        klipyKey: undefined,
-        turnKeyToken: undefined,
-        turnSecret: undefined,
-        ntfyToken: undefined
-      }
+      secrets: eachSecret(id => (now[id] === sent[id] ? fresh[id] : { ...secrets[id], kept: fresh[id].kept })),
+      saved: payload(draft, fresh)
     });
     toast('Settings saved.');
     void refreshStatus();
   }
 
   async function send() {
-    const sent = typed();
+    const { draft, secrets } = store.get(),
+      sent = payload(draft, secrets);
     const moved = sent.jellyfinPublicUrl !== store.get().saved.jellyfinPublicUrl;
     const jellyfinId = moved ? await jellyfinFromHere(sent.jellyfinPublicUrl) : undefined;
     let r: Response;
@@ -201,7 +191,7 @@ export function createAdmin(page: AdminPage, session: Session, show: (page: Page
     // signing in again in another tab makes Save work in this one
     if (r.status === 401) return store.set({ signedOut: true });
     const answer = readSaved(parseJson(await r.text().catch(() => '')));
-    if (r.ok && answer) return kept(sent, answer);
+    if (r.ok && answer) return kept(draft, sent, answer);
     refuse(answer ? answer.error || 'failed' : 'the server answered ' + r.status);
   }
 
@@ -250,7 +240,6 @@ export function createAdmin(page: AdminPage, session: Session, show: (page: Page
       } finally {
         store.set({ refreshing: false });
       }
-    },
-    unsaved: () => changedPages(typed(), store.get().saved)
+    }
   };
 }

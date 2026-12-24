@@ -321,23 +321,39 @@ measure anything.
   later (`loadScriptOnce`) needs `ui-base.js` first too.
 - **Colors, sizes, radii** are the tokens of `web/src/ui/base.css`: `bg-elev`, `text-dim`, `hover:bg-ink/8`, `text-sm`, `rounded-lg`.
   Lengths are px (`p-4` is 16 px). A shade that isn't there gets a variable in `room.css`'s palette and a token.
-  `room.css`'s own `button:hover` beats a plain `bg-...`: write the `hover:` too. `hidden` is the attribute, not a class.
+  `room.css`'s own `button:hover` beats a plain `bg-...`: write the `hover:` too. `hidden` is the attribute, not a class, and
+  in a view it wins over any `flex`. A class Tailwind doesn't know (`text-white`, `shadow-lg`: not our tokens) draws nothing, and
+  `tests/web/test-view-classes.js` names it. A name for the tests alone goes on its short list.
 - **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those
   names, and a browser finds no package.
 - **Popups**: a `Portal` gets `container={usePopupContainer(anchor)}`, and is written `<Dialog.Portal ...>`, under no other name.
+- **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog` keeps those pressed in it.
+  A new popup that takes the focus (a menu, a select) does the same at its `Popup`: `stopPropagation()` for all three key events,
+  Escape too, as Base UI hears it on the same element. A button in a dialog that goes away when it is pressed
+  puts the focus on something that stays (Safari leaves it on the page, where the player hears).
 - **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
   and React calls that when the effect ends.
 - **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
   `scrollTo` as it shuts is undone where a scrollbar takes room (Windows, a mouse on a Mac).
-- **`useStore(store, pick)`**: `pick` takes something out of the store and makes no new object or list, or React draws without end.
+- **`useStore(store, pick)`**: `pick` takes something out of the store and makes no new object or list: it throws if it does.
+  A list made of what is there is a `useMemo` over what was picked, or is made where the store is set. Each row has a key of
+  its own that stays with it: an id, not its place in the list, or the focus is on another row's button once one goes.
+
+  ```tsx
+  function Kept({ store }: { store: Readable<CopiesState> }) {
+    const all = useStore(store, s => s.copies); // the store's own list: the same one until it is set again
+    const kept = useMemo(() => all.filter(c => c.kept), [all]);
+    return kept.map(c => <Row key={c.id} copy={c} />);
+  }
+  ```
 - **Names**: the ids, classes and attributes the tests use stay ([The names tests hold on to](#the-names-tests-hold-on-to)). A name put together
   in a component (`nav-${page}`) is listed in `test_page_names.py`, with what must be in the source instead.
 
 It is tested in three places. **Node** (`tests/web/test-admin-logic.js`) has what the `.ts` modules decide: what is sent, what
-an answer changes. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
+an answer changes. `test-ui-logic.js` has the store of `web/src/ui/`. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
 are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.js`) has it with the
 server, a mouse, a finger and the keyboard. `tests/harness/render-test-ui.html` is for `web/src/ui/` itself: the tokens, `room.css` beside
-the utilities, the containers. In a harness:
+the utilities, the containers, a dialog's keys, `hidden`. In a harness:
 
 - Chrome draws next to no frames under virtual time, and Base UI waits for one before it takes a popup away:
   `admin-page.js` puts a timer behind `requestAnimationFrame`.
@@ -541,8 +557,9 @@ web/                            # what the browser loads; nothing else lives her
                                 #   mount(), and what is there when a view breaks
     admin.tsx, admin-signin.tsx # /admin and its sign-in page (the HTML around them: watchparty/pages/)
     admin/                      # theirs. Without React: model.ts (what is typed, Save), settings.ts (the fields, what is
-                                #   sent), session.ts, signin.ts, calls.ts (the tables). Components: app.tsx, pages.tsx,
-                                #   parts.tsx, calls-view.tsx, signin-view.tsx, brand.tsx
+                                #   sent), session.ts, signin.ts, watch-calls.ts (asks for the calls), calls.ts (their
+                                #   tables). Components: app.tsx, pages.tsx, parts.tsx, calls-view.tsx, signin-view.tsx,
+                                #   brand.tsx
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
                                 #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
     call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's

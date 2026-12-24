@@ -5,10 +5,11 @@
 'use strict';
 const admin = name => require(`../../web/src/admin/${name}.ts`);
 const { changedPages, drafted, pageData, payload, refusal, secretsOf } = admin('settings');
-const { createAdmin } = admin('model');
+const { createAdmin, unsaved } = admin('model');
 const { createSession } = admin('session');
 const { createSignIn } = admin('signin');
 const calls = admin('calls');
+const { watchCalls } = admin('watch-calls');
 const { mock } = require('node:test');
 let failures = 0;
 process.exitCode = 1; // (an answer that never comes ends this early, and without a word)
@@ -164,7 +165,7 @@ eq(
     it.type('instanceName', 'Two');
     it.typeSecret('turnSecret', 's');
     it.clearSecret('klipyKey');
-    eq('type: marked', [...it.unsaved()].sort(), ['calls', 'chat', 'general']);
+    eq('type: marked', [...unsaved(now())].sort(), ['calls', 'chat', 'general']);
     let free;
     answer = (_, o) =>
       o.method === 'POST'
@@ -201,7 +202,7 @@ eq(
     );
     eq(
       'save: what was typed meanwhile is still unsaved',
-      [[...it.unsaved()], now().secrets.ntfyToken.typed],
+      [[...unsaved(now())], now().secrets.ntfyToken.typed],
       [['notify'], 'later too']
     );
     eq(
@@ -209,6 +210,29 @@ eq(
       [now().toast, now().status.emotes, now().saving],
       [{ text: 'Settings saved.', on: true }, 'new', false]
     );
+  }
+  {
+    const { it, now } = start();
+    const ids = Object.keys(PAGE.kept);
+    for (const id of ids) it.typeSecret(id, 'new ' + id);
+    it.type('ntfyTopic', 'sent');
+    answer = (_, o) => {
+      if (o.method === 'POST') {
+        it.type('ntfyTopic', 'later');
+        it.typeSecret('klipyKey', 'typed again');
+      }
+      return json(200, { ok: true, secrets: Object.fromEntries(ids.map(id => [id, true])) });
+    };
+    await it.save();
+    const { saved, secrets } = now();
+    eq(
+      'save: no secret stays in the page but what was typed after it went',
+      [JSON.stringify(saved).includes('new '), ids.map(id => secrets[id].typed), saved.ntfyTopic],
+      [false, ['', 'typed again', '', '', ''], 'sent']
+    );
+    eq('save: ...and that is not saved, nor is a field edited again', [...unsaved(now())].sort(), ['chat', 'notify']);
+    await it.save();
+    eq('save: until the next one', unsaved(now()).size, 0); // (the same typed again is what was sent)
   }
   {
     const { it, now } = start();
@@ -257,7 +281,7 @@ eq(
     await it.save();
     eq(
       `refused, ${name}`,
-      [now().note, now().refused, shown, now().saving, it.unsaved().size],
+      [now().note, now().refused, shown, now().saving, unsaved(now()).size],
       [note, el ? { el } : null, el ? ['calls'] : [], false, 1]
     );
     eq(`refused, ${name}: an edit takes the error away`, (it.type('turnTtlS', '700'), now().errors.size), 0);
@@ -425,6 +449,34 @@ eq(
   }
 
   // ---- the calls ----
+  {
+    asked = [];
+    const some = { now: 1, live: [], recent: [], events: [], layoutUsage: {} };
+    answer = () => json(200, some);
+    mock.timers.enable({ apis: ['setInterval'] });
+    const answered = () => new Promise(r => setTimeout(r));
+    const { store: seen, stop } = watchCalls(createSession('/watch/admin'));
+    await answered();
+    eq('calls: asked at once', [asked.map(a => a.url), seen.get().calls.now], [['/watch/admin/calls.json'], 1]);
+    answer = () => json(500, {});
+    mock.timers.tick(9999);
+    const before = asked.length;
+    mock.timers.tick(1);
+    await answered();
+    eq(
+      'calls: again after 10 s, and what failed is said beside what there was',
+      [before, asked.length, seen.get().failed, seen.get().calls.now],
+      [1, 2, '500', 1]
+    );
+    answer = () => json(200, { ...some, now: 2 });
+    mock.timers.tick(10000);
+    stop();
+    await answered();
+    eq('calls: stopped, an answer under way changes nothing', [asked.length, seen.get().calls.now], [3, 1]);
+    mock.timers.tick(30000);
+    eq('calls: ...and nothing is asked any more', asked.length, 3);
+    mock.timers.reset();
+  }
   const T = 1766570000;
   const j = calls.readCalls({
     now: T,

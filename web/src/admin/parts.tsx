@@ -120,6 +120,7 @@ export function TextField({
   min?: number;
   max?: number;
   step?: 'any';
+  spellCheck?: boolean;
 }) {
   const admin = useAdmin(),
     value = useAdminState(s => s.draft[id]),
@@ -135,7 +136,6 @@ export function TextField({
         type={kind}
         inputMode={kind === 'url' ? 'url' : undefined}
         autoComplete="off"
-        spellCheck={id === 'instanceName' || id === 'reactionSet' ? undefined : false}
         className={BOX}
         value={value}
         onChange={e => admin.type(id, e.target.value)}

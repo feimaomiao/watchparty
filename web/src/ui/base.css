@@ -72,6 +72,8 @@
   margin: 0;
   font: inherit;
 }
-[data-slot][hidden] {
+/* A class that says how something is laid out (flex) would win over `hidden`. In our views alone (mount() marks them)
+   and in their popups: an older view has its own rules for it. */
+:where([data-ui-view], [data-base-ui-portal]) [hidden] {
   display: none !important;
 }
