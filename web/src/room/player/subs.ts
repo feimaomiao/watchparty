@@ -31,7 +31,10 @@ export function setSub(index: number): void {
   if (!p || !ms) return;
   dropSubs(p);
   const mine = ++turn,
-    isOn = (): boolean => R.P === p && turn === mine;
+    isOn = (): boolean => R.P === p && turn === mine,
+    failed = (): void => {
+      if (isOn()) msg(FAILED);
+    };
   p.subNow = index;
   subChanged(p, index);
   const s = streamsOf(ms, 'Subtitle').find(x => x.Index === index),
@@ -51,9 +54,9 @@ export function setSub(index: number): void {
     synced = sf && sf.sub === index && sf.fmt === syncFmt(kind) ? here('subsync/file/' + sf.key + '.' + sf.fmt) : null,
     url = synced ?? (s.DeliveryUrl ? withKey(s.DeliveryUrl) : null);
   if (url === null) return;
-  if (kind === 'text') void showText(p, url, isOn);
-  else if (kind === 'ass') void showAss(p, index, url, !!synced, isOn);
-  else if (kind === 'pgs') void showPgs(p, url, isOn);
+  if (kind === 'text') showText(p, url, isOn).catch(failed);
+  else if (kind === 'ass') showAss(p, index, url, !!synced, isOn, failed).catch(failed);
+  else if (kind === 'pgs') showPgs(p, url, isOn).catch(failed);
 }
 type IsOn = () => boolean; // it is still the subtitle that is on
 
@@ -64,14 +67,10 @@ async function getText(url: string, headers?: Record<string, string>): Promise<s
   return r.text();
 }
 async function showText(p: Player, url: string, isOn: IsOn): Promise<void> {
-  try {
-    const cues = parseVtt(await getText(url));
-    if (!isOn()) return;
-    p.cues = cues;
-    startText();
-  } catch {
-    if (isOn()) msg(FAILED);
-  }
+  const cues = parseVtt(await getText(url));
+  if (!isOn()) return;
+  p.cues = cues;
+  startText();
 }
 // A text track's lines, drawn each frame -- only while one is loaded (startText; dropSubs clears the
 // line), and looked up again only when the time moved or the offset changed (not while paused)
@@ -116,7 +115,14 @@ function assText(url: string): Promise<string | null> {
   assKept = [{ url, text }, ...assKept].slice(0, ASS_KEEP);
   return text;
 }
-async function showAss(p: Player, index: number, url: string, synced: boolean, isOn: IsOn): Promise<void> {
+async function showAss(
+  p: Player,
+  index: number,
+  url: string,
+  synced: boolean,
+  isOn: IsOn,
+  failed: () => void
+): Promise<void> {
   const { ms, v } = p,
     ours = synced ? url : here('subs/' + p.item + '/' + ms?.Id + '/' + index + '.ass');
   const [Octopus, text] = await Promise.all([loadOctopus(), assText(ours)]);
@@ -133,7 +139,7 @@ async function showAss(p: Player, index: number, url: string, synced: boolean, i
     legacyWorkerUrl: worker,
     timeOffset: subOffset(), // (now: it may have changed while the file loaded)
     ...(text === null ? { subUrl: url } : { subContent: text }), // (ours failed: Jellyfin's, whole)
-    onError: () => msg(FAILED),
+    onError: failed,
     // libass hears the time only from the video's timeupdate / seeking / playing: turned on while
     // the room is paused, it drew nothing until someone played or seeked. Told once it's up.
     onReady: () => {

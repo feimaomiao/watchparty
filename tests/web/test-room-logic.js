@@ -3471,6 +3471,31 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.settle();
     eq('subtitles: put on twice while they load, one is drawn', made.length, 2);
   }
+  // what draws them doesn't load (there is no libpgs.js to import here), or the file itself
+  {
+    const t = playerPage(),
+      FAILED = 'These subtitles failed to load.',
+      last = () => t.page.msgs.at(-1);
+    t.page.gone = ['subtitles-octopus.js'];
+    t.page.fetch = () => Promise.reject(new Error('offline'));
+    t.page.ms.MediaStreams = [
+      { Index: 3, Type: 'Subtitle', Codec: 'ass', DeliveryUrl: '/s.ass' },
+      { Index: 4, Type: 'Subtitle', Codec: 'PGSSUB', DeliveryUrl: '/s.sup' },
+      { Index: 5, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/s.vtt' }
+    ];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    for (const index of [3, 4, 5]) {
+      t.page.msgs.length = 0;
+      t.R.setSub(index);
+      t.R.setSub(-1);
+      await t.settle();
+      eq('subtitles ' + index + ' fail to load once they are off: nothing said', last(), undefined);
+      t.R.setSub(index);
+      await t.settle();
+      eq('subtitles ' + index + ' fail to load: said', last(), FAILED);
+    }
+  }
   // a text subtitle put on again, as the room's synced file for it came: the one asked for last is shown, whichever
   // comes first
   {
