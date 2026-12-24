@@ -116,8 +116,7 @@ function assText(url: string): Promise<string | null> {
 }
 async function showAss(p: Player, index: number, url: string, synced: boolean): Promise<void> {
   const { ms, v } = p,
-    ours = synced ? url : here('subs/' + p.item + '/' + ms?.Id + '/' + index + '.ass'),
-    off = subOffset();
+    ours = synced ? url : here('subs/' + p.item + '/' + ms?.Id + '/' + index + '.ass');
   const [Octopus, text] = await Promise.all([loadOctopus(), assText(ours)]);
   if (!isOn(p, index) || !v) return;
   const fonts = (ms?.MediaAttachments ?? []).flatMap(a =>
@@ -130,7 +129,7 @@ async function showAss(p: Player, index: number, url: string, synced: boolean): 
     fallbackFont: here('libass-default.woff2'),
     workerUrl: worker,
     legacyWorkerUrl: worker,
-    timeOffset: off,
+    timeOffset: subOffset(), // (now: it may have changed while the file loaded)
     ...(text === null ? { subUrl: url } : { subContent: text }), // (ours failed: Jellyfin's, whole)
     onError: () => msg(FAILED),
     // libass hears the time only from the video's timeupdate / seeking / playing: turned on while
@@ -143,14 +142,13 @@ async function showAss(p: Player, index: number, url: string, synced: boolean): 
 
 // -- pictures --
 async function showPgs(p: Player, index: number, url: string): Promise<void> {
-  const off = subOffset(),
-    Pgs = await loadPgs();
+  const Pgs = await loadPgs();
   if (!isOn(p, index) || !p.v) return;
   p.pgs = new Pgs({
     video: p.v,
     subUrl: url,
     workerUrl: here('libpgs.worker.js'),
-    timeOffset: off,
+    timeOffset: subOffset(),
     aspectRatio: 'contain'
   });
 }

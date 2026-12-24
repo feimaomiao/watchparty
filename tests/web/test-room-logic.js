@@ -3252,6 +3252,8 @@ function playerPage() {
       }
       if (/PlaybackInfo$/.test(path)) {
         pi.push(o.body);
+        // (not for ever: a player that never gives up ends too)
+        if (page.late && pi.length < 9) return Promise.reject(Object.assign(new Error('late'), { code: 'timeout' }));
         return Promise.resolve({ MediaSources: [JSON.parse(JSON.stringify(page.ms))], PlaySessionId: 'ps' });
       }
       if (/\/Items\//.test(path)) return Promise.resolve(page.item);
@@ -3381,6 +3383,40 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.loadItem('i2', { trigger: 'item' });
     await t.settle();
     eq('stopped before its video: the next one loads', [t.R.P?.item, t.R.P?.loading, t.failed], ['i2', false, []]);
+  }
+  // a load whose questions time out: asked once more, then it gives up
+  {
+    const t = playerPage();
+    t.page.late = true;
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('late twice: the player gives up', [t.pi.length, t.failed], [2, ["This didn't load in time."]]);
+  }
+  // another player has said nothing to the room yet
+  {
+    const t = playerPage();
+    Object.assign(t.R, { sentReadyRev: 1, sentEndedRev: 1, sentNextRev: 1, waitOn: true });
+    t.R.loadItem('i1', { trigger: 'item' });
+    eq(
+      'a load: the room may be told it all again, and is no longer held by the player before',
+      [t.R.sentReadyRev, t.R.sentEndedRev, t.R.sentNextRev, t.R.waitOn, t.sent.filter(m => m.type === 'tl-wait')],
+      [-1, -1, -1, false, [{ type: 'tl-wait', rev: 1, on: false }]]
+    );
+  }
+  // the room's subtitle timing changed while an ASS file still loads
+  {
+    const t = playerPage(),
+      made = [];
+    t.win.SubtitlesOctopus = function (o) {
+      made.push(o.timeOffset);
+    };
+    t.page.ms.MediaStreams = [{ Index: 3, Type: 'Subtitle', Codec: 'ass', DeliveryUrl: '/s.ass' }];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    t.R.setSub(3);
+    t.R.suboffsets = { i1: 1.5 };
+    await t.settle();
+    eq('subtitles: drawn with the timing there is once they are in', made, [1.5]);
   }
   // the next item made ready while this one ends (aheadTick), and what its load takes of it
   {

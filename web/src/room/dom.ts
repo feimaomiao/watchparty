@@ -22,7 +22,8 @@ export function onClick(id: string, does: (e: MouseEvent) => void): void {
 export function around(e: HTMLElement): HTMLElement {
   return found(e.id, e.parentElement);
 }
-/** A button's Material icon, the element it begins with. */
+/** A button's Material icon, the element it begins with. (The bar says it 4 times a second: only a new one is written.) */
 export function setIcon(button: HTMLElement, icon: string): void {
-  found(button.id, button.firstElementChild).textContent = icon;
+  const i = found(button.id, button.firstElementChild);
+  if (i.textContent !== icon) i.textContent = icon;
 }
