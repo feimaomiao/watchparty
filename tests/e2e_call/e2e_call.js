@@ -1056,6 +1056,12 @@ const ck = (n, c, info) => {
       (await shutters()).every(s => !s.shown),
       await shutters()
     );
+    // another page of Bob's browser has his camera too: Chrome says yes to 1080p then, and leaves it as it was
+    const holder = await (await cr2.newContext()).newPage();
+    await holder.goto('http://127.0.0.1:8810/?u=Holder');
+    await holder.evaluate(async () => {
+      window.held = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+    });
     await A.click('[data-wp="settings"]');
     await A.check('[data-wp="setphotos"]');
     await A.click('#wp-settings-close');
@@ -1076,6 +1082,17 @@ const ck = (n, c, info) => {
       });
     let held = [];
     for (let i = 0; i < 20; i++) {
+      await sleep(500);
+      held = await Promise.all([A, B].map(camH));
+      if (held.every(h => h.capH === 1080)) break;
+    }
+    ck(
+      "photos on: Bob's camera, also open elsewhere, stays at 720p",
+      held[1].capH === 1080 && held[1].camH === 720,
+      held
+    );
+    await holder.context().close(); // (asked again, it goes up now)
+    for (let i = 0; i < 40; i++) {
       await sleep(500);
       held = await Promise.all([A, B].map(camH));
       if (held.every(h => h.capH === 1080 && h.camH === 1080)) break;
