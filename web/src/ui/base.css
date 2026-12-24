@@ -9,7 +9,8 @@
 @import 'tailwindcss/theme.css' theme(inline);
 @import 'tailwindcss/utilities.css' source(none);
 @source '../**/*.tsx';
-@source not inline('container'); /* (a word of our code, and a class of Tailwind's with a rule for every width) */
+/* (words of our code that are classes of Tailwind's too; what is `hidden` has that attribute) */
+@source not inline('{container,hidden,static,table}');
 
 /* (only for what has no variable of its own) */
 @custom-variant dark (&:is(:root:not([data-wp-mode='light']) *, .wp-dark, .wp-dark *));

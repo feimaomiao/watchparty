@@ -302,8 +302,10 @@ measure anything.
   later (`loadScriptOnce`) needs `ui-base.js` first too.
 - **Colors, sizes, radii** are the tokens of `web/src/ui/base.css`: `bg-elev`, `text-dim`, `hover:bg-ink/8`, `text-sm`, `rounded-lg`.
   Lengths are px (`p-4` is 16 px). A shade that isn't there gets a variable in `room.css`'s palette and a token.
-  `room.css`'s own `button:hover` beats a plain `bg-...`: write the `hover:` too.
-- **Popups**: a `Portal` gets `container={usePopupContainer(anchor)}`.
+  `room.css`'s own `button:hover` beats a plain `bg-...`: write the `hover:` too. `hidden` is the attribute, not a class.
+- **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those
+  names, and a browser finds no package.
+- **Popups**: a `Portal` gets `container={usePopupContainer(anchor)}`, and is written `<Dialog.Portal ...>`, under no other name.
 - **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
   and React calls that when the effect ends.
 - **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
