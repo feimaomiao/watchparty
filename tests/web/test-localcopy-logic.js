@@ -1816,7 +1816,7 @@ function fakeDir() {
     const rooms = { A: {}, B: {} };
     let now = 'A';
     const H = win.__wpHost;
-    H.roomSetting = require('../../web/room.js').roomSetting;
+    H.roomSetting = require('../../web/src/shared/room-settings.ts').roomSetting;
     H.pref = (k, d) => (k in rooms[now] ? rooms[now][k] : d);
     H.setPref = (k, v) => {
       rooms[now][k] = v;

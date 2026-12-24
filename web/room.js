@@ -1898,6 +1898,7 @@
   // Streaming only is the server's, per user per room (copy-pref).
   var SET_KEY = 'wp_room_set:',
     SET_ROOMS_MAX = 60;
+  // (a copy of src/shared/room-settings.ts: test-room-logic.js checks they agree)
   var ROOM_SETTING =
     /^(?:wp_lc_(?:ahead|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|theme$|audio_|sub_))/;
   function roomSetting(k) {

@@ -41,6 +41,7 @@ export interface Player {
   subPick?: number | null;
   burn?: number | null;
   subNow?: number;
+  h264?: boolean; // asked for as H.264 alone
   v?: HTMLVideoElement;
   info?: Item;
   show?: string; // the series, or the movie itself: what its choices are kept under

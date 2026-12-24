@@ -27,7 +27,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const { PY, CHROME, portsFree } = require('../toolchain');
-const { ROLL_URGENT_S } = require('../../web/local-copy-roll.js');
+const { PIECES_SAFE_S } = require('../../web/src/shared/buffer.ts');
 const JF = 'http://127.0.0.1:18096',
   WP = 'http://127.0.0.1:8799';
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
@@ -377,7 +377,7 @@ const setPrefs = ctx =>
     // 3b. a call begins while parts come in (as the first one is here): from then on, those that start with
     // plenty here are paced (the call's pace: 2 MB/s at most), those that start nearly out aren't.
     // (The call stubbed: callOn() asks window.__wpCall.inCall().)
-    // (a bigger budget for this step: 64 MB, ~6 min ahead, so a window gets well past ROLL_URGENT_S)
+    // (a bigger budget for this step: 64 MB, ~6 min ahead, so a window gets well past PIECES_SAFE_S)
     await recordParts(A);
     await A.evaluate(() => {
       window.__wpHost.setPref('wp_lc_budget_gb', '0.06');
@@ -395,8 +395,8 @@ const setPrefs = ctx =>
     ck('3b the window there came in', !!filled, filled || (await player(A)));
     const seen = await partsIn(A),
       inCall = seen.slice(1), // (the call began once the first was here)
-      plenty = inCall.filter(x => x.ahead0 >= ROLL_URGENT_S),
-      nearlyOut = inCall.filter(x => x.ahead0 < ROLL_URGENT_S);
+      plenty = inCall.filter(x => x.ahead0 >= PIECES_SAFE_S),
+      nearlyOut = inCall.filter(x => x.ahead0 < PIECES_SAFE_S);
     ck(
       '3b in a call, with plenty here: paced (<= ~2 MB/s)',
       plenty.length > 0 && plenty.every(x => x.paced && x.rate < 2.4e6),

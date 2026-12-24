@@ -484,6 +484,14 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
     ['wp_lc_ahead', 'wp_lc_lang:x', 'wp_room_vol', 'wp_lc_budget_gb', 'wp_lc_ahead2'].map(r.roomSetting),
     [true, true, false, false, false]
   );
+  const { roomSetting } = require('../../web/src/shared/room-settings.ts');
+  const keys =
+    'wp_lc_ahead wp_lc_ahead2 wp_lc_stream_share wp_lc_quality wp_lc_play wp_lc_lang:x wp_lc_whole:x wp_lc_store xwp_lc_play'
+      .split(' ')
+      .concat(
+        'wp_room_bitrate wp_room_bitrate2 wp_room_theme wp_room_audio_1 wp_room_sub_1 wp_room_vol wp_link'.split(' ')
+      );
+  eq('room settings: copy agrees with shared/room-settings.ts', keys.map(r.roomSetting), keys.map(roomSetting));
   const ls = mk();
   r.roomSettingPut(ls, 'aaaaaa', 'wp_lc_ahead', '5', 1);
   eq(
