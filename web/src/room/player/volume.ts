@@ -23,7 +23,6 @@ export interface Boost {
 const VOL_MAX = 1.5,
   VOL_DEFAULT = 0.6;
 let ctx: AudioContext | null = null,
-  waiting = false, // for a click, for the context to run
   volNow: number | null = null; // volume(), for duck ticks
 
 function volume(): number {
@@ -40,14 +39,9 @@ function context(): AudioContext | null {
   ctx.onstatechange = applyVolume;
   return ctx;
 }
-function runOnClick(): void {
-  if (waiting) return;
-  waiting = true;
-  const pressed = (): void => {
-    waiting = false;
-    ctx?.resume().then(applyVolume, () => {});
-  };
-  document.addEventListener('pointerdown', pressed, { once: true, capture: true });
+// (every press until the context runs: a phone just woken, or an output that changed, can refuse the first)
+function pressed(): void {
+  ctx?.resume().then(applyVolume, () => {});
 }
 function route(v: HTMLVideoElement, through: AudioContext): Boost | null {
   try {
@@ -80,8 +74,8 @@ export function applyVolume(): void {
   const through = p.boost || v > 1 ? context() : null;
   if (through && through.state !== 'running') {
     through.resume().catch(() => {});
-    runOnClick();
-  }
+    document.addEventListener('pointerdown', pressed, true);
+  } else document.removeEventListener('pointerdown', pressed, true);
   if (!p.boost && through?.state === 'running') p.boost = route(p.v, through);
   if (p.boost) {
     p.v.volume = 1;

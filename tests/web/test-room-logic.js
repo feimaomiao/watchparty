@@ -3295,8 +3295,12 @@ function playerPage() {
     recoverMediaError() {}
   };
   win.Hls = Hls;
+  const heard = new EventTarget();
   vm.runInNewContext(fs.readFileSync(path.join(WEB_DIST, 'room-player.js'), 'utf8'), {
     ...DOM,
+    AudioContext: function () {
+      return page.audio;
+    },
     MediaError: { MEDIA_ERR_DECODE: 3 },
     window: win,
     console,
@@ -3313,7 +3317,8 @@ function playerPage() {
     document: {
       getElementById: $,
       createElement: t => (t === 'video' ? mkVideo() : mkEl()),
-      addEventListener() {}
+      addEventListener: heard.addEventListener.bind(heard),
+      removeEventListener: heard.removeEventListener.bind(heard)
     },
     navigator: {
       sendBeacon: (u, b) => {
@@ -3338,7 +3343,11 @@ function playerPage() {
   const settle = async () => {
     for (let i = 0; i < 30; i++) await new Promise(d => setImmediate(d));
   };
-  return { R, page, win, videos, rows, failed, timers, sent, pi, settle, last: () => videos[videos.length - 1] };
+  const press = async () => {
+    heard.dispatchEvent(new Event('pointerdown'));
+    await settle();
+  };
+  return { R, page, win, videos, rows, failed, timers, sent, pi, settle, press, last: () => videos[videos.length - 1] };
 }
 // local-copy.js, as much of it as the player asks (copies/app.ts)
 const hasCopy = extra => ({
@@ -3409,6 +3418,38 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       [t.R.sentReadyRev, t.R.sentEndedRev, t.R.sentNextRev, t.R.waitOn, t.sent.filter(m => m.type === 'tl-wait')],
       [-1, -1, -1, false, [{ type: 'tl-wait', rev: 1, on: false }]]
     );
+  }
+  // volume past 100% goes through an AudioContext: one that stopped (a phone's sleep) is asked again at every press
+  {
+    const t = playerPage(),
+      node = () => ({ connect() {}, disconnect() {}, gain: {} });
+    let refuse = true;
+    const audio = (t.page.audio = {
+      state: 'suspended',
+      asked: 0,
+      resume() {
+        this.asked++;
+        if (refuse) return Promise.reject(new Error('interrupted'));
+        this.state = 'running';
+        return Promise.resolve();
+      },
+      createMediaElementSource: node,
+      createGain: node,
+      createWaveShaper: node
+    });
+    t.page.prefs.wp_room_vol = '1.5';
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    await t.press();
+    const first = audio.asked;
+    await t.press();
+    eq('boost: a press refused, the next one is heard too', [audio.asked - first, !!t.R.P.boost], [1, false]);
+    refuse = false;
+    await t.press();
+    eq('boost: it runs', [audio.state, !!t.R.P.boost], ['running', true]);
+    const all = audio.asked;
+    await t.press();
+    eq('boost: once it runs, a press is only a press', audio.asked, all);
   }
   // the room's subtitle timing changed while an ASS file still loads
   {
