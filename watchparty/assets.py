@@ -100,13 +100,13 @@ def web_trouble(root: str = settings.ROOT) -> tuple[str, bool]:
     if not os.path.isdir(os.path.join(web_dir, "src")):
         return "", True
     was = stamp["inputs"]
-    paths = {os.path.join(root, f) for f in was}
-    for folder, dirs, names in os.walk(web_dir):
+    names = set(was)
+    for folder, dirs, files in os.walk(web_dir):
         dirs[:] = [d for d in dirs if d[0] != "." and (folder, d) != (web_dir, "dist")]
-        paths |= {os.path.join(folder, n) for n in names if n[0] != "."}
-    for path in sorted(paths):
-        name = os.path.relpath(path, root).replace(os.sep, "/")
-        if was.get(name) != _sha256(path):
+        here = os.path.relpath(folder, root).replace(os.sep, "/")
+        names |= {f"{here}/{f}" for f in files if f[0] != "."}
+    for name in sorted(names):
+        if was.get(name) != _sha256(os.path.join(root, name)):
             return f"web/dist/ is older than {name}: viewers get the old pages. Run: npm run build", True
     return "", True
 
