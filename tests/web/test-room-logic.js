@@ -3344,8 +3344,8 @@ function playerPage() {
   const settle = async () => {
     for (let i = 0; i < 30; i++) await new Promise(d => setImmediate(d));
   };
-  const press = async () => {
-    heard.dispatchEvent(new Event('pointerdown'));
+  const press = async (type = 'pointerdown') => {
+    heard.dispatchEvent(new Event(type));
     await settle();
   };
   return { R, page, win, videos, rows, failed, timers, sent, pi, settle, press, last: () => videos[videos.length - 1] };
@@ -3451,6 +3451,14 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     const all = audio.asked;
     await t.press();
     eq('boost: once it runs, a press is only a press', audio.asked, all);
+    // a finger is a click to the browser only once it's lifted: the sound comes with that tap, not the one after
+    audio.state = 'suspended';
+    refuse = true;
+    t.R.applyVolume();
+    await t.press();
+    refuse = false;
+    await t.press('pointerup');
+    eq("boost: a finger's first tap brings it back", audio.state, 'running');
   }
   // the room's subtitle timing changed while an ASS file still loads
   {
