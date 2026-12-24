@@ -51,7 +51,7 @@ function send(rec: Row) {
   try {
     if (navigator.sendBeacon(URL_, body)) return;
   } catch {} // (none in this browser, or the row is too big for it)
-  void fetch(URL_, { method: 'POST', body, keepalive: true });
+  fetch(URL_, { method: 'POST', body, keepalive: true }).catch(() => {}); // (a row the network lost)
 }
 function post(rec: StallRow | ErrorRow) {
   // stall/error events: capped + spaced

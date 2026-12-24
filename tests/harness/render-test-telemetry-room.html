@@ -12,11 +12,12 @@
 <script>
   window.__WATCHPARTY_BASE = '';
   var sent = [];
-  navigator.sendBeacon = function (url, body) { sent.push({ url: url, body: JSON.parse(body) }); return true; };
+  // (every second row is refused, as a full queue does: it then goes by fetch, which reaches nobody here, and no error is left uncaught)
+  navigator.sendBeacon = function (url, body) { sent.push({ url: url, body: JSON.parse(body) }); return sent.length % 2 === 1; };
   var resource = null;                     // what the script gives PerformanceObserver: feeds it entries
   window.PerformanceObserver = function (cb) {
     resource = function (e) { cb({ getEntries: function () { return [e]; } }); };
-    this.observe = function () {};
+    this.observe = this.disconnect = function () {};
   };
   var ID = 'a04c1a6c35cb7f639241123b542991ab', pieces = null;
   window.__wpLocalCopy = { isCopyUrl: function (s) { return s === 'blob:http://x/copy'; } };
