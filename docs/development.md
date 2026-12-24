@@ -321,7 +321,7 @@ measure anything.
   later (`loadScriptOnce`) needs `ui-base.js` first too.
 - **Colors, sizes, radii** are the tokens of `web/src/ui/base.css`: `bg-elev`, `text-dim`, `hover:bg-ink/8`, `text-sm`, `rounded-lg`.
   Lengths are px (`p-4` is 16 px). A shade that isn't there gets a variable in `room.css`'s palette and a token.
-  `room.css`'s own `button:hover` beats a plain `bg-...`: write the `hover:` too. `hidden` is the attribute, not a class, and
+  `room.css`'s rules for a bare `button` or `input` leave what has a `data-slot` alone. `hidden` is the attribute, not a class, and
   in a view it wins over any `flex`. A class Tailwind doesn't know (`text-white`, `shadow-lg`: not our tokens) draws nothing, and
   `tests/web/test-view-classes.js` names it. A name for the tests alone goes on its short list.
 - **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those

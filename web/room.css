@@ -137,11 +137,12 @@
   html:has(> body.wp-home-mode) { transition: --wp-accent .35s ease, --wp-bg .35s ease; }
 }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 var(--wp-sans); }
-button, select, input { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
-input { background: var(--wp-field); }
-button { cursor: pointer; white-space: nowrap; }
-button:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
-button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 1px; }
+/* (not those of the React views, which have a data-slot: web/src/ui/. :where() leaves each rule as strong as it is without) */
+button:where(:not([data-slot])), select:where(:not([data-slot])), input:where(:not([data-slot])) { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+input:where(:not([data-slot])) { background: var(--wp-field); }
+button:where(:not([data-slot])) { cursor: pointer; white-space: nowrap; }
+button:where(:not([data-slot])):hover { border-color: rgba(var(--wp-accent-rgb), .5); }
+button:where(:not([data-slot])):focus-visible, select:where(:not([data-slot])):focus-visible, input:where(:not([data-slot])):focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 1px; }
 .wp-icon { display: inline-flex; align-items: center; justify-content: center; padding: 4px 6px; }
 .wp-sp { flex: 1; }
 .wp-primary { background: var(--wp-fill); color: var(--wp-on-accent); border-color: var(--accent); font-weight: 600; }

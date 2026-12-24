@@ -10,8 +10,8 @@ const button = cva(
     variants: {
       variant: {
         plain: 'border-line bg-raised text-text hover:border-accent/50 data-disabled:hover:border-line',
-        primary: 'border-transparent bg-fill hover:border-transparent font-semibold text-on-accent',
-        ghost: 'border-transparent bg-transparent text-text hover:border-transparent not-data-disabled:hover:bg-ink/8'
+        primary: 'border-transparent bg-fill font-semibold text-on-accent',
+        ghost: 'border-transparent bg-transparent text-text not-data-disabled:hover:bg-ink/8'
       },
       size: {
         default: 'px-2.25 py-1 text-base',

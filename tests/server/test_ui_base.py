@@ -74,6 +74,23 @@ def test_a_color_of_a_class_is_a_token() -> None:
     assert not written_colors(css)
 
 
+def test_the_rooms_rules_for_plain_elements_leave_the_components_alone() -> None:
+    """button:hover { ... } would draw on a ghost button once a finger was on it: Tailwind's `hover:` is off there."""
+    rules = [
+        part.strip()
+        for sheet in ("room.css", "chat-overlay.css")
+        for heads in re.findall(
+            r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", (ROOT / "web" / sheet).read_text("utf-8"), flags=re.S)
+        )
+        for part in heads.split(",")
+    ]
+    plain = [
+        r for r in rules if re.match(r"(?:button|input|select|textarea|label|a|p|span|div)(?![\w.#\[-])[^\s.#>+~]*$", r)
+    ]
+    assert len(plain) >= 8  # (it read them)
+    assert not [r for r in plain if ":where(:not([data-slot]))" not in r]
+
+
 # What a script of ours takes for classes: what it gives .className or a `class`, and el()'s second argument.
 CLASSED = re.compile(
     r"""\bclass\s*=\s*\\?["']([^"'\\]*)"""  # (in HTML)
