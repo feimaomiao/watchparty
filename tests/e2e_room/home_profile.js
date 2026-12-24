@@ -572,7 +572,9 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
         }),
       15000
     );
-    const linkSeen = seen.slice(mark).filter(x => x.who === 'B' && !/calls\.json|admin\.css/.test(x.what));
+    const linkSeen = seen
+      .slice(mark)
+      .filter(x => x.who === 'B' && !/calls\.json|admin(-signin)?\.(css|js)/.test(x.what));
     ck(
       "4 a link from another site: in on the session the browser holds (its cookie didn't come with the link)",
       viaLink === '/admin#rooms' &&

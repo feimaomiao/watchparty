@@ -128,7 +128,9 @@ function watchColors() {
       p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wp-accent-rgb').trim());
     const back = p => p.evaluate(() => getComputedStyle(document.body).getPropertyValue('--wp-base-rgb').trim());
     const turns = (p, c) => until(async () => (await accent(p)) === c, 5000);
-    const accents = p => p.evaluate(() => window.__accents);
+    // (what a page is drawn in, once it has drawn a frame: right after a load it may not have)
+    const drawn = p => p.waitForFunction(() => window.__accents.length && window.__modes.length);
+    const accents = p => drawn(p).then(() => p.evaluate(() => window.__accents));
     const cards = () =>
       fetch(WP + '/rooms.json', { headers: { 'X-Jellyfin-Token': ta } })
         .then(r => r.json())
@@ -273,7 +275,7 @@ function watchColors() {
     const LIGHT = JSON.stringify({ header: 'light', bar: 'light', chat: 'light', picture: 'dark', dock: 'dark' }),
       DARK = LIGHT.replace(/light/g, 'dark');
     const shows = async p => JSON.stringify(await areas(p));
-    const modes = p => p.evaluate(() => window.__modes.join('; '));
+    const modes = p => drawn(p).then(() => p.evaluate(() => window.__modes.join('; ')));
     const lights = p => until(async () => /light$/.test(await modes(p)), 5000);
     const chatOn = p => p.waitForSelector('.wp-panel [data-wp="input"]', { state: 'visible', timeout: 15000 });
     await B.goto(url);
