@@ -1,14 +1,22 @@
 // How much of the item a player has in hand.
 
-/** Seconds buffered ahead of position t, from a TimeRanges. */
-export function bufferAhead(buffered: TimeRanges, t: number): number {
+/** The buffered range that holds position t, null when none does. */
+export function rangeAt(buffered: TimeRanges, t: number): { start: number; end: number } | null {
   try {
     for (let i = 0; i < buffered.length; i++) {
+      const start = buffered.start(i),
+        end = buffered.end(i);
       // (0.25 s of slack: how browsers report a range that begins at a keyframe after the current position)
-      if (buffered.start(i) <= t + 0.25 && t < buffered.end(i)) return Math.max(0, buffered.end(i) - t);
+      if (start <= t + 0.25 && t < end) return { start, end };
     }
   } catch {}
-  return 0;
+  return null;
+}
+
+/** Seconds buffered ahead of position t, from a TimeRanges. */
+export function bufferAhead(buffered: TimeRanges, t: number): number {
+  const range = rangeAt(buffered, t);
+  return range ? range.end - t : 0;
 }
 
 /**

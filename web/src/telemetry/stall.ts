@@ -1,4 +1,5 @@
 // What a stall was, from what the player knew as it began.
+import { rangeAt } from '../shared/buffer.ts';
 import type { SrcKind, StallHint } from './health.ts';
 
 /** One look at the player a second: {t: wall ms, pos: currentTime s, ahead: bufferAhead s}. */
@@ -91,18 +92,13 @@ export function stallPhase(sinceSeekMs: number | null, isStarting: boolean): 'se
 }
 
 // The buffer at the playhead: how many ranges, and the hole (s) between the playhead and the range
-// bufferAhead counted (it takes one starting up to 0.25 s later), null when none holds it. A
+// bufferAhead counted (it takes one starting a little later), null when none holds it. A
 // 'not-network' stall "with 5 s in hand" can be a playhead parked at such a gap.
 export function bufferShape(buffered: TimeRanges, t: number): { ranges: number; gapAhead: number | null } {
-  const out: { ranges: number; gapAhead: number | null } = { ranges: 0, gapAhead: null };
+  const range = rangeAt(buffered, t);
+  let ranges = 0;
   try {
-    out.ranges = buffered.length;
-    for (let i = 0; i < buffered.length; i++) {
-      if (buffered.start(i) <= t + 0.25 && t < buffered.end(i)) {
-        out.gapAhead = Math.round(Math.max(0, buffered.start(i) - t) * 1000) / 1000;
-        break;
-      }
-    }
+    ranges = buffered.length;
   } catch {}
-  return out;
+  return { ranges, gapAhead: range && Math.round(Math.max(0, range.start - t) * 1000) / 1000 };
 }

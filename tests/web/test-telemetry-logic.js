@@ -242,6 +242,11 @@ eq(
   '{"ranges":2,"gapAhead":0.2}'
 );
 eq('shape: nothing at the playhead', JSON.stringify(t.bufferShape(tr([[50, 60]]), 12)), '{"ranges":1,"gapAhead":null}');
+eq(
+  'shape: a range that cannot be read -> the count alone',
+  JSON.stringify(t.bufferShape({ length: 1, start: () => [][0].x, end: () => 0 }, 5)),
+  '{"ranges":1,"gapAhead":null}'
+);
 eq('shape: empty', JSON.stringify(t.bufferShape(tr([]), 0)), '{"ranges":0,"gapAhead":null}');
 eq(
   'shape: agrees with bufferAhead on the gap case',
