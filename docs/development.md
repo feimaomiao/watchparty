@@ -86,7 +86,8 @@ The layers, individually:
   typescript-eslint takes a newer one.
 - **The messages of `/ws`** (`web/src/shared/protocol.gen.ts`) are written from `watchparty/messages.py`:
   `node tests/toolchain.js run tests/gen_protocol.py` after a change there. `tests/server/test_protocol.py` fails on an
-  old one, and shows that a renamed field or phase, or a message no `switch` names, fails `tsc`.
+  old one, and shows that a renamed field or phase, or a message no `switch` names, fails `tsc`. That holds for what the
+  server sends. In what a page sends (`PageMessage`) every field is optional, so `tsc` passes a frame that lacks one.
 - **ty** (every Python file, config `[tool.ty]` in `pyproject.toml`) — the type check. `.venv/bin/ty check`.
   What `json.loads` and a few `aiohttp` calls return is `Any` in their own types: give the variable a type
   (`Json`, or the shape you checked), or nothing after it is checked.

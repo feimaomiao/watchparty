@@ -246,9 +246,19 @@ function statementsOf(source) {
   return { all, owner };
 }
 
+/** Every `x = 1` of a declaration, in the order they stand in: which one is which stays true after a rewrite. */
+function declaratorsOf(source) {
+  const out = [];
+  each(source, source.ast, n => {
+    if (n.type === 'VariableDeclarator') out.push(n);
+  });
+  return out;
+}
+
 function vars(code) {
   const looked = [],
     left = [];
+  const wasVar = declaratorsOf(parse(code)).map(d => d.parent.kind === 'var');
   code = fixed(code);
   let source = parse(code);
   const edits = [];
@@ -264,15 +274,20 @@ function vars(code) {
   });
   for (const at of edits.reverse()) code = code.slice(0, at) + 'let' + code.slice(at + 3);
   code = fixed(code);
-  // what eslint or the lines above made a const or a let, and something that runs before its line reads
+  // what eslint or the lines above made a const or a let, and something that runs before its line reads: a var again
   source = parse(code);
-  each(source, source.ast, node => {
-    if (node.type !== 'VariableDeclaration' || node.kind === 'var') return;
-    for (const d of node.declarations)
-      for (const v of variablesOf(source, d))
-        for (const why of readEarly(source, v, d, functionOf(node)))
-          left.push(`  ${node.loc.start.line}: ${v.name}: ${why}`);
+  const again = new Set();
+  declaratorsOf(source).forEach((d, i) => {
+    const node = d.parent;
+    if (node.kind === 'var') return;
+    for (const v of variablesOf(source, d))
+      for (const why of readEarly(source, v, d, functionOf(node))) {
+        left.push(`  ${node.loc.start.line}: ${v.name}: ${why}`);
+        if (wasVar[i]) again.add(node);
+      }
   });
+  for (const n of [...again].reverse())
+    code = code.slice(0, n.range[0]) + 'var' + code.slice(n.range[0] + n.kind.length);
   return { code, looked, left };
 }
 
@@ -367,12 +382,11 @@ function onlyForNode(source, parts) {
     stops = [];
   for (const st of parts.all) {
     if (st.node.directive) drop.add(st);
-    if (st.node.type !== 'IfStatement') continue;
-    const returns =
-      st.node.consequent.type === 'ReturnStatement' || st.node.consequent.body?.[0]?.type === 'ReturnStatement';
-    if (returns && text(st.node.test) === "typeof window === 'undefined'") drop.add(st);
-    else if (returns) stops.push(`line ${st.node.loc.start.line}: a module can't return: if (${text(st.node.test)})`);
-    if (!/^typeof module\b/.test(text(st.node.test)) || st.node.alternate) continue;
+    if (st.node.type !== 'IfStatement' || st.node.alternate) continue;
+    const { test, consequent } = st.node;
+    const returns = consequent.type === 'ReturnStatement' || consequent.body?.[0]?.type === 'ReturnStatement';
+    if (returns && text(test) === "typeof window === 'undefined'") drop.add(st);
+    if (!/^typeof module !== 'undefined'( && module\.exports)?$/.test(text(test))) continue;
     drop.add(st);
     for (const n of st.uses.keys()) {
       exported.add(n);
@@ -386,6 +400,13 @@ function onlyForNode(source, parts) {
         [table, ...adds].forEach(o => drop.add(o));
     }
   }
+  for (const st of parts.all)
+    if (!drop.has(st))
+      each(source, st.node, n => {
+        if (n.type === 'ReturnStatement')
+          stops.push(`line ${n.loc.start.line}: a module can't return: ${text(st.node).split('\n')[0]}`);
+        return !isFunction(n);
+      });
   return { drop, exported, stops };
 }
 

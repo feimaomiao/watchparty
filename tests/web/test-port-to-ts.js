@@ -46,6 +46,14 @@ says('its own value calls one in a callback', script(`var x = [1].map(function (
 quiet('only put somewhere', script(`var C = {};\nC.f = f;\nvar x = 1;\n${F}C.f();`));
 quiet('a listener', script("window.addEventListener('blur', function () { return x; });\nvar x = 1;"));
 quiet('put there after its line', script('var C = {};\nC.g = 1;\nvar x = 1;\nC.g = function () { return x; };'));
+const keeps = (name, code, want) => {
+  const got = tried(() => vars(code)).code;
+  check(`vars: ${name}`, !!got?.includes(want), got);
+};
+const CALLS = 'window.C = { f: f };\nwindow.C.f();\n'; // (eslint alone makes x a const after this)
+keeps('read before its line: stays a var', script(`${CALLS}var x = 1;\n${F}`), 'var x = 1');
+keeps('one line of two', script(`${CALLS}var a = 1;\nvar x = 1;\nwindow.a = a;\n${F}`), 'const a = 1;\nvar x = 1');
+keeps('no var before: as it was', script(`${CALLS}const x = 1;\n${F}`), 'const x = 1');
 
 // ---- look: which names are pure ----
 const pure = code =>
@@ -103,6 +111,30 @@ warns(
   { 'x/a.ts': ['a'], 'x/b.ts': ['b'], 'x/c.ts': ['c'] },
   /a\.ts and x\/b\.ts and x\/c\.ts/
 );
+const NONE = {};
+const RETURN = /line \d+: a module can't return/;
+warns('a return with something before it', 'if (window.w) { window.a = 1; return; }\nwindow.b = 1;', NONE, RETURN);
+warns(
+  'a return deep in a statement',
+  'try {\n  for (;;) { if (window.w) return; }\n} finally { window.c(); }',
+  NONE,
+  RETURN
+);
+warns('a return in an else', 'if (window.w) window.a();\nelse return;', NONE, RETURN);
+warns(
+  "a function's own return",
+  'window.f = function () { return 1; };\nif (window.w) window.g = () => { return 2; };',
+  NONE
+);
+const keptAs = (name, body, want) => {
+  const { files, left } = moved(script(body), NONE);
+  check(`move: ${name}`, [...files.values()].join('').includes('window.boot()') === want, left);
+};
+keptAs('an else beside what is for Node', "if (typeof window === 'undefined') return;\nelse window.boot();", true);
+keptAs('what is for the page', "if (typeof module === 'undefined') window.boot();", true);
+keptAs('more than what is for Node', "if (typeof module !== 'undefined' || window.w) window.boot();", true);
+keptAs('what is for Node', "if (typeof module !== 'undefined' && module.exports) window.boot();", false);
+warns('the early return for Node', "if (typeof window === 'undefined') return;\nwindow.b = 1;", NONE);
 warns('one way only', each, { 'x/a.ts': ['X'], 'x/b.ts': ['Y', 'Z'] });
 {
   const text = "const X = `a\n    b ${1 +\n    2}\n  c`;\n  const S = 'a\\\n    b';\n  window.y = X + S;";
