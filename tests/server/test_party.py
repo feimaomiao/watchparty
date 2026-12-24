@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import re
 from typing import TYPE_CHECKING, cast
+
+from helpers import own_scripts
 
 from watchparty.room.party import (
     SHOWS_MAX,
@@ -330,6 +332,6 @@ def test_rooms_settings_are_their_own() -> None:
 
 
 def test_the_page_knows_how_long_the_list_can_get() -> None:
-    """room-shows.js says the list is full: the server takes no more and answers nothing."""
-    page = (Path(__file__).parents[2] / "web/room-shows.js").read_text(encoding="utf-8")
-    assert f"var SHOWS_MAX = {SHOWS_MAX};" in page
+    """The page says the list is full (SHOWS_MAX): the server takes no more and answers nothing."""
+    page = "".join(p.read_text(encoding="utf-8") for p in own_scripts())
+    assert re.findall(r"\bSHOWS_MAX(?:: \w+)? = (\w+)", page) == [str(SHOWS_MAX)]

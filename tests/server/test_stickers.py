@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 from typing import TYPE_CHECKING
 
 import websockets
 from aiohttp import web
-from helpers import chat_ws, default_cfg, scratch_path, serve, until_mark
+from helpers import chat_ws, default_cfg, own_scripts, scratch_path, serve, until_mark
 from helpers import join as _join
 from helpers import recv_type as _recv_type
 
@@ -241,11 +240,13 @@ def test_unsticker_owner_only_and_board_on_join_not_history() -> None:
 
 
 def test_emoticon_glyphs_match_the_overlay() -> None:
-    """EMOTICON_GLYPHS is a hand copy of EMOTICONS in chat-overlay.js.
+    """EMOTICON_GLYPHS is a hand copy of the chat's EMOTICONS.
 
     A drifted glyph (e.g. a heart without U+FE0F) would have its sticker refused as "bad".
     """
-    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "chat-overlay.js"), encoding="utf-8").read()
-    table = src[src.index("var EMOTICONS = [") : src.index("];", src.index("var EMOTICONS = ["))]
-    js = {m.group(2) for m in re.finditer(r"\[(\"[^\"]*\"|'[^']*'),\s*'([^']+)'", table)}
-    assert js and js == set(EMOTICON_GLYPHS)
+    page = "".join(p.read_text(encoding="utf-8") for p in own_scripts())
+    # (up to the line that closes it, which may go on: `] as const;`)
+    tables = re.findall(r"\bEMOTICONS(?:: [^=\n]+)? = \[\n(.*?)^ *\]", page, re.S | re.M)
+    assert len(tables) == 1
+    js = {m.group(2) for m in re.finditer(r"\[(\"[^\"]*\"|'[^']*'),\s*'([^']+)'", tables[0])}
+    assert js == set(EMOTICON_GLYPHS)
