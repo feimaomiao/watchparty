@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -105,6 +106,66 @@ def test_a_package_does_not_date_the_script(site: Path) -> None:
     assert b"module.exports = 5" in script and time == LONG_AGO * 10**9
 
 
+def test_a_stylesheet_is_as_new_as_what_it_imports(site: Path) -> None:
+    """Vite puts it in without a word: an image built after a change to it alone kept the old ETag."""
+    (site / "web/src/part/look.css").write_text('@import "./more.css";\n', encoding="utf-8")
+    more = site / "web/src/part/more.css"
+    more.write_text("b { color: blue }\n", encoding="utf-8")
+    for p in sources(site):
+        os.utime(p, (LONG_AGO, LONG_AGO))
+    os.utime(more, (LONG_AGO + 60, LONG_AGO + 60))
+    shutil.rmtree(site / "web/dist")
+    assert build(site).returncode == 0
+    time, sheet = served(site)["page.css"]
+    assert b"color: blue" in sheet and time == (LONG_AGO + 60) * 10**9
+
+
+def test_a_stylesheet_uses_the_files_of_web(site: Path) -> None:
+    """The one that is served, big or small, for two entries, and found beside the stylesheet: a proxy can add a path."""
+    files = {"icons.woff2": b"\x00\xff" * 4000, "small.svg": b'<svg xmlns="http://www.w3.org/2000/svg"/>'}
+    for name, data in files.items():
+        (site / "web" / name).write_bytes(data)
+    (site / "web/src/part/look.css").write_text(
+        '@import "./more.css";\np { background: url("../../small.svg") }\n', encoding="utf-8"
+    )
+    (site / "web/src/part/more.css").write_text(
+        '@font-face { font-family: I; src: url("../../icons.woff2") }\n', encoding="utf-8"
+    )
+    (site / "web/src/other.ts").write_text("import './part/look.css';\n", encoding="utf-8")
+    got = build(site)
+    assert got.returncode == 0 and not got.stderr, got.stderr
+    after = served(site)
+    assert set(after) == {"page.js", "page.css", "other.js", "other.css", "old.js", *files}
+    for sheet in ("page.css", "other.css"):
+        assert set(re.findall(rb'url\("?([^")]*)', after[sheet][1])) == {b"./icons.woff2", b"./small.svg"}
+    for name, data in files.items():
+        assert after[name][1] == data
+
+
+def test_a_font_that_would_not_be_served_stops_the_build(site: Path) -> None:
+    package = site / "node_modules/tiny"
+    package.mkdir(parents=True)
+    (package / "look.css").write_text("@font-face { font-family: T; src: url(./t.woff2) }\n", encoding="utf-8")
+    (package / "t.woff2").write_bytes(b"\x00\xff" * 4000)
+    (site / "web/src/page.ts").write_text("import 'tiny/look.css';\n", encoding="utf-8")
+    got = build(site)
+    assert got.returncode != 0 and "t.woff2" in got.stderr and "put a copy of it in web/" in got.stderr
+    shutil.copy(package / "t.woff2", site / "web")
+    assert build(site).returncode == 0
+
+
+def test_a_checkout_behind_a_link_makes_the_same_script(site: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Its comments name the source files: they named folders above the checkout."""
+    before = served(site)
+    link = tmp_path_factory.mktemp("elsewhere") / "link"
+    make = "require('fs').symlinkSync(process.argv[1], process.argv[2], 'junction')"  # (what Windows lets anyone make)
+    subprocess.run(["node", "-e", make, str(site), str(link)], check=True)
+    js = "require(process.argv[1]).buildWeb(process.argv[2]).catch(e => { console.error(e); process.exitCode = 1; })"
+    got = subprocess.run(["node", "-e", js, str(ROOT / "build-web.js"), str(link)], capture_output=True, text=True)
+    assert got.returncode == 0, got.stderr
+    assert b"// web/src/page.ts" in before["page.js"][1] and served(site) == before
+
+
 def test_the_same_bytes_keep_their_time(site: Path) -> None:
     """The server's ETag is made of it, so a new one makes every viewer download the file again."""
     before = served(site)
@@ -133,6 +194,17 @@ def test_other_bytes_get_another_time(site: Path) -> None:
     for name in ("old.js", "page.js"):
         assert after[name][1] != before[name][1] and len(after[name][1]) == len(before[name][1])
         assert after[name][0] > before[name][0], name
+
+
+def test_other_bytes_get_another_last_modified(site: Path) -> None:
+    """It has whole seconds, rounded up: a client that sends nothing else back was told nothing had changed."""
+    old, new = site / "web/old.js", (LONG_AGO * 1000 + 700) * 10**6
+    os.utime(site / "web/dist/old.js", ns=(new - 5 * 10**8, new - 5 * 10**8))
+    old.write_text("var OLD = 2;\n", encoding="utf-8")
+    os.utime(old, ns=(new, new))
+    assert build(site).returncode == 0
+    time, script = served(site)["old.js"]
+    assert b"= 2" in script and time > (LONG_AGO + 1) * 10**9
 
 
 def test_an_old_build_is_noticed_whatever_the_files_dates_say(site: Path) -> None:

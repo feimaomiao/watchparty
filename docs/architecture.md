@@ -215,12 +215,17 @@ Vite) makes it out of `web/`:
   `<name>.js`: one classic script (an IIFE), so load order, lazy loading and `file://` pages work as they do for a
   file that hasn't moved. It isn't minified, because error reports carry stacks. Its name has no hash:
   `web_build()` tells old tabs to reload. Two entries that import one module each hold a copy of it.
+  A stylesheet it imports becomes `<name>.css`. A `url()` in one names a file of `web/` by its path from the
+  stylesheet (`../../material-icons.woff2`): that file is served, not a copy, and is found beside the built stylesheet.
+  A package's own font or picture stops the build until there is a copy in `web/` (Vite puts in those under 4 KiB).
 - **Every other file of `web/`** is copied byte for byte: the vendored libraries, styles, pages, and the scripts
   not ported yet, which are plain ES5-style IIFEs.
 
 The server's `ETag` is made of a file's time and size. The first build gives a file in `web/dist/` the time of the
-newest of our files it is made from; `package-lock.json` counts, the packages' own files don't. A later build leaves
-the file alone while its bytes are the same, so building again makes nobody download anything. An image is always a
+newest of our files it is made from; `package-lock.json` counts, the packages' own files don't, and for a built
+stylesheet every stylesheet of `web/` counts (Vite doesn't tell which ones it `@import`ed). A later build leaves
+the file alone while its bytes are the same, so building again makes nobody download anything. Other bytes get a time
+at least a second newer, because `Last-Modified` has whole seconds. An image is always a
 first build: there a changed `package-lock.json` gives the compiled files a new time, whatever is in them.
 
 The build writes down what it was made from (`web/dist/.built`: each file's SHA-256). When `web/dist/` is missing the

@@ -38,16 +38,18 @@ function hashes(root) {
 
 // One entry -> its files (the script, and a stylesheet if it imports one), as new as the newest of our files they
 // are made from. Not a package's, which are as new as the last `npm ci`: package-lock.json stands for them. Nor
-// Vite's own modules (\0...), which are no files.
-async function compile(root, entry, inputsTime) {
+// Vite's own modules (\0...), which are no files. A stylesheet is as new as our newest one: Vite puts in what it
+// @imports without telling us what that was.
+async function compile(root, entry, inputsTime, stylesTime) {
   const { build } = require('vite');
   const { name } = path.parse(entry);
+  const web = path.join(root, 'web');
   let time = inputsTime;
   const newest = {
     name: 'newest-input',
     buildEnd() {
       for (const id of this.getModuleIds()) {
-        if (/\0|\/node_modules\//.test(id)) continue;
+        if (/\0|[\\/]node_modules[\\/]/.test(id)) continue;
         const at = fs.statSync(id.split('?')[0], { throwIfNoEntry: false });
         if (at) time = Math.max(time, at.mtimeMs);
       }
@@ -57,6 +59,7 @@ async function compile(root, entry, inputsTime) {
     configFile: false,
     envDir: false, // the .env beside docker-compose.yml is the host's
     publicDir: false,
+    base: './', // a stylesheet finds its url()s beside itself: under a proxy's sub-path, and on a file:// page
     root: path.dirname(entry),
     logLevel: 'warn',
     plugins: [newest],
@@ -67,6 +70,8 @@ async function compile(root, entry, inputsTime) {
       modulePreload: false,
       cssCodeSplit: false, // a stylesheet of its own: with `true`, Vite puts it into the script
       reportCompressedSize: false,
+      // a file of web/ is served, however small; anything else goes by Vite's own limit
+      assetsInlineLimit: file => (path.dirname(path.resolve(file)) === web ? false : undefined),
       rolldownOptions: {
         cwd: root, // the output names its source files from here, whatever folder this runs in
         input: { [name]: entry },
@@ -79,11 +84,26 @@ async function compile(root, entry, inputsTime) {
       }
     }
   });
-  return output.map(o => ({ name: o.fileName, bytes: Buffer.from(o.type === 'chunk' ? o.code : o.source), time }));
+  const made = [];
+  for (const o of output) {
+    const bytes = Buffer.from(o.type === 'chunk' ? o.code : o.source);
+    const sheet = o.fileName.endsWith('.css');
+    if (o.type === 'chunk' || sheet) {
+      made.push({ name: o.fileName, bytes, time: sheet ? Math.max(time, stylesTime) : time });
+      continue;
+    }
+    // a font or picture that a url() names: the one in web/ is served, for every entry that uses it
+    const served = path.join(web, o.fileName);
+    if (fs.existsSync(served) && fs.readFileSync(served).equals(bytes)) continue;
+    const from = path.relative(root, path.resolve(path.dirname(entry), o.originalFileNames[0] || o.fileName));
+    throw new Error(`web/src/${path.basename(entry)} uses ${from}, which isn't served: put a copy of it in web/`);
+  }
+  return made;
 }
 
 // File by file, each put in place whole: a server running on dist/ never misses one. Its ETag is a file's time
-// and size, so the same bytes keep the time they have (`differs`), and other bytes never get one that isn't newer.
+// and size, so the same bytes keep the time they have (`differs`), and other bytes always get a newer one, by the
+// whole seconds (rounded up) of its Last-Modified.
 function differs(dist, { name, bytes }) {
   const to = path.join(dist, name);
   const was = fs.statSync(to, { throwIfNoEntry: false });
@@ -93,7 +113,7 @@ function differs(dist, { name, bytes }) {
 function put(dist, { name, bytes, time }) {
   const to = path.join(dist, name);
   const was = fs.statSync(to, { throwIfNoEntry: false });
-  if (was && time <= was.mtimeMs) time = Math.max(Date.now(), was.mtimeMs + 1000);
+  if (was && Math.ceil(time / 1000) <= Math.ceil(was.mtimeMs / 1000)) time = Math.max(Date.now(), was.mtimeMs + 1000);
   const part = path.join(dist, '.' + name + '.' + process.pid);
   fs.writeFileSync(part, bytes);
   fs.utimesSync(part, time / 1000, time / 1000);
@@ -101,6 +121,7 @@ function put(dist, { name, bytes, time }) {
 }
 
 async function buildWeb(root = __dirname) {
+  root = fs.realpathSync.native(root); // as Vite names the files: through a link, the output named folders above it
   const web = path.join(root, 'web'),
     src = path.join(web, 'src'),
     dist = path.join(web, 'dist');
@@ -114,7 +135,11 @@ async function buildWeb(root = __dirname) {
     throw new Error(`web/src/${lost} would be left out: entries are .ts or .tsx, and their folders hold .css too`);
   const entries = files(src).filter(e => !e.name.endsWith('.d.ts'));
   const inputsTime = Math.max(...INPUTS.map(f => fs.statSync(path.join(root, f)).mtimeMs));
-  const compiled = (await Promise.all(entries.map(e => compile(root, path.join(src, e.name), inputsTime)))).flat();
+  const sheets = Object.keys(inputs).filter(f => f.endsWith('.css'));
+  const stylesTime = Math.max(0, ...sheets.map(f => fs.statSync(path.join(root, f)).mtimeMs));
+  const compiled = (
+    await Promise.all(entries.map(e => compile(root, path.join(src, e.name), inputsTime, stylesTime)))
+  ).flat();
   const out = new Map();
   for (const f of compiled) {
     if (out.has(f.name)) throw new Error('two entries of web/src/ make a ' + f.name);
