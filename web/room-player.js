@@ -3,8 +3,8 @@
  * window.__wpRoomApp (R) it shares. ES5 only. */
 (function () {
   'use strict';
-  var R = window.__wpRoomApp;
-  var $ = R.$,
+  const R = window.__wpRoomApp;
+  const $ = R.$,
     BASE = R.BASE,
     abs = R.abs,
     audioPos = R.audioPos,
@@ -35,17 +35,17 @@
     timelineNote = R.timelineNote,
     toRoomOffset = R.toRoomOffset,
     withKey = R.withKey;
-  var bufferAhead = R.bufferAhead,
+  const bufferAhead = R.bufferAhead,
     copyGate = R.copyGate,
     piecesSound = R.piecesSound,
     playRow = R.playRow;
-  var hlsRecovery = R.hlsRecovery,
+  const hlsRecovery = R.hlsRecovery,
     lateLoad = R.lateLoad,
     visibleMs = R.visibleMs,
     LOAD_TIMEOUT_MS = R.LOAD_TIMEOUT_MS;
-  var aheadDue = R.aheadDue,
+  const aheadDue = R.aheadDue,
     aheadFits = R.aheadFits;
-  var directSound = R.directSound,
+  const directSound = R.directSound,
     roomSoundPick = R.roomSoundPick,
     roomSubPick = R.roomSubPick,
     ownSub = R.ownSub;
@@ -53,10 +53,10 @@
   // -- what this load played, for /telemetry: one `play` row (room.js playRow) --
   // Sent at the first canplay (not playing: the start gate ties that to the other viewers), or when the
   // load gives up, is stopped or fails first.
-  var PLAY_TIMEOUT_MS = 60000;
+  const PLAY_TIMEOUT_MS = 60000;
   function callOn() {
     try {
-      var c = window.__wpCall;
+      const c = window.__wpCall;
       return !!(c && c.inCall && c.inCall());
     } catch (e) {
       return false;
@@ -68,7 +68,7 @@
     return p.copy ? Math.max(0, (p.duration || 0) - p.v.currentTime) : bufferAhead(p.v.buffered, p.v.currentTime);
   }
   function piecesPct(p) {
-    var lc = window.__wpLocalCopy,
+    const lc = window.__wpLocalCopy,
       st = lc && lc.rollStatus ? lc.rollStatus(p.item) : null;
     return st && st.size ? Math.min(100, Math.round((st.held / st.size) * 100)) : null;
   }
@@ -77,7 +77,7 @@
     if (!p || p.played) return;
     p.played = action;
     clearTimeout(p.playT);
-    var row;
+    let row;
     try {
       row = JSON.stringify(
         playRow(p, action, {
@@ -110,7 +110,7 @@
   }
   // a whole copy of the item is here (true when it can't be told: then it's taken as there)
   function copyHere(id) {
-    var lc = window.__wpLocalCopy,
+    const lc = window.__wpLocalCopy,
       s = lc && lc.status ? lc.status(id) : null;
     return !s || s.state === 'done';
   }
@@ -122,7 +122,7 @@
   // page had it ready, the viewer deleted it, Play failed on it) loads again where the room is, from its
   // pieces or a stream, before the <video> trips over a file that's gone.
   function copyCheck() {
-    var p = R.P;
+    const p = R.P;
     if (!p || p.loading || !copyGone(p)) return;
     playDone('failed', p);
     loadItem(p.item, {
@@ -136,8 +136,8 @@
   }
 
   // -- the player --
-  var waitTimer = null,
-    BITRATE_TEST_MS = 15000;
+  let waitTimer = null;
+  const BITRATE_TEST_MS = 15000;
   function bitrateOf(bps) {
     return Math.round(clamp(bps * 0.7, 1.5e6, 1e9)); // 0.7: headroom
   }
@@ -146,10 +146,10 @@
   // a copy's load too), so a connection this browser measured lately stands in for it (room.js
   // linkStandIn: copies, pieces and earlier tests keep it fresh).
   function measureBitrate() {
-    var forced = +pref('wp_room_bitrate', 0);
+    const forced = +pref('wp_room_bitrate', 0);
     if (forced > 0) return Promise.resolve((R.bitrate = forced));
     if (R.bitrate) return Promise.resolve(R.bitrate);
-    var known = R.linkStandIn();
+    const known = R.linkStandIn();
     if (known > 0) {
       R.bitrate = bitrateOf(known);
       R.qualityMenu();
@@ -160,11 +160,11 @@
   function bitrateTest() {
     // (stopped after BITRATE_TEST_MS: a test that went quiet would hold the load, and one this slow
     // is under the lowest rate anyway -- that rate for this load only, measured again on the next)
-    var t0 = performance.now(),
-      size = 2000000,
-      late = false;
-    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    var t = setTimeout(function () {
+    const t0 = performance.now(),
+      size = 2000000;
+    let late = false;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = setTimeout(function () {
       late = true;
       if (ctrl) ctrl.abort();
     }, BITRATE_TEST_MS);
@@ -179,7 +179,7 @@
       .then(
         function (b) {
           clearTimeout(t);
-          var s = (performance.now() - t0) / 1000,
+          const s = (performance.now() - t0) / 1000,
             bps = (b.byteLength * 8) / Math.max(0.05, s);
           if (b.byteLength >= size / 2) R.linkSample(bps, 'test'); // (the connection to the server: room.js)
           R.bitrate = bitrateOf(bps);
@@ -194,8 +194,8 @@
   }
   // What a load usually takes here, by how the item plays (a copy, a file, a stream): what the others are
   // told while this one loads (room.js playerState). Until it's known how, as the last one played.
-  var LOAD_KEY = 'wp_room_load',
-    loads = null;
+  const LOAD_KEY = 'wp_room_load';
+  let loads = null;
   function loadMap() {
     if (loads) return loads;
     try {
@@ -215,7 +215,7 @@
     if (p.hadPicture) return;
     p.hadPicture = true;
     if (p.hidden0 || document.hidden || p.tries || p.early === 'media') return; // (a hidden tab loads when it's looked at)
-    var m = loadMap(),
+    const m = loadMap(),
       how = loadHow(p);
     m[how] = R.usualLoad(+m[how] || 0, Math.min(60000, Date.now() - p.t0));
     m.last = how;
@@ -224,11 +224,11 @@
   // The picture's last frame, held over the stage while another comes (the next episode, another track, a
   // far jump): the new one fades in from it, or the title card does, where there was a cut to black.
   // Nothing drawn yet, and an earlier frame stays. dropFrame: the new picture is here, or none is coming.
-  var FRAME_OUT_MS = 500;
-  var heldFrame = null;
+  const FRAME_OUT_MS = 500;
+  let heldFrame = null;
   function holdFrame(v) {
     if (!v || v.readyState < 2 || !v.videoWidth || !v.clientWidth) return;
-    var k = Math.min(1, (v.clientWidth * Math.min(2, window.devicePixelRatio || 1)) / v.videoWidth),
+    const k = Math.min(1, (v.clientWidth * Math.min(2, window.devicePixelRatio || 1)) / v.videoWidth),
       c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(v.videoWidth * k));
     c.height = Math.max(1, Math.round(v.videoHeight * k));
@@ -244,7 +244,7 @@
     $('wp-video').appendChild(c);
   }
   function dropFrame() {
-    var c = heldFrame;
+    const c = heldFrame;
     if (!c) return;
     heldFrame = null;
     c.classList.add('wp-out');
@@ -255,7 +255,7 @@
   function stopItem() {
     clearTimeout(R.playTimer);
     if (!R.P) return;
-    var p = R.P;
+    const p = R.P;
     R.P = null;
     holdFrame(p.v);
     playDone('stopped', p);
@@ -298,7 +298,7 @@
   // The tracks to play it with. Sound: the one asked for if it's one of this source's (a pick carried from the
   // room's timeline), or the show's in this episode, else none: Jellyfin's own pick for the account
   function picksOf(it, audio, sub) {
-    var show = it.SeriesId || it.Id,
+    const show = it.SeriesId || it.Id,
       ms0 = (it.MediaSources || [])[0] || null;
     if (audio != null && audio >= 0 && ms0 && roomSoundPick(ms0, String(audio)) == null) audio = null;
     if (audio == null && ms0) audio = roomSoundPick(ms0, pref('wp_room_audio_' + show, ''));
@@ -307,9 +307,9 @@
   }
   // How Jellyfin would play it here: {pi (its PlaybackInfo), profile (what was asked with), noDirect}
   function playInfo(id, it, o, bitrate, v) {
-    var ms0 = (it.MediaSources || [])[0] || null,
-      noDirect = !!o.noDirect;
-    var body = {
+    const ms0 = (it.MediaSources || [])[0] || null;
+    let noDirect = !!o.noDirect;
+    const body = {
       UserId: R.A.user,
       DeviceProfile: roomProfile(probeCan(v), !!o.h264, bitrate),
       MaxStreamingBitrate: bitrate,
@@ -330,12 +330,12 @@
       return { pi: pi, profile: body.DeviceProfile, noDirect: noDirect };
     }
     return ask().then(function (pi) {
-      var ms = pi.MediaSources && pi.MediaSources[0];
+      const ms = pi.MediaSources && pi.MediaSources[0];
       if (!ms) throw err('nosource', 'no way to play this item');
       // a direct-play <video> sounds like directSound() (room.js): any other track asked for (or the
       // account's, Jellyfin's default), a file whose track that isn't known, or a sound this
       // browser doesn't decode: ask again without direct play
-      var want = o.audio != null && o.audio >= 0 ? o.audio : ms.DefaultAudioStreamIndex,
+      const want = o.audio != null && o.audio >= 0 ? o.audio : ms.DefaultAudioStreamIndex,
         plays = directSound(ms);
       if (
         ms.SupportsDirectPlay &&
@@ -375,8 +375,8 @@
   // that has the very file it wants. A stream Jellyfin has to convert gets its answers only: an encode started
   // early would sit idle, and one Jellyfin ended meanwhile would go on from a second one, whose pieces
   // don't meet the first's (farSeek). Whether it ends them in that time isn't known: a test couldn't tell.
-  var AHEAD_MAX_MS = 15 * 60000; // (a room left paused at an end: what was asked is asked again)
-  var ahead = null; // {id, audio, sub (as the timeline has them), at, bitrate, info, picks, play, src, file, need, v}
+  const AHEAD_MAX_MS = 15 * 60000; // (a room left paused at an end: what was asked is asked again)
+  let ahead = null; // {id, audio, sub (as the timeline has them), at, bitrate, info, picks, play, src, file, need, v}
   function dropVideo(v) {
     if (!v) return;
     try {
@@ -385,7 +385,7 @@
     } catch (e) {}
   }
   function dropAhead() {
-    var a = ahead;
+    const a = ahead;
     ahead = null;
     if (a) dropVideo(a.v);
   }
@@ -394,7 +394,7 @@
   }
   // every tick (room-sync.js), while an item plays
   function aheadTick() {
-    var tl = R.TL,
+    const tl = R.TL,
       p = R.P,
       id = tl.queue && tl.queue[0],
       pos = R.curPos();
@@ -408,13 +408,13 @@
     else if (ahead.src && !ahead.v) aheadMedia(ahead, p, pos);
   }
   function aheadLook(id, tl) {
-    var a = (ahead = {
+    const a = (ahead = {
       id: id,
       audio: tl.audio == null ? null : tl.audio,
       sub: tl.sub == null ? null : tl.sub,
       at: Date.now()
     });
-    var known = R.itemInfo ? R.itemInfo(id) : null; // (room-info.js has it already: the same full item)
+    const known = R.itemInfo ? R.itemInfo(id) : null; // (room-info.js has it already: the same full item)
     Promise.all([known || itemOf(id), measureBitrate()])
       .then(function (r) {
         if (ahead !== a) return null;
@@ -426,12 +426,12 @@
       .then(function (pb) {
         if (ahead !== a || !pb) return null;
         a.play = pb;
-        var lc = window.__wpLocalCopy;
+        const lc = window.__wpLocalCopy;
         return lc && lc.copyFor ? lc.copyFor(id, pb.pi.MediaSources[0], a.picks.audio, true) : { url: null };
       })
       .then(function (c) {
         if (ahead !== a || !c) return;
-        var ms = a.play.pi.MediaSources[0],
+        const ms = a.play.pi.MediaSources[0],
           lc = window.__wpLocalCopy;
         if (c.url) a.src = c.url;
         // (a movie may come in pieces instead: that's for its load to say)
@@ -445,8 +445,8 @@
   }
   function aheadMedia(a, p, pos) {
     if (a.file) {
-      var link = R.link();
-      var fits = aheadFits({
+      const link = R.link();
+      const fits = aheadFits({
         here: p.copy && p.kind === 'file',
         left: R.itemEnd() - pos,
         ahead: aheadOf(p) || 0,
@@ -456,7 +456,7 @@
       });
       if (!fits) return;
     }
-    var v = (a.v = document.createElement('video'));
+    const v = (a.v = document.createElement('video'));
     v.playsInline = true;
     v.preload = 'auto';
     if (a.file) v.crossOrigin = 'anonymous'; // (as its load sets it)
@@ -469,7 +469,7 @@
   }
   // What's ready of the item the room moved on to, for its load; anything else goes
   function takeAhead(id, o) {
-    var a = ahead;
+    const a = ahead;
     if (!a || !a.play || o.trigger !== 'item' || !aheadFor(a, id, o.audio, o.sub) || Date.now() - a.at > AHEAD_MAX_MS) {
       dropAhead();
       return null;
@@ -483,8 +483,8 @@
   // tries: loads of this that took too long before it (late(), below)
   function loadItem(id, o) {
     o = o || {};
-    var again = !!R.P && R.P.item === id;
-    var early = again ? null : takeAhead(id, o); // (again: what's ready is still what comes after it)
+    const again = !!R.P && R.P.item === id;
+    let early = again ? null : takeAhead(id, o); // (again: what's ready is still what comes after it)
     stopItem();
     // (a download ahead stands aside from here, not only once this one plays: 2026-12-15, with one running,
     // each request of a load took 2.5 s and the room waited 5 s between episodes)
@@ -517,14 +517,14 @@
       stage: 'info'
     };
     if (!R.infoShown()) msg('Loading…'); // (its title card says so otherwise)
-    var me0 = R.P;
+    const me0 = R.P;
     me0.playT = setTimeout(function () {
       playDone('timeout', me0);
     }, PLAY_TIMEOUT_MS);
     // No load may sit on "Loading…" for good: the room waits for this player with no time cap, so one
     // that never says ready or failed holds everyone (2026-11-10 review). Until the <video> has its
     // metadata, LOAD_TIMEOUT_MS of looked-at time (visibleMs) is the most a load gets.
-    var seen = { ms: 0, at: 0 };
+    const seen = { ms: 0, at: 0 };
     me0.loadT = setInterval(function () {
       if (R.P !== me0 || me0.meta || R.failed) {
         clearInterval(me0.loadT);
@@ -542,7 +542,7 @@
         failed("This didn't load in time.");
         return;
       }
-      var noCopy = me0.noCopy || me0.stage === 'copy';
+      const noCopy = me0.noCopy || me0.stage === 'copy';
       loadItem(id, {
         audio: me0.audioPick,
         sub: me0.subPick,
@@ -559,10 +559,10 @@
     Promise.all([early ? early.info : itemOf(id), measureBitrate()])
       .then(function (r) {
         if (R.P !== me0) return;
-        var it = r[0];
+        const it = r[0];
         R.P.info = it;
         R.P.show = it.SeriesId || it.Id;
-        var picks = picksOf(it, o.audio, o.sub);
+        const picks = picksOf(it, o.audio, o.sub);
         R.P.audioPick = o.audio = picks.audio;
         R.P.subPick = picks.sub;
         R.P.duration = (it.RunTimeTicks || 0) / 1e7;
@@ -575,7 +575,7 @@
         }
         if (R.leftItem && R.TL && R.TL.item === id) R.settleLeft(it); // (the item before: past its line, another show)
         if (R.noteWaiting && R.noteWaiting.item === id) {
-          var late = timelineNote(R.noteWaiting, R.me, itemTitle(it));
+          const late = timelineNote(R.noteWaiting, R.me, itemTitle(it));
           R.notice(late.text, late.icon);
           R.noteWaiting = null;
         }
@@ -585,7 +585,7 @@
           dropVideo(early.v);
           early = null;
         }
-        var v = (early && early.v) || document.createElement('video');
+        const v = (early && early.v) || document.createElement('video');
         if (early) {
           me0.early = 'info';
           me0.srcSet = early.v ? early.src : '';
@@ -637,7 +637,7 @@
 
     function begin(pi, v) {
       if (R.P !== me0) return;
-      var ms = pi.MediaSources[0];
+      const ms = pi.MediaSources[0];
       R.P.ms = ms;
       R.P.psid = pi.PlaySessionId;
       R.P.v = v;
@@ -649,7 +649,7 @@
       applyVolume();
       // a complete party copy of it here plays from disk (not with a burned-in subtitle or another
       // sound track than the copy's: those stream)
-      var lc = window.__wpLocalCopy,
+      const lc = window.__wpLocalCopy,
         gate = copyGate(o, !!(lc && lc.copyFor));
       R.P.stage = 'copy';
       return (gate ? Promise.resolve({ url: null, why: gate, pct: null }) : lc.copyFor(id, ms, o.audio)).then(
@@ -664,7 +664,7 @@
             R.P.copy = true;
             R.P.sound = c.sound != null ? c.sound : null; // (the copy's own track, whatever was asked)
             setSrc(v, c.url);
-            var tag = document.createElement('span');
+            const tag = document.createElement('span');
             tag.id = 'wp-copytag';
             tag.textContent = '· your copy';
             $('wp-title').appendChild(tag);
@@ -676,13 +676,13 @@
           // a movie with no whole copy here: in pieces (local-copy-roll.js) if it can be, else streamed
           if (!gate && R.P.info && R.P.info.Type === 'Movie' && lc.roll) {
             // (a pick: the track the roll would carry first, from the plan it opens with; it never opens for another)
-            var asked =
-                o.audio == null || o.audio < 0
-                  ? Promise.resolve(null)
-                  : lc.rollSound
-                    ? lc.rollSound(id)
-                    : Promise.resolve(null),
-              other = false;
+            const asked =
+              o.audio == null || o.audio < 0
+                ? Promise.resolve(null)
+                : lc.rollSound
+                  ? lc.rollSound(id)
+                  : Promise.resolve(null);
+            let other = false;
             return asked
               .then(function (sound) {
                 if (R.P !== me0) return null;
@@ -718,7 +718,7 @@
     // roll's loaders (a fragment here is read from disk, one that isn't from the server's cache). It
     // hears where the room is, so the parts ahead come in and the ones played go.
     function inPieces(sess) {
-      var v = R.P.v,
+      const v = R.P.v,
         startAt = o.start || 0;
       clearSrc(v);
       R.P.stage = 'media';
@@ -726,7 +726,7 @@
       R.P.method = 'DirectPlay';
       R.P.copy = true;
       R.P.roll = sess;
-      var tag = document.createElement('span');
+      const tag = document.createElement('span');
       tag.id = 'wp-copytag';
       tag.textContent = '· your copy (in pieces)';
       tag.title = 'Played from the parts of this movie downloaded here; more come in ahead, the ones played go';
@@ -734,7 +734,7 @@
       // the room past what the server has converted (a seek far ahead while it converts): the rest streams
       function front() {
         if (!R.P || R.P.roll !== sess || sess.done() || R.P !== me0) return false;
-        var want = R.curPos();
+        const want = R.curPos();
         if (!(want > sess.front() - sess.frontLead)) return false;
         sess.toStream();
         R.P.roll = null;
@@ -755,15 +755,15 @@
       v.addEventListener('seeking', function () {
         if (R.P && R.P.roll === sess && !front()) sess.at(R.curPos(), true);
       });
-      var frontT = setInterval(function () {
+      const frontT = setInterval(function () {
         if (!R.P || R.P.roll !== sess) clearInterval(frontT);
         else front();
       }, 1000);
       loadScriptOnce('hls.min.js').then(function () {
         if (R.P !== me0) return;
-        var L = sess.loaders();
+        const L = sess.loaders();
         // a small buffer: the window on disk is the bank, and a fragment not here comes from the server
-        var hls = (R.P.hls = new window.Hls({
+        const hls = (R.P.hls = new window.Hls({
           startPosition: startAt,
           pLoader: L.pLoader,
           fLoader: L.fLoader,
@@ -771,10 +771,10 @@
           maxMaxBufferLength: 120,
           backBufferLength: 30
         }));
-        var recovered = { net: 0, media: 0, pos: null };
+        const recovered = { net: 0, media: 0, pos: null };
         hls.on(window.Hls.Events.ERROR, function (_, d) {
           if (!d.fatal || R.P !== me0) return;
-          var act = hlsRecovery(recovered, errorKind(d), v.currentTime);
+          const act = hlsRecovery(recovered, errorKind(d), v.currentTime);
           if (act === 'net') {
             hls.startLoad();
             return;
@@ -833,7 +833,7 @@
       }, RELOAD_WAIT_MS);
     }
     function stream() {
-      var ms = R.P.ms,
+      const ms = R.P.ms,
         v = R.P.v,
         pi = { PlaySessionId: R.P.psid },
         startAt = o.start || 0;
@@ -842,7 +842,7 @@
       if (ms.SupportsDirectPlay && !o.noDirect && o.burn == null) {
         R.P.kind = 'file';
         R.P.method = 'DirectPlay';
-        var ds = directSound(ms);
+        const ds = directSound(ms);
         R.P.sound = ds ? ds.Index : null;
         setSrc(v, directUrl(id, ms, pi.PlaySessionId), true);
       } else if (ms.TranscodingUrl) {
@@ -851,13 +851,13 @@
         clearSrc(v);
         R.P.kind = 'hls';
         R.P.method = ms.SupportsDirectStream ? 'DirectStream' : 'Transcode';
-        var ai = /[?&]AudioStreamIndex=(\d+)/i.exec(ms.TranscodingUrl);
+        const ai = /[?&]AudioStreamIndex=(\d+)/i.exec(ms.TranscodingUrl);
         R.P.sound = ai ? +ai[1] : ms.DefaultAudioStreamIndex != null ? ms.DefaultAudioStreamIndex : null;
         loadScriptOnce('hls.min.js').then(function () {
           if (R.P !== me0) return;
           // a deep buffer (600 s; the byte cap above Chrome's MSE quota): a stall-proof bank, and
           // what downloads alongside the stream judge by
-          var hls = (R.P.hls = new window.Hls({
+          const hls = (R.P.hls = new window.Hls({
             startPosition: startAt,
             fLoader: R.trueTimeLoader(window.Hls.DefaultConfig.loader), // each piece at its real time
             maxBufferLength: 600,
@@ -865,7 +865,7 @@
             maxBufferSize: 200e6,
             backBufferLength: 90
           }));
-          var abr = (R.P.abr = { tp: [], frags: [] });
+          const abr = (R.P.abr = { tp: [], frags: [] });
           // how late hls.js puts the picture, the last time it timed it: 0 with the loader above
           hls.on(window.Hls.Events.INIT_PTS_FOUND, function (_, d) {
             if (R.P !== me0 || !d || typeof d.initPTS !== 'number' || !(d.timescale > 0)) return;
@@ -873,10 +873,10 @@
           });
           hls.on(window.Hls.Events.FRAG_LOADED, function (_, d) {
             try {
-              var stt = d.frag.stats,
+              const stt = d.frag.stats,
                 dt = (stt.loading.end - stt.loading.start) / 1000,
                 bytes = stt.loaded || stt.total;
-              var shared = false;
+              let shared = false;
               try {
                 shared = !!(window.__wpLcShare && window.__wpLcShare());
               } catch (e) {}
@@ -892,7 +892,7 @@
               if (abr.frags.length > 60) abr.frags.shift();
             } catch (e) {}
           });
-          var recovered = { net: 0, media: 0, pos: null };
+          const recovered = { net: 0, media: 0, pos: null };
           hls.on(window.Hls.Events.ERROR, function (_, d) {
             if (!d.fatal || R.P !== me0) return;
             // the browser refused this stream's video (HEVC in fMP4): the same item again as H.264
@@ -914,7 +914,7 @@
               giveUp('Playback failed (' + d.details + ').', hlsWhy(d));
               return;
             }
-            var act = hlsRecovery(recovered, errorKind(d), v.currentTime);
+            const act = hlsRecovery(recovered, errorKind(d), v.currentTime);
             // (a moment first, longer each time: 2026-11-25 Jellyfin was restarting its encode at the seek,
             // and five loads at once all failed inside it)
             if (act === 'net') {
@@ -940,7 +940,7 @@
   }
   // what an hls.js error was, for the play row (`detail`): its kind, the HTTP status, the fragment
   function hlsWhy(d) {
-    var c = d.response && d.response.code,
+    const c = d.response && d.response.code,
       f = d.frag;
     return (
       String(d.details || d.type || 'error') +
@@ -953,9 +953,9 @@
   // the next one's trigger. Stuck a second time, it gives up like a late load (lateLoad): Retry, and
   // the others aren't held.
   function reloadAt(t, action) {
-    var p = R.P;
+    const p = R.P;
     if (!p || p.loading || R.failed) return;
-    var stuck = action === 'not-ready';
+    const stuck = action === 'not-ready';
     playDone(action, p);
     if (stuck && lateLoad(p.tries) === 'fail') {
       failed("This didn't get ready to play.");
@@ -975,7 +975,7 @@
     });
   }
   R.reloadAt = reloadAt;
-  var RELOAD_WAIT_MS = 5000; // a stream given up on loads again from scratch after this
+  const RELOAD_WAIT_MS = 5000; // a stream given up on loads again from scratch after this
   // ms before hls.js loads again after its nth fatal network error: 1, 2, 4, 8 s
   function netWait(n) {
     return Math.min(8000, 500 * Math.pow(2, n));
@@ -991,7 +991,7 @@
   function wireVideo(v) {
     v.addEventListener('loadedmetadata', function () {
       if (!R.P || R.P.v !== v) return;
-      var p = R.P, // (setSub may load it again, with a subtitle burned in)
+      const p = R.P, // (setSub may load it again, with a subtitle burned in)
         first = !p.meta; // (hls.recoverMediaError() fires it again: keep the subtitles and the message)
       p.meta = true;
       if (first) {
@@ -1037,11 +1037,11 @@
     });
     v.addEventListener('error', function () {
       if (!R.P || R.P.v !== v || R.P.hls) return;
-      var code = v.error && v.error.code;
+      const code = v.error && v.error.code;
       // a whole copy that won't play: the same place, streamed (a decode error: the file itself is
       // bad, so it's not offered again; anything else may pass, and the next load tries it)
       if (R.P.copy) {
-        var lc = window.__wpLocalCopy;
+        const lc = window.__wpLocalCopy;
         if (code === 3 && lc && lc.copyBad) lc.copyBad(R.P.item);
         playDone('failed');
         // (deleted here meanwhile: the movie's pieces, if it has any, before a stream)
@@ -1084,13 +1084,13 @@
   // stopping: the last Stopped, answered or failed. The next item's Playing waits for it. One that overtook it was
   // wiped by it (Jellyfin keeps one item per device, whichever Stopped names), and the room's viewer
   // looked idle there until the next Progress (2026-12-16: an item made ready says Playing at once).
-  var stopping = Promise.resolve();
+  let stopping = Promise.resolve();
   function report(kind, p) {
     p = p || R.P;
     if (!p || !p.ms) return Promise.resolve();
-    var v = p.v,
+    const v = p.v,
       done = kind === 'Stopped' && p.done && p.info && p.info.RunTimeTicks;
-    var body = {
+    const body = {
       ItemId: p.item,
       MediaSourceId: p.ms.Id,
       PlaySessionId: p.psid,
@@ -1130,22 +1130,22 @@
         }))
     )
       return R.P.subPick;
-    var d = R.P.ms.DefaultSubtitleStreamIndex;
+    const d = R.P.ms.DefaultSubtitleStreamIndex;
     return d == null ? -1 : ownSub(R.P.ms, d);
   }
   function fillTracks() {
-    var a = $('wp-audio'),
+    const a = $('wp-audio'),
       s = $('wp-sub');
     a.innerHTML = '';
     s.innerHTML = '';
-    var cur = soundOf(R.P); // what plays, not what was asked for
+    const cur = soundOf(R.P); // what plays, not what was asked for
     streams('Audio').forEach(function (x) {
       a.appendChild(new Option(x.DisplayTitle || x.Language || 'Track ' + x.Index, x.Index, false, x.Index === cur));
     });
     s.appendChild(new Option('Off', -1));
-    var sc = currentSub();
+    const sc = currentSub();
     streams('Subtitle').forEach(function (x) {
-      var kind = subtitleKind(x.Codec);
+      const kind = subtitleKind(x.Codec);
       if (!kind) return;
       s.appendChild(
         new Option(
@@ -1181,11 +1181,11 @@
   // copy), kept for the last few tracks: Jellyfin sends Stream.ass whole, uncompressed and uncached,
   // and Show A S2's are 17 MB (2026-11-10: they showed up late, refetched on every load). null when
   // it can't be had: the caller falls back to Jellyfin's URL.
-  var ASS_KEEP = 3,
-    assKept = [];
+  const ASS_KEEP = 3;
+  let assKept = [];
   function assText(u) {
-    for (var i = 0; i < assKept.length; i++) if (assKept[i].u === u) return assKept[i].p;
-    var pr = fetch(u, { headers: { 'X-WP-Token': R.A.token } })
+    for (let i = 0; i < assKept.length; i++) if (assKept[i].u === u) return assKept[i].p;
+    const pr = fetch(u, { headers: { 'X-WP-Token': R.A.token } })
       .then(function (r) {
         if (!r.ok) throw new Error('subs ' + r.status);
         return r.text();
@@ -1210,11 +1210,11 @@
     // what the bar's CC button turns back on (the page's, not the player's: burned-in subtitles reload it)
     if (index !== -1) ccLast = { item: R.P.item, index: index };
     renderCc();
-    var s = streams('Subtitle').filter(function (x) {
+    const s = streams('Subtitle').filter(function (x) {
       return x.Index === index;
     })[0];
     $('wp-off').hidden = !s; // the room's subtitle timing: only with a subtitle on
-    var kind = s ? subtitleKind(s.Codec) : null,
+    const kind = s ? subtitleKind(s.Codec) : null,
       p = R.P,
       off = subOffset();
     $('wp-substyle').hidden = kind !== 'text'; // (ASS brings its own look, and PGS is pictures)
@@ -1241,10 +1241,10 @@
       return;
     }
     // the room's synced copy of this subtitle (a fix that changes speed: subsync.py), else Jellyfin's
-    var sf = R.subfiles[p.item],
+    const sf = R.subfiles[p.item],
       synced = sf && sf.sub === index && sf.fmt === syncFmt(kind);
     if (!synced && !s.DeliveryUrl) return;
-    var url = synced ? location.origin + BASE + '/subsync/file/' + sf.key + '.' + sf.fmt : withKey(s.DeliveryUrl);
+    const url = synced ? location.origin + BASE + '/subsync/file/' + sf.key + '.' + sf.fmt : withKey(s.DeliveryUrl);
     if (kind === 'text') {
       fetch(url)
         .then(function (r) {
@@ -1261,17 +1261,17 @@
           if (R.P === p && p.subNow === index) msg('These subtitles failed to load.');
         });
     } else if (kind === 'ass') {
-      var assUrl = synced ? url : location.origin + BASE + '/subs/' + p.item + '/' + p.ms.Id + '/' + index + '.ass';
+      const assUrl = synced ? url : location.origin + BASE + '/subs/' + p.item + '/' + p.ms.Id + '/' + index + '.ass';
       Promise.all([loadScriptOnce('subtitles-octopus.js'), assText(assUrl)]).then(function (got) {
         if (R.P !== p || p.subNow !== index) return;
-        var fonts = (p.ms.MediaAttachments || [])
+        const fonts = (p.ms.MediaAttachments || [])
           .filter(function (a) {
             return /font|ttf|otf/i.test((a.MimeType || '') + (a.FileName || ''));
           })
           .map(function (a) {
             return withKey(a.DeliveryUrl);
           });
-        var here = location.origin + BASE,
+        const here = location.origin + BASE,
           o = {
             video: p.v,
             fonts: fonts,
@@ -1306,7 +1306,7 @@
     }
   }
   function applyOffset() {
-    var off = subOffset(),
+    const off = subOffset(),
       offv = $('wp-offv'),
       ot = (off > 0 ? '+' : '') + off.toFixed(1) + ' s';
     if (offv.textContent !== ot) offv.textContent = ot; // (4×/s from renderBar: skip writes that change nothing)
@@ -1319,33 +1319,33 @@
   // A control moved shows here at once, and goes to the room when it's let go of (change): the server's
   // answer then sets it for everyone. styleDraft: a control is being moved, so a frame from the room
   // meanwhile doesn't pull it from under the hand.
-  var styleDraft = false;
+  let styleDraft = false;
   function styleInputs() {
     return Array.prototype.slice.call($('wp-substyle').querySelectorAll('[data-k]'));
   }
   function applySubStyle(s) {
-    var box = $('wp-subbox'),
+    const box = $('wp-subbox'),
       v = R.subStyleVars(s);
-    for (var k in v) box.style.setProperty('--wp-sub-' + k, v[k]); // ('' takes it off)
+    for (const k in v) box.style.setProperty('--wp-sub-' + k, v[k]); // ('' takes it off)
     box.classList.toggle('wp-boxed', s.opacity > 0);
     styleInputs().forEach(function (el) {
-      var out = el.nextElementSibling;
+      const out = el.nextElementSibling;
       if (out && out.tagName === 'OUTPUT') out.textContent = s[el.getAttribute('data-k')] + '%';
     });
   }
   function renderSubStyle() {
     if (styleDraft) return;
-    var s = R.subStyle(R.roomMeta);
+    const s = R.subStyle(R.roomMeta);
     styleInputs().forEach(function (el) {
       el.value = s[el.getAttribute('data-k')];
     });
     applySubStyle(s);
   }
   function wireSubStyle() {
-    var box = $('wp-substyle');
-    for (var f in R.SUB_FONTS) $('wp-ss-font').add(new Option(R.SUB_FONTS[f][0], f));
+    const box = $('wp-substyle');
+    for (const f in R.SUB_FONTS) $('wp-ss-font').add(new Option(R.SUB_FONTS[f][0], f));
     function read() {
-      var s = {};
+      const s = {};
       styleInputs().forEach(function (el) {
         s[el.getAttribute('data-k')] = el.type === 'range' ? +el.value : el.value;
       });
@@ -1379,9 +1379,9 @@
   // the subtitle and sound track this player has; polled to the answer. The answer is only offered:
   // Apply sets the room's offset (a plain shift), or plays the synced file for everyone (a fix that
   // changes speed, which an offset can't make).
-  var SYNC_AFTER_MS = 20000,
-    SYNC_POLL_MS = 4000,
-    syncSig = '',
+  const SYNC_AFTER_MS = 20000,
+    SYNC_POLL_MS = 4000;
+  let syncSig = '',
     syncHidden = null,
     ccSig = '',
     ccLast = null;
@@ -1389,9 +1389,9 @@
     return kind === 'text' ? 'srt' : kind === 'ass' ? 'ass' : null;
   }
   function scheduleSync(p, index, kind) {
-    var a = soundOf(p),
+    const a = soundOf(p),
       pos = audioPos(p.ms, a);
-    var want =
+    const want =
       R.subsyncOn && index != null && index >= 0 && syncFmt(kind) && pos >= 0
         ? index + ':' + pos + ':' + syncFmt(kind)
         : null;
@@ -1408,7 +1408,7 @@
   }
   function checkSync(p, want) {
     if (R.P !== p || p.syncFor !== want) return;
-    var again = function (ms) {
+    const again = function (ms) {
       p.syncT = setTimeout(function () {
         checkSync(p, want);
       }, ms);
@@ -1417,7 +1417,7 @@
       again(5000);
       return;
     }
-    var w = want.split(':');
+    const w = want.split(':');
     fetch(BASE + '/subsync', {
       method: 'POST',
       cache: 'no-store',
@@ -1439,13 +1439,13 @@
       );
   }
   function syncFileKey(p) {
-    var sf = p && R.subfiles[p.item];
+    const sf = p && R.subfiles[p.item];
     return sf && sf.sub === p.subNow ? sf.key : null;
   }
   function renderSync() {
-    var p = R.P,
+    const p = R.P,
       v = p ? syncView(p.sync, subOffset(), syncFileKey(p), p.syncPrev) : null;
-    var sig = v ? v.text + '|' + v.act + '|' + v.hint : '';
+    const sig = v ? v.text + '|' + v.act + '|' + v.hint : '';
     if (sig === syncSig) return; // (called with every bar render)
     syncSig = sig;
     $('wp-sync').hidden = !v;
@@ -1453,7 +1453,7 @@
     $('wp-syncbtn').hidden = !v || !v.act;
     $('wp-syncbtn').textContent = v && v.act === 'undo' ? 'Undo' : 'Apply';
     // worth acting on: a chip in the bar too (until its ×: the same suggestion stays hidden; a new one shows)
-    var chip = !!(v && v.hint && v.act === 'apply') && sig !== syncHidden;
+    const chip = !!(v && v.hint && v.act === 'apply') && sig !== syncHidden;
     $('wp-syncchip').hidden = !chip;
     $('wp-syncchip-t').textContent = chip ? v.short || v.text : '';
     $('wp-avbtn').classList.toggle('wp-hint', !!(v && v.hint) && !chip); // hidden from the bar: a dot on tune
@@ -1467,27 +1467,27 @@
   // show's pick, else the source's default, else the first one listed (the Subtitles list's tracks only).
   // Neither of those two is a pick: ownSub.
   function ccTrack() {
-    var p = R.P,
+    const p = R.P,
       opts = $('wp-sub').options,
       ok = function (i) {
         if (i == null || i === -1 || !isFinite(i)) return false;
-        for (var k = 0; k < opts.length; k++) if (opts[k].value === String(i)) return true;
+        for (let k = 0; k < opts.length; k++) if (opts[k].value === String(i)) return true;
         return false;
       };
-    var c = [
+    const c = [
       ccLast && ccLast.item === p.item ? ccLast.index : null,
       roomSubPick(p.ms, pref('wp_room_sub_' + p.show, '')),
       p.ms && ownSub(p.ms, p.ms.DefaultSubtitleStreamIndex),
       opts.length > 1 ? ownSub(p.ms, +opts[1].value) : null
     ];
-    for (var i = 0; i < c.length; i++) if (ok(c[i])) return c[i];
+    for (let i = 0; i < c.length; i++) if (ok(c[i])) return c[i];
     return null;
   }
   function renderCc() {
-    var b = $('wp-cc'),
+    const b = $('wp-cc'),
       p = R.P,
       has = !!(p && p.ms && $('wp-sub').options.length > 1);
-    var on = has && p.subNow != null && p.subNow !== -1,
+    const on = has && p.subNow != null && p.subNow !== -1,
       sig = has + '|' + on;
     if (sig === ccSig) return; // (called with every bar render)
     ccSig = sig;
@@ -1499,14 +1499,14 @@
   }
   function toggleCc() {
     if (!R.P || !R.P.ms) return;
-    var on = R.P.subNow != null && R.P.subNow !== -1,
+    const on = R.P.subNow != null && R.P.subNow !== -1,
       to = on ? -1 : ccTrack();
     if (to == null) return;
     $('wp-sub').value = String(to);
     R.pickSub(to);
   }
   function applySync() {
-    var p = R.P,
+    const p = R.P,
       j = p && p.sync,
       v = p ? syncView(j, subOffset(), syncFileKey(p), p.syncPrev) : null;
     if (!v || !v.act) return;
@@ -1525,21 +1525,21 @@
   }
   // A text track's lines, drawn each frame -- only while one is loaded (startTextSubs; dropSubs clears the
   // line), and looked up again only when the time moved or the offset changed (not while paused)
-  var subsDrawing = false,
+  let subsDrawing = false,
     subsCues = null,
     subsT = NaN;
   function drawTextSubs() {
-    var p = R.P;
+    const p = R.P;
     if (!p || !p.cues || !p.v) {
       subsDrawing = false;
       subsCues = null;
       return;
     }
-    var t = p.v.currentTime + subOffset();
+    const t = p.v.currentTime + subOffset();
     if (p.cues !== subsCues || t !== subsT) {
       subsCues = p.cues;
       subsT = t;
-      var s = cuesAt(p.cues, t),
+      const s = cuesAt(p.cues, t),
         el = $('wp-textsubs');
       if (el.textContent !== s) el.textContent = s;
     }
@@ -1559,13 +1559,13 @@
   // routed element sounds only through the graph), so after that its gain does all of it.
   // VOL_DEFAULT: a movie mix at 100% drowned the call; the call's voices
   // start boosted instead (call.js VOL_DEFAULT)
-  var VOL_MAX = 1.5,
-    VOL_DEFAULT = 0.6,
-    volCtx = null,
+  const VOL_MAX = 1.5,
+    VOL_DEFAULT = 0.6;
+  let volCtx = null,
     volWaiting = false,
     volNow = null; // volNow: volume(), for duck ticks
   function volume() {
-    var v = +pref('wp_room_vol', VOL_DEFAULT);
+    const v = +pref('wp_room_vol', VOL_DEFAULT);
     return isFinite(v) ? clamp(v, 0, VOL_MAX) : VOL_DEFAULT;
   }
   function volContext() {
@@ -1599,22 +1599,22 @@
     );
   }
   function applyVolume() {
-    var p = R.P,
+    const p = R.P,
       v = (volNow = volume());
     renderVolume(v);
     if (!p || !p.v) return;
-    var ctx = p.boost || v > 1 ? volContext() : null;
+    const ctx = p.boost || v > 1 ? volContext() : null;
     if (ctx && ctx.state !== 'running') {
       ctx.resume().then(null, function () {});
       volOnClick();
     }
     if (!p.boost && ctx && ctx.state === 'running') {
       try {
-        var src = ctx.createMediaElementSource(p.v),
+        const src = ctx.createMediaElementSource(p.v),
           gain = ctx.createGain(),
           duck = ctx.createGain(),
           lim = ctx.createWaveShaper();
-        var g0 = duckNow();
+        const g0 = duckNow();
         duck.gain.value = g0;
         lim.curve = clipCurve(VOL_MAX);
         src.connect(gain);
@@ -1636,7 +1636,7 @@
   // graph has its own node for it, ramped: applyVolume() assigns `gain` outright, and on a poll it
   // would fight a ramp (and read localStorage: hence volNow). A push holds for DUCK_LEASE_MS: tick()
   // lets go if they stop, so the movie can never stay lowered.
-  var DUCK_LEASE_MS = 1500,
+  const DUCK_LEASE_MS = 1500,
     DUCK_RAMP_S = 0.015;
   R.duckDepth = 0;
   R.duckAt = 0;
@@ -1646,7 +1646,7 @@
   function duckTo(depth) {
     R.duckDepth = clamp(+depth || 0, 0, 1);
     R.duckAt = Date.now();
-    var p = R.P,
+    const p = R.P,
       g = duckNow();
     if (!p || !p.v) return;
     if (p.boost) {
@@ -1656,29 +1656,29 @@
       }
       return;
     }
-    var vol = Math.min(1, volNow === null ? volume() : volNow) * g;
+    const vol = Math.min(1, volNow === null ? volume() : volNow) * g;
     if (p.v.volume !== vol) p.v.volume = vol;
   }
   function duckLease() {
     if (R.duckDepth > 0 && Date.now() - R.duckAt > DUCK_LEASE_MS) duckTo(0);
   }
   function renderVolume(v) {
-    var pct = Math.round(v * 100),
+    const pct = Math.round(v * 100),
       el = $('wp-vol'),
       lab = $('wp-volv');
     if (document.activeElement !== el) el.value = String(pct);
     lab.textContent = pct + '%';
     lab.classList.toggle('wp-boost', pct > 100);
     $('wp-volicon').textContent = pct === 0 ? 'volume_off' : pct < 50 ? 'volume_down' : 'volume_up';
-    var m = $('wp-mute');
+    const m = $('wp-mute');
     m.setAttribute('aria-pressed', pct === 0 ? 'true' : 'false');
     m.title = pct === 0 ? 'Unmute (m)' : 'Mute (m)';
     m.setAttribute('aria-label', pct === 0 ? 'Unmute' : 'Mute');
   }
   // The bar's speaker button (and m): to 0, and back to what it was (the default after a reload muted)
-  var unmuteTo = null;
+  let unmuteTo = null;
   function toggleMute() {
-    var v = volume();
+    const v = volume();
     if (v > 0) {
       unmuteTo = v;
       setVolume(0);
@@ -1694,12 +1694,12 @@
   // -- the bar --
   R.dragging = false;
   function renderBar() {
-    var dur = (R.P && R.P.duration) || 0,
+    const dur = (R.P && R.P.duration) || 0,
       pos = R.P && R.P.v && R.P.meta ? R.P.v.currentTime : R.TL ? R.TL.pos : 0;
-    var ppi = $('wp-pp').firstChild,
+    const ppi = $('wp-pp').firstChild,
       pp = R.TL && (R.TL.phase === 'playing' || R.TL.phase === 'starting') ? 'pause' : 'play_arrow';
     if (ppi.textContent !== pp) ppi.textContent = pp;
-    var tm = $('wp-time'),
+    const tm = $('wp-time'),
       tt = fmtTime(pos) + ' / ' + fmtTime(dur);
     if (tm.textContent !== tt) tm.textContent = tt;
     renderEnds(R.TL && R.TL.item ? R.itemEnd() : 0);
@@ -1710,18 +1710,18 @@
   }
   // "Ends at 10:42 PM", by this browser's clock: where the room is, not this player (one catching up
   // doesn't change when the movie ends). Paused, it moves on with the clock: when it would end from now
-  var endsShown = { at: 0, text: '' };
+  const endsShown = { at: 0, text: '' };
   function renderEnds(end) {
-    var at = endsAt(endsShown.at, Date.now(), end ? R.curPos() : 0, end);
+    const at = endsAt(endsShown.at, Date.now(), end ? R.curPos() : 0, end);
     if (at === endsShown.at) return;
     endsShown.at = at;
-    var t = at ? 'Ends at ' + new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    const t = at ? 'Ends at ' + new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
     if (t === endsShown.text) return;
     endsShown.text = $('wp-ends').textContent = t;
   }
   // ⏭ moves the room on to what's queued (the up-next box's Play now, any time); off with nothing queued
   function renderNextBtn() {
-    var btn = $('wp-next'),
+    const btn = $('wp-next'),
       q = R.TL && R.TL.item && R.TL.queue && R.TL.queue.length ? R.TL.queue[0] : null,
       info = q && R.itemInfo ? R.itemInfo(q) : null,
       t = q ? 'Next episode' + (info && info.Name ? ': ' + info.Name : '') : 'Next episode (nothing queued)';
@@ -1729,14 +1729,14 @@
     if (btn.title !== t) btn.title = t;
   }
   function toggleFullscreen() {
-    var el = document.documentElement; // the whole page: the chat and the call stay with the movie
+    const el = document.documentElement; // the whole page: the chat and the call stay with the movie
     if (document.fullscreenElement) document.exitFullscreen();
     else if (el.requestFullscreen) el.requestFullscreen();
   }
   function setMediaSession() {
     if (!('mediaSession' in navigator) || !R.P || !R.P.info) return;
     try {
-      var art = R.imageUrl && R.infoArt ? R.imageUrl(R.JF, R.infoArt(R.P.info).thumb, 512) : null,
+      const art = R.imageUrl && R.infoArt ? R.imageUrl(R.JF, R.infoArt(R.P.info).thumb, 512) : null,
         md = { title: R.P.info.Name, artist: R.P.info.SeriesName || '' };
       if (art) md.artwork = [{ src: art }];
       navigator.mediaSession.metadata = new window.MediaMetadata(md);
