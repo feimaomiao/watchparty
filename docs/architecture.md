@@ -281,6 +281,10 @@ the popup is a `.wp-dark` area itself when its anchor is in one. `--wp-z-ui` is 
 over the copies window before and takes no click. Once the chat is in, a toast is one of its notices, and those lie under every
 dialog: what came of a button in a dialog is said in the dialog.
 
+**A dialog keeps its keys.** The room's player hears every key on the page. `Dialog` stops those pressed in it, and while it is on
+the page (going away included) those the body gets because the focus is nowhere: Safari takes it off a text field as the dialog
+shuts, and a button that goes away takes it along. Those are pressed in the dialog instead, so Escape still closes it.
+
 **What breaks stays small.** `mount()` and `Boundary` (`ui/page.tsx`) take a part that throws while it draws off the page,
 say so with **Try again** and **Reload the page**, and hand the error to `window` (`reportError`), where telemetry
 and the tests hear it as one nobody caught.

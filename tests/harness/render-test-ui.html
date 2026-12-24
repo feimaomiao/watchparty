@@ -140,6 +140,19 @@
         inDialog.hidden = true;
         dialog().append(inDialog);
         ok('hidden: in a popup', look(inDialog).display === 'none', look(inDialog).display);
+        // (what had the focus is gone from it, or Safari took the focus off a text field as the dialog shut)
+        const lost = key => (document.activeElement.blur(), document.activeElement === document.body && press(key));
+        ok('keys: nor with the focus nowhere', lost('k').length === 0 && !press(' ').length);
+        ok('keys: ...where Escape does nothing else', lost('Escape').length === 0);
+        await wait(0);
+        ok('keys: ...than close it', el('menu').getAttribute('aria-expanded') === 'false');
+        ok('keys: ...and does nothing while it goes', dialog() && lost('Escape').length === 0);
+        await until(() => !dialog());
+        ok('keys: the page has them back', lost('k').length === 3);
+        el('menu').focus();
+        el('menu').click();
+        await until(() => dialog() && dialog().contains(document.activeElement));
+
         // ---- over what ----
         const height = (id, name) => {
           const e = document.createElement('div');

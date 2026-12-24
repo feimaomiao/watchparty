@@ -329,8 +329,8 @@ measure anything.
 - **Popups**: a `Portal` is written `<Dialog.Portal {...usePopupPlace(anchor)}>`, under no other name, and what is in it has `z-(--wp-z-ui)`.
 - **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog` keeps those pressed in it.
   A new popup that takes the focus (a menu, a select) does the same at its `Popup`: `stopPropagation()` for all three key events,
-  Escape too, as Base UI hears it on the same element. A button in a dialog that goes away when it is pressed
-  puts the focus on something that stays (Safari leaves it on the page, where the player hears).
+  Escape too, as Base UI hears it on the same element, and `keepLost` for those pressed with the focus nowhere. A button in a dialog
+  that goes away when it is pressed puts the focus on something that stays (Safari leaves it nowhere).
 - **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
   and React calls that when the effect ends.
 - **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain

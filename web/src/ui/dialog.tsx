@@ -12,6 +12,26 @@ import { usePopupPlace } from './use-container.ts';
  */
 const keep = (e: KeyboardEvent) => e.stopPropagation();
 
+/**
+ * With the focus nowhere (what had it is gone from the dialog, or Safari took it off a text field as the dialog shuts)
+ * a key is the body's. While a dialog is on the page it is pressed in there instead, in the last one of several.
+ */
+function keepLost(popup: HTMLElement | null) {
+  if (!popup) return;
+  const { body, documentElement: root } = popup.ownerDocument;
+  const pass = (e: globalThis.KeyboardEvent) => {
+    if (e.target !== body && e.target !== root) return;
+    e.stopPropagation();
+    if ([...root.querySelectorAll('[data-slot=dialog]')].at(-1) === popup)
+      popup.dispatchEvent(new globalThis.KeyboardEvent(e.type, e));
+  };
+  const kinds = ['keydown', 'keypress', 'keyup'] as const;
+  for (const kind of kinds) root.addEventListener(kind, pass);
+  return () => {
+    for (const kind of kinds) root.removeEventListener(kind, pass);
+  };
+}
+
 export function Dialog({
   open,
   onClose,
@@ -41,6 +61,7 @@ export function Dialog({
           onMouseDown={e => e.preventDefault()} // (a right click would take the focus out, and the keys go with it)
         />
         <BaseDialog.Popup
+          ref={keepLost}
           data-slot="dialog"
           aria-label={label}
           initialFocus={first}
