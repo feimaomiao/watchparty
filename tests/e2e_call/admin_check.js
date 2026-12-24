@@ -198,6 +198,16 @@ const answers = async () => {
     await phone.tap('#nav-calls');
     await phone.waitForSelector('#drawer', { state: 'detached' });
     ck('phone: a page is picked in it', await phone.isVisible('#page-calls'));
+    await phone.goBack();
+    await phone.waitForSelector('#page-dashboard', { state: 'visible' });
+    ck('phone: Back shows the page it was opened on, without it', !(await phone.isVisible('#drawer')));
+    await phone.tap('#menu');
+    await phone.waitForSelector('#drawer', { state: 'visible' });
+    await phone.setViewportSize({ width: 1000, height: 780 });
+    await phone.waitForSelector('#menu', { state: 'detached' });
+    await phone.setViewportSize({ width: 390, height: 780 });
+    await phone.waitForSelector('#menu');
+    ck('phone: turned and turned back, it is away', !(await phone.isVisible('#drawer')));
     // in a narrow window with a mouse: a scrollbar that takes room, and Base UI holds the page still in another way
     await keys.setViewportSize({ width: 700, height: 600 });
     await keys.addStyleTag({ content: '::-webkit-scrollbar { width: 15px }' });

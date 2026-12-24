@@ -216,6 +216,7 @@ function Shell({ calls }: { calls: Pick<Store<CallsState>, 'get' | 'subscribe'> 
   const [menuFor, setMenuFor] = useState<Page | null>(null); // the page the drawer was opened on: another one shuts it
   const menu = useRef<HTMLButtonElement>(null);
   const open = !isWide && menuFor === shown;
+  if (menuFor && !open) setMenuFor(null); // shut is shut: back on that page, or narrow again, it isn't open by itself
 
   useEffect(() => {
     document.title = `${NAV[shown].title} · ${name} server`;
