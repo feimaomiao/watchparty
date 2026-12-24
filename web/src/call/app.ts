@@ -1,7 +1,7 @@
 // What call.ts and its parts share on the page, window.__wpCallApp: call.ts makes it, and each part adds its own.
 import type { own } from '../shared/dict.ts';
 import type { PhotoEndOut, PhotoNoOut, PhotoPartOut, PhotoReqOut } from '../shared/protocol.gen.ts';
-import type { api } from './api.ts';
+import type { Call } from './api.ts';
 import type { sizeConstraints } from './devices.ts';
 import type { reapplyVideo } from './links.ts';
 import type { newCallId } from './pairing.ts';
@@ -56,9 +56,6 @@ export interface CallParts {
 }
 
 export type CallApp = CallCore & CallParts;
-
-/** The call (window.__wpCall), as the overlay uses it. */
-export type Call = typeof api;
 
 declare global {
   // what only some browsers have

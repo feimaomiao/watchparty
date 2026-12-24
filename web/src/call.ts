@@ -11,7 +11,7 @@
  *
  * The parts are in call/: session.ts (in and out, the server's messages), pairs.ts (one connection each), links.ts
  * (what a link carries, once a second), devices.ts, sound.ts, and what each of them needs. */
-import { api } from './call/api.ts';
+import { offerCall } from './call/api.ts';
 import type { CallCore } from './call/app.ts';
 import { sizeConstraints } from './call/devices.ts';
 import { reapplyVideo } from './call/links.ts';
@@ -160,9 +160,6 @@ function start(): void {
     if (S.inCall) leave('pagehide');
   });
   window.__wpCallApp = Object.assign(C, core);
-  window.__wpCall = api;
-  try {
-    window.dispatchEvent(new Event('wp-call-ready'));
-  } catch {} // overlay flushes queued frames
+  offerCall();
 }
 if (!window.__wpCallStarted) start();

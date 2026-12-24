@@ -266,8 +266,9 @@ function addTo(C: CallApp): void {
   C.onPhotoFrame = onPhotoFrame;
   C.endPhotoReq = endPhotoReq;
   C.takePhoto = takePhoto;
-  (C.parts ??= {}).photos = true;
+  C.parts = { ...C.parts, photos: true };
 }
 
-if (window.__wpCallApp) addTo(window.__wpCallApp);
+const C = window.__wpCallApp;
+if (C) addTo(C);
 else throw new Error('call-photos.js is a part of call.js, which loads it');

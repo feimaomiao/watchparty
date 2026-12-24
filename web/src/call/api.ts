@@ -23,7 +23,7 @@ function on(fn: (snap: Snapshot) => void): () => void {
   };
 }
 
-export const api = {
+const api = {
   /** The chat socket's way out. */
   attach(send: State['send']): void {
     S.send = send;
@@ -95,3 +95,14 @@ export const api = {
     }
   }
 };
+
+/** The call (window.__wpCall), as the overlay uses it. */
+export type Call = typeof api;
+
+/** The overlay may use it from here on, and hands over the frames it kept. */
+export function offerCall(): void {
+  window.__wpCall = api;
+  try {
+    window.dispatchEvent(new Event('wp-call-ready'));
+  } catch {} // overlay flushes queued frames
+}
