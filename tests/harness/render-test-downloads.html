@@ -8,6 +8,7 @@
      And whether a call is on, which slows downloads down: known at once. -->
     <meta name="virtual-time-budget" content="40000" />
     <title>running</title>
+    <link rel="stylesheet" href="../../web/room.css" />
     <link rel="stylesheet" href="render-test-downloads.css" />
   </head>
   <body>
@@ -20,9 +21,6 @@
       };
       rs.pref = function (k, d) {
         return d;
-      };
-      rs.streamOnly = function () {
-        return false;
       };
       rs.levels = function () {
         return [];

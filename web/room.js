@@ -3271,25 +3271,6 @@
     // The page, for the overlay and local-copy.js (window.__wpHost; chat-overlay.js says what each
     // part is), set before either loads.
     var lastPipe = null;
-    var apiClient = {
-      // the few Jellyfin calls local-copy.js makes (the shape of Jellyfin's ApiClient)
-      accessToken: function () {
-        return R.A && R.A.token;
-      },
-      getUrl: function (path) {
-        return R.JF + '/' + String(path).replace(/^\//, '');
-      },
-      getCurrentUserId: function () {
-        return R.A && R.A.user;
-      },
-      deviceId: deviceId,
-      getItem: function (uid, id) {
-        return uid === (R.A && R.A.user) ? item(id) : jf('/Users/' + uid + '/Items/' + id);
-      },
-      get _currentUser() {
-        return { Name: R.A && R.A.name };
-      } // (at call time: signed in after this is made)
-    };
     window.__wpHost = {
       // the server's /config.json (the one boot read: room.html asks for it first thing), a promise
       config: function () {
@@ -3307,9 +3288,16 @@
       pause: function () {
         if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' });
       },
-      apiClient: function () {
-        return apiClient;
+      // Jellyfin, for the downloads and the telemetry: the viewer's id in it, this browser's, a path's
+      // whole address, and an item
+      userId: function () {
+        return R.A && R.A.user;
       },
+      deviceId: deviceId,
+      jellyfinUrl: function (path) {
+        return R.JF + '/' + String(path).replace(/^\//, ''); // (a stream's, from Jellyfin, starts with one)
+      },
+      item: item,
       nowItem: function () {
         return R.P && R.P.info
           ? {

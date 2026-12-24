@@ -50,7 +50,13 @@ SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</ti
     // the overlay's own socket to the app (room.js hands it a channel on the room's socket instead)
     socket: function () { return new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws'); },
     nowItem: function () { return null; },
-    apiClient: function () { return { deviceId: function () { return 'e2e-' + U; } }; },
+    config: function () { return fetch('/config.json').then(function (r) { return r.json(); }); },
+    deviceId: function () { return 'e2e-' + U; },
+    streamOnly: function () { return false; },
+    source: function () { return null; },
+    callSlot: function () { return null; },
+    infoUp: function () { return false; },
+    picture: function () { return null; },
     pause: function () { movie.pause(); },  // pure call's pause (a room's goes through its timeline)
     settingsSlot: function () { return document.getElementById('wp-set-overlay'); },
     openSettings: function (part) { sheet(true, part); },

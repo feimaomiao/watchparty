@@ -214,30 +214,17 @@
       rs.levels = function () {
         return [];
       };
-      rs.apiClient = function () {
-        return {
-          deviceId: function () {
-            return 'harness-dev';
-          },
-          accessToken: function () {
-            return 'harness-token';
-          },
-          getUrl: function (p) {
-            return 'http://jellyfin.invalid/' + p;
-          },
-          getCurrentUserId: function () {
-            return 'u1';
-          },
-          getItem: function (u, id) {
-            return Promise.resolve({
-              Id: id,
-              Name: id === MOVIE ? 'Movie' : 'Episode',
-              Type: id === MOVIE ? 'Movie' : 'Episode',
-              RunTimeTicks: 2e11,
-              MediaSources: [{ Id: id === MOVIE ? 'm2' : 'm1', MediaStreams: [] }]
-            });
-          }
-        };
+      rs.userId = function () {
+        return 'u1';
+      };
+      rs.item = function (id) {
+        return Promise.resolve({
+          Id: id,
+          Name: id === MOVIE ? 'Movie' : 'Episode',
+          Type: id === MOVIE ? 'Movie' : 'Episode',
+          RunTimeTicks: 2e11,
+          MediaSources: [{ Id: id === MOVIE ? 'm2' : 'm1', MediaStreams: [] }]
+        });
       };
     </script>
     <script src="../../web/local-copy.js"></script>

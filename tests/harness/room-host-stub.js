@@ -184,12 +184,32 @@ function tileSigns(tile) {
     nowItem: function () {
       return null;
     },
-    apiClient: function () {
-      return {
-        deviceId: function () {
-          return 'harness-dev';
-        }
-      };
+    // (asked at call time: a page can answer it with a fetch of its own)
+    config: function () {
+      return window.fetch('/config.json').then(function (r) {
+        return r.json();
+      });
+    },
+    deviceId: function () {
+      return 'harness-dev';
+    },
+    jellyfinUrl: function (path) {
+      return 'http://harness-jf.invalid/' + path;
+    },
+    source: function () {
+      return null;
+    },
+    streamOnly: function () {
+      return false;
+    },
+    callSlot: function () {
+      return null;
+    },
+    infoUp: function () {
+      return false;
+    },
+    picture: function () {
+      return null;
     }
   };
 })();

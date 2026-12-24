@@ -53,7 +53,7 @@
     return prefGet(k, '1') !== '0';
   }
   function ensureFx() {
-    if (state.fx && document.body.contains(state.fx)) return state.fx;
+    if (state.fx) return state.fx;
     var f = document.createElement('div');
     f.className = 'wp-fx wp-dark';
     f.setAttribute('aria-hidden', 'true');
@@ -72,12 +72,8 @@
   // No movie: the page's own picture, if it has one (the party room's info view: __wpHost.picture()),
   // so stickers land on the lobby too.
   function hostPicture() {
-    var h = host(),
-      el = null;
-    try {
-      el = h.picture ? h.picture() : null;
-    } catch (e) {}
-    var r = el && el.getBoundingClientRect();
+    var el = host().picture(),
+      r = el && el.getBoundingClientRect();
     return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
   }
   function fxBusy() {
@@ -317,7 +313,7 @@
 
   // ---- the sticker tray (😀 in the dock) and drag-and-drop ----
   function ensureTray() {
-    if (state.tray && document.body.contains(state.tray)) return state.tray;
+    if (state.tray) return state.tray;
     var t = document.createElement('div');
     t.className = 'wp-stktray wp-dark';
     t.style.display = 'none';

@@ -1476,17 +1476,16 @@ function fakeDir() {
       location: { href: 'http://x/', hash: '', pathname: '/room/x' },
       __wpNotice: { show() {} },
       __wpHost: {
+        config: () => Promise.resolve({ partyCopies: true }),
         roomSetting: () => false,
         streamOnly: () => page.so,
         group: () => null,
         user: () => 'carol',
-        apiClient: () => ({
-          accessToken: () => 'tok',
-          getCurrentUserId: () => 'u',
-          deviceId: () => 'd',
-          _currentUser: { Name: 'carol' },
-          getItem: (u, id) => Promise.resolve({ Id: id, Type: 'Episode', Name: 'E' })
-        })
+        token: () => 'tok',
+        userId: () => 'u',
+        deviceId: () => 'd',
+        jellyfinUrl: path => 'http://jf/' + path,
+        item: id => Promise.resolve({ Id: id, Type: 'Episode', Name: 'E' })
       }
     };
     class Clock extends Date {
@@ -1538,7 +1537,7 @@ function fakeDir() {
       },
       fetch: (u, o) => {
         if (/\/telemetry$/.test(String(u))) posts.push(JSON.parse(o.body));
-        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ partyCopies: true }) });
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
       },
       location: win.location,
       URL: { createObjectURL: () => 'blob:copy', revokeObjectURL() {} },

@@ -117,11 +117,8 @@ assert.strictEqual(validColor('#fff'), ''); // 3-digit not allowed at render tim
 assert.strictEqual(validColor('red'), '');
 assert.strictEqual(validColor(''), '');
 assert.strictEqual(validColor(null), '');
-// ---- Settings > You: the swatches, and a name as the server will keep it ----
-const { colorSwatches, cleanNick } = require('../../web/chat-overlay.js');
-assert.strictEqual(colorSwatches().length, 15); // gray and grey are one color: offered once
-assert.deepStrictEqual(colorSwatches()[0], { name: 'red', hex: '#ff4d4d' });
-assert.ok(colorSwatches().every(c => parseColor(c.name) === c.hex)); // each is a name /color takes
+// ---- a name as the server will keep it ----
+const { cleanNick } = require('../../web/chat-overlay.js');
 assert.strictEqual(cleanNick('  Al\nly\t '), 'Ally'); // control characters out, trimmed
 assert.strictEqual(cleanNick('x'.repeat(100)), 'x'.repeat(64));
 assert.strictEqual(cleanNick('a'.repeat(63) + '\u{1f600}\u{1f600}'), 'a'.repeat(63) + '\u{1f600}'); // never half an emoji

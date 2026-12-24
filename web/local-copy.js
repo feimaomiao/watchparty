@@ -1091,8 +1091,6 @@
     module.exports = helpers;
   }
   if (typeof window === 'undefined') return; // node import stops here
-  if (window.__wpLcStarted) return;
-  window.__wpLcStarted = true;
 
   // ---- browser half ----
   // The manager dialog is a part of this file, local-copy-dialog.js, loaded beside it at its first
@@ -1336,9 +1334,6 @@
   // time, see chat-overlay.js).
   function host() {
     return window.__wpHost;
-  }
-  function api() {
-    return host().apiClient() || null;
   }
   function err(code, msg) {
     var e = new Error(msg || code);
@@ -1631,10 +1626,7 @@
               changed = true;
               slotCall(free).then(null, function () {});
             }
-            if (r.dl)
-              waitApi(function () {
-                freeServerCopy(r);
-              });
+            if (r.dl) freeServerCopy(r);
             if (r.stale && !r.staleAt) {
               r.staleAt = Date.now();
               changed = true;
@@ -1743,31 +1735,19 @@
 
   // -- downloading --
   function token() {
-    var a = api();
-    return a ? a.accessToken() : '';
+    return host().token() || '';
   }
   function jfAuth() {
     return 'MediaBrowser Token="' + token() + '"';
   }
-  function waitApi(fn, n) {
-    var a = api();
-    if (a && a.accessToken && a.accessToken()) return fn();
-    if ((n || 0) < 120)
-      setTimeout(function () {
-        waitApi(fn, (n || 0) + 1);
-      }, 500);
-  }
-  function serverUrl(path) {
-    var a = api();
-    return a.getUrl(String(path).replace(/^\//, ''));
-  }
   function getItem(itemId) {
     if (st.items[itemId]) return resolved(st.items[itemId]);
-    var a = api();
-    return a.getItem(a.getCurrentUserId(), itemId).then(function (it) {
-      st.items[itemId] = it;
-      return it;
-    });
+    return host()
+      .item(itemId)
+      .then(function (it) {
+        st.items[itemId] = it;
+        return it;
+      });
   }
   // where the language picked for a series (or a movie) is remembered: the show's sound, set by a
   // pick in the room's player (soundPick)
@@ -1788,7 +1768,6 @@
     // (the same test the dialog applies: a cached plan it rejects here would ask again forever)
     if (have && have.how !== 'refuse' && (want == null || have.want === want) && planCurrent(have))
       return resolved(have);
-    var a = api();
     return getItem(itemId).then(function (item) {
       var ms0 = (item.MediaSources || [])[0],
         lang = pref(langKey(item), '');
@@ -1804,7 +1783,7 @@
       var cap = capFor(qual, ms0 && ms0.Bitrate, smallBps(itemId), resuming);
       var ask = function (direct) {
         var body = {
-          UserId: a.getCurrentUserId(),
+          UserId: host().userId(),
           StartTimeTicks: 0,
           IsPlayback: false,
           AutoOpenLiveStream: false,
@@ -1816,7 +1795,7 @@
         };
         if (want != null) body.AudioStreamIndex = want;
         if (!direct) body.EnableDirectPlay = false;
-        return fetch(serverUrl('Items/' + itemId + '/PlaybackInfo'), {
+        return fetch(host().jellyfinUrl('Items/' + itemId + '/PlaybackInfo'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: jfAuth() },
           body: JSON.stringify(body)
@@ -1832,7 +1811,7 @@
               })[0] || (pi.MediaSources || [])[0];
             return planDownload(itemId, ms, {
               runTicks: item.RunTimeTicks,
-              deviceId: a.deviceId(),
+              deviceId: host().deviceId(),
               playSessionId: 'wpcopy' + Date.now().toString(36),
               cap: cap
             });
@@ -2662,7 +2641,7 @@
         if (job.lease) rec.lease = job.lease;
         else delete rec.lease; // (reloadFree)
         job.rec = rec;
-        job.url = job.file ? BASE + '/copies/file?t=' + encodeURIComponent(job.file) : serverUrl(plan.url);
+        job.url = job.file ? BASE + '/copies/file?t=' + encodeURIComponent(job.file) : host().jellyfinUrl(plan.url);
         // what only the connection holds back: a file all there on this server, or an original as it is
         // (a conversion still being fetched or made comes at its pace: linkFrom)
         job.linkOk = job.file ? job.source === 'cache' : plan.how === 'original';
@@ -2990,10 +2969,8 @@
   }
   function shareReport(action, fields, type) {
     var rec = { type: type || 'copyshare', action: action, ts: new Date().toISOString() };
-    try {
-      var n = api()._currentUser.Name;
-      if (n) rec.user = n;
-    } catch (e) {}
+    var n = host().user();
+    if (n) rec.user = n;
     for (var k in fields) if (fields.hasOwnProperty(k) && fields[k] != null) rec[k] = fields[k];
     var body = JSON.stringify(rec);
     try {
@@ -3055,18 +3032,7 @@
   // trace, and a second browser profile looked like the same browser) --
   // copyEvent: action deleted | not-deleted | watched | unwatched | cleaned (start-up: a partial that
   // can't resume, an orphaned folder), reason (watched, stale, hand, season, series, played, ...),
-  // auto: done by itself, not a click. Sent once the viewer is known (a start-up cleanup runs first).
-  function whenUser(fn, n) {
-    var a = api(),
-      name = null;
-    try {
-      name = a._currentUser.Name;
-    } catch (e) {}
-    if (name || (n || 0) >= 30) return fn();
-    setTimeout(function () {
-      whenUser(fn, (n || 0) + 1);
-    }, 2000);
-  }
+  // auto: done by itself, not a click.
   var EVENTS_MAX = 60,
     eventsSent = 0; // a page's copyevent rows (a start-up sweep of many orphans)
   function copyEvent(action, rec, reason, e, auto) {
@@ -3081,11 +3047,9 @@
       auto: !!auto,
       detail: e ? String(e.name && e.name !== 'Error' ? e.name + ': ' : '') + explain(e) : null
     };
-    whenUser(function () {
-      try {
-        shareReport(action, row, 'copyevent');
-      } catch (x) {}
-    });
+    try {
+      shareReport(action, row, 'copyevent');
+    } catch (x) {}
   }
   // copies: at start (once the index is read) and a few minutes after a change, at most every HELD_MS
   var HELD_MS = 5 * 60000,
@@ -3095,9 +3059,7 @@
     if (reason === 'start') {
       if (held.started) return;
       held.started = true;
-      whenUser(function () {
-        heldReport('start');
-      });
+      heldReport('start');
       return;
     }
     if (!held.started || held.t) return;
@@ -3113,12 +3075,7 @@
     if (!st.idx) return;
     held.at = Date.now();
     var sum = heldSummary(st.idx.copies, st.idx.rolls),
-      a = api(),
-      dev = null;
-    try {
-      dev = a.deviceId();
-    } catch (e) {}
-    var sto = navigator.storage || {},
+      sto = navigator.storage || {},
       mb = function (b) {
         return b ? Math.round(b / 1e6) : null;
       };
@@ -3140,7 +3097,7 @@
           'held',
           {
             reason: reason,
-            deviceId: dev,
+            deviceId: host().deviceId(),
             store: storeKind(),
             copies: sum.copies,
             complete: sum.complete,
@@ -3195,13 +3152,8 @@
           return;
         storageLast.at = Date.now();
         storageLast.used = row.usedMb;
-        var a = api(),
-          dev = null;
-        try {
-          dev = a.deviceId();
-        } catch (e) {}
         row.reason = reason;
-        row.deviceId = dev;
+        row.deviceId = host().deviceId();
         row.store = storeKind();
         row.persisted = r[1] === true;
         shareReport('storage', row, 'storage');
@@ -3559,9 +3511,9 @@
   // it (204, file gone). Best effort; a record keeps the ids until it worked.
   function freeServerCopy(rec) {
     var dl = rec && rec.dl;
-    if (!dl || !api()) return;
+    if (!dl) return;
     fetch(
-      serverUrl(
+      host().jellyfinUrl(
         'Videos/ActiveEncodings?deviceId=' +
           encodeURIComponent(dl.device) +
           '&playSessionId=' +
@@ -3750,33 +3702,6 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  function ensureStyles() {
-    if (document.getElementById('wp-lc-style')) return;
-    var s = el('style');
-    s.id = 'wp-lc-style';
-    s.textContent =
-      // the manager's dialog: the page's own palette where it has one (a party room's, room.css), so the
-      // dialog is of a piece with the room; above the page's Settings and the chat's dock, as New room is
-      '.wp-lc-back{position:fixed;inset:0;z-index:2147483100;background:rgba(5,5,8,calc(.7*var(--wp-scrim,1)));display:flex;align-items:center;justify-content:center;font:14px/1.45 var(--wp-sans,system-ui,-apple-system,sans-serif);accent-color:var(--wp-accent,#00a4dc);color-scheme:var(--wp-scheme,dark)}' +
-      '.wp-lc-dlg{background:var(--wp-bg,#1f2023);color:var(--wp-text,#e8e8e8);border:1px solid var(--wp-line,#3a3b3f);border-radius:12px;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,calc(.5*var(--wp-shadow,1)))}' +
-      '.wp-lc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.wp-lc-head b{font:600 18px var(--wp-serif,inherit)}' +
-      '.wp-lc-x{background:none;border:0;color:var(--wp-dim,#aaa);font-size:22px;cursor:pointer;line-height:1;padding:2px 6px}.wp-lc-x:hover{color:var(--wp-text,#fff)}.wp-lc-x .material-icons{display:block;font-size:20px}' +
-      // the heading over each group of settings (whose they are)
-      '.wp-lc-perm{margin-top:10px}.wp-lc-perm .wp-lc-b{margin-left:6px}' +
-      '.wp-lc-link{color:var(--wp-accent,#00a4dc);white-space:nowrap}' +
-      '.wp-lc-dlg :focus-visible{outline:2px solid var(--wp-accent,#00a4dc);outline-offset:2px}' +
-      '.wp-lc-sec{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wp-dim,#9a9ca3);margin:16px 0 6px}' +
-      '.wp-lc-card{background:var(--wp-elev,#2a2b2f);border-radius:9px;padding:12px 14px}' +
-      '.wp-lc-note{font-size:12.5px;color:var(--wp-dim,#a9abb2);margin-top:4px}.wp-lc-warn{color:var(--wp-warn,#f5b04c)}' +
-      '.wp-lc-b{background:var(--wp-raised-hi,#3a3b3f);color:var(--wp-text,#eee);border:0;border-radius:6px;padding:7px 13px;cursor:pointer;font:inherit}.wp-lc-b:hover{filter:brightness(1.25)}' +
-      '.wp-lc-b.wp-lc-pri{background:var(--wp-fill,#00a4dc);color:var(--wp-on-accent,#fff);font-weight:600;box-shadow:inset 0 0 0 1px var(--wp-accent,#00a4dc)}.wp-lc-b.wp-lc-pri:hover{filter:brightness(1.08)}.wp-lc-b:disabled{opacity:.5;cursor:default;filter:none}' +
-      '.wp-lc-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--wp-line,#34353a)}.wp-lc-row:first-child{border-top:0}' +
-      '.wp-lc-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wp-lc-row small{color:var(--wp-dim,#9a9ca3);white-space:nowrap}' +
-      '.wp-lc-row.wp-lc-sub{padding-left:14px}.wp-lc-row.wp-lc-grp span{font-weight:600}.wp-lc-row.wp-lc-grp.wp-lc-sub span{font-weight:500}' +
-      '.wp-lc-b.wp-lc-sm{padding:4px 9px;font-size:12.5px}.wp-lc-b.wp-lc-danger{background:#b3402f;color:#fff}' +
-      '.wp-lc-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:2147483101;background:rgba(20,21,24,.92);color:#fff;padding:8px 14px;border-radius:18px;font:13px system-ui,sans-serif;pointer-events:none;transition:opacity .4s}';
-    document.head.appendChild(s);
-  }
   var toastT = null;
   function toast(msg, icon) {
     // the overlay's pop-up stack when it's there (read now: it may load after this), so the
@@ -3785,7 +3710,6 @@
       window.__wpNotice.show(msg, 'lc', icon);
       return;
     }
-    ensureStyles();
     var t = document.querySelector('.wp-lc-toast') || document.body.appendChild(el('div', 'wp-lc-toast'));
     t.textContent = msg;
     t.style.opacity = '1';
@@ -4059,7 +3983,6 @@
   LC.copyMeta = copyMeta;
   LC.el = el;
   LC.emit = emit;
-  LC.ensureStyles = ensureStyles;
   LC.explain = explain;
   LC.fmtBytes = fmtBytes;
   LC.fmtRate = fmtRate;
@@ -4331,15 +4254,8 @@
   }
 
   function start() {
-    var h = host(),
-      cp = h && h.config ? h.config() : null; // (the page's /config.json, already asked for)
-    (
-      cp ||
-      fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) {
-        if (!r.ok) throw new Error(r.status);
-        return r.json();
-      })
-    )
+    host()
+      .config()
       .then(
         function (c) {
           st.enabled = !!(c && c.partyCopies) && supports('browser');
@@ -4351,22 +4267,15 @@
       .then(function () {
         if (!st.enabled) {
           readyResolve();
-          resolved().then(function () {
-            whenUser(function () {
-              storageReport('start');
-            });
-          });
+          storageReport('start');
           return;
         }
         ready.then(function () {
-          whenUser(function () {
-            storageReport('start');
-          });
+          storageReport('start');
         }); // (the index is read: what the copies hold)
         setInterval(function () {
           storageReport('used');
         }, STORAGE_EVERY_MS);
-        ensureStyles();
         if (storeKind() === 'folder')
           folderHandle().then(
             function (h) {

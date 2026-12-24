@@ -1266,7 +1266,7 @@
   // (room.css --wp-card-min), in one row, or two on a tall narrow screen (--wp-rows). The pages off view
   // are inert (out of the tab order and of a screen reader's reach) but still drawn, slid aside under
   // the row's clip.
-  function rail(L, heading, count, cards) {
+  function rail(heading, count, cards) {
     var r = el('section', 'wp-rail'),
       head = el('div', 'wp-rail-head'),
       h = el('h2', 'wp-rail-h', heading),
@@ -1483,7 +1483,7 @@
       return a;
     });
     L.cards = cards;
-    L.rail = rail(L, suggest.heading, '', cards);
+    L.rail = rail(suggest.heading, '', cards);
     L.el.appendChild(L.rail.el);
     return L;
   }

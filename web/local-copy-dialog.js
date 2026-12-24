@@ -10,7 +10,6 @@
     copyMeta = LC.copyMeta,
     el = LC.el,
     emit = LC.emit,
-    ensureStyles = LC.ensureStyles,
     explain = LC.explain,
     fmtBytes = LC.fmtBytes,
     fmtRate = LC.fmtRate,
@@ -46,7 +45,6 @@
     opener = null, // what had the keyboard as it opened
     focusClose = false; // (the first render after openManager puts focus on its ×)
   function openManager() {
-    ensureStyles();
     if (!LC.dlg) {
       opener = document.activeElement;
       LC.dlg = el('div', 'wp-lc-back');
@@ -366,7 +364,6 @@
   // `box` at once and again on every change, as the dialog is (the same controls, the same handlers) --
   LC.setBox = null;
   function settingsInto(box) {
-    ensureStyles();
     if (!box._wpLc) {
       box._wpLc = true;
       box.addEventListener('change', function (e) {

@@ -58,7 +58,7 @@
   // ---- camera column (Sidebar video when the chat isn't the docked column) ----
   // .wp-float marks it as ours for movieVideo() (it holds the call's <video>s).
   function ensureCamCol() {
-    if (state.camcol && document.body.contains(state.camcol)) return state.camcol;
+    if (state.camcol) return state.camcol;
     var c = document.createElement('div');
     c.className = 'wp-float wp-camcol wp-dark';
     c.setAttribute('data-wp', 'camcol');
@@ -72,7 +72,7 @@
   // .wp-float: movieVideo() skips the call's <video>s inside it. Sized to the area over the movie
   // (the docked chat column stays beside it); everything else of ours stays on top of it.
   function ensureStage() {
-    if (state.call.stage && document.body.contains(state.call.stage)) return state.call.stage;
+    if (state.call.stage) return state.call.stage;
     var s = document.createElement('div');
     s.className = 'wp-float wp-stage wp-dark';
     s.setAttribute('data-wp', 'stage');
@@ -111,11 +111,7 @@
   // that's up), used when nothing else stages the call: the video tab and pure call come first.
   function slotEl() {
     if (popWin() || currentLayout().pure || !(state.callSnap && state.callSnap.inCall)) return null;
-    var h = host(),
-      el = null;
-    try {
-      el = h.callSlot ? h.callSlot() : null;
-    } catch (e) {}
+    var el = host().callSlot();
     return el && el.isConnected ? el : null;
   }
   // Its stage: kept once made (a picture-in-picture tile in it must never be detached), laid out
@@ -1481,7 +1477,7 @@
   }
   function photoCard(url, text, sub) {
     var box = state.call.shotBox;
-    if (!box || !document.body.contains(box)) {
+    if (!box) {
       box = state.call.shotBox = document.createElement('div');
       box.className = 'wp-shots wp-dark';
       box.setAttribute('aria-live', 'polite');
@@ -2482,7 +2478,6 @@
   O.callReattach = callReattach;
   O.chatButtonClick = chatButtonClick;
   O.checkTiles = checkTiles;
-  O.dropAllTiles = dropAllTiles;
   O.ensureCamCol = ensureCamCol;
   O.ensureStage = ensureStage;
   O.placeStage = placeStage;

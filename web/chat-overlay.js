@@ -1080,7 +1080,6 @@
       picPath: picPath,
       parseColor: parseColor,
       validColor: validColor,
-      colorSwatches: colorSwatches,
       colorForUser: colorForUser,
       replyExcerpt: replyExcerpt,
       cutCodePoints: cutCodePoints,
@@ -1097,8 +1096,6 @@
     };
   }
   if (typeof window === 'undefined') return; // node import stops here
-  // Only the party room page runs this (room.js sets __wpHost first); anywhere else it does nothing.
-  if (!window.__wpHost) return;
 
   // This server, whole: room.html sets __WATCHPARTY_BASE to the path it is served under ('' at the
   // root), and a script error's file is a whole URL (errSource matches it against this).
@@ -1130,7 +1127,7 @@
     user: null,
     nick: '',
     color: '',
-    setOpen: false, // the room's Settings sheet is up: the chat's parts in it are drawn (ensureSettings)
+    setOpen: false, // the room's Settings sheet is up: the chat's parts in it are drawn (buildSettings)
     present: [],
     pics: dict(), // account pictures: user -> id ('' for none), of everyone here and in the chat's history
     open: false,
@@ -1177,7 +1174,7 @@
   // narrates playback itself (window.__wpNotice), so no <video> is hooked here.
   //   group()      the party (room:<id>) this page is in
   //   user(), token()  who's signed in: the room's own Quick Connect sign-in
-  //   apiClient()  the room's few Jellyfin calls
+  //   deviceId()   this browser, as Jellyfin knows it
   //   nowItem()    what its player is playing, null for nothing
   //   stream()     the stream's speed {pipeBps(), contentBps()}, or null
   //   socket()     a WebSocket-shaped channel on the page's own socket, for connect()
@@ -1185,24 +1182,9 @@
   function host() {
     return window.__wpHost;
   }
-  function hostNowItem() {
-    try {
-      return host().nowItem();
-    } catch (e) {
-      return null;
-    }
-  }
-
-  function currentUser() {
-    try {
-      return Promise.resolve(host().user() || null);
-    } catch (e) {
-      return Promise.resolve(null);
-    }
-  }
   // What's playing, for the episode label on a sent message: the room page knows its item.
   function refreshNowPlaying() {
-    var it = hostNowItem();
+    var it = host().nowItem();
     if (it) state.nowPlaying = { season: it.ParentIndexNumber, episode: it.IndexNumber, title: it.Name || '' };
   }
 
@@ -1365,7 +1347,7 @@
       state.build = b;
       return;
     }
-    if (b !== state.build) staleReport(b);
+    if (b !== state.build) staleReport();
     if (b === state.build || !state.panel || state.panel.querySelector('[data-wp="reload"]')) return; // (joined + config.json: one line)
     var row = addSystemLine(state.panel, 'Watch party was updated — reload this page for the new version.');
     if (!row) return;
@@ -1918,7 +1900,6 @@
     autoGrow(ta);
   }
   function buildPanel() {
-    if (state.panel) return state.panel;
     var p = document.createElement('div');
     p.className = 'wp-panel';
     p.innerHTML =
@@ -1947,11 +1928,7 @@
     p.querySelector('[data-wp="close"]').addEventListener('click', function () {
       O.toggle();
     });
-    // The call area can move out of the panel (to the camera column); a rebuilt panel brings its
-    // own, so an old one left in the column is dropped along with its tiles.
-    if (state.callRoot && state.callRoot.parentNode) state.callRoot.remove();
-    state.callRoot = p.querySelector('[data-wp="call"]');
-    O.dropAllTiles();
+    state.callRoot = p.querySelector('[data-wp="call"]'); // (it can move out of the panel, to the camera column)
     // Floating chat: drag by the header, resize from the corner grip (inert when docked).
     p.querySelector('.wp-head').addEventListener('pointerdown', function (e) {
       chatPointerDown(e, false);
@@ -2136,7 +2113,6 @@
       var wpTitle = p.querySelector('.wp-title');
       if (wpTitle) wpTitle.textContent = state.instanceName;
     }
-    return p;
   }
 
   // Deterministic per-user color: same username always maps to the same hue,
@@ -3103,9 +3079,8 @@
   // ---- the pill: chat button + settings + call controls in one draggable dock ----
   // The chat button is the pill's first button (unread badge on it); the pill is dragged by
   // its grip or background, and the half of the screen it's left on picks the sidebar's side.
-  function ensureButton() {
-    if (state.btn && document.body.contains(state.btn)) return;
-    var d = ensureDock();
+  function buildButton() {
+    var d = buildDock();
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'wp-btn';
@@ -3125,14 +3100,13 @@
   // Everything you'd reach for is here whatever is showing (chat hidden, cameras only, no call):
   // ⚙ settings; Call / Join + 📹 when you're not in the call; mic, camera, hide video, chat and
   // Leave when you are; voice-only people as name chips.
-  function ensureDock() {
-    if (state.dock && document.body.contains(state.dock)) return state.dock;
+  function buildDock() {
     var d = document.createElement('div');
     d.className = 'wp-dock wp-dark';
     d.setAttribute('role', 'toolbar');
     d.setAttribute('aria-label', 'Watch Party controls');
     d.innerHTML =
-      // Chat | Call | Settings (the chat button goes in first, see ensureButton)
+      // Chat | Call | Settings (the chat button goes in first, see buildButton)
       '<span class="wp-dk-grip" aria-hidden="true" title="Drag to move" data-wp-icon="drag_indicator"></span>' +
       '<span class="wp-dk-sep" data-wp="sepcall" aria-hidden="true"></span>' +
       '<span class="wp-dk-seg" data-wp="callseg">' +
@@ -3168,7 +3142,7 @@
     });
     document.body.appendChild(d);
     state.dock = d;
-    ensureSettings();
+    buildSettings();
     O.refreshDevices(); // ready before Settings first opens (enumerateDevices can be slow)
     O.wireDock();
     wireDockHide(d);
@@ -3205,12 +3179,7 @@
   }
   // ...and stays while the page has no movie to keep out of (the party room's info view: __wpHost.infoUp())
   function dockHideMs() {
-    var h = host(),
-      calm = false;
-    try {
-      calm = !!(h.infoUp && h.infoUp());
-    } catch (e) {}
-    return calm ? 0 : dockIdleMs();
+    return host().infoUp() ? 0 : dockIdleMs();
   }
   function dockBusy() {
     var d = state.dock,
@@ -3305,19 +3274,6 @@
     wakeDock();
   }
 
-  // ---- the colors Settings > You offers (room-home.js's copy: test-room-logic checks they agree) ----
-  // COLOR_NAMES' colors, once each (gray and grey are one), so each is a name /color takes.
-  function colorSwatches() {
-    var out = [],
-      seen = {};
-    for (var k in COLOR_NAMES) {
-      if (!Object.prototype.hasOwnProperty.call(COLOR_NAMES, k) || seen[COLOR_NAMES[k]]) continue;
-      seen[COLOR_NAMES[k]] = true;
-      out.push({ name: k, hex: COLOR_NAMES[k] });
-    }
-    return out;
-  }
-
   // ---- Settings: the chat's own parts of the room's Settings sheet (room-home.js) ----
   // Chat: how it sits, what shows over the video, when the dock's buttons hide. Call: how its video sits
   // and, in a call, its people and quality. Devices: microphone, camera, speaker. They are parts of the
@@ -3394,8 +3350,7 @@
       '</div>'
     );
   }
-  function ensureSettings() {
-    if (state.setPanel) return state.setPanel;
+  function buildSettings() {
     var s = document.createElement('div');
     s.className = 'wp-setpanel';
     s.setAttribute('data-wp', 'laymenu');
@@ -3545,10 +3500,7 @@
       renderSettings();
       renderDockLook();
     });
-    try {
-      if (host().settingsChanged) host().settingsChanged(); // (the jump bar, if the sheet is up)
-    } catch (e) {}
-    return s;
+    host().settingsChanged(); // (the jump bar, if the sheet is up)
   }
   // The dock's ⚙: the sheet, at the call's part in a call (its people, its quality), else at the chat's
   function openSettings() {
@@ -3640,11 +3592,7 @@
   // The page's Jellyfin access token. The server asks Jellyfin whose it is, and THAT account is
   // who this socket is, whatever `user` says (review 2026-10-10: any name could be typed there).
   function accessToken() {
-    try {
-      return String(host().token() || '');
-    } catch (e) {
-      return '';
-    }
+    return String(host().token() || '');
   }
   // The server's refusal of a hello: it couldn't confirm who this is.
   var AUTH_TEXT = {
@@ -3768,7 +3716,7 @@
   };
 
   function connect() {
-    if (state.ws || !state.groupId) return;
+    if (state.ws) return;
     setStatus(connStatus('connecting…'));
     // a channel on the room page's own socket: one socket per tab
     var ws = host().socket();
@@ -3809,7 +3757,7 @@
       }
       renderTyping([]);
       // (invite-only, or deleted: retrying won't change it -- and a retry would re-make a deleted room)
-      if (state.groupId && state.authFail !== 'not-invited' && state.authFail !== 'room-deleted')
+      if (state.authFail !== 'not-invited' && state.authFail !== 'room-deleted')
         setTimeout(connect, (state.backoff = Math.min(state.backoff * 2, 15000)));
     };
     ws.onerror = function () {
@@ -3820,33 +3768,17 @@
   }
 
   // ---- main poll loop ----
-  // The room page's group is the party, always.
   function tick() {
-    var h = host();
-    currentUser()
-      .then(function (name) {
-        state.user = name;
-        buildPanel();
-        ensureButton();
-        O.callBridge(); // subscribes the call UI once call.js has loaded
-        refreshNowPlaying();
-        if (!state.groupId) {
-          state.groupId = h.group(); // the page's one room, for its life
-          connect();
-        }
-      })
-      .catch(function () {});
+    state.user = host().user() || null; // (another account can sign in, when this one's sign-in ends)
+    O.callBridge(); // subscribes the call UI once call.js has loaded
+    refreshNowPlaying();
   }
 
   // A party room's map can be its own (its 7TV sets, in Settings): ?room=<id>; the server falls back to its
   // default for a room without any. Read at call time (__wpHost).
   function emotesUrl() {
-    var g = '';
-    try {
-      g = String(host().group());
-    } catch (e) {}
-    var m = /^room:([a-z0-9]{6,32})$/.exec(g);
-    return BASE + '/emotes.json' + (m ? '?room=' + m[1] : '');
+    var group = host().group();
+    return BASE + '/emotes.json?room=' + group.replace(/^room:/, '');
   }
   // What names draw has changed (a new 7TV map, a GIF added or removed): the one place state.emoteMap is
   // made, and everything on screen that shows emotes follows it.
@@ -3899,16 +3831,8 @@
   // The server resolves 7TV sets now; the client just consumes the merged map. Config and
   // emotes are independent fetches so a slow/failed one can't hold up the other.
   function loadEmotes() {
-    if (typeof fetch !== 'function') return;
-    // the page's shared copy when the host offers one (window.__wpHost.config()), else our own fetch
-    var h = window.__wpHost;
-    var cfgP =
-      h && typeof h.config === 'function'
-        ? h.config()
-        : fetch(BASE + '/config.json', { cache: 'no-store' }).then(function (r) {
-            return r.json();
-          });
-    Promise.resolve(cfgP)
+    host()
+      .config()
       .then(function (cfg) {
         if (cfg) noteBuild(cfg.build);
         if (cfg) pageReport(cfg);
@@ -3990,15 +3914,6 @@
     (document.head || document.documentElement).appendChild(l);
   }
 
-  // A sibling module served next to this file, loaded at most once per page, owning its own lifecycle.
-  function loadScriptOnce(flag, file) {
-    if (window[flag]) return;
-    window[flag] = true;
-    var s = document.createElement('script');
-    s.src = BASE + '/' + file;
-    s.async = true;
-    (document.head || document.documentElement).appendChild(s);
-  }
   // ---- a page started, and errors in this server's scripts (telemetry; 2026-11-11: a viewer's room
   // in a second browser profile had no copies, and nothing said it was another browser) ----
   function telPost(row) {
@@ -4017,62 +3932,33 @@
       return null;
     }
   }
-  function hostDevice() {
-    try {
-      var a = host().apiClient();
-      return a && a.deviceId ? String(a.deviceId() || '').slice(0, 256) : null;
-    } catch (e) {
-      return null;
-    }
-  }
   var pageSent = false,
     staleSent = false;
-  function pageRow(u, cfg) {
-    var so = null;
-    try {
-      if (host().streamOnly) so = !!host().streamOnly();
-    } catch (e) {}
+  function pageRow(cfg) {
+    var so = host().streamOnly();
     return {
       type: 'page',
       ts: new Date().toISOString(),
-      user: u || '',
-      deviceId: hostDevice(),
+      user: host().user() || '',
+      deviceId: host().deviceId(),
       build: state.build || (cfg && cfg.build) || '',
       store: lsGet('wp_lc_store') === 'folder' ? 'folder' : 'browser',
       copiesOn: cfg && cfg.partyCopies != null ? !!cfg.partyCopies : undefined,
-      streamOnly: so == null ? undefined : so,
+      streamOnly: so == null ? undefined : !!so,
       hidden: !!document.hidden
     };
   }
   // this tab runs an older build than the server's now (open across a deploy): a page row, once, that
   // says so (the server's log marks it STALE)
-  function staleReport(now) {
+  function staleReport() {
     if (staleSent) return;
     staleSent = true;
-    currentUser()
-      .then(null, function () {
-        return null;
-      })
-      .then(function (u) {
-        telPost(Object.assign(pageRow(u), { reason: 'stale' }));
-      });
+    telPost(Object.assign(pageRow(), { reason: 'stale' }));
   }
-  function pageReport(cfg, n) {
+  function pageReport(cfg) {
     if (pageSent) return;
-    currentUser().then(
-      function (u) {
-        if (pageSent) return;
-        if (!u && (n || 0) < 20) {
-          setTimeout(function () {
-            pageReport(cfg, (n || 0) + 1);
-          }, 3000);
-          return;
-        }
-        pageSent = true;
-        telPost(Object.assign(pageRow(u, cfg), { reason: 'start' }));
-      },
-      function () {}
-    );
+    pageSent = true;
+    telPost(Object.assign(pageRow(cfg), { reason: 'start' }));
   }
   // one row per error (its first time), again at its 10th and 100th; at most ERR_MAX rows a page
   var ERR_MAX = 12,
@@ -4084,23 +3970,17 @@
       n = (errs.seen[key] = (errs.seen[key] || 0) + 1);
     if ((n !== 1 && n !== 10 && n !== 100) || errs.sent >= ERR_MAX) return;
     errs.sent++;
-    currentUser()
-      .then(null, function () {
-        return null;
-      })
-      .then(function (u) {
-        telPost({
-          type: 'jserror',
-          ts: new Date().toISOString(),
-          user: u || '',
-          file: src || '(hidden)',
-          line: line || 0,
-          col: col || 0,
-          count: n,
-          msg: cleanErrText(msg, 200, BASE),
-          stack: errStack(stack, BASE)
-        });
-      });
+    telPost({
+      type: 'jserror',
+      ts: new Date().toISOString(),
+      user: host().user() || '',
+      file: src || '(hidden)',
+      line: line || 0,
+      col: col || 0,
+      count: n,
+      msg: cleanErrText(msg, 200, BASE),
+      stack: errStack(stack, BASE)
+    });
   }
   function watchErrors() {
     window.addEventListener('error', function (e) {
@@ -4118,8 +3998,10 @@
   }
 
   // Voice/video call: loaded with the chat, inert until someone clicks Join — see call.js.
-  function ensureCall() {
-    loadScriptOnce('__wpCallLoaded', 'call.js');
+  function loadCall() {
+    var s = document.createElement('script');
+    s.src = BASE + '/call.js';
+    document.head.appendChild(s);
   }
 
   // what the parts use of the core
@@ -4285,16 +4167,9 @@
     };
   }
   function startRest() {
-    state.nick = '';
-    state.color = ''; // until the server's `joined`/`profile` says
-    try {
-      // the copy older builds kept here (and left behind on sign-out for whoever signed in next)
-      localStorage.removeItem('wp_nick');
-      localStorage.removeItem('wp_color');
-    } catch (e) {}
     state.recentEmotes = loadRecent();
     noticeBox(); // mounted (and so a live region) before the first notice, which a reader then announces
-    ensureCall();
+    loadCall();
     window.addEventListener('wp-call-ready', function () {
       O.callBridge();
     });
@@ -4329,7 +4204,11 @@
       renderDockLook();
       O.placeFx();
     }); // its info view came or went
+    state.groupId = host().group(); // the page's one room, for its life
+    buildPanel();
+    buildButton();
     tick();
+    connect();
   }
   window.addEventListener('DOMContentLoaded', start);
   if (document.readyState !== 'loading') start();
