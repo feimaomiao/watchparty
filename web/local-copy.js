@@ -2949,17 +2949,14 @@
       true
     );
   });
-  // the item on this page's player: the room's (room.js says)
+  // the item on this page's player: the room's (room.js says). Its id alone: what nowItem() gives has a few names
+  // and no Type, and st.items is for getItem's whole records (test-localcopy-first.js)
   function playingId() {
     var it = null;
     try {
       it = host().nowItem();
     } catch (e) {}
-    if (it && it.Id) {
-      st.items[String(it.Id).toLowerCase()] = st.items[String(it.Id).toLowerCase()] || it;
-      return String(it.Id).toLowerCase();
-    }
-    return null;
+    return it && it.Id ? String(it.Id).toLowerCase() : null;
   }
   function itemDuration(v) {
     if (isFinite(v.duration) && v.duration > 0) return v.duration;
