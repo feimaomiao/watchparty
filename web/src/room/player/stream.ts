@@ -47,6 +47,11 @@ async function converted(me: Player, v: HTMLVideoElement, url: string): Promise<
     giveUp(me, "Part of the player didn't load.", 'hls.min.js');
     return;
   }
+  if (!Hls.isSupported()) {
+    me.failWhy = 'no MediaSource'; // (no second try: it would go the same way)
+    failed("This browser can't play a video the server has to convert.");
+    return;
+  }
   // a deep buffer (600 s; the byte cap above Chrome's MSE quota): a stall-proof bank, and
   // what downloads alongside the stream judge by
   const hls = (me.hls = new Hls({

@@ -3280,6 +3280,7 @@ function playerPage() {
     page.hls = this;
     this.h = {};
   };
+  Hls.isSupported = () => !page.noMse;
   Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b', INIT_PTS_FOUND: 'p' };
   Hls.ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
   Hls.DefaultConfig = { loader: function () {} };
@@ -3714,6 +3715,20 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.settle();
     eq('no hls.js, then there it is: it plays', [t.page.scripts.length, !!t.R.P.hls], [3, true]);
   }
+  // a browser without MediaSource: hls.js would say nothing at all
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = noCopyHere('not-listed');
+    Object.assign(t.page.ms, { SupportsDirectPlay: false, TranscodingUrl: '/hls/main.m3u8' });
+    t.page.noMse = true;
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq(
+      'no MediaSource: said at once, and no second try',
+      [t.failed, t.page.hls, t.timers.filter(x => x.ms === 5000 && x.f).length, t.rows.map(x => [x.action, x.detail])],
+      [["This browser can't play a video the server has to convert."], null, 0, [['failed', 'no MediaSource']]]
+    );
+  }
   // #25: a whole copy that won't play streams from the same place, it doesn't dead-end
   for (const code of [3, 2, 4]) {
     const t = playerPage();
@@ -3913,19 +3928,21 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       [t.R.P.why, t.rows.map(x => [x.srcKind, x.action])],
       ['pieces-failed', [['pieces', 'failed']]]
     );
-    // hls.js didn't load: the pieces are let go of, and the movie streams
-    t = playerPage();
-    t.page.item = movie;
-    t.page.gone = ['hls.min.js'];
-    const s3 = sess();
-    t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(s3), rollStatus: () => null });
-    t.R.loadItem('i1', { trigger: 'item' });
-    await t.settle();
-    eq(
-      'pieces, no hls.js: closed, and streamed',
-      [s3.closed, t.R.P.why, t.R.P.method, t.rows.map(x => [x.srcKind, x.action])],
-      [true, 'pieces-failed', 'DirectPlay', [['pieces', 'failed']]]
-    );
+    // hls.js didn't load, or this browser can't run it: the pieces are let go of, and the movie streams (its file
+    // may play as it is)
+    for (const without of [{ gone: ['hls.min.js'] }, { noMse: true }]) {
+      t = playerPage();
+      Object.assign(t.page, { item: movie }, without);
+      const s3 = sess();
+      t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(s3), rollStatus: () => null });
+      t.R.loadItem('i1', { trigger: 'item' });
+      await t.settle();
+      eq(
+        'pieces, ' + Object.keys(without) + ': closed, and streamed',
+        [s3.closed, t.R.P.why, t.R.P.method, t.rows.map(x => [x.srcKind, x.action])],
+        [true, 'pieces-failed', 'DirectPlay', [['pieces', 'failed']]]
+      );
+    }
     // why roll() said no is the reason, not the whole copy's
     t = playerPage();
     t.page.item = movie;

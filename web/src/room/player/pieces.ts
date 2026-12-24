@@ -43,14 +43,14 @@ export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): vo
   void play(me, v, roll);
 }
 async function play(me: Player, v: HTMLVideoElement, roll: RollSession): Promise<void> {
-  // it won't play (its video refused, the server's file gone, no hls.js): the same place, streamed
+  // it won't play (its video refused, the server's file gone, no hls.js, no MediaSource): the same place, streamed
   const streamed = (): void => {
     playDone('failed');
     R.loadItem(me.item, { ...fromHere(me), noCopy: true, why: 'pieces-failed', trigger: 'fallback' });
   };
   const Hls = await loadHls().catch(() => null);
   if (R.P !== me) return;
-  if (!Hls) {
+  if (!Hls?.isSupported()) {
     streamed();
     return;
   }

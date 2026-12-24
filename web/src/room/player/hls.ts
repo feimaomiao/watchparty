@@ -40,6 +40,7 @@ interface Config {
 }
 interface HlsClass {
   new (config: Config): HlsPlayer;
+  isSupported(): boolean; // the browser has the MediaSource it plays through (an iPhone before iOS 17.1 has none)
   Events: {
     ERROR: 'hlsError';
     FRAG_LOADED: 'hlsFragLoaded';
