@@ -1604,6 +1604,39 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [0, 0, 0, 0, 0]
   );
 }
+// ---- the Subtitles list ----
+{
+  const ms = {
+    DefaultSubtitleStreamIndex: 0,
+    MediaStreams: [
+      { Index: 0, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English - SRT', IsExternal: true },
+      { Index: 1, Type: 'Video', Codec: 'h264' },
+      { Index: 2, Type: 'Audio', Codec: 'aac', DisplayTitle: 'English' },
+      { Index: 3, Type: 'Subtitle', Codec: 'eia_608', DisplayTitle: 'Captions' },
+      { Index: 4, Type: 'Subtitle', Codec: 'ass', Language: 'eng' },
+      { Index: 5, Type: 'Subtitle', Codec: 'dvdsub' }
+    ]
+  };
+  eq('subtitle choices: Off, then what this page can show, by name', r.subtitleChoices(ms, -1), {
+    offered: [
+      { index: -1, name: 'Off' },
+      { index: 0, name: 'English - SRT' },
+      { index: 4, name: 'eng' },
+      { index: 5, name: 'Track 5 (burned in)' }
+    ],
+    chosen: -1
+  });
+  eq(
+    "subtitle choices: the one picked; no pick, or one that isn't a subtitle here: the default (the file's own track)",
+    [5, 0, null, undefined, 2, 9].map(pick => r.subtitleChoices(ms, pick).chosen),
+    [5, 0, 4, 4, 4, 4]
+  );
+  eq(
+    'subtitle choices: no default, no source yet',
+    [r.subtitleChoices({ MediaStreams: ms.MediaStreams }, null).chosen, r.subtitleChoices(undefined, 5)],
+    [-1, { offered: [{ index: -1, name: 'Off' }], chosen: -1 }]
+  );
+}
 eq(
   'profile: subtitles as the room draws them',
   p.SubtitleProfiles.map(s => s.Format + ':' + s.Method),
@@ -3515,6 +3548,36 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.setSub(3);
     await t.settle();
     eq('subtitles: put on twice while they load, one is drawn', made.length, 2);
+  }
+  // the CC button: there when the item has a subtitle, whatever the list says by then; back on: the one last on
+  {
+    const t = playerPage(),
+      list = t.R.$('wp-sub'),
+      now = () => [t.R.$('wp-cc').hidden, t.R.P.subNow, list.value];
+    t.R.pickSub = index => {
+      t.R.P.subPick = index;
+      t.R.setSub(index);
+    };
+    t.page.ms.MediaStreams = [
+      { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DeliveryUrl: '/a.vtt' },
+      { Index: 4, Type: 'Subtitle', Codec: 'subrip', Language: 'ger', DeliveryUrl: '/b.vtt' }
+    ];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    eq('CC: there, and off', now(), [false, -1, '-1']);
+    t.R.toggleCc();
+    eq('CC: on, the first one, and the list says so', now(), [false, 3, '3']);
+    t.R.pickSub(4);
+    t.R.toggleCc();
+    eq('CC: off', now(), [false, -1, '-1']);
+    t.R.toggleCc();
+    eq('CC: on again, the one last on', now(), [false, 4, '4']);
+    t.page.ms.MediaStreams = [];
+    t.R.loadItem('i2', { trigger: 'item' });
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    eq('CC: an item without subtitles has none', now(), [true, -1, '-1']);
   }
   // the bar says the timing there is; what draws the subtitles hears of it from whoever changed it
   {

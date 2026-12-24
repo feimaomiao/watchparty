@@ -5,7 +5,7 @@ import { copyGone } from './copies.ts';
 import { dropFrame } from './frame.ts';
 import { R, msg } from './from-room.ts';
 import { loadTook } from './load-time.ts';
-import { currentSub } from './menus.ts';
+import { subtitlesOf } from './menus.ts';
 import { failed, playDone } from './play-row.ts';
 import { reportPlaying } from './session.ts';
 import { setSub } from './subs.ts';
@@ -21,7 +21,7 @@ export function wireVideo(me: Player, v: HTMLVideoElement): void {
     me.meta = true;
     if (first) {
       msg('');
-      setSub(currentSub(me)); // (may load it again, with a subtitle burned in)
+      setSub(subtitlesOf(me).chosen); // (may load it again, with a subtitle burned in)
     }
     reportPlaying(me);
     R.apply();
