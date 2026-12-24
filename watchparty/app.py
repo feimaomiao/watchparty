@@ -39,6 +39,7 @@ from watchparty.chat import emotes as emotesmod
 from watchparty.chat.emotepoll import _emote_ctx
 from watchparty.chat.hub import HistoryStore, Hub, _close_sockets, ws_handler
 from watchparty.identity import (
+    JELLYFIN_MIN,
     JellyfinFinder,
     _jellyfin_ctx,
     jellyfin_admin_login,
@@ -88,9 +89,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("watchparty")
 
 # aiohttp's access log prints every request line, and a copy ticket (/copies/file?t=) is a key,
-# good for hours. (access_token / api_key: Jellyfin's names, should one
+# good for hours. (access_token / ApiKey / api_key: Jellyfin's names, should one
 # ever ride a URL here.)
-_SECRET_QS = re.compile(r"((?:access_token|api_key|(?<=[?&])t)=)[^&\s\"']+", re.I)
+_SECRET_QS = re.compile(r"((?:access_token|api_?key|(?<=[?&])t)=)[^&\s\"']+", re.I)
 
 
 class _RedactSecrets(logging.Filter):
@@ -120,6 +121,7 @@ async def config_json(request: web.Request) -> web.Response:
         request.app[keys.SUBSYNC]["sync"] is not None
     )  # the party room can line subtitles up with the sound
     pub["build"] = request.app[keys.HUB].build
+    pub["jellyfinMin"] = JELLYFIN_MIN
     return web.json_response(pub, headers={"Cache-Control": "private, no-cache"})
 
 

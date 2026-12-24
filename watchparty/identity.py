@@ -24,6 +24,9 @@ if TYPE_CHECKING:
 # Where this server reaches Jellyfin now: set by JellyfinFinder (below) from the settings, and read at
 # call time (tests set it). Who each chat socket is, and who is an administrator, are asked of it.
 JELLYFIN_URL: str = "http://127.0.0.1:8096"
+# The oldest Jellyfin rooms work with. 10.9 signs people in, but a jump to near the end of a converted video
+# never starts there (10.9.0 and 10.9.11, 2026-12-23). 10.8 can't start Quick Connect: its POST is a 405.
+JELLYFIN_MIN = "10.10"
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{8,256}$")  # a Jellyfin access token's shape
 IDENTITY_CACHE_OK_S = 60  # a verified token's account name is reused this long
 IDENTITY_CACHE_BAD_S = 15
@@ -69,6 +72,11 @@ type AskInfo = Callable[[str], Awaitable[JellyfinInfo | None]]  # an address -> 
 type AdminVerdicts = dict[str, tuple[bool, float]]  # a token's hash -> (administrator, until when)
 
 
+def jellyfin_auth(token: str) -> str:
+    """The Authorization header a Jellyfin access token goes in: the one form every version takes."""
+    return 'MediaBrowser Token="%s"' % token
+
+
 @contextlib.asynccontextmanager
 async def _client() -> AsyncGenerator[aiohttp.ClientSession]:
     """The shared session when there is one, else a session for this question alone."""
@@ -95,7 +103,7 @@ async def jellyfin_whoami(token: str) -> str | None:
     timeout = aiohttp.ClientTimeout(total=5)
     try:
         async with _client() as s:
-            hdr = {"X-Emby-Token": token}
+            hdr = {"Authorization": jellyfin_auth(token)}
             async with s.get(JELLYFIN_URL + "/Users/Me", headers=hdr, timeout=timeout) as r:
                 if r.status in (400, 401, 403):
                     _seen_admin(False)  # (jellyfin_is_admin's no for the same answer)
@@ -121,7 +129,7 @@ async def jellyfin_is_admin(token: str) -> bool | None:
     timeout = aiohttp.ClientTimeout(total=5)
     try:
         async with _client() as s:
-            hdr = {"X-Emby-Token": token}
+            hdr = {"Authorization": jellyfin_auth(token)}
             async with s.get(JELLYFIN_URL + "/Users/Me", headers=hdr, timeout=timeout) as r:
                 if r.status in (400, 401, 403):  # 401 bad token, 400 API key (no user) -> not admin
                     return False
@@ -338,6 +346,13 @@ async def jellyfin_public_info(url: str) -> JellyfinInfo | None:
         "name": _clean_field(str(data.get("ServerName") or ""), 64),
         "version": _clean_field(str(data.get("Version") or ""), 32),
     }
+
+
+def jellyfin_too_old(version: str) -> bool:
+    """Whether a Jellyfin's version is below JELLYFIN_MIN (False for one that can't be read)."""
+    got = re.match(r"(\d+)\.(\d+)", version)
+    major, minor = JELLYFIN_MIN.split(".")
+    return got is not None and (int(got[1]), int(got[2])) < (int(major), int(minor))
 
 
 def jellyfin_candidates(cfg: Config) -> list[str]:

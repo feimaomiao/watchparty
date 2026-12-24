@@ -2875,13 +2875,25 @@ eq(
 {
   const JF = 'https://jf.example';
   [
-    ["a path is Jellyfin's", '/Videos/i/Subtitles/2/Stream.vtt', JF + '/Videos/i/Subtitles/2/Stream.vtt?api_key=tok'],
-    ["Jellyfin's own URL, with a query", JF + '/Videos/i/x.vtt?a=1', JF + '/Videos/i/x.vtt?a=1&api_key=tok'],
+    ["a path is Jellyfin's", '/Videos/i/Subtitles/2/Stream.vtt', JF + '/Videos/i/Subtitles/2/Stream.vtt?ApiKey=tok'],
+    ["Jellyfin's own URL, with a query", JF + '/Videos/i/x.vtt?a=1', JF + '/Videos/i/x.vtt?a=1&ApiKey=tok'],
     ['a key already on it', JF + '/x?api_key=old', JF + '/x?api_key=old'],
     ['another host gets no key', 'https://subs.example/x.vtt', 'https://subs.example/x.vtt'],
     ['a look-alike host gets no key', 'https://jf.example.evil/x.vtt', 'https://jf.example.evil/x.vtt']
   ].forEach(([name, u, want]) => eq('keyedUrl: ' + name, r.keyedUrl(u, JF, 'tok'), want));
 }
+
+// ---- a Jellyfin below the oldest that works ----
+[
+  ['10.8.13', true],
+  ['9.99.0', true],
+  ['10.9.11', true],
+  ['10.10.0', false],
+  ['12.4.0', false],
+  ['', false],
+  [undefined, false]
+].forEach(([v, want]) => eq('tooOld: ' + v, r.tooOld(v, '10.10'), want));
+eq('tooOld: no minimum known', r.tooOld('10.8.13', undefined), false);
 
 // ---- a viewer who dropped ----
 {

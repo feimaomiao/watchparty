@@ -312,6 +312,10 @@ can stub it cleanly:
   decode/verify a finished downloaded copy itself, and Playwright pages are always reported as
   visible. Cache-backed copies therefore rely on the server's integrity check, and hidden-tab
   regressions are tested over raw CDP in `tests/e2e_sim/`.
+- **Jellyfin access tokens** go in `Authorization: MediaBrowser Token="…"` (`identity.jellyfin_auth`,
+  `authHeader()`, `jfAuth()`), or as `ApiKey=` in an address a `<video>` opens. Jellyfin 12 refuses the
+  older `X-Emby-Token` and `api_key=` unless its `EnableLegacyAuthorization` is on
+  (`tests/server/test_jellyfin_auth.py` keeps them out).
 - **Jellyfin 10.11 track selection**: `PlaybackInfo` only honors `AudioStreamIndex` when
   `MediaSourceId` is included in the request (`web/room-player.js`, `web/local-copy.js`); otherwise
   Jellyfin falls back to the account's last remembered track.

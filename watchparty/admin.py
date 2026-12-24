@@ -577,6 +577,8 @@ def jellyfin_status(app: web.Application) -> str:
             "error", ""
         )
     who = "Jellyfin “%s”%s" % (st["name"] or st["id"], " (%s)" % st["version"] if st.get("version") else "")
+    if identity.jellyfin_too_old(st.get("version", "")):
+        off += "This Jellyfin is too old: party rooms need Jellyfin %s or newer. " % identity.JELLYFIN_MIN
     if st["how"] == "same":
         return off + "This server reaches %s at the Jellyfin address, as viewers do." % who
     if st["how"] == "set":

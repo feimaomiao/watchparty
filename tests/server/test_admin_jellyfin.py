@@ -628,7 +628,7 @@ def test_a_jellyfin_that_answers_5xx_cannot_say_who_is_an_administrator(monkeypa
         answers.update({"starting": (503, None), "gateway": (502, None), "nobody": (401, None), "apikey": (400, None)})
 
         async def me(request: web.Request) -> web.Response:
-            status, body = answers[request.headers.get("X-Emby-Token", "")]
+            status, body = answers[request.headers["Authorization"].removeprefix('MediaBrowser Token="').rstrip('"')]
             return web.json_response(body, status=status) if body is not None else web.Response(status=status)
 
         jf = web.Application()
