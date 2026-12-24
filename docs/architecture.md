@@ -128,7 +128,8 @@ looked at it. `Hub.handle()` in `watchparty/chat/hub.py` runs the connection.
 ### Frame groups
 
 Every message after the hello goes through `Hub._handle_message`, one `case` for each type. A new type
-needs its shape in `messages.py`, its `case` (`ty` fails without one) and its name in this list:
+needs its shape in `messages.py`, its `case` (`ty` fails without one) and its name in this list. The browser's types are
+written from the same file (`tests/gen_protocol.py` → `web/src/shared/protocol.gen.ts`):
 
 - **Chat & presence**: `msg`, `react`, `nick`, `color`, `typing` → broadcasts `msg`, `react`,
   `profile`, `typing`, `present`. Server pushes `emotes` when 7TV sets change (`emotepoll.py`).
@@ -307,10 +308,13 @@ can stub it cleanly:
 - **Node exports**: each core browser module in plain JavaScript ends with a `if (typeof module !== 'undefined')` block
   exporting pure helpers for `tests/web/test-*-logic.js`. One in `web/src/` exports them, from a file that touches
   nothing of the page when it loads, and the tests `require()` the `.ts`.
-- **Intentionally duplicated helpers**: because the scripts in `web/` load independently, unbundled, a few
-  small pure helpers are copied across files (`clipCurve`/`softClipCurve`, `connKind`, `ahead`,
-  `fallbackProfile`, `directSound`, and JS/Python `replyExcerpt`). The Node unit tests assert that
-  every copy stays identical.
+- **Shared helpers**: `web/src/shared/` has the small pure ones that several scripts use, one source for each, and no
+  state. A script still in `web/` can't import them and has copies (`clipCurve`/`softClipCurve`, `connKind`,
+  `bufferAhead`, `fallbackProfile`, `directSound`, `roomSetting`, names and colors); its Node test asserts that they
+  agree with `shared/`. `replyExcerpt` is copied between JavaScript and Python.
+- **What comes in**: in `web/src/`, JSON from the server, Jellyfin, another browser or `localStorage` is `unknown` until a
+  reader in `shared/` has looked at it (`message.ts`, `jellyfin.ts`, `config.ts`; `shape.ts` makes one). A field that is
+  `null` or of another kind reads as missing.
 
 ## Design decisions and browser/Jellyfin quirks
 

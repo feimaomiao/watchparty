@@ -37,6 +37,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
 node tests/web/test-overlay-logic.js           # one Node helper suite
 node tests/harness/run-realtime.js [file]      # real-time WebRTC harnesses (needs Playwright)
+node tests/toolchain.js run tests/gen_protocol.py   # after a change to messages.py: web/src/shared/protocol.gen.ts
 node tests/toolchain.js run <script> [args]    # any .js/.py, scratch ones too, with Playwright and the .venv
 
 .venv/bin/python watchparty_server.py --config <dir>/config.json   # run server locally
@@ -94,7 +95,7 @@ another process is editing.
 | Read values that tests monkeypatch through their home module at call time (`identity.JELLYFIN_URL`, `settings.WEB_DIR`, `wire.now_ms()`), never `from x import` by value | You |
 | Module globals a function reassigns (`global X`) are declared with their type at module level | `ty check` |
 | Shared state has a typed key in `watchparty/keys.py`: `app[keys.HUB]`, never `app["hub"]` | `ty check` for its type; `pytest` fails on a string key |
-| A message on `/ws` has its shape in `watchparty/messages.py`, its `case` in `Hub._handle_message` and its name in [docs/architecture.md](docs/architecture.md) | `ty check` for the shape and the `case`; `test_messages.py` for the docs |
+| A message on `/ws` has its shape in `watchparty/messages.py`, its `case` in `Hub._handle_message` and its name in [docs/architecture.md](docs/architecture.md); the page's types are made from it | `ty check` for the shape and the `case`; `test_messages.py` for the docs; `test_protocol.py` for the page's types |
 | Mutate the containers in `app[...]`; don't assign new keys after startup (`aiohttp` freezes `Application`) | You |
 | JSON state files live beside `config.json`, are written by `jsonfile.write_json` (atomic), and have a type that says what is in them | You |
 | The server reads no environment variables of its own: every setting is a `config.json` key validated in `watchparty/config.py` | You |
@@ -109,12 +110,14 @@ another process is editing.
 | No `any`, no cast (`as X`, `x!`, `let x!: T`, `declare x: T` in a class) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
 | Only syntax that can be erased, and imports that name the file as it is (`./part/x.ts`, not `x.js`): Node runs the `.ts` files in the tests | `tsc`; `eslint` |
 | The served code is not minified and its functions keep their names (error reports carry stacks); file names carry no hash | You |
-| Two entries that import one module each hold a copy of it: share only what keeps no state | You |
+| Two entries that import one module each hold a copy of it: share only what keeps no state. State goes on the namespace they share on `window` | `test_web_lint.py` for a `let` or an empty container; you for the rest |
 | Read `window.__wpHost` at call time, never at module load. Split modules share a namespace on `window` (`__wpRoomApp`, `__wpOverlayApp`, `__wpCallApp`, `__wpLocalCopyApp`), and load order matters | You |
 | Maps start as `Object.create(null)`, `dict()` or a `Map` (in `web/src/` a `Map`), above all when people choose the keys (usernames, call ids, emote and show names) | `test_browser_maps.py` (no new `{}` maps in `web/`); `eslint` in `web/src/` |
 | `room.css` and `chat-overlay.css` take colors from the palette's variables, never written out, so light mode works. What lies over the picture is in a `.wp-dark` area (see [docs/architecture.md](docs/architecture.md#light-and-dark)) | `test-room-logic.js`; `render-test-layout.html` for which areas are dark |
 | Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html` and `render-test-room-home.html` for what they cover; you for the rest |
-| Helpers copied on purpose across standalone modules (`softClipCurve`, `connKind`, `ahead`, `fallbackProfile`, `directSound`, JS/Python `replyExcerpt`) change together | the Node tests |
+| A helper several scripts use has one source, in `web/src/shared/`. A script still in `web/` keeps its copy (`softClipCurve`, `connKind`, `bufferAhead`, `fallbackProfile`, `directSound`, ...), and JavaScript and Python each have `replyExcerpt`: copies change together | the Node tests |
+| JSON from outside (a server, another browser, `localStorage`) is `unknown` until a reader of `web/src/shared/` has looked at it | `eslint` (nothing is `any`, no cast) |
+| `web/src/shared/protocol.gen.ts` is written by `tests/gen_protocol.py`, never by hand; a `switch` over a message's `type` ends in `neverHeard()` | `test_protocol.py` for the file; you for the `switch` |
 | Every served file is listed in `WEB_ASSETS` (`watchparty/assets.py`) and has one source, `web/<name>` or `web/src/<name>.ts(x)`. `web/` holds nothing else but `*-NOTICE.txt`, `src/` and `dist/` | `test_manifest.py` |
 | `web/dist/` is made by the build and never edited or committed | `.gitignore`; the next build writes over it |
 | What the image is built from is in `ci.yml`'s two path lists | `test_workflows.py` |

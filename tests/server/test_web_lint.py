@@ -123,3 +123,51 @@ def test_what_counts_as_wide() -> None:
         "/* eslintish */",
     ):
         assert not WIDE.search(text), text
+
+
+IMPORT = re.compile(r"^import\s+(?!type\b)[^;]*?['\"](\./[^'\"]+|\.\./[^'\"]+)['\"]", re.M)
+# what a module keeps as it loads: a `let`, or a container that is empty or that its type lets anybody change
+STATE = re.compile(
+    r"^(?:export )?(?:let |const (\w+)(?!: ?Readonly)[^=\n]*= (?:new (?:Map|Set|WeakMap|WeakSet)\b|\[\]|\{\}))", re.M
+)
+
+
+def state_held_twice(src: Path) -> list[str]:
+    """The modules of web/src/ that keep state and that two entries import: each entry would have its own."""
+    entries: dict[Path, set[str]] = {}
+    for entry in [*src.glob("*.ts"), *src.glob("*.tsx")]:
+        todo = [entry]
+        while todo:
+            file = todo.pop()
+            if entry.name in entries.setdefault(file, set()):
+                continue
+            entries[file].add(entry.name)
+            found: list[str] = IMPORT.findall(file.read_text(encoding="utf-8"))
+            todo += [(file.parent / name).resolve() for name in found if name.endswith((".ts", ".tsx"))]
+    return sorted(
+        f"{file.relative_to(src).as_posix()} ({', '.join(sorted(by))})"
+        for file, by in entries.items()
+        if len(by) > 1 and STATE.search(file.read_text(encoding="utf-8"))
+    )
+
+
+def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
+    src = tmp_path.resolve() / "src"
+    (src / "a").mkdir(parents=True)
+    for name in ("one", "two"):
+        (src / f"{name}.ts").write_text("import { up } from './a/up.ts';\nup();\n", encoding="utf-8")
+    (src / "a/up.ts").write_text("import {\n  n,\n  type T\n} from './held.ts';\nexport const up = () => n;", "utf-8")
+    kept = ["let n = 1;", "export const n: T[] = [];", "const n = new Map<string, T>();", "export const n: T = {};"]
+    plain = [
+        "const n = 1;",
+        "export const n: ReadonlySet<T> = new Set<T>(['a']);",
+        "const f = () => {\n  let n = 1;\n};",
+    ]
+    for text in kept:
+        (src / "a/held.ts").write_text(text, encoding="utf-8")
+        assert state_held_twice(src) == ["a/held.ts (one.ts, two.ts)"], text
+    for text in plain:
+        (src / "a/held.ts").write_text(text, encoding="utf-8")
+        assert not state_held_twice(src), text
+    held = state_held_twice(ROOT / "web/src")
+    assert not held, f"keep it on the namespace the scripts share (window.__wp...App), or in one entry: {held}"

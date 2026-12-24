@@ -84,6 +84,9 @@ The layers, individually:
   object as a map. `tests/server/test_web_lint.py` shows each rule on a file that breaks it.
   `node tests/toolchain.js tsc -p .` and `node tests/toolchain.js eslint web/src`. TypeScript stays on 6.0 until
   typescript-eslint takes a newer one.
+- **The messages of `/ws`** (`web/src/shared/protocol.gen.ts`) are written from `watchparty/messages.py`:
+  `node tests/toolchain.js run tests/gen_protocol.py` after a change there. `tests/server/test_protocol.py` fails on an
+  old one, and shows that a renamed field or phase, or a message no `switch` names, fails `tsc`.
 - **ty** (every Python file, config `[tool.ty]` in `pyproject.toml`) — the type check. `.venv/bin/ty check`.
   What `json.loads` and a few `aiohttp` calls return is `Any` in their own types: give the variable a type
   (`Json`, or the shape you checked), or nothing after it is checked.
@@ -94,8 +97,8 @@ The layers, individually:
 - **Node** (`tests/web/test-*-logic.js`) — the pure helpers each browser module exports under
   `module.exports`, or as a module of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
   downloads). Node runs the `.ts` files themselves, types stripped. It runs no `.tsx`, and no `.ts` that imports one or a stylesheet.
-  Several helpers are deliberately duplicated across modules (each loads standalone into the
-  page); these tests also assert the copies agree. `node tests/web/test-overlay-logic.js` etc.
+  A script still in `web/` has copies of the helpers in `web/src/shared/`; its test also asserts that they agree.
+  `node tests/web/test-overlay-logic.js` etc.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
   driven by timers, the loaders. Each loads `room-host-stub.js` first: a stub `window.__wpHost` (the
   room page's contract), no server (a dead socket, `fetch` answering `{}`; `fakeSocket()` for a
@@ -265,12 +268,50 @@ measure anything.
 
 ## Moving a file to TypeScript
 
-1. `git mv web/<name>.js web/src/<name>.ts`. The name served stays `<name>.js`, so `WEB_ASSETS`, the pages and the
-   load order don't change.
-2. Put what is worth testing, or will be shared, in modules of a folder (`web/src/<folder>/`), which export it. Leave
-   the entry what touches the page. `web/src/call-relayprobe.ts` is an example.
-3. In its Node test, `require()` those modules; the assertions stay as they are. Take its count out of `test_browser_maps.py`.
-4. `npm run build`, then the full `./run-tests.sh` and the end-to-end scripts of AGENTS.md's verification guide.
+The name served stays `<name>.js`, so `WEB_ASSETS`, the pages and the load order don't change. The mechanical part is
+`tests/port-to-ts.js` (it goes when `web/` has no script of ours left). `P` below is
+`node tests/toolchain.js run tests/port-to-ts.js`.
+
+1. **`P vars web/x.js`**: `var` becomes `const` and `let`, in place. It prints what it can't decide (a name declared
+   twice, used outside its block, or read before its line by something that runs at load) and what to look at once.
+   The file is still a classic script, so everything that tests it still does. Run the full `./run-tests.sh` and commit
+   this alone: the next step then changes no line it doesn't have to.
+2. **`P look web/x.js`**: each statement with its lines and `pure`, or what makes it no pure helper (the page, a clock,
+   the script's state). Choose the modules from it, in runs of statements that already stand together, and write them down:
+   `{"copies/words.ts": ["fmtBytes", "fmtRate"], ...}`. Pure ones go in modules the Node tests read. The entry keeps
+   the rest, or as much of it as reads well in one file.
+3. **`P move web/x.js plan.json`**: writes `web/src/x.ts` and the modules, with their imports and exports, one level less
+   indented, the comments with what they are about, and without the part that was for Node. It prints what is left to
+   decide: a module that needs something of the entry, a `let` set from another file (an import can't be set: put it in an
+   object, with what sets it), and an early `return` (a module has none).
+4. **The types.** The state first (`S`, `st`, `R`): about half the errors are lines that read it. Then the parameters.
+   Commit the move and its types together, as the commit hook runs `tsc`.
+5. **What was copied**: import it from `web/src/shared/`, delete the copy and its comparison in the test.
+6. **The tests**: `require()` the modules; every assertion stays. A test that runs the whole script in `vm` reads the
+   built one (`WEB_DIST` of `tests/toolchain.js`). Take the script's count out of `test_browser_maps.py`.
+7. The scripts of AGENTS.md's verification guide, and any test that names the old file (`grep -rn "web/x.js"`).
+
+To read the move: `git diff -w <commit>^:web/x.js <commit>:web/src/x.ts`, and `git show --color-moved
+--color-moved-ws=allow-indentation-change <commit>`. To blame through it: `git blame -w -C -C`. `git diff -M` sees no
+rename, since every line lost its indentation.
+
+What to know while typing:
+
+- **Two entries that import a module each hold a copy of it.** `call.ts` and `call-photos.ts` are two, and so are the room's
+  files and the copies'. State they share stays on the namespace (`C`, `LC`, `R`), never in a module;
+  `test_web_lint.py` finds the plain cases.
+- **What enters is checked where it enters**: `readServerMessage()` for a frame of `/ws`, `readItem()`, `readPlaybackInfo()`
+  and the rest of `shared/jellyfin.ts` for Jellyfin's answers, `readConfig()` for `/config.json`, `parseJson()` and a
+  `shape()` of your own for what the browser kept or another browser sent.
+- **A `switch` over a message's `type`** names the messages it leaves to others as cases, and ends in
+  `default: neverHeard(m)`: a message that is new in `messages.py` then fails `tsc` until somebody says who hears it.
+- **What another script reads of yours** is in your file of types: `call/app.ts`, `copies/app.ts`, `room/app.ts` and
+  `room/host.ts`, `telemetry/health.ts`. It lists what TypeScript reads; make the object first and assign it after
+  (`const api = {...}; window.__wpCall = api;`), and what only JavaScript uses needs no line there.
+- **`R` begins whole**: `Object.assign(state, noParts)` (`room/app.ts`) gives it the functions of the parts still in
+  JavaScript, which write their own over them before the page starts.
+- **An object somebody sends as JSON stays an object**: a `Map` is written as `{}`.
+- **`instanceof` fails on what a `vm` test made**: ask for the field instead (`'code' in e`, `codeOf(e)`).
 
 A stylesheet an entry imports comes out as `<name>.css`. When one moves into a folder of `web/src/`, its `url()`s get
 the path to `web/` in front: `url("../../material-icons.woff2")`.
@@ -439,6 +480,7 @@ tests/
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
+  port-to-ts.js                 # the mechanical part of moving a script to web/src/ (see above)
   gen_protocol.py               # writes web/src/shared/protocol.gen.ts from watchparty/messages.py
 run-tests.sh                    # every automated check (see above); --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
