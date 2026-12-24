@@ -26,21 +26,27 @@ COLORED = re.compile(
     re.M,
 )
 NO_COLOR = set(
-    "var rgb color-mix in oklab calc transparent currentcolor inherit initial inset none solid drop-shadow "
+    "var color-mix in oklab calc transparent currentcolor inherit initial inset none solid drop-shadow "
     "linear-gradient radial-gradient".split()
 )
+
+
+# What rgb() may hold: a color of the palette, or the black of a shadow and of the shade behind a dialog, as much of it
+# as the page's mode shows.
+OUR_RGB = re.compile(r"rgb\((?:var\(--[\w-]+\)|0 0 0 / calc\([\d.]+ \* var\(--wp-(?:shadow|scrim)\)\))\)")
 
 
 def written_colors(css: str) -> list[str]:
     """The declarations with a color written out: a name, a function, or the number Tailwind makes of it (#0000: none).
 
-    A shadow's black, rgb(0 0 0 / ...), is let through.
+    OUR_RGB is let through.
     """
     found: list[str] = COLORED.findall(css)
     return [
         d
         for d in found
-        if set(re.findall(r"(?<![\w.#-])[a-z][a-z-]*|#(?!0000\b)\w+", d.split(":", 1)[1].lower())) - NO_COLOR
+        if set(re.findall(r"(?<![\w.#-])[a-z][a-z-]*|#(?!0000\b)\w+", OUR_RGB.sub("", d.split(":", 1)[1].lower())))
+        - NO_COLOR
         and d != "--tw-ring-offset-color: #fff"  # (Tailwind's own, for a class we have none of)
     ]
 
@@ -51,6 +57,10 @@ def test_a_color_of_a_class_is_a_token() -> None:
         "background-color: #fff",
         "background-color: lab(50% 0 0)",
         "color: RebeccaPurple",
+        "color: rgb(255 0 0)",
+        "color: rgb(0 0 0)",
+        "background-color: rgb(20 20 26 / calc(.5 * var(--wp-scrim)))",
+        "--tw-shadow: 0 0 2px var(--tw-shadow-color, rgb(255 0 0 / calc(.5 * var(--wp-shadow))))",
         "--tw-shadow: 0 0 2px var(--tw-shadow-color, red)",
         "border: 1px solid tan",
         "border-bottom: 1px solid red",
