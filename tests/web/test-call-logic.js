@@ -930,9 +930,9 @@ eq(
     sdpMid: '0'
   });
   eq(
-    'candidate: no object is none',
-    [null, 'junk', 5, [cand]].map(x => c.readCandidate(x) === undefined),
-    [true, true, true, true]
+    'candidate: without its text it is none',
+    [null, 'junk', 5, [cand], {}, { ...cand, candidate: 5 }].map(x => c.readCandidate(x) === undefined),
+    [true, true, true, true, true, true]
   );
   eq('description: passes as it is', c.readDescription({ type: 'offer', sdp: 'v=0' }), { type: 'offer', sdp: 'v=0' });
   eq(

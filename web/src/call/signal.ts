@@ -18,8 +18,8 @@ const sdpType: Reader<RTCSdpType> = x =>
 
 /** As RTCIceCandidate.toJSON() writes it: a browser leaves fields null, and an empty `candidate` ends a list. */
 export const readCandidate: Reader<RTCIceCandidateInit> = shape(
-  {},
-  { candidate: text, sdpMid: orNull(text), sdpMLineIndex: orNull(number), usernameFragment: orNull(text) }
+  { candidate: text },
+  { sdpMid: orNull(text), sdpMLineIndex: orNull(number), usernameFragment: orNull(text) }
 );
 export const readDescription: Reader<RTCSessionDescriptionInit> = shape({ type: sdpType }, { sdp: text });
 
