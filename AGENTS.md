@@ -13,7 +13,7 @@ Documentation map (keep each fact in its home doc and link rather than duplicate
 - [docs/architecture.md](docs/architecture.md) — system topology, `/ws` wire protocol, HTTP routes
   and auth, browser build and boot chain, `window.__wpHost` contract, and design rationale.
 - [docs/development.md](docs/development.md) — local dev loop (with and without Jellyfin),
-  pre-commit hooks, test layers, writing tests, manual e2e checks, CI, and the full file layout.
+  pre-commit hooks, test layers, end-to-end scripts, writing tests, CI, and the full file layout.
 - [docs/telemetry.md](docs/telemetry.md) — telemetry rows, access/server logs, relay probe, server
   emote polling, and party-copy server internals.
 - [README.md](README.md) — host-facing features, Docker quickstart, self-hosting, settings,
@@ -79,7 +79,8 @@ another process is editing.
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |
 | A Python docstring is one summary line that ends in a period, then an empty line and the details | `ruff` (D) |
-| The end-to-end scripts still match the UI they drive | `e2e.yml` for the six that need no Jellyfin; you for `e2e_room/`, `e2e_sim/` and `voicegate_check.js` |
+| The end-to-end scripts still match the UI they drive | `e2e.yml`; you for `voicegate_check.js` and WebKit's part of `e2e_call.js` |
+| An end-to-end script has a job in `e2e.yml`, or a reason in `MANUAL` why it can't | `test_workflows.py` |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
 | A workflow job after a skipped one says when it runs | `test_workflows.py` |
@@ -146,7 +147,10 @@ The pre-commit hook runs only `--no-browser` (the build, `ty`, `tsc`, `eslint`, 
 require `--virtual-time-budget` (handled by `./run-tests.sh`). Real-time harnesses that cannot run
 report `SKIPPED`, never passed (CI treats `SKIPPED` as failure). Playwright pages are always
 "visible" and allow autoplay, so background-tab and autoplay regressions must use the raw-CDP
-scripts in `tests/e2e_sim/`.
+scripts in `tests/e2e_sim/`. A pull request that touches `web/` or `watchparty/` runs every end-to-end script
+below (`e2e.yml`), those that need a Jellyfin only once it is no longer a draft: run the relevant ones here before
+you push. Each script of `tests/e2e_room/` wants a new
+throwaway Jellyfin (`up` makes one), and only one runs at a time on a machine.
 
 | If you change | Run before merging |
 | --- | --- |

@@ -32,7 +32,8 @@ Two ways to develop locally, depending on what you are working on:
   It starts Jellyfin on `http://127.0.0.1:18096` with generated test movies/episodes and two
   accounts (`wp-alice`, an admin, and `wp-bob`, password `wp-e2e-test`). It picks the
   image's platform itself (`WP_SPTEST_PLATFORM` overrides it; the script's header says why). Open `/admin`, sign in as `wp-alice`, and set **Jellyfin address** to
-  `http://127.0.0.1:18096`. Tear it down with `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
+  `http://127.0.0.1:18096`. Each `up` starts with a new Jellyfin and keeps the movies; tear all of it down with
+  `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
 
 ## Pre-commit hooks
 
@@ -117,7 +118,10 @@ harness stubs one side):
 
 It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
 
-More manual checks, for what no harness can fake:
+More end-to-end scripts, for what no harness can fake. [CI](#ci) runs all of them but `voicegate_check.js`
+for a pull request that touches the browser code, the server or the scripts, once it is ready for review. By hand, start
+the throwaway Jellyfin anew (`up`) before each script that uses it: an episode one script played is an episode the next
+one finds watched. One at a time: they share ports and Jellyfin's accounts.
 - `node tests/e2e_call/relayprobe_check.js`: the relay probe in a real call. The real server with
   the probe on, two Chromes in a call: each caller's `call-stats` rows carry the probe's numbers
   beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
@@ -125,7 +129,7 @@ More manual checks, for what no harness can fake:
 - `node tests/e2e_call/admin_check.js`: `/admin` and its sign-in page in a real browser, entered with the admin
   password: the pages, a save, a value the server refuses, a secret, the calls table. A few seconds; port 8797.
 - `.venv/bin/python tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
-  against a real Jellyfin (the throwaway one below; `WP_SPTEST_URL` for another): an administrator
+  against a real Jellyfin (the throwaway one; `WP_SPTEST_URL` for another): an administrator
   gets in, a viewer and a wrong password don't, a Jellyfin that is down is a 503 and no wrong
   sign-in, and the check leaves no session or device behind in Jellyfin. Also the browser's way in
   (`/admin/session`): a real administrator's token and a typed sign-in each open a session, a
@@ -148,8 +152,8 @@ More manual checks, for what no harness can fake:
   page is offline, then cleared; and the key looked for in the pages, their storage, what they send, and the
   server's files. Under a minute.
 - `tests/e2e_jellyfin/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
-  checks run against.
-- `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 20 minutes):
+  scripts run against.
+- `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 30 minutes):
   what went wrong on real nights, replayed on the throwaway Jellyfin with plain headless Chrome, for
   the two things Playwright can't have: a tab that really is in the background (Chrome loads no video
   in one) and Chrome's own autoplay rules. A start with a viewer's second tab hidden; episodes
@@ -260,12 +264,23 @@ too (`windows` job):
     `package.json`, `package-lock.json`, `build-web.js`, `tsconfig.json`, `watchparty_server.py`, `watchparty/`, `web/`) also verify the `linux/amd64` Docker build using
     `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
 
-`.github/workflows/e2e.yml` runs the end-to-end scripts that need no Jellyfin and no macOS (`e2e_call.js`
-without its WebKit page, `relayprobe_check.js`, `devices_check.js`, `weak_link.js`, `admin_check.js`, `stream_restart.js`)
-on pull requests that touch `web/`, `watchparty/` or the scripts, and by hand (*Run workflow*).
+`.github/workflows/e2e.yml` runs the end-to-end scripts for pull requests that touch `web/`, `watchparty/`, the
+build or the scripts:
+- `e2e`, on every push, drafts too: the ones that need no Jellyfin, one job each (`tests/e2e_call/`, without
+  `e2e_call.js`'s WebKit page, and `tests/e2e_hls/`).
+- `jellyfin`, when a pull request is marked ready for review and on every push after that, **not while it is a
+  draft**: `tests/e2e_room/`, `tests/e2e_sim/` and `admin_login.py`, in 7 jobs side by side on the throwaway Jellyfin,
+  a new one for each script of `tests/e2e_room/`. A failed job ends with the output of what failed, and Jellyfin's log.
+- By hand, for a draft or a repeat: `gh workflow run e2e.yml --ref <branch>` runs everything. With
+  `-f scripts='tests/e2e_room/room.js'` (paths, a space between them) or `-f runs='reload.js real'` (how a line of the
+  list in `tests/e2e_sim/run.sh` begins) it runs only that, in one job.
 
-CI does not run the other manual checks above (they need a real Jellyfin, a live server or a real
-background tab), nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
+Everything takes about 12 minutes, and 75 runner minutes in all, so run a script here first and start only that
+one there. `tests/server/test_workflows.py` fails when a script, or a run in `tests/e2e_sim/run.sh`, is in no job. A
+new one goes in the job that is shortest.
+
+CI does not run `voicegate_check.js` (its speech comes from macOS's `say`), WebKit's part of `e2e_call.js`, what
+needs a live server, nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
 list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run found a race macOS
 never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).
 
@@ -385,9 +400,9 @@ tests/
     run-realtime.js             #   Playwright runner for realtime-*.html
     pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse
   fixtures/                     # frag.mp4 (a real fMP4 fragment)
-  e2e_call/                     # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
-  e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server (manual)
-  e2e_room/                     # manual party-room end-to-end against a throwaway Jellyfin
+  e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
+  e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server
+  e2e_room/                     # the party room end to end against a throwaway Jellyfin
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)

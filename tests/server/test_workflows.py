@@ -1,12 +1,17 @@
-"""GitHub skips a job when any job before it was skipped, however far back, and the run is still green.
+"""The workflows run what they are there for.
 
+GitHub skips a job when any job before it was skipped, however far back, and the run is still green.
 Skipping `test` on pushes to main stopped `image` (9252aca) and then `publish` (e143e65): no image was
 published for a day while every run passed.
+
+The end-to-end scripts each have a job in e2e.yml, or a reason here why not: the ones nobody ran broke along
+with the pages they drive.
 """
 
 from __future__ import annotations
 
 import re
+import subprocess
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import TypedDict
@@ -14,7 +19,8 @@ from typing import TypedDict
 import pytest
 import yaml
 
-WORKFLOWS = sorted((Path(__file__).resolve().parents[2] / ".github" / "workflows").glob("*.yml"))
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 Job = TypedDict("Job", {"if": str, "needs": str | list[str]}, total=False)
 
 
@@ -70,3 +76,69 @@ def test_the_two_that_were() -> None:
     image = {**image, "if": "always() && !cancelled()"}
     assert skipped_in_silence({"test": test, "image": image, "publish": publish}) == ["publish"]
     assert skipped_in_silence({"test": {}, "image": {"needs": "test"}}) == []
+
+
+# what a person runs, and why no job can
+MANUAL = {"tests/e2e_call/voicegate_check.js": "its speech comes from macOS's `say`"}
+# what the scripts are made of
+PARTS = {
+    "tests/e2e_call/servers.py",
+    "tests/e2e_jellyfin/throwaway_jellyfin.sh",
+    "tests/e2e_sim/cdp.js",
+    "tests/e2e_sim/flaky.js",
+    "tests/e2e_sim/lib.js",
+    "tests/e2e_sim/run.sh",
+}
+
+
+def sim_runs() -> list[str]:
+    """Each line of tests/e2e_sim/run.sh's list: a script and its arguments."""
+    listed = re.search(r"^runs='\n(.+?)^'", (ROOT / "tests/e2e_sim/run.sh").read_text(encoding="utf-8"), re.M | re.S)
+    assert listed
+    return listed[1].splitlines()
+
+
+def e2e_jobs() -> tuple[list[str], list[str]]:
+    """What e2e.yml's jobs name: the scripts, and the pattern of each that picks runs out of run.sh's list."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8"))["jobs"]
+    scripts: list[str] = jobs["e2e"]["strategy"]["matrix"]["script"]
+    sims: list[str] = []
+    for job in jobs["jellyfin"]["strategy"]["matrix"]["include"]:
+        scripts = scripts + job.get("scripts", "").split()
+        sims += [job["runs"]] if "runs" in job else []
+    return scripts, sims
+
+
+def test_every_end_to_end_script_has_a_job() -> None:
+    got = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(ROOT),
+            "ls-files",
+            "-co",
+            "--exclude-standard",
+            "tests/e2e_*/*.js",
+            "tests/e2e_*/*.py",
+            "tests/e2e_*/*.sh",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    there = {f for f in got.stdout.split() if (ROOT / f).exists()}
+    scripts, _ = e2e_jobs()
+    run = [*scripts, *sorted({"tests/e2e_sim/" + r.split()[0] for r in sim_runs()})]
+    assert sorted([*run, *MANUAL, *PARTS]) == sorted(there), (
+        "each script of tests/e2e_* is named once: in a job of .github/workflows/e2e.yml (one of e2e_sim in the list "
+        "of its run.sh), or here, in MANUAL with why no job can run it, or in PARTS"
+    )
+
+
+def test_every_simulation_is_in_one_job() -> None:
+    _, sims = e2e_jobs()
+    jobs = {r: [s for s in sims if re.match(s, r)] for r in sim_runs()}
+    assert all(len(j) == 1 for j in jobs.values()), (
+        f"runs of tests/e2e_sim/run.sh in no job of e2e.yml, or in two: {jobs}"
+    )
+    assert all(any(re.match(s, r) for r in jobs) for s in sims), f"a job of e2e.yml that picks no run: {sims}"
