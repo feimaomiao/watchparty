@@ -187,6 +187,26 @@ asserts the results. With sign-in on it needs `WP_SMOKE_TOKEN`; without one it c
 tokenless join is refused, prints `SMOKE PARTIAL` and exits 3. `tests/server/test_deploy_smoke.py`
 runs the whole script against a server of its own.
 
+### The names tests hold on to
+
+The end-to-end scripts and the harnesses find their way in the pages by names. These are a contract: keep them
+through a rewrite of what is behind them, and when one has to go, change how the tests find the thing, never
+what they check.
+
+| Names | For example |
+| --- | --- |
+| Ids | `#wp-pp`, `#wp-signin`, `#wp-video`; without `wp-` on `/admin` and its sign-in page: `#adminForm`, `#page-rooms`, `#qc` |
+| Classes, also those that say a state | `.wp-tile--self`, `.wp-ed-row`, `body.wp-callslot`, `body.wp-pure` |
+| Attributes | `data-wp`, `data-wp-call-audio`, `data-wp-help`, `data-wp-icon`, `data-wp-icon-after`, `data-wp-mode`, `data-wp-style` |
+| Hooks on `window`, with the members the tests use | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpCallApp`, `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpOverlayApp`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
+| Keys in `localStorage`, which tests set before a page loads | `wp_room_auth`, `wp_room_sets_at`, `wp_lc_partsize`, `wp_lc_room_quiet_ms` |
+
+`node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 480) and the tests that use it.
+The same file is a test: it fails, in the fast layers, on a name that is no longer in any source of the pages. It looks
+through all of our own files under `web/` and `watchparty/pages/`, so how they are laid out or built doesn't matter. It
+can't tell whether a name is still on the right thing, or whether the page still calls a function a script puts in
+the place of `__wpRoomApp.aheadTick` or `__wpRoomApp.link` through the hook: the end-to-end scripts can.
+
 ### Coverage
 
 `./run-tests.sh --coverage` (combine it with `--no-browser` for the fast layers) runs pytest and the
