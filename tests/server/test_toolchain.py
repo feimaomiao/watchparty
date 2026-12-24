@@ -91,9 +91,9 @@ def test_a_scratch_script_finds_what_the_repo_uses(tmp_path: Path) -> None:
 def checkout(tmp_path: Path, build: str = "") -> Path:
     """tests/toolchain.js alone in a folder, with a build that leaves a mark and packages that do nothing."""
     for name in ("vite", "playwright", "typescript/bin"):
-        (tmp_path / "packages" / name).mkdir(parents=True)
-    (tmp_path / "packages/playwright/index.js").write_text("", encoding="utf-8")
-    (tmp_path / "packages/typescript/bin/tsc").write_text("console.log('tsc');", encoding="utf-8")
+        (tmp_path / "repo/node_modules" / name).mkdir(parents=True)
+    (tmp_path / "repo/node_modules/playwright/index.js").write_text("", encoding="utf-8")
+    (tmp_path / "repo/node_modules/typescript/bin/tsc").write_text("console.log('tsc');", encoding="utf-8")
     (tmp_path / "repo/tests").mkdir(parents=True)
     shutil.copy(os.path.join(ROOT, OWNER), tmp_path / "repo/tests")
     (tmp_path / "repo/build-web.js").write_text(build + "\nconsole.error('BUILT');", encoding="utf-8")
@@ -102,14 +102,24 @@ def checkout(tmp_path: Path, build: str = "") -> Path:
 
 
 def node(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    env = dict(os.environ, NODE_PATH=str(repo.parent / "packages"), CHROME="chrome", PY="python")
+    env = dict(os.environ, CHROME="chrome", PY="python")
     return subprocess.run(["node", *args], cwd=repo, env=env, capture_output=True, text=True)
 
 
-def test_packages_named_in_the_environment_are_found(tmp_path: Path) -> None:
-    """tests/on-commit.js runs a commit's own toolchain.js in a throwaway worktree, which has no packages."""
-    got = node(checkout(tmp_path), OWNER, "tsc")
+def test_a_worktree_uses_its_own_packages_alone(tmp_path: Path) -> None:
+    """With the main checkout's, all went well until the sources imported a package: Vite looks beside them only."""
+    repo, tree = checkout(tmp_path), tmp_path / "tree"
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "tests", "build-web.js"], check=True)
+    subprocess.run([*git, "commit", "-qm", "x"], check=True)
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", str(tree)], check=True)
+    got = node(repo, OWNER, "tsc")
     assert (got.returncode, got.stdout) == (0, "tsc\n"), got.stderr
+    for command in ("tsc", "build"):
+        got = node(tree, OWNER, command)
+        assert (got.returncode, got.stdout) == (1, "") and "run npm ci" in got.stderr
+        assert len(got.stderr.strip().split("\n")) == 1, got.stderr
 
 
 HANDLES = ("CHROME", "playwright", "WEB_DIST")  # what a script needs to look at a page

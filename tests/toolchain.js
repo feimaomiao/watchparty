@@ -8,7 +8,7 @@
 //   node tests/toolchain.js python|chrome|modules      prints the path (run-tests.sh uses it)
 //   node tests/toolchain.js run <script.js|.py> [...]   runs a script kept anywhere, a scratch folder
 //       included, with web/dist/ built, Playwright, the .venv's Python and PY / CHROME in place
-// PY and CHROME in the environment win. Packages in NODE_PATH come after the checkout's own.
+// PY and CHROME in the environment win.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
   path = require('path');
@@ -37,21 +37,19 @@ function python(env = process.env, platform = process.platform) {
   return [REPO, mainCheckout()].map(root => pythonIn(root, platform)).find(p => fs.existsSync(p)) || null;
 }
 
-// `npm install` too is often only in the main checkout. NODE_PATH before that one: what already found the
-// packages passes them on (on-commit.js, whose throwaway worktree has none).
+// Each worktree's own: Vite and tsc find a package that the sources import only beside them.
 function modules() {
-  const passed = (process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean);
-  const places = [path.join(REPO, 'node_modules'), ...passed, path.join(mainCheckout(), 'node_modules')];
-  return places.find(p => fs.existsSync(p)) || null;
+  const dir = path.join(REPO, 'node_modules');
+  return fs.existsSync(dir) ? dir : null;
 }
 
 // A package's own folder: one from before it was added has the others and not it
 function pkg(name) {
   const dir = path.join(modules() || '', name);
-  return need(name, modules() && fs.existsSync(dir) && dir, 'run npm install');
+  return need(name, modules() && fs.existsSync(dir) && dir, 'run npm ci in ' + REPO + ' (each worktree has its own)');
 }
 
-// Runs a Node script that finds its packages wherever they are; its exit code
+// Runs a Node script, wherever it is kept, that finds this checkout's packages; its exit code
 function node(script, args, options) {
   const env = Object.assign({}, process.env, { NODE_PATH: modules() || '' });
   const got = spawnSync(process.execPath, [script].concat(args), Object.assign({ env, stdio: 'inherit' }, options));

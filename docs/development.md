@@ -67,10 +67,13 @@ Without it they're reported as SKIPPED, never as passed:
 ./run-tests.sh
 ```
 
-It runs on macOS, Linux and Windows (from Git Bash). `tests/toolchain.js` finds the `.venv`'s Python and
-`node_modules` (a worktree without its own uses the main checkout's) and Google Chrome; set `PY` or `CHROME` to use another. Scripts ask it
+It runs on macOS, Linux and Windows (from Git Bash). `tests/toolchain.js` finds the `.venv`'s Python (a worktree
+without its own uses the main checkout's), `node_modules` and Google Chrome; set `PY` or `CHROME` to use another. Scripts ask it
 instead of naming a path themselves (`tests/server/test_toolchain.py` checks). A script outside the
-repository, or in a worktree without `node_modules`, runs with `node tests/toolchain.js run <script>`.
+repository runs with `node tests/toolchain.js run <script>`.
+
+Each worktree needs its own `npm ci`: `tsc` and Vite look for a package that the sources import beside them only.
+`tests/on-commit.js` links this checkout's packages into its throwaway worktree.
 
 The layers, individually:
 
@@ -90,7 +93,7 @@ The layers, individually:
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
 - **Node** (`tests/web/test-*-logic.js`) — the pure helpers each browser module exports under
   `module.exports`, or as a module of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
-  downloads). Node runs the `.ts` files themselves, types stripped.
+  downloads). Node runs the `.ts` files themselves, types stripped. It runs no `.tsx`, and no `.ts` that imports one or a stylesheet.
   Several helpers are deliberately duplicated across modules (each loads standalone into the
   page); these tests also assert the copies agree. `node tests/web/test-overlay-logic.js` etc.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
@@ -244,7 +247,7 @@ measure anything.
   nothing touches disk). `tests/server/helpers.py` starts the app on port 0 (`serve(app)`) and
   provides `http()`, `join()`, `call_join()`, `recv_type()`, and `until_mark()`.
 - **Browser logic (`tests/web/test-*-logic.js`)**: put pure functions in a module of a `web/src/` folder, export
-  them and `require('../../web/src/<folder>/<file>.ts')`. In a script still in `web/`, export them at its bottom under `if (typeof module !== 'undefined') module.exports = ...` and test them with plain
+  them and `require('../../web/src/<folder>/<file>.ts')`. Such a module may import neither a `.tsx` nor a stylesheet. In a script still in `web/`, export them at its bottom under `if (typeof module !== 'undefined') module.exports = ...` and test them with plain
   Node `assert`. If a helper is intentionally duplicated across modules, assert both copies agree.
 - **Browser DOM/layout harnesses (`tests/harness/render-*.html`)**: load `room-host-stub.js` first
   (provides stub `window.__wpHost`, `fakeSocket()`, and `callStub()`), then load the module(s) from
@@ -268,8 +271,7 @@ measure anything.
 3. In its Node test, `require()` those modules; the assertions stay as they are. Take its count out of `test_browser_maps.py`.
 4. `npm run build`, then the full `./run-tests.sh` and the end-to-end scripts of AGENTS.md's verification guide.
 
-A stylesheet an entry imports comes out as `<name>.css`. A worktree whose sources import an npm package needs its own
-`npm ci`: `tsc` and Vite look for such a package beside the sources only.
+A stylesheet an entry imports comes out as `<name>.css`.
 
 ## CI
 
