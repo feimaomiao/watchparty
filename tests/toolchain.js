@@ -8,6 +8,7 @@
 // PY and CHROME in the environment win.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
+  os = require('os'),
   path = require('path');
 
 const REPO = path.join(__dirname, '..');
@@ -63,6 +64,7 @@ module.exports = {
   chrome,
   modules,
   portsFree,
+  sweep,
   get PY() {
     return need('.venv', python(), 'run uv sync');
   },
@@ -84,9 +86,25 @@ const listening = port =>
     c.on('error', () => res(false));
   });
 
+// What earlier runs of the end-to-end scripts left in the temp folder, films and Chrome profiles: 9 GB in a day
+// once. A run is over within the hour, and its folders are there to look at for three. Only the names those scripts
+// give theirs: the server has some of its own there.
+const LEFT =
+  /^wp-(change|dl9?|e2e|early|gifsearch|hls|homeprofile|pieces|probe|room|roomcolors|roomgifs|sim|sim-chrome|switch|tones|vg|weak)-[^-]+$/;
+function sweep(dir = os.tmpdir(), now = Date.now()) {
+  for (const name of fs.readdirSync(dir)) {
+    if (!LEFT.test(name)) continue;
+    const at = path.join(dir, name);
+    try {
+      if (now - fs.statSync(at).mtimeMs > 3 * 3600e3) fs.rmSync(at, { recursive: true, force: true });
+    } catch (e) {} // another run's sweep was first, or the file is in use (Windows)
+  }
+}
+
 // A server left over from an earlier run answers in place of ours, which can't bind and exits without a
 // word: the checks then pass or fail on old code. Refuses to start (one just killed gets 3 s to go).
 async function portsFree(...ports) {
+  sweep();
   for (const port of ports) {
     const end = Date.now() + 3000;
     while (await listening(port)) {

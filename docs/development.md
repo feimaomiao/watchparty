@@ -38,7 +38,7 @@ group), on every commit and every merge, over what is staged: file hygiene from
 endings, conflict markers, YAML/TOML/JSON/XML syntax, private keys, files over 4 MB, case-only name
 clashes, shebangs), `ruff check --fix` + `ruff format` (`ruff.toml`), `prettier --write`
 (`.prettierrc.json`), then the type check and the fast tests (`./run-tests.sh --no-browser`, about
-45 s; skipped when only docs change). The fixers change the files in place and fail the commit: look at
+15 s; skipped when only docs change). The fixers change the files in place and fail the commit: look at
 the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit run` (staged files) or
 `--all-files`.
 
@@ -54,7 +54,8 @@ the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit r
   environments live in `~/.cache/pre-commit`, built on the first run (network).
 
 Run everything (the type check, pytest, the Node helper tests, and the headless browser harnesses; exits
-non-zero on any failure — `--no-browser` skips the harnesses). The real-time harnesses
+non-zero on any failure — `--no-browser` skips the harnesses, `--no-realtime` only the real-time ones, and
+`--realtime` runs only those). The real-time harnesses
 (`tests/harness/realtime-*.html`, real WebRTC) need Playwright, a dev-only dependency: `npm install`.
 Without it they're reported as SKIPPED, never as passed:
 
@@ -74,7 +75,8 @@ The layers, individually:
   (`Json`, or the shape you checked), or nothing after it is checked.
 - **pytest** (`tests/server/`, config `[tool.pytest.ini_options]` in `pyproject.toml`) — server logic, config, profiles, emotes,
   telemetry, and the WebSocket wire protocol against a real server on port 0.
-  `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
+  `.venv/bin/pytest -q`, with `-n 4 --dist loadfile` side by side (pytest-xdist), as `./run-tests.sh` runs them:
+  the tests mostly wait, and share nothing between files. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
 - **Node** (`tests/web/test-*-logic.js`) — the pure helpers each browser module exports under
   `module.exports` (colors, emote parsing, reply excerpts, the room's sync and its downloads).
@@ -96,7 +98,8 @@ The layers, individually:
   go down or restart. It checks the mesh, media, caps, pressure shedding, reconnect, server
   restart, P2P loss from either side, leave/rejoin with a lost first offer, and a room change.
 
-Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]`. It's
+Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]` (`--part=join`,
+`restart`, `big` or `photos` for a part of it, on a call of its own). It's
 the only check that runs the **real** server, overlay, `call.js` and UI together (every
 harness stubs one side):
 - two Chrome pages and one WebKit page (a Safari stand-in; `npx playwright install webkit`)
@@ -105,7 +108,7 @@ harness stubs one side):
 - it then kills and restarts the server mid-call and asserts that the call and the button
   state survive.
 
-It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
+It needs ports 8797 and 8810 free, takes about four minutes, and isn't part of `run-tests.sh`.
 
 More manual checks, for what no harness can fake:
 - `node tests/e2e_call/relayprobe_check.js`: the relay probe in a real call. The real server with
@@ -225,21 +228,29 @@ measure anything.
 
 `.github/workflows/ci.yml` runs on GitHub's Ubuntu runners, and `./run-tests.sh --no-browser` on Windows
 too (`windows` job):
-- **Pull requests** (`test` job): `uv sync --locked`, the commit hooks over every tracked file
-  (`pre-commit run --all-files`, the tests hook skipped; `~/.cache/pre-commit` cached), then
-  path-gated checks based on the PR's changed files:
-  - Docs / agent-metadata-only PRs stop after the commit hooks.
-  - Server-only PRs run `./run-tests.sh --no-browser` (every browser harness stubs the server).
-  - PRs touching `web/`, `tests/harness/`, or `run-tests.sh` install `npm ci` and run the full
-    `./run-tests.sh` with the runner's Google Chrome (`CHROME=/usr/bin/google-chrome`; the real-time
-    harnesses start the same one through Playwright). A layer reported SKIPPED fails the job.
-  - PRs touching image inputs (`Dockerfile`, `.dockerignore`, `pyproject.toml`, `uv.lock`,
-    `watchparty_server.py`, `watchparty/`, `web/`) also verify the `linux/amd64` Docker build using
-    `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
+- **Pull requests**: jobs side by side, each of which looks at the PR's changed files itself and stops when
+  none concerns it (the lists are in the `Classify changed files` step):
+  - `checks`: `uv sync --locked`, the commit hooks over every tracked file (`pre-commit run --all-files`, the
+    tests hook skipped; `~/.cache/pre-commit` cached), then `./run-tests.sh`: not at all for docs and agent
+    metadata, `--no-browser` for the server only (every browser harness stubs the server), and
+    `--no-realtime` for `web/`, `tests/harness/` or `run-tests.sh`, with the runner's Google Chrome
+    (`CHROME=/usr/bin/google-chrome`). A layer reported SKIPPED fails the job.
+  - `realtime`: the real-time harnesses, when the browser's files changed. They measure to 150 ms, so they have
+    a runner of their own.
+  - `docker`: the `linux/amd64` image builds, when its inputs changed (`Dockerfile`, `.dockerignore`,
+    `pyproject.toml`, `uv.lock`, `watchparty_server.py`, `watchparty/`, `web/`), from `main`'s BuildKit cache
+    (`cache-from: type=gha`, read-only).
+  - `test`: passes when those three have. It is the one check `main`'s ruleset requires, by that name, so jobs can
+    be split or added without touching the ruleset: add a new one to its `needs`.
 
 `.github/workflows/e2e.yml` runs the end-to-end scripts that need no Jellyfin and no macOS (`e2e_call.js`
-without its WebKit page, `relayprobe_check.js`, `devices_check.js`, `weak_link.js`, `admin_check.js`, `stream_restart.js`)
-on pull requests that touch `web/`, `watchparty/` or the scripts, and by hand (*Run workflow*).
+without its WebKit page and in four parts, `relayprobe_check.js`, `devices_check.js`, `weak_link.js`,
+`admin_check.js`, `stream_restart.js`) on pull requests that touch `web/`, `watchparty/` or the scripts, and by
+hand (*Run workflow*). The short ones share a job.
+
+What takes the time in these tests is waiting, not work, so before adding a runner look for a wait to end sooner
+or to share (`--durations=20` for pytest). When this was set up (2026-12-24) the longest were real time that
+can't be hurried: `stream_restart.js` plays 80 s of film, `realtime-test-call.html` a minute of call.
 
 CI does not run the other manual checks above (they need a real Jellyfin, a live server or a real
 background tab), nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
@@ -247,12 +258,12 @@ list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run fou
 never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).
 
 - **Pushes to `main`** (`image` + `publish`): triggered only when image inputs change (docs,
-  skills, and test-only merges trigger no workflow), skipping `test` since PRs already ran it
+  skills, and test-only merges trigger no workflow), skipping the test jobs since PRs already ran it
   before merge. The image is built for `linux/amd64` and `linux/arm64`, each on its own kind of
   GitHub runner (`ubuntu-24.04-arm` for arm64; the image's ffmpeg would take hours under emulation),
   and published to the GitHub Container Registry as `ghcr.io/<owner>/<repo>`, tagged `sha-<commit>`
   and, unless a newer run on `main` has published or is under way, `latest`.
-- **Manual *Run workflow*** (`workflow_dispatch`): runs the full `test` job first (which also warms
+- **Manual *Run workflow*** (`workflow_dispatch`): runs every test job in full first (which also warms
   `main`'s `uv`/`npm`/`pre-commit` caches when run on `main`), then builds and publishes (`sha-`
   tag only off `main`). Pull requests never publish.
 
