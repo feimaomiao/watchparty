@@ -9,7 +9,7 @@ import { timelineNote } from './room/status-line.ts';
 import { dropHeld, targetPos } from './room/timeline.ts';
 import { itemTitle } from './room/words.ts';
 import { forgetStates, healthTick, heardStates, renderLine, sayHealth, statusText } from './room/sync/health.ts';
-import { R, el, msg, sNow, send } from './room/sync/from-room.ts';
+import { R, el, msg, playerBack, sNow, send } from './room/sync/from-room.ts';
 import {
   apply,
   askSoundEarly,
@@ -73,11 +73,7 @@ function onTimeline(tl: (Timeline & { type?: string }) | null, quiet = false): v
   R.askItem(tl.queue?.[0]); // the up-next panel's title
   if (R.P?.item === tl.item) return apply();
   if (R.P && tl.why === 'next' && !quiet && !R.failed) R.P.done = true; // the room moved on: for Jellyfin it's watched (report)
-  if (R.failed) {
-    R.failed = false;
-    msg('');
-    send({ type: 'tl-player', on: true });
-  }
+  if (R.failed) playerBack();
   R.advanceTo = quiet ? null : tl.item;
   R.loadItem(tl.item, {
     audio: tl.audio,

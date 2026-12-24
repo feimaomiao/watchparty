@@ -30,7 +30,7 @@ import { loadScriptOnce, tel, telReady } from './room/page/scripts.ts';
 import { dropAdminMark, forgetAuth, loadAuth, signIn, signOut } from './room/page/signin.ts';
 import { slowTick } from './room/page/slow-night.ts';
 import { connect, keepAlive, watchSocket } from './room/page/socket.ts';
-import { msg, playerFailed, status } from './room/page/stage.ts';
+import { msg, playerBack, playerFailed, status } from './room/page/stage.ts';
 import { sNow, send, sendChange } from './room/page/wire.ts';
 
 // when this browser first ran per-room settings (seedRoomSettings)
@@ -166,6 +166,7 @@ const core: RoomCore = {
   msg,
   status,
   playerFailed,
+  playerBack,
   pref,
   setPref,
   setPrefOf,

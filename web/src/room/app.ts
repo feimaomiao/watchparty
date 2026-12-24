@@ -172,6 +172,7 @@ export interface RoomCore {
   msg: (text: string, action?: MsgAction) => void;
   status: (text: string) => void;
   playerFailed: (text: string) => void;
+  playerBack: () => void;
   pref: Host['pref'];
   setPref: Host['setPref'];
   setPrefOf: (room: string, key: string, value: string | null) => void;

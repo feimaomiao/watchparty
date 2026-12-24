@@ -42,13 +42,17 @@ export function playerFailed(text: string): void {
   msg(text + ' The others carry on without you.', {
     label: 'Retry',
     fn: () => {
-      R.failed = false;
-      msg('');
-      send({ type: 'tl-player', on: true });
+      playerBack();
       if (R.TL?.item)
         R.loadItem(R.TL.item, { audio: R.TL.audio, sub: R.TL.sub, start: targetPos(R.TL, sNow()), trigger: 'retry' });
     }
   });
+}
+/** It tries again: it counts once more. */
+export function playerBack(): void {
+  R.failed = false;
+  msg('');
+  send({ type: 'tl-player', on: true });
 }
 export function status(text: string): void {
   const line = el('wp-status');

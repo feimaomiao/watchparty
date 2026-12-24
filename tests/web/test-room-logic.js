@@ -1914,6 +1914,7 @@ eq(
         jf: () => Promise.resolve({}),
         item: () => Promise.resolve({}),
         msg() {},
+        playerBack() {},
         sendCopyState() {},
         sNow: () => 100000,
         status() {},

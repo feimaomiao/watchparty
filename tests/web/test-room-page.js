@@ -144,11 +144,54 @@ async function signedOutConnecting() {
   assert.deepStrictEqual([ws.sent, ws.readyState], [[], 3]);
 }
 
+/** A player that gave up counts for the room's start again however it is brought back (with the real room-sync.js). */
+async function playerBack() {
+  const noop =
+    'applyVolume wireSubStyle wireShows sendCopyState startRoomNav resetTheme toggleFullscreen duckLease renderBar ' +
+    'renderInfo renderShows renderGifs renderMyGifs renderSubStyle renderRoomName renderRoomSet showTheme feedCopies ' +
+    'askItem onShows infoState';
+  const on = (item, rev) => ({ type: 'timeline', rev, item, phase: 'paused', pos: 12 });
+  const film = id => ({ Id: id, Name: id, Type: 'Movie' });
+  // how, and what the room hears and the player does then
+  const ways = [
+    ['Retry', p => p.$('wp-msg').children.at(-1).children.at(-1).fire('click'), ['tl-player true'], ['load i1']],
+    ["the room's next item", p => p.sockets[0].say(on('i2', 4)), ['tl-player true'], ['load i2']],
+    ['something put on', p => p.R.startItem('i3'), ['tl-player true', 'tl-load i3'], ['stop']]
+  ];
+  for (const [way, go, heard, does] of ways) {
+    const done = [];
+    const page = roomPage({
+      files: [path.join(WEB_DIST, 'room.js'), path.join(WEB_DIST, 'room-sync.js')],
+      answers: url => (url.includes('/Items/') ? film(url.split('/').pop()) : { Id: 'u1', Name: 'alice' })
+    });
+    await page.start({
+      ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])),
+      keptColors: () => null,
+      infoShown: () => false,
+      loadItem: id => done.push('load ' + id),
+      stopItem: () => done.push('stop')
+    });
+    const [ws] = page.sockets;
+    ws.open();
+    ws.say({ type: 'joined', you: 'alice', now: page.now, shows: [], timeline: on('i1', 3) });
+    assert.deepStrictEqual(done.splice(0), ['load i1']);
+    page.R.playerFailed('No.');
+    page.$('wp-msg').innerHTML = 'No.'; // (this page's elements don't make it of what is put in them)
+    ws.sent.length = 0;
+    go(page);
+    await page.settle();
+    const said = ws.sent.filter(m => m.type.startsWith('tl-')).map(m => `${m.type} ${m.on ?? m.item}`);
+    assert.deepStrictEqual([said, done], [heard, does], way);
+    assert.deepStrictEqual([page.R.failed, page.$('wp-msg').innerHTML], [false, ''], way);
+  }
+}
+
 (async () => {
   await quality();
   await otherServer();
   await signedOut();
   await signedOutConnecting();
+  await playerBack();
 })().then(
   () => console.log('all room page tests passed'),
   e => {

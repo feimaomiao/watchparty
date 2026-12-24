@@ -2,7 +2,7 @@
 import { CodedError } from '../../shared/errors.ts';
 import { readItems } from '../../shared/jellyfin.ts';
 import type { Item } from '../../shared/jellyfin.ts';
-import { R, jf, msg, send } from './from-room.ts';
+import { R, jf, msg, playerBack, send } from './from-room.ts';
 
 const QUEUE_MAX = 30;
 
@@ -49,9 +49,7 @@ async function start(id: string, resume: boolean): Promise<void> {
     queue = await queueAfter(it);
   // a failed player picking something is its Retry: it steers again, and what it picked loads
   if (R.failed) {
-    R.failed = false;
-    msg('');
-    send({ type: 'tl-player', on: true });
+    playerBack();
     R.stopItem();
   }
   send({ type: 'tl-load', item: it.Id, pos: Math.round(pos * 1000) / 1000, queue, play: false });
