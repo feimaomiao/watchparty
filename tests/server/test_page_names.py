@@ -38,20 +38,25 @@ DATASET = re.compile(r"\.dataset\.([a-z]\w*)")
 OWN = {
     *("wp-alice", "wp-bob", "wp-nobody", "wp-shared-pw", "wp-e2e-test", "wp-sptest"),
     *("wp-e2e", "wp-e2e-admin-login", "wp-e2e-approver", "wp-e2e-approver-bob", "wp-room-chat", "wp-sim"),
-    *("wp_admin", "wp_box_peer", "wp_pop_peer", "__wpSettingsPart", "__wpSocket"),
+    *("wp_admin", "__wpSettingsPart", "__wpSocket"),
     *("#box", "#c", "#l", "#movie", "#other", "#stage", "#v", "#vol", "#settings"),  # (the last is an address's)
     *("data-wp=setadmin", "data-wp=sethelp", "data-wp=setsignout"),  # looked for because they must not be there
 }
 # these hold what people made (a name, a color), so a test's value for one is its own
 PEOPLES = {"data-user", "data-name", "data-hex", "data-d"}
-# put together by the page: what is in the source instead
+# put together by the page: what may be in the source instead of the whole name
 COMPOSED = {
     "wp-info-card": "wp-info-",
     "wp-info-lobby": "wp-info-",
     "wp-set-chat": "wp-set-",
+    "wp_box_peer": "wp_box_",
+    "wp_pop_peer": "wp_pop_",
     "data-k=tile-0": "tile-",
     "data-k=tile-1": "tile-",
 }
+
+# a hook the pages read and the tests set: the others have to be assigned to somewhere, a type alone is no hook
+SET_BY_TESTS = {"__wpCallDebug"}
 
 
 def kebab(name: str) -> str:
@@ -74,10 +79,12 @@ def in_source(name: str, pages: str) -> bool:
     def has(rx: str) -> bool:
         return re.search(rx, pages) is not None
 
-    if name in COMPOSED:
-        return has(re.escape(COMPOSED[name]) + r"(?:['\"]\s*\+|\$\{)")
+    if name in COMPOSED and has(re.escape(COMPOSED[name]) + r"(?:['\"]\s*\+|\$\{)"):
+        return True
+    if name.startswith("__") and name not in SET_BY_TESTS:
+        return has(rf"\b{name}\s*=(?![=>])")
     if name.startswith("#"):
-        return name[1:] in pages and has(rf"\bid(?:=|', |\", )\\?['\"]{name[1:]}['\"\\]")
+        return name[1:] in pages and has(rf"(?:\bid(?:=\{{?|', |\", )|\.id\s*=\s*)\\?['\"]{name[1:]}['\"\\]")
     if "=" in name:
         attr, value = name.split("=")
         return in_source(attr, pages) and has(rf"['\"`=]{re.escape(value)}['\"`\\ >]")
@@ -147,11 +154,16 @@ def test_what_the_pages_have() -> None:
       window.__wpCall = call; '<b id="wp-pp" data-k="go">' + 'wp-set-' + part;
       el.dataset.lcTotal = 1; el.setAttribute('id', 'qc'); c = 'v';
       <button id="adminForm" data-lc={what} data-wp="callbtn" />
+      row.id = 'made'; <i id={'braced'} className="wp-info-lobby" />
+      declare global { interface Window { __wpNotice?: Notice; __wpHost: Host } } const id = 'local';
+      window.__wpOverlay =
+        api; if (window.__wpRoom === undefined) window.__wpRoom => 1;
     """
     there = ("wp-pp", "__wpCall", "wp-set-chat", "data-k", "data-k=go", "#qc", "data-lc-total", "#adminForm")
-    there += ("data-lc", "data-wp=callbtn")
+    there += ("data-lc", "data-wp=callbtn", "#made", "#braced", "wp-info-lobby", "__wpOverlay")
     assert [n for n in there if not in_source(n, pages)] == []
     gone = ("wp-p", "wp-pp-x", "__wpCallApp", "#v", "wp-info-card", "data-k=join", "data-wp=go-on", "data-lc-x")
+    gone += ("__wpNotice", "__wpHost", "__wpRoom", "#local", "wp_pop_peer")
     assert [n for n in gone if in_source(n, pages)] == []
 
 

@@ -11,7 +11,10 @@ import re
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
-SCRIPTED = re.compile(r"\.click\(\)|\bclick\(.*force: *true|dispatchEvent\([^)]*['\"]click|\.dispatchEvent\(['\"]click")
+SCRIPTED = re.compile(
+    r"\.click\(\)|\bclick\(.*force(?:: *true|=True)|dispatchEvent\([^)]*['\"]click|\.dispatchEvent\(['\"]click"
+    r"|^\s*(?:\{ )?force(?:: *true|=True)"  # on a line of its own, as the formatters wrap a long click
+)
 # a locator's own click, over several lines too: `await p.locator('#x').nth(1).click()`, nothing but strings and plain
 # values in its parentheses (in `evaluate(() => ...)` the click is the page's)
 ARGS = r"""\((?:'[^'\n]*'|"[^"\n]*"|`[^`]*`|[^'"`()])*\)"""
@@ -55,5 +58,10 @@ def test_what_counts() -> None:
         .locator('.wp-row:has(b)', { hasText: 'Bob' })
         .first()
         .click();
+      fs.rmSync(dir, { recursive: true, force: true });
+      await p.click('.wp-row:has(b)', {
+        force: true
+      });
+      page.click("#x", force=True)
     """
-    assert scripted(code) == [5, 6, 7, 8, 10, 11]
+    assert scripted(code) == [5, 6, 7, 8, 10, 11, 18, 20]

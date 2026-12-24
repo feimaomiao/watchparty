@@ -226,6 +226,7 @@ through all of our own files under `web/` and `watchparty/pages/` but the styles
 doesn't matter.
 - **A name** only has to be written somewhere. It passes while one place still has it: `data-k` taken off the room's
   cards alone.
+- **A hook** has to be assigned to somewhere (`window.__wpCall = `): a type alone doesn't make one.
 - **A hook's members** are not looked at: the scripts that call them fail without them, and `tsc` checks their types.
 - **What the tests make up themselves** (accounts, containers, ids of a harness's own) is listed in `OWN`, by whole
   name. The test fails on an entry the pages have too, and on one no test uses.
