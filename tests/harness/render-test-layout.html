@@ -1,7 +1,7 @@
 <!doctype html><html><head>
 <meta name="virtual-time-budget" content="25000"><meta charset="utf-8">
 <title>LAYOUT_PENDING</title>
-<link rel="stylesheet" href="../../web/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
 <link rel="stylesheet" href="no-motion.css"></head>
 <body>
 <!-- Harness for the per-viewer layouts: chat Sidebar/Floating and video Sidebar/Floating chosen
@@ -17,7 +17,7 @@
   var SNAP = callStub();
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {
   var fails = [];
@@ -68,7 +68,7 @@
     }
     function look(what, areas) { Object.keys(areas).forEach(function (k) { var got = side(areas[k][0]); ck('13 ' + what + ': ' + k + ' ' + areas[k][1], got === areas[k][1], got); }); }
     function nameLum() { return lum(getComputedStyle($$('.wp-msg .wp-user', p).pop()).color); }   // (the last one said)
-    page.rel = 'stylesheet'; page.href = '../../web/room.css';
+    page.rel = 'stylesheet'; page.href = '../../web/dist/room.css';
     page.addEventListener('load', function () { try {
       var dock = $('.wp-dock');
       if (!T.state.open) T.state.btn.click();

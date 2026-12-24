@@ -1,7 +1,7 @@
 <!doctype html><html><head>
 <meta name="virtual-time-budget" content="20000"><meta charset="utf-8">
 <title>CALLUI_PENDING</title>
-<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css"></head>
 <body>
 <!-- Harness for the call UI: the control dock (Join / 📹 states, in-call controls, voice-only
      chips, tap-to-enable audio), the settings panel (layouts, self view, call quality) reachable
@@ -42,7 +42,7 @@
   var fakePip = null;
   Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {
   var fails = [];

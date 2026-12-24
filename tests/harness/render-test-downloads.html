@@ -8,7 +8,7 @@
      And whether a call is on, which slows downloads down: known at once. -->
     <meta name="virtual-time-budget" content="40000" />
     <title>running</title>
-    <link rel="stylesheet" href="../../web/room.css" />
+    <link rel="stylesheet" href="../../web/dist/room.css" />
     <link rel="stylesheet" href="render-test-downloads.css" />
   </head>
   <body>
@@ -30,8 +30,8 @@
         return Promise.resolve({ quota: 5e9, usage: 1e9 });
       };
     </script>
-    <script src="../../web/local-copy.js"></script>
-    <script src="../../web/local-copy-dialog.js"></script>
+    <script src="../../web/dist/local-copy.js"></script>
+    <script src="../../web/dist/local-copy-dialog.js"></script>
     <script>
       var fails = [];
       function check(name, ok, detail) {

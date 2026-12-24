@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8">
-<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css"></head>
 <body>
 <script src="room-host-stub.js"></script>
 <script>
@@ -15,7 +15,7 @@
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
   var T0 = 1770000000;
   // >80 chars, well over a ~260px column at 11.5px — long enough that the one-line clamp

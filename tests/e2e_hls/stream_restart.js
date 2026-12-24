@@ -18,10 +18,11 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const { chromium } = require('../toolchain').playwright;
-const { CHROME } = require('../toolchain');
+const { CHROME, buildWeb } = require('../toolchain');
 
 const OLD = process.argv.includes('--old');
-const WEB = path.join(__dirname, '..', '..', 'web');
+buildWeb();
+const WEB = path.join(__dirname, '..', '..', 'web', 'dist');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-hls-'));
 const PIECE = 3.003;
 const LEN = 420;

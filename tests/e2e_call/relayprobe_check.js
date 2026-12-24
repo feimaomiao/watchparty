@@ -1,4 +1,4 @@
-// The relay probe, end to end (watchparty/call/relayprobe.py, web/call-relayprobe.js): the real
+// The relay probe, end to end (watchparty/call/relayprobe.py, web/src/call-relayprobe.ts): the real
 // server with the probe switched on, two real Chromes in a voice call through the real overlay,
 // and the numbers the pages measured arriving in /admin's Calls data. The Node test runs the
 // Worker's program against made-up sockets; this is the only check of the real Worker (made from

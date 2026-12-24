@@ -17,7 +17,7 @@ from watchparty.room.rooms import PAGE_HEADERS
 # old scripts that long after a deploy, a reload included (2026-12-21); what is private it passes on as is.
 _ASSET_HEADERS = {"Cache-Control": "private, no-cache"}
 
-# Everything the pages load from us, served from web/ at the same basename.
+# Everything the pages load from us, served from web/dist/ at the same basename.
 WEB_ASSETS = (
     "chat-overlay.js",
     "overlay-call.js",
@@ -68,6 +68,36 @@ WEB_ASSETS = (
     "material-icons.woff2",
     "material-icons-NOTICE.txt",
 )
+
+
+# what web/dist/ is made from besides web/ itself, from the repo's root (the same list as build-web.js INPUTS)
+BUILD_INPUTS = ("build-web.js", "tsconfig.json", "package-lock.json")
+
+
+def web_trouble(root: str = settings.ROOT) -> tuple[str, bool]:
+    """What is wrong with web/dist/, in one line that names the command to run ("": nothing), and if it can be served.
+
+    For whoever runs the server from a checkout. The Docker image has web/dist/ alone, built with it.
+    """
+    web_dir = os.path.join(root, "web")
+    try:
+        built = os.stat(os.path.join(web_dir, "dist", ".built")).st_mtime  # when the last whole build started
+    except OSError:
+        return "web/dist/ is not built, so there are no pages to serve. Run: npm install && npm run build", False
+    if not os.path.isdir(os.path.join(web_dir, "src")):
+        return "", True
+    sources = [os.path.join(root, name) for name in BUILD_INPUTS]
+    for folder, dirs, names in os.walk(web_dir):
+        if folder == web_dir:
+            dirs.remove("dist")
+        else:
+            sources.append(folder)  # (a file taken out of web/src/ leaves its time on the folder)
+        sources += [os.path.join(folder, n) for n in names if not n.startswith(".")]
+    newer = [f for f in sources if os.path.exists(f) and os.stat(f).st_mtime > built]
+    if not newer:
+        return "", True
+    changed = os.path.relpath(newer[0], root).replace(os.sep, "/")
+    return "web/dist/ is older than %s: viewers get the old pages. Run: npm run build" % changed, True
 
 
 def web_build(names: Iterable[str] = WEB_ASSETS, web_dir: str | None = None) -> str:

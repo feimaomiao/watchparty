@@ -416,7 +416,7 @@ PAGE_HEADERS = {
 
 
 async def room_page(request: web.Request) -> web.FileResponse:
-    """The party room (web/room.html) at /room and /room/<id>, and the homepage at /.
+    """The party room (room.html) at /room and /room/<id>, and the homepage at /.
 
     The same page: it reads the id from the URL, and with none shows the rooms.
     """

@@ -28,12 +28,22 @@ RUN python3 -c "import wave; w = wave.open('t.wav', 'wb'); w.setnchannels(6); w.
     && ./ffmpeg -nostdin -hide_banner -loglevel error -t 5 -i t.wav -map 0:a:0 -vn -ac 1 -ar 16000 -c:a pcm_s16le -f wav t16.wav \
     && ./ffmpeg -nostdin -loglevel fatal -i t16.wav -f s16le -ac 1 -acodec pcm_s16le -af aresample=async=1 -ar 48000 - | wc -c | grep -qv '^0$'
 
+# web/dist/, everything that is served, out of web/ (build-web.js). It is the same for every platform, so it is
+# built on the builder's own and never emulated. Only package.json's `dependencies`: the tests' tools stay out.
+FROM --platform=$BUILDPLATFORM node:22-slim AS web
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+COPY build-web.js tsconfig.json ./
+COPY web ./web
+RUN node build-web.js
+
 # Pre-compressed copies of what the pages load: aiohttp's FileResponse serves the .br sibling to a
 # browser that accepts Brotli, else the .gz one (chat-overlay.js 140 KB -> 40 KB gzip, ~18% less again
 # as Brotli; the subtitle wasm 943 KB -> 733 KB). Built from the files in this image, so they can never
 # go stale against the originals; both keep the original's mtime, which the ETag is made from.
-# web/ holds only what is served (tests/server/test_manifest.py), so every script, stylesheet, page and
-# wasm in it is taken; fonts are compressed already and the NOTICE files are small.
+# web/dist/ holds only what is served and its notices (tests/server/test_manifest.py), so every script,
+# stylesheet, page and wasm in it is taken; fonts are compressed already and the NOTICE files are small.
 FROM python:3.13-slim AS compressed
 RUN apt-get update && apt-get install -y --no-install-recommends brotli && rm -rf /var/lib/apt/lists/*
 # Pre-compress the large vendored bundles in their own cached layer so routine JS/CSS edits don't
@@ -42,7 +52,7 @@ COPY web/*.wasm web/hls.min.js web/subtitles-octopus*.js web/libpgs*.js web/rnno
 RUN cd /vendor && printf '%s\0' * | xargs -0 -n 1 -P "$(nproc)" brotli -k -q 11 \
     && mkdir /out && mv *.br /out/
 WORKDIR /web
-COPY web ./
+COPY --from=web /src/web/dist ./
 RUN gzip -k -9 -n *.js *.css *.html *.wasm \
     && for f in *.gz; do b="${f%.gz}"; [ -f "/out/$b.br" ] || printf '%s\0' "$b"; done \
        | xargs -0 -r -n 1 -P "$(nproc)" brotli -k -q 11 \
@@ -72,8 +82,8 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.17,source=/uv,target=/bin/uv \
 # the whole package: a new module can't be left out of the image (tests/server/test_manifest.py)
 COPY watchparty_server.py ./
 COPY watchparty ./watchparty
-COPY web ./web
-COPY --from=compressed /out/ ./web/
+COPY --from=web /src/web/dist ./web/dist
+COPY --from=compressed /out/ ./web/dist/
 RUN adduser --system --no-create-home --uid 1000 watchparty \
     && mkdir -p /config && chown watchparty /config
 EXPOSE 8770

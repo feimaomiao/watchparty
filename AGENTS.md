@@ -11,7 +11,7 @@ streams, and sign-in; nothing is installed into `jellyfin-web`.
 Documentation map (keep each fact in its home doc and link rather than duplicate):
 
 - [docs/architecture.md](docs/architecture.md) — system topology, `/ws` wire protocol, HTTP routes
-  and auth, browser ES5 boot chain, `window.__wpHost` contract, and design rationale.
+  and auth, browser build and boot chain, `window.__wpHost` contract, and design rationale.
 - [docs/development.md](docs/development.md) — local dev loop (with and without Jellyfin),
   pre-commit hooks, test layers, writing tests, manual e2e checks, CI, and the full file layout.
 - [docs/telemetry.md](docs/telemetry.md) — telemetry rows, access/server logs, relay probe, server
@@ -24,12 +24,13 @@ Documentation map (keep each fact in its home doc and link rather than duplicate
 
 ```bash
 uv sync                                        # .venv (Python 3.13) from uv.lock: aiohttp + dev group
-npm install                                    # dev-only: Playwright, prettier, c8
+npm install                                    # Vite for the build; Playwright, tsc, eslint, prettier, c8
+npm run build                                  # web/ -> web/dist/, what the server serves (npm run watch: at every change)
 .venv/bin/pre-commit install                   # commit + merge hooks
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 
-./run-tests.sh                                 # ty + pytest + Node + headless Chrome + real-time harnesses
-./run-tests.sh --no-browser                    # fast layers only (ty + pytest + Node)
+./run-tests.sh                                 # build + ty + tsc + eslint + pytest + Node + headless Chrome + real-time harnesses
+./run-tests.sh --no-browser                    # fast layers only (no Chrome)
 ./run-tests.sh --coverage --no-browser         # same, with pytest-cov + c8 summaries (htmlcov/, coverage/)
 .venv/bin/ty check                             # type check every Python file, the tests too
 .venv/bin/pytest -q                            # all server tests
@@ -42,7 +43,9 @@ node tests/toolchain.js run <script> [args]    # any .js/.py, scratch ones too, 
 ```
 
 Add Python packages with `uv add <pkg>` (or `uv add --dev <pkg>`) and commit both `pyproject.toml`
-and `uv.lock` (the Docker image installs from `uv.lock`).
+and `uv.lock` (the Docker image installs from `uv.lock`). An npm package that ends up in the pages, or builds
+them, goes in `dependencies` (the image installs those); anything else in `devDependencies`. Run `npm install <pkg>`
+in a worktree of your own, never in the main checkout, whose `node_modules` other worktrees use.
 
 ## Rules and what enforces them
 
@@ -70,8 +73,8 @@ another process is editing.
 
 | Rule | Enforced by |
 | --- | --- |
-| Python, Chrome and Playwright come from `tests/toolchain.js`, never from a path or a `require` of your own | `test_toolchain.py` |
-| A script that starts a server calls `portsFree()` first | `test_toolchain.py` |
+| Python, Chrome, Playwright, Vite, `tsc` and `eslint` come from `tests/toolchain.js`, never from a path of your own. `build-web.js` and `eslint.config.js` name their packages, and are started through it | `test_toolchain.py` |
+| A script that starts a server calls `portsFree()` first; it also builds `web/dist/`, so no check runs on old pages | `test_toolchain.py` |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |
@@ -98,13 +101,20 @@ another process is editing.
 
 | Rule | Enforced by |
 | --- | --- |
-| Plain ES5-style IIFEs: no build step, bundler, UI framework or runtime npm dependency | You |
+| New code is TypeScript in `web/src/`; a `.js` still in `web/` is a plain ES5-style IIFE, copied as it is | You |
+| `web/src/<name>.ts` or `.tsx` is an entry, built into the classic script `<name>.js`. What entries import goes in a folder of `web/src/` | `test_manifest.py` |
+| No `any`, no cast (`as X`, `x!`) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`) |
+| Only syntax that can be erased, and imports that name the file (`./part/x.ts`): Node runs the sources in the tests | `tsc`; `eslint` |
+| The served code is not minified and its functions keep their names (error reports carry stacks); file names carry no hash | You |
+| Two entries that import one module each hold a copy of it: share only what keeps no state | You |
 | Read `window.__wpHost` at call time, never at module load. Split modules share a namespace on `window` (`__wpRoomApp`, `__wpOverlayApp`, `__wpCallApp`, `__wpLocalCopyApp`), and load order matters | You |
-| Maps start as `Object.create(null)` or `dict()`, above all when people choose the keys (usernames, call ids, emote and show names) | `test_browser_maps.py` (no new `{}` maps) |
+| Maps start as `Object.create(null)`, `dict()` or a `Map`, above all when people choose the keys (usernames, call ids, emote and show names) | `test_browser_maps.py` (no new `{}` maps) |
 | `room.css` and `chat-overlay.css` take colors from the palette's variables, never written out, so light mode works. What lies over the picture is in a `.wp-dark` area (see [docs/architecture.md](docs/architecture.md#light-and-dark)) | `test-room-logic.js`; `render-test-layout.html` for which areas are dark |
 | Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html` and `render-test-room-home.html` for what they cover; you for the rest |
 | Helpers copied on purpose across standalone modules (`softClipCurve`, `connKind`, `ahead`, `fallbackProfile`, `directSound`, JS/Python `replyExcerpt`) change together | the Node tests |
-| `web/` is flat and holds only served files, listed in `WEB_ASSETS` (`watchparty/assets.py`), and their `*-NOTICE.txt` | `test_manifest.py` |
+| Every served file is listed in `WEB_ASSETS` (`watchparty/assets.py`) and has one source, `web/<name>` or `web/src/<name>.ts(x)`. `web/` holds nothing else but `*-NOTICE.txt`, `src/` and `dist/` | `test_manifest.py` |
+| `web/dist/` is made by the build and never edited or committed | `.gitignore`; the next build writes over it |
+| What the image is built from is in `ci.yml`'s two path lists | `test_workflows.py` |
 | Never reformat or edit vendored files: they stay byte-for-byte upstream (`rnnoise-NOTICE.txt` pins a SHA-256). A new one needs a `<name>-NOTICE.txt` with version, source and license | `.prettierignore` and `&vendored` keep the formatters off; you for the rest |
 
 **Product, privacy, and infrastructure**
@@ -132,7 +142,7 @@ To update, replace `.claude/skills/impeccable/` with the new release and keep th
 
 ## Verification guide
 
-The pre-commit hook runs only `--no-browser` (`ty` + `pytest` + Node). Headless Chrome harnesses
+The pre-commit hook runs only `--no-browser` (the build, `ty`, `tsc`, `eslint`, `pytest`, Node). Headless Chrome harnesses
 require `--virtual-time-budget` (handled by `./run-tests.sh`). Real-time harnesses that cannot run
 report `SKIPPED`, never passed (CI treats `SKIPPED` as failure). Playwright pages are always
 "visible" and allow autoplay, so background-tab and autoplay regressions must use the raw-CDP
@@ -140,7 +150,7 @@ scripts in `tests/e2e_sim/`.
 
 | If you change | Run before merging |
 | --- | --- |
-| Anything under `web/` | Full `./run-tests.sh` (browser harnesses included) |
+| Anything under `web/`, or the build | Full `./run-tests.sh` (browser harnesses included) |
 | Call logic, signaling, or call UI | `node tests/e2e_call/e2e_call.js` (and `relayprobe_check.js` / `devices_check.js` if touched) |
 | Stream timing/seeking (`trueTimeLoader`, `farSeek`, `atHole`) or `hls.js` | `node tests/e2e_hls/stream_restart.js` |
 | `/admin`'s page or its sign-in page | `node tests/e2e_call/admin_check.js` |

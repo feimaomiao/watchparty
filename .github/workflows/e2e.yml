@@ -13,7 +13,10 @@ on:
       - 'tests/e2e_call/**'
       - 'tests/e2e_hls/**'
       - tests/toolchain.js
+      - package.json
       - package-lock.json
+      - build-web.js
+      - tsconfig.json
       - uv.lock
       - .github/workflows/e2e.yml
   workflow_dispatch:
@@ -52,6 +55,7 @@ jobs:
       - run: npm ci
       - if: matrix.script == 'tests/e2e_hls/stream_restart.js'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: npm run build
       - name: node ${{ matrix.script }}
         env:
           CHROME: /usr/bin/google-chrome

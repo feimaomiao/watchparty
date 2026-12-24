@@ -1,3 +1,5 @@
+# what the build makes (npm run build)
+web/dist/
 # Vendored libraries: kept byte-for-byte as their upstream ships them.
 web/hls.min.js
 web/subtitles-octopus.js

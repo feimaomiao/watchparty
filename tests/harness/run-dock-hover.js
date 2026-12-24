@@ -22,7 +22,7 @@ try {
 }
 const { CHROME } = require('../toolchain');
 const dir = __dirname,
-  web = path.join(__dirname, '..', '..', 'web'); // the stub page here, what it loads in web/
+  web = path.join(__dirname, '..', '..', 'web', 'dist'); // the stub page here, what it loads in web/dist/
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 // served from loopback, not file:// (keeps localStorage and the page origin ordinary)
 const srv = http

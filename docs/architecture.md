@@ -207,9 +207,23 @@ idle ──(load)──► loading ──(all ready)──► paused
 
 ## Browser (`web/`)
 
-All frontend code is plain ES5-style IIFEs with **no build step, no transpiler, and no bundler**.
-Every served file sits flat in `web/` (one URL namespace so modules load siblings beside
-themselves) and is listed in `WEB_ASSETS` (`watchparty/assets.py`).
+The server serves `web/dist/`, one flat URL namespace so modules load siblings beside themselves. Every file in
+it that is served is listed in `WEB_ASSETS` (`watchparty/assets.py`). `npm run build` (`build-web.js`, which runs
+Vite) makes it out of `web/`:
+
+- **`web/src/<name>.ts` or `.tsx`**, an entry, is bundled with what it imports from the folders of `web/src/` into
+  `<name>.js`: one classic script (an IIFE), so load order, lazy loading and `file://` pages work as they do for a
+  file that hasn't moved. It isn't minified, because error reports carry stacks. Its name has no hash:
+  `web_build()` tells old tabs to reload. Two entries that import one module each hold a copy of it.
+- **Every other file of `web/`** is copied byte for byte: the vendored libraries, styles, pages, and the scripts
+  not ported yet, which are plain ES5-style IIFEs.
+
+A file in `web/dist/` is as new as the newest file it is made from, because the server's `ETag` is made of that
+time: building again without a change makes nobody download anything. When `web/dist/` is missing the server
+doesn't start, and when it is older than `web/` it says so in its log (`web_trouble()`).
+
+A function whose text is started elsewhere (the relay probe's Worker, `web/src/call/probe-worker.ts`) may use only
+its arguments: a bundler can rename what is outside it.
 
 ### Boot chain and split-file namespaces
 
@@ -280,9 +294,10 @@ can stub it cleanly:
 - **One emote map**: `chat-overlay.js` keeps the server's 7TV map (`state.emotes7`) and the room's GIFs
   (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a
   shared name. The viewer's own (`state.myGifs`) stay out of it.
-- **Node exports**: each core browser module ends with a `if (typeof module !== 'undefined')` block
-  exporting pure helpers for `tests/web/test-*-logic.js`.
-- **Intentionally duplicated helpers**: because modules load independently without a bundler, a few
+- **Node exports**: each core browser module in plain JavaScript ends with a `if (typeof module !== 'undefined')` block
+  exporting pure helpers for `tests/web/test-*-logic.js`. One in `web/src/` exports them, from a file that touches
+  nothing of the page when it loads, and the tests `require()` the `.ts`.
+- **Intentionally duplicated helpers**: because the scripts in `web/` load independently, unbundled, a few
   small pure helpers are copied across files (`clipCurve`/`softClipCurve`, `connKind`, `ahead`,
   `fallbackProfile`, `directSound`, and JS/Python `replyExcerpt`). The Node unit tests assert that
   every copy stays identical.

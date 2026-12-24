@@ -420,7 +420,7 @@ def test_precompressed_siblings_are_served_to_gzip_clients_only(
     import shutil
     import urllib.request
 
-    src = os.path.join(os.path.dirname(__file__), "..", "..", "web", "call.js")
+    src = os.path.join(settings.WEB_DIR, "call.js")
     shutil.copy(src, tmp_path / "call.js")
     raw = open(src, "rb").read()
     (tmp_path / "call.js.gz").write_bytes(gzip.compress(raw, 9))

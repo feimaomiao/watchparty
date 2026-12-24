@@ -2,18 +2,22 @@
 
 ```bash
 uv sync                                   # .venv (Python 3.13) from uv.lock, with the dev group
-npm install                               # Playwright, prettier, c8 (dev-only)
+npm install                               # Vite (the build), Playwright, tsc, eslint, prettier, c8
+npm run build                             # web/dist/, what the server serves
 .venv/bin/pre-commit install              # the commit hooks (.pre-commit-config.yaml); worktrees share them
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
 ## Running locally
 
-Start the server directly from the checkout:
+Node 22.18 or newer builds the pages and runs their tests. Start the server directly from the checkout:
 
 ```bash
 .venv/bin/python watchparty_server.py --config /tmp/wp-dev/config.json --port 8770
 ```
+
+`npm run watch` builds `web/dist/` again at every change in `web/`; reload the page to see it (no server restart).
+Without a build the server stops with a line that says so, and with an old one it warns.
 
 Two ways to develop locally, depending on what you are working on:
 
@@ -37,7 +41,7 @@ group), on every commit and every merge, over what is staged: file hygiene from
 [pre-commit-hooks](https://github.com/pre-commit/pre-commit-hooks) (whitespace, final newlines, line
 endings, conflict markers, YAML/TOML/JSON/XML syntax, private keys, files over 4 MB, case-only name
 clashes, shebangs), `ruff check --fix` + `ruff format` (`ruff.toml`), `prettier --write`
-(`.prettierrc.json`), then the type check and the fast tests (`./run-tests.sh --no-browser`, about
+(`.prettierrc.json`), then the build, the type checks, lint and the fast tests (`./run-tests.sh --no-browser`, about
 45 s; skipped when only docs change). The fixers change the files in place and fail the commit: look at
 the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit run` (staged files) or
 `--all-files`.
@@ -53,7 +57,7 @@ the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit r
   `package-lock.json`: `tests/server/test_precommit.py` fails until they agree. The hooks' own
   environments live in `~/.cache/pre-commit`, built on the first run (network).
 
-Run everything (the type check, pytest, the Node helper tests, and the headless browser harnesses; exits
+Run everything (the build, the type checks and lint, pytest, the Node helper tests, and the headless browser harnesses; exits
 non-zero on any failure — `--no-browser` skips the harnesses). The real-time harnesses
 (`tests/harness/realtime-*.html`, real WebRTC) need Playwright, a dev-only dependency: `npm install`.
 Without it they're reported as SKIPPED, never as passed:
@@ -62,13 +66,18 @@ Without it they're reported as SKIPPED, never as passed:
 ./run-tests.sh
 ```
 
-It runs on macOS, Linux and Windows (from Git Bash). `tests/toolchain.js` finds the `.venv`'s Python (a
-worktree uses the main checkout's) and Google Chrome; set `PY` or `CHROME` to use another. Scripts ask it
+It runs on macOS, Linux and Windows (from Git Bash). `tests/toolchain.js` finds the `.venv`'s Python and
+`node_modules` (a worktree without its own uses the main checkout's) and Google Chrome; set `PY` or `CHROME` to use another. Scripts ask it
 instead of naming a path themselves (`tests/server/test_toolchain.py` checks). A script outside the
 repository, or in a worktree without `node_modules`, runs with `node tests/toolchain.js run <script>`.
 
 The layers, individually:
 
+- **The build** (`build-web.js`) — `npm run build`, always first: the server's tests, the harnesses and the
+  end-to-end scripts use `web/dist/`.
+- **tsc and eslint** (`tsconfig.json`, `eslint.config.js`) — `web/src/`: strict types, no `any`, no casts.
+  `node tests/toolchain.js tsc -p .` and `node tests/toolchain.js eslint web/src`. TypeScript stays on 6.0 until
+  typescript-eslint takes a newer one.
 - **ty** (every Python file, config `[tool.ty]` in `pyproject.toml`) — the type check. `.venv/bin/ty check`.
   What `json.loads` and a few `aiohttp` calls return is `Any` in their own types: give the variable a type
   (`Json`, or the shape you checked), or nothing after it is checked.
@@ -77,7 +86,8 @@ The layers, individually:
   `.venv/bin/pytest -q`. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
 - **Node** (`tests/web/test-*-logic.js`) — the pure helpers each browser module exports under
-  `module.exports` (colors, emote parsing, reply excerpts, the room's sync and its downloads).
+  `module.exports`, or as a module of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
+  downloads). Node runs the `.ts` files themselves, types stripped.
   Several helpers are deliberately duplicated across modules (each loads standalone into the
   page); these tests also assert the copies agree. `node tests/web/test-overlay-logic.js` etc.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
@@ -187,7 +197,7 @@ measure anything.
   Only `--coverage` (or `pytest --cov`) checks this; a plain `pytest` doesn't. Raise `fail_under`
   when the total rises for good. The report is in `htmlcov/index.html`.
 - **Browser code**: c8, config `.c8rc.json`. The Node tests write V8's raw coverage to
-  `coverage/tmp`, and `c8 report` reads it back for our own `web/*.js`. The vendored files are
+  `coverage/tmp`, and `c8 report` reads it back for our own `web/*.js` and `web/src/`. The vendored files are
   excluded: the `&vendored` list in `.pre-commit-config.yaml`. With `all`, a file no Node test
   loads is listed at 0%. The report is in `coverage/index.html`. Read the **lines** column (26.8%
   when this was set). V8 counts only the branches in code that ran, so the branch column looks far
@@ -207,19 +217,31 @@ measure anything.
   (passing injectable fakes for Jellyfin, 7TV, TURN, or `ffmpeg`, and leaving `*_path=None` so
   nothing touches disk). `tests/server/helpers.py` starts the app on port 0 (`serve(app)`) and
   provides `http()`, `join()`, `call_join()`, `recv_type()`, and `until_mark()`.
-- **Browser logic (`tests/web/test-*-logic.js`)**: export pure functions at the bottom of a `web/`
-  module under `if (typeof module !== 'undefined') module.exports = ...` and test them with plain
+- **Browser logic (`tests/web/test-*-logic.js`)**: put pure functions in a module of a `web/src/` folder, export
+  them and `require('../../web/src/<folder>/<file>.ts')`. In a script still in `web/`, export them at its bottom under `if (typeof module !== 'undefined') module.exports = ...` and test them with plain
   Node `assert`. If a helper is intentionally duplicated across modules, assert both copies agree.
 - **Browser DOM/layout harnesses (`tests/harness/render-*.html`)**: load `room-host-stub.js` first
   (provides stub `window.__wpHost`, `fakeSocket()`, and `callStub()`), then load the module(s) from
-  `../../web/`. Set `document.title` to `<NAME>_OK` or `<NAME>_FAIL: <reasons>`. Add
+  `../../web/dist/`. Set `document.title` to `<NAME>_OK` or `<NAME>_FAIL: <reasons>`. Add
   `<meta name="virtual-time-budget" content="30000">` if the harness needs more than the default
   15 s of virtual time.
-- **Manifest checks (`tests/server/test_manifest.py`)**: verifies that every file in `web/` is on
-  `WEB_ASSETS` (or a `*-NOTICE.txt`) and every Python folder under `watchparty/` has an
+- **Manifest checks (`tests/server/test_manifest.py`)**: verifies that every file in `web/` or directly in
+  `web/src/` is on `WEB_ASSETS` (or a `*-NOTICE.txt`), that no served file has two sources, that `web/dist/` is built, and that every Python folder under `watchparty/` has an
   `__init__.py`. If a host maintains a separate deploy file list (`FILES=(...)` / `VERIFY_PAIRS=(...)`),
   pointing `WP_DEPLOY_CONF` or `git config watchparty.deployConf` at it enables an extra parity
   check; it skips automatically when unset.
+
+## Moving a file to TypeScript
+
+1. `git mv web/<name>.js web/src/<name>.ts`. The name served stays `<name>.js`, so `WEB_ASSETS`, the pages and the
+   load order don't change.
+2. Put what is worth testing, or will be shared, in modules of a folder (`web/src/<folder>/`), which export it. Leave
+   the entry what touches the page. `web/src/call-relayprobe.ts` is an example.
+3. In its Node test, `require()` those modules; the assertions stay as they are. Lower its count in `test_browser_maps.py`.
+4. `npm run build`, then the full `./run-tests.sh` and the end-to-end scripts of AGENTS.md's verification guide.
+
+A stylesheet an entry imports comes out as `<name>.css`. A worktree whose sources import an npm package needs its own
+`npm ci`: `tsc` and Vite look for such a package beside the sources only.
 
 ## CI
 
@@ -229,12 +251,13 @@ too (`windows` job):
   (`pre-commit run --all-files`, the tests hook skipped; `~/.cache/pre-commit` cached), then
   path-gated checks based on the PR's changed files:
   - Docs / agent-metadata-only PRs stop after the commit hooks.
-  - Server-only PRs run `./run-tests.sh --no-browser` (every browser harness stubs the server).
-  - PRs touching `web/`, `tests/harness/`, or `run-tests.sh` install `npm ci` and run the full
+  - The others install `npm ci`. Server-only PRs run `./run-tests.sh --no-browser` (every browser harness stubs the
+    server).
+  - PRs touching `web/`, the build, `tests/harness/`, or `run-tests.sh` run the full
     `./run-tests.sh` with the runner's Google Chrome (`CHROME=/usr/bin/google-chrome`; the real-time
     harnesses start the same one through Playwright). A layer reported SKIPPED fails the job.
   - PRs touching image inputs (`Dockerfile`, `.dockerignore`, `pyproject.toml`, `uv.lock`,
-    `watchparty_server.py`, `watchparty/`, `web/`) also verify the `linux/amd64` Docker build using
+    `package.json`, `package-lock.json`, `build-web.js`, `tsconfig.json`, `watchparty_server.py`, `watchparty/`, `web/`) also verify the `linux/amd64` Docker build using
     `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
 
 `.github/workflows/e2e.yml` runs the end-to-end scripts that need no Jellyfin and no macOS (`e2e_call.js`
@@ -285,15 +308,15 @@ and publishes `sha-<commit>`). Then release `v1.2.4` with `--target release/1.2`
 
 ## File layout
 
-The server is the `watchparty/` package, grouped by feature; `web/` holds exactly the files the
-server serves (one flat folder, because it is one flat URL space: each module loads its siblings
-from beside itself); every test lives under `tests/`.
+The server is the `watchparty/` package, grouped by feature; `web/` holds what the browser loads, and the
+build makes `web/dist/` out of it, which the server serves (one flat folder, because it is one flat URL space:
+each module loads its siblings from beside itself); every test lives under `tests/`.
 
 ```
 watchparty_server.py            # the launcher: `python watchparty_server.py`
 watchparty/                     # the server (aiohttp)
   app.py                        # create_app wires everything below; make_app (production), main, logging
-  assets.py                     # the served web files: the list (WEB_ASSETS), their build hash, their headers
+  assets.py                     # the served web files: the list (WEB_ASSETS), their build hash, their headers; is web/dist/ built
   settings.py                   # command line: port, web folder, the state files beside config.json
   config.py                     # config.json: defaults, validation, load/save
   profiles.py                   # per-user nickname/color/picture/GIFs store, persisted beside config.json
@@ -326,13 +349,17 @@ watchparty/                     # the server (aiohttp)
     fmp4.py                     # a converted copy's fragment index (time -> bytes), for movies in pieces
     subsync.py                  # the party room's subtitles against the sound (ffsubsync jobs, /subsync)
 web/                            # what the browser loads; nothing else lives here
+  dist/                         # what is served, made by `npm run build`; not in git
+  src/                          # TypeScript: each file directly in it is an entry, built into the .js of its name
+    call-relayprobe.ts          # a part of call.js, loaded when needed: the relay probe
+    call/                       # the call's modules: app.ts (what its parts share), probe-worker.ts (the probe's Worker)
   chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
   overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
   overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
   chat-overlay.css              # panel + button styles
   stall-telemetry.js            # player telemetry: stalls, errors, periodic samples -> /telemetry
   call.js                       # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
-  call-photos.js, call-relayprobe.js   # its parts, loaded when needed: call photos; the relay probe
+  call-photos.js                # a part of it, loaded when needed: call photos
   local-copy.js                 # party copies: download ahead, play the copy (OPFS/folder store)
   local-copy-dialog.js          # its manager dialog, loaded at the first open
   local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
@@ -348,7 +375,7 @@ web/                            # what the browser loads; nothing else lives her
 tests/
   server/                       # pytest: test_*.py, helpers.py (shared plumbing), conftest.py (no git hook variables)
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
-  harness/                      # browser harnesses, loaded from file:// against ../../web
+  harness/                      # browser harnesses, loaded from file:// against ../../web/dist
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
     no-motion.css, render-*.css #   the harness pages' own styles
     room-host-stub.js           #   what the pages load first: the stub window.__wpHost, no server, callStub()
@@ -366,8 +393,10 @@ tests/
 run-tests.sh                    # every automated check (see above); --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image
-package.json                    # dev-only: Playwright for the harnesses, prettier, c8
-.c8rc.json                      # c8: the Node tests' coverage of web/*.js (--coverage)
+build-web.js                    # the build: web/ -> web/dist/ (Vite)
+package.json                    # dependencies: what the pages are built with; devDependencies: the tests' tools
+tsconfig.json, eslint.config.js # type and lint rules for web/src/
+.c8rc.json                      # c8: the Node tests' coverage of web/*.js and web/src/ (--coverage)
 ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .pre-commit-config.yaml         # the commit hooks: file hygiene, ruff, prettier, the fast tests
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame

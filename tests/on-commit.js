@@ -4,12 +4,13 @@
 //   node tests/on-commit.js HEAD -- python -m pytest -q tests/server/test_call.py
 //   node tests/on-commit.js origin/main --with tests/server/test_new.py -- python -m pytest -q tests/server/test_new.py
 //   node tests/on-commit.js HEAD~1 --with tests/web/test-room-logic.js -- node tests/web/test-room-logic.js
-// --with copies a file from this checkout over the old one; `python` is the .venv's. Exits as the command does.
+// --with copies a file from this checkout over the old one; `python` is the .venv's. web/dist/ is built there
+// first, if that commit has a build. Exits as the command does.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
   os = require('os'),
   path = require('path');
-const { PY, modules, chrome } = require('./toolchain');
+const { PY, modules, chrome, buildWeb } = require('./toolchain');
 
 const REPO = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -36,6 +37,7 @@ try {
     fs.mkdirSync(path.dirname(path.join(tree, f)), { recursive: true });
     fs.copyFileSync(path.join(REPO, f), path.join(tree, f));
   }
+  buildWeb(tree);
   const env = Object.assign({}, process.env, { PY, NODE_PATH: modules() || '' });
   if (chrome()) env.CHROME = chrome();
   const exe = { python: PY, node: process.execPath }[command[0]] || command[0];

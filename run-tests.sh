@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every automated check: the type check, pytest, the node helper tests, and the headless browser harnesses.
+# Every automated check: the build, the type checks and lint, pytest, the node helper tests, and the headless
+# browser harnesses.
 # Usage: ./run-tests.sh [--no-browser] [--coverage]
 #   --no-browser  skip the headless browser harnesses (the pre-commit hook runs this)
 #   --coverage    run pytest and the node helper tests under coverage (pytest-cov, c8) and print both
@@ -20,6 +21,10 @@ skipped=
 # the uv environment (uv sync); a worktree has no .venv of its own: use the main checkout's
 PY=$(node tests/toolchain.js python) && [ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
 export NODE_PATH=${NODE_PATH:-$(node tests/toolchain.js modules)}
+# web/dist/, which the server, its tests and the harnesses use
+node tests/toolchain.js build || exit 1
+node tests/toolchain.js tsc -p . || { echo "FAIL tsc"; fail=1; }
+node tests/toolchain.js eslint web/src || { echo "FAIL eslint"; fail=1; }
 "$PY" -m ty check --no-progress --python "$PY" || { echo "FAIL ty check"; fail=1; }
 if [ -n "$coverage" ]; then
   "$PY" -c 'import pytest_cov' 2>/dev/null || { echo "no pytest-cov in $PY: run uv sync"; exit 1; }
@@ -38,7 +43,7 @@ for t in tests/web/test-*.js; do
 done
 if [ -n "$coverage" ]; then
   unset NODE_V8_COVERAGE
-  echo "Node helper tests' coverage of web/*.js (lines only; the browser harnesses are not measured):"
+  echo "Node helper tests' coverage of web/*.js and web/src/ (lines only; the browser harnesses are not measured):"
   "$C8" report || fail=1
 fi
 if [ -n "$browser" ]; then

@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8">
-<link rel="stylesheet" href="../../web/room.css">
-<link rel="stylesheet" href="../../web/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/room.css">
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
 <link rel="stylesheet" href="render-test-gifs.css"></head>
 <body>
 <main id="wp-stage"></main>
@@ -56,8 +56,8 @@
   window.__wpHost.picture = function () { return document.getElementById('wp-stage'); };
   window.confirm = function () { return true; };
 </script>
-<script src="../../web/room-gifs.js"></script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/room-gifs.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
   var T = window.__WATCHPARTY_TEST__, R = window.__wpRoomApp, bad = [], n = 10;
   function ok(what, good, got) { if (!good) bad.push(what + (got === undefined ? '' : ' ' + JSON.stringify(got))); }

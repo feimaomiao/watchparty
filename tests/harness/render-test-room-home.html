@@ -3,7 +3,7 @@
      room-shows.js and room-home.js against a stubbed server), whose polls of the rooms are 15 s apart,
      with the parts of Settings a room has -->
 <meta name="virtual-time-budget" content="160000">
-<link rel="stylesheet" href="../../web/room.css">
+<link rel="stylesheet" href="../../web/dist/room.css">
 <link rel="stylesheet" href="render-test-room-home.css"></head>
 <body>
 <!-- the homepage, as room.html has it -->
@@ -93,7 +93,7 @@
     startItem: function (id) { started.push(id); }
   };
 </script>
-<script src="../../web/room-info.js"></script>
+<script src="../../web/dist/room-info.js"></script>
 <script>
   var c = {}, body = document.body, $ = R.$;
   function mini() { return body.classList.contains('wp-mini'); }
@@ -174,16 +174,16 @@
     if (device && device.addEventListener) device.addEventListener('change', show);
   })();
 </script>
-<script src="../../web/room.js"></script>
+<script src="../../web/dist/room.js"></script>
 <script>
   // what the page sends its room (there is no socket here)
   var toRoom = [];
   var linkDown = false, said = [];                                  // (send: whether the socket took it)
   window.__wpRoomApp.send = function (m) { if (linkDown) return false; toRoom.push(JSON.stringify(m)); return true; };
 </script>
-<script src="../../web/room-shows.js"></script>
-<script src="../../web/room-home.js"></script>
-<script src="../../web/room-colors.js"></script>
+<script src="../../web/dist/room-shows.js"></script>
+<script src="../../web/dist/room-home.js"></script>
+<script src="../../web/dist/room-colors.js"></script>
 <script>
   // room-home.js's homepage: the side panel (the menu button; the viewer's name in its color at its top,
   // Rooms, Settings, Sign out, and Server settings for a Jellyfin administrator: /rooms.json's `admin`),

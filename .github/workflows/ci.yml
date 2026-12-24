@@ -23,6 +23,10 @@ on:
       - .dockerignore
       - pyproject.toml
       - uv.lock
+      - package.json
+      - package-lock.json
+      - build-web.js
+      - tsconfig.json
       - watchparty_server.py
       - 'watchparty/**'
       - 'web/**'
@@ -71,12 +75,12 @@ jobs:
                 ;;
             esac
             case "$f" in
-              web/*|tests/harness/*|run-tests.sh|package.json|package-lock.json|.github/workflows/*)
+              web/*|build-web.js|tsconfig.json|tests/harness/*|tests/toolchain.js|run-tests.sh|package.json|package-lock.json|.github/workflows/*)
                 browser=true
                 ;;
             esac
             case "$f" in
-              Dockerfile|.dockerignore|pyproject.toml|uv.lock|watchparty_server.py|watchparty/*|web/*|.github/workflows/*)
+              Dockerfile|.dockerignore|pyproject.toml|uv.lock|package.json|package-lock.json|build-web.js|tsconfig.json|watchparty_server.py|watchparty/*|web/*|.github/workflows/*)
                 docker=true
                 ;;
             esac
@@ -93,8 +97,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Node dev dependencies (package-lock.json)
-        if: steps.changes.outputs.browser == 'true'
+      # (the server's tests need them too: they run on the built web/dist/)
+      - name: Node packages (package-lock.json)
+        if: steps.changes.outputs.tests == 'true'
         run: npm ci
 
       # the commit hooks (.pre-commit-config.yaml) over every tracked file: file hygiene, ruff,
@@ -157,6 +162,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Tests (./run-tests.sh --no-browser)
         shell: bash
         run: ./run-tests.sh --no-browser

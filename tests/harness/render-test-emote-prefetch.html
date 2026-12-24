@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8">
-<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css"></head>
 <body>
 <script src="room-host-stub.js"></script>
 <script>
@@ -26,7 +26,7 @@
     return img;
   };
   fakeSocket();
-  window.__wpEmotesPrefetch = { url: '../../web/emotes.json?room=harness1', p: Promise.resolve({
+  window.__wpEmotesPrefetch = { url: '../../web/dist/emotes.json?room=harness1', p: Promise.resolve({
     ok: true, json: function () { return Promise.resolve({ rev: 5, emotes: MAP }); } }) };
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {
@@ -37,7 +37,7 @@
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
   setTimeout(function () {
     var T = window.__WATCHPARTY_TEST__, c = {};
