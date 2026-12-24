@@ -3203,7 +3203,10 @@ function playerPage() {
     item: { Id: 'i1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', SeriesName: 'Show', RunTimeTicks: 6e10 },
     ms: { Id: 'm1', SupportsDirectPlay: true, DefaultAudioStreamIndex: 1, MediaStreams: [], Container: 'mp4' },
     prefs: {},
-    hls: null
+    hls: null,
+    gone: [], // scripts that don't load
+    scripts: [], // those asked for
+    msgs: []
   };
   const R = Object.assign({}, r, {
     $,
@@ -3213,8 +3216,11 @@ function playerPage() {
     authHeader: () => 'a',
     deviceId: () => 'dev',
     A: { user: 'u', token: 't', name: 'alice' },
-    loadScriptOnce: () => Promise.resolve(),
-    msg() {},
+    loadScriptOnce(file) {
+      page.scripts.push(file);
+      return page.gone.includes(file) ? Promise.reject(new Error(file)) : Promise.resolve();
+    },
+    msg: text => page.msgs.push(text),
     notice() {},
     pref: (k, d) => (k in page.prefs ? page.prefs[k] : d),
     setPref() {},
@@ -3682,6 +3688,32 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       [true, 'retry', ['manifestLoadError 500']]
     );
   }
+  // hls.js itself doesn't load (a dropped request, a deploy): as any other stream that failed
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = noCopyHere('not-listed');
+    Object.assign(t.page.ms, { SupportsDirectPlay: false, TranscodingUrl: '/hls/main.m3u8' });
+    t.page.gone = ['hls.min.js'];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    const again = () => t.timers.filter(x => x.ms === 5000 && x.f);
+    eq(
+      'no hls.js: said, and loaded again after a moment',
+      [t.page.msgs.at(-1), again().length, t.failed, t.rows.map(x => [x.action, x.detail])],
+      ['Reconnecting to the stream…', 1, [], [['failed', 'hls.min.js']]]
+    );
+    again()[0]?.f();
+    await t.settle();
+    eq(
+      'no hls.js twice: the Retry message',
+      [t.page.scripts.length, t.failed],
+      [2, ["Part of the player didn't load."]]
+    );
+    t.page.gone = [];
+    t.R.loadItem('i1', { trigger: 'retry' });
+    await t.settle();
+    eq('no hls.js, then there it is: it plays', [t.page.scripts.length, !!t.R.P.hls], [3, true]);
+  }
   // #25: a whole copy that won't play streams from the same place, it doesn't dead-end
   for (const code of [3, 2, 4]) {
     const t = playerPage();
@@ -3880,6 +3912,19 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       'pieces-failed: streams, the failure on the row',
       [t.R.P.why, t.rows.map(x => [x.srcKind, x.action])],
       ['pieces-failed', [['pieces', 'failed']]]
+    );
+    // hls.js didn't load: the pieces are let go of, and the movie streams
+    t = playerPage();
+    t.page.item = movie;
+    t.page.gone = ['hls.min.js'];
+    const s3 = sess();
+    t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(s3), rollStatus: () => null });
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq(
+      'pieces, no hls.js: closed, and streamed',
+      [s3.closed, t.R.P.why, t.R.P.method, t.rows.map(x => [x.srcKind, x.action])],
+      [true, 'pieces-failed', 'DirectPlay', [['pieces', 'failed']]]
     );
     // why roll() said no is the reason, not the whole copy's
     t = playerPage();

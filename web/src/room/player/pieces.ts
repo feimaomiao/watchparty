@@ -43,8 +43,17 @@ export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): vo
   void play(me, v, roll);
 }
 async function play(me: Player, v: HTMLVideoElement, roll: RollSession): Promise<void> {
-  const Hls = await loadHls();
+  // it won't play (its video refused, the server's file gone, no hls.js): the same place, streamed
+  const streamed = (): void => {
+    playDone('failed');
+    R.loadItem(me.item, { ...fromHere(me), noCopy: true, why: 'pieces-failed', trigger: 'fallback' });
+  };
+  const Hls = await loadHls().catch(() => null);
   if (R.P !== me) return;
+  if (!Hls) {
+    streamed();
+    return;
+  }
   // a small buffer: the window on disk is the bank, and a fragment not here comes from the server
   const hls = (me.hls = new Hls({
     startPosition: me.startAt,
@@ -59,11 +68,7 @@ async function play(me: Player, v: HTMLVideoElement, roll: RollSession): Promise
     const act = hlsRecovery(recovered, errorKind(d, Hls), v.currentTime);
     if (act === 'net') hls.startLoad();
     else if (act === 'media') hls.recoverMediaError();
-    else {
-      // the copy won't play (its video refused, the server's file gone): the same place, streamed
-      playDone('failed');
-      R.loadItem(me.item, { ...fromHere(me), noCopy: true, why: 'pieces-failed', trigger: 'fallback' });
-    }
+    else streamed();
   });
   hls.loadSource(roll.url);
   hls.attachMedia(v);

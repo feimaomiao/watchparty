@@ -41,8 +41,12 @@ export function stream(me: Player, v: HTMLVideoElement, play: PlayAnswer): void 
   void converted(me, v, abs(url));
 }
 async function converted(me: Player, v: HTMLVideoElement, url: string): Promise<void> {
-  const Hls = await loadHls();
+  const Hls = await loadHls().catch(() => null);
   if (R.P !== me) return;
+  if (!Hls) {
+    giveUp(me, "Part of the player didn't load.", 'hls.min.js');
+    return;
+  }
   // a deep buffer (600 s; the byte cap above Chrome's MSE quota): a stall-proof bank, and
   // what downloads alongside the stream judge by
   const hls = (me.hls = new Hls({
