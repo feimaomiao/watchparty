@@ -639,6 +639,21 @@ eq('capture: 29 s after the last full link -> still 1080', c.captureTarget(false
   fullAt: 1000
 });
 eq('capture: 30 s after -> back to 720', c.captureTarget(false, 1000, 31000), { h: 720, fullAt: 1000 });
+// ---- captureShort: the camera said yes to 1080p and isn't there, though it could be ----
+{
+  const cam = (w, h) => ({ width: w, height: h }),
+    can = (w, h) => ({ width: { max: w }, height: { max: h } });
+  [
+    ['asked 1080p, still at 720p', 1080, cam(1280, 720), can(1920, 1080), true],
+    ['a 4K camera still at 720p', 1080, cam(1280, 720), can(3840, 2160), true],
+    ['at 1080p', 1080, cam(1920, 1080), can(3840, 2160), false],
+    ['4:3 at 1080 lines', 1080, cam(1440, 1080), can(3840, 2160), false],
+    ['a camera that has no more than 720p', 1080, cam(1280, 720), can(1280, 720), false],
+    ['a phone held upright, at 1080p', 1080, cam(1080, 1920), can(3840, 2160), false],
+    ['a browser that does not say what the camera can', 1080, cam(1280, 720), {}, false],
+    ['720p wanted, a 480p picture', 720, cam(640, 480), can(1920, 1080), false]
+  ].forEach(([name, want, cur, caps, out]) => eq('capture short: ' + name, c.captureShort(want, cur, caps), out));
+}
 
 // ---- photoSize: the camera's biggest picture at the stream's aspect ratio, at most 4K ----
 // [name, the stream's settings, the camera's capabilities (w x h max), the photo's size]

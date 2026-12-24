@@ -319,6 +319,16 @@
     if (h <= cur.height * 1.05) return null;
     return { w: w, h: h };
   }
+  // Whether a camera asked for 1080p (want) isn't there, though it could be. Chrome says yes to a new
+  // size and leaves the camera as it was while another page has it too, and goes on leaving it so once
+  // that page lets go, until it is asked again (checked 2026-12-23). So it is: CAPTURE_AGAIN_MS after
+  // each ask that changed nothing, then no more (a camera may have its reasons, and each ask can
+  // restart it). cur, caps: as photoSize.
+  var CAPTURE_AGAIN_MS = [2000, 4000, 8000, 16000, 32000];
+  function captureShort(want, cur, caps) {
+    if (want < 1080 || !cur || Math.min(cur.width, cur.height) >= 1080) return false;
+    return !!photoSize(cur, caps, { w: 1920, h: 1920 });
+  }
   // Which frame becomes the photo (2026-10-12: photos came out all black). A camera restarted at
   // a bigger size first sends black frames, then dark ones while its exposure settles, and the
   // first frame of the new size used to be taken. Now: a frame of about the wanted size (sized)
@@ -713,6 +723,7 @@
     capsIdx: capsIdx,
     rejoinPlan: rejoinPlan,
     captureTarget: captureTarget,
+    captureShort: captureShort,
     holdForPhotos: holdForPhotos,
     photoSize: photoSize,
     STILL: STILL,
@@ -863,6 +874,8 @@
     capH: 720,
     fullAt: null,
     capBusy: false,
+    capAsks: 0, // how often the camera was asked for capH, and when last (captureShort)
+    capAskedAt: 0,
     // the link is free (linkFree, held FREE_HOLD_MS): the same 1080p ceiling as pure call
     free: false,
     freeAt: 0,
@@ -1552,13 +1565,17 @@
   function manageCapture(anyFull, now) {
     var tg = captureTarget(anyFull, S.fullAt, now);
     S.fullAt = tg.fullAt;
-    if (tg.h === S.capH || S.capBusy || S.photoBusy) return;
+    if (S.capBusy || S.photoBusy) return;
     var vt = track('video');
+    if (tg.h !== S.capH) S.capAsks = 0;
+    else if (!askAgain(vt, now)) return;
     if (!vt || !S.cam || !vt.applyConstraints) {
       S.capH = tg.h;
       return;
     }
     S.capBusy = true;
+    S.capAsks++;
+    S.capAskedAt = now;
     var want = tg.h;
     vt.applyConstraints(sizeConstraints(want))
       .then(null, function (e) {
@@ -1570,6 +1587,16 @@
         reapplyVideo();
         emit();
       });
+  }
+  function askAgain(vt, now) {
+    if (!vt || !S.cam || !vt.getCapabilities) return false;
+    // (no ask yet: a camera opened at this size; past the last one: never)
+    if (S.capAsks && !(now - S.capAskedAt >= CAPTURE_AGAIN_MS[S.capAsks - 1])) return false;
+    try {
+      return captureShort(S.capH, vt.getSettings(), vt.getCapabilities());
+    } catch (e) {
+      return false;
+    }
   }
   // Every link's video encoding again: its scale-down depends on the camera's current height.
   function reapplyVideo() {
