@@ -662,8 +662,14 @@ async function signIn(page, token, url) {
       const g = await gap(A, B);
       return !g.paused[0] && !g.paused[1];
     }, 15000);
+    // (the dock takes no click for 0.6 s after it comes back over the movie, chat-overlay.js DOCK_SHOW_GUARD_MS, and
+    // the message above or the mouse just brought it back: pressed again until it did something, as a person would)
+    const press = async (p, name, did) => {
+      const done = () => p.locator(did).isVisible();
+      await until(async () => (await done()) || (await p.click(`[data-wp="${name}"]`), await done()), 10000);
+    };
     for (const p of [A, B]) {
-      await p.click('[data-wp="callbtn"]'); // Call, then Voice only
+      await press(p, 'callbtn', '[data-wp="callbtnvoice"]'); // Call, then Voice only
       await p.click('[data-wp="callbtnvoice"]');
     }
     const call = await until(
@@ -725,7 +731,7 @@ async function signIn(page, token, url) {
       200
     );
     ck('6e the duck survives an item change (the new <video> starts lowered)', !!dip2, dip2 || (await duckB()));
-    for (const p of [A, B]) await p.click('[data-wp="callleave"]');
+    for (const p of [A, B]) await press(p, 'callleave', '[data-wp="callbtn"]');
     const undip = await until(
       async () => {
         const x = await duckB();
