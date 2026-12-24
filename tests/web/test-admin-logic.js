@@ -5,7 +5,7 @@
 'use strict';
 const admin = name => require(`../../web/src/admin/${name}.ts`);
 const { changedPages, drafted, pageData, payload, refusal, secretsOf } = admin('settings');
-const { createAdmin } = admin('model');
+const { createAdmin, unsaved } = admin('model');
 const { createSession } = admin('session');
 const { createSignIn } = admin('signin');
 const calls = admin('calls');
@@ -164,7 +164,7 @@ eq(
     it.type('instanceName', 'Two');
     it.typeSecret('turnSecret', 's');
     it.clearSecret('klipyKey');
-    eq('type: marked', [...it.unsaved()].sort(), ['calls', 'chat', 'general']);
+    eq('type: marked', [...unsaved(now())].sort(), ['calls', 'chat', 'general']);
     let free;
     answer = (_, o) =>
       o.method === 'POST'
@@ -201,7 +201,7 @@ eq(
     );
     eq(
       'save: what was typed meanwhile is still unsaved',
-      [[...it.unsaved()], now().secrets.ntfyToken.typed],
+      [[...unsaved(now())], now().secrets.ntfyToken.typed],
       [['notify'], 'later too']
     );
     eq(
@@ -209,6 +209,29 @@ eq(
       [now().toast, now().status.emotes, now().saving],
       [{ text: 'Settings saved.', on: true }, 'new', false]
     );
+  }
+  {
+    const { it, now } = start();
+    const ids = Object.keys(PAGE.kept);
+    for (const id of ids) it.typeSecret(id, 'new ' + id);
+    it.type('ntfyTopic', 'sent');
+    answer = (_, o) => {
+      if (o.method === 'POST') {
+        it.type('ntfyTopic', 'later');
+        it.typeSecret('klipyKey', 'typed again');
+      }
+      return json(200, { ok: true, secrets: Object.fromEntries(ids.map(id => [id, true])) });
+    };
+    await it.save();
+    const { saved, secrets } = now();
+    eq(
+      'save: no secret stays in the page but what was typed after it went',
+      [JSON.stringify(saved).includes('new '), ids.map(id => secrets[id].typed), saved.ntfyTopic],
+      [false, ['', 'typed again', '', '', ''], 'sent']
+    );
+    eq('save: ...and that is not saved, nor is a field edited again', [...unsaved(now())].sort(), ['chat', 'notify']);
+    await it.save();
+    eq('save: until the next one', unsaved(now()).size, 0); // (the same typed again is what was sent)
   }
   {
     const { it, now } = start();
@@ -257,7 +280,7 @@ eq(
     await it.save();
     eq(
       `refused, ${name}`,
-      [now().note, now().refused, shown, now().saving, it.unsaved().size],
+      [now().note, now().refused, shown, now().saving, unsaved(now()).size],
       [note, el ? { el } : null, el ? ['calls'] : [], false, 1]
     );
     eq(`refused, ${name}: an edit takes the error away`, (it.type('turnTtlS', '700'), now().errors.size), 0);

@@ -3,7 +3,7 @@
 import { mount } from './ui/page.tsx';
 import { App } from './admin/app.tsx';
 import { watchCalls } from './admin/calls-view.tsx';
-import { createAdmin } from './admin/model.ts';
+import { createAdmin, unsaved } from './admin/model.ts';
 import { adminPath } from './admin/path.ts';
 import { createSession, type Session } from './admin/session.ts';
 import { pageData } from './admin/settings.ts';
@@ -40,7 +40,7 @@ else {
     location.hash = '#' + shown;
   });
   addEventListener('beforeunload', e => {
-    if (!admin.unsaved().size) return;
+    if (!unsaved(admin.store.get()).size) return;
     e.preventDefault();
     e.returnValue = ''; // (Chrome before 119 asks for this one)
   });

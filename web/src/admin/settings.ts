@@ -124,13 +124,15 @@ export interface Secret {
 export type Secrets = Readonly<Record<SecretId, Secret>>;
 
 const untouched = (kept: boolean): Secret => ({ kept, cleared: false, typed: '' });
-export const secretsOf = (kept: Partial<Kept>): Secrets => ({
-  adminPassword: untouched(!!kept.adminPassword),
-  klipyKey: untouched(!!kept.klipyKey),
-  turnKeyToken: untouched(!!kept.turnKeyToken),
-  turnSecret: untouched(!!kept.turnSecret),
-  ntfyToken: untouched(!!kept.ntfyToken)
+/** All of them, each made by `of`. */
+export const eachSecret = (of: (id: SecretId) => Secret): Secrets => ({
+  adminPassword: of('adminPassword'),
+  klipyKey: of('klipyKey'),
+  turnKeyToken: of('turnKeyToken'),
+  turnSecret: of('turnSecret'),
+  ntfyToken: of('ntfyToken')
 });
+export const secretsOf = (kept: Partial<Kept>): Secrets => eachSecret(id => untouched(!!kept[id]));
 const sent = (s: Secret): string | undefined => s.typed || (s.cleared ? '' : undefined);
 
 export const words = (typed: string): string[] => typed.trim().split(/\s+/).filter(Boolean);

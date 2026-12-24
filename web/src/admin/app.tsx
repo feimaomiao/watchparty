@@ -9,7 +9,7 @@ import type { Store } from '../ui/store.ts';
 import { Tooltip } from '../ui/tooltip.tsx';
 import { Brand } from './brand.tsx';
 import { CallsView, type CallsState } from './calls-view.tsx';
-import type { Admin } from './model.ts';
+import { unsaved, type Admin } from './model.ts';
 import { Sheets } from './pages.tsx';
 import { AdminProvider, Heading, Notice, Sheet, useAdmin, useAdminState } from './parts.tsx';
 import { isPage, type Page } from './settings.ts';
@@ -43,8 +43,7 @@ const NAV_ITEM =
   'nav flex min-h-11.5 items-center gap-3 px-4 py-2.75 text-ink no-underline hover:bg-ink/8 aria-[current=page]:bg-accent/20';
 
 function NavLink({ page, shown }: { page: Page; shown: Page }) {
-  const admin = useAdmin();
-  const changed = useAdminState(() => admin.unsaved().has(page));
+  const changed = useAdminState(s => unsaved(s).has(page));
   const { title, icon } = NAV[page];
   return (
     <a
@@ -212,7 +211,7 @@ function Shell({ calls }: { calls: Pick<Store<CallsState>, 'get' | 'subscribe'> 
     isWide = useWindowValue('change', wide, () => wide.matches),
     name = useAdminState(s => s.saved.instanceName),
     refused = useAdminState(s => s.refused),
-    unsaved = useAdminState(() => admin.unsaved().size > 0);
+    changed = useAdminState(s => unsaved(s).size > 0);
   const [menuFor, setMenuFor] = useState<Page | null>(null); // the page the drawer was opened on: another one shuts it
   const menu = useRef<HTMLButtonElement>(null);
   const open = !isWide && menuFor === shown;
@@ -268,7 +267,7 @@ function Shell({ calls }: { calls: Pick<Store<CallsState>, 'get' | 'subscribe'> 
           </a>
         </Tooltip>
         <span className="flex-1" />
-        <span id="unsaved" role="status" hidden={!unsaved} className="px-2 text-sm text-warn">
+        <span id="unsaved" role="status" hidden={!changed} className="px-2 text-sm text-warn">
           Unsaved changes
         </span>
       </header>
