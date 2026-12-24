@@ -83,7 +83,8 @@ export interface LocalCopy {
   /** The manager. */
   open(): void;
   settingsInto(box: HTMLElement): void;
-  onChange(heard: () => void): void;
+  /** Until what it returns is called. */
+  onChange(heard: () => void): () => void;
   /** Whether a URL is a copy's, and not hls.js's MediaSource. */
   isCopyUrl(url: string): boolean;
   /** Episodes of each show kept ahead (Settings, Shows). */

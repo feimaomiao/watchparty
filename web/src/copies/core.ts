@@ -5,7 +5,7 @@ import { cacheVouches } from './check.ts';
 import { stop } from './download.ts';
 import { brings, callOn, feed, paceRate } from './feed.ts';
 import { loadIndex } from './opening.ts';
-import { copiesTotal, el, emit, toast } from './page.ts';
+import { copiesTotal, el, emit, onChange, toast } from './page.ts';
 import { getItem, getPlan } from './plans.ts';
 import { copyMeta, groupCopies, itemName, recState } from './record.ts';
 import { copyEvent, storageReport } from './report.ts';
@@ -59,6 +59,7 @@ export const core = {
   loadIndex,
   markWatched,
   movieMs,
+  onChange,
   onScreen,
   playCopies,
   pref,

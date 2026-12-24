@@ -51,12 +51,15 @@ export function videoOn(url: string): HTMLVideoElement | null {
 }
 
 // ---- UI ----
-const listeners: (() => void)[] = [];
-export function onChange(heard: () => void): void {
-  listeners.push(heard);
+const listeners = new Set<() => void>();
+/** Calls `heard` at every change, until what it returns is called. */
+export function onChange(heard: () => void): () => void {
+  const once = () => heard(); // (the same one twice is two)
+  listeners.add(once);
+  return () => void listeners.delete(once);
 }
 function tellListeners(): void {
-  for (const f of listeners) {
+  for (const f of [...listeners]) {
     try {
       f();
     } catch {}

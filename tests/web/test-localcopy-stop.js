@@ -517,6 +517,21 @@ const stepsOf = kind => STEPS.filter(s => s !== 'slot' || kind !== 'original');
     await turns();
     eq('a telemetry row the network loses is no error of the page', unhandled, []);
   }
+  {
+    const p = await page({ kind: 'original' }),
+      calls = [];
+    const offs = ['a', 'b', 'c'].map(name =>
+      p.lc.onChange(() => {
+        calls.push(name);
+        if (name === 'a') offs[0]();
+      })
+    );
+    p.LC.emit();
+    eq('onChange: each hears a change, also after one that stops as it hears it', calls.splice(0), ['a', 'b', 'c']);
+    offs[1]();
+    p.LC.emit();
+    eq('...and none once it has stopped', calls, ['c']);
+  }
   eq('no promise failed unheard', unhandled, []);
   reachedEnd = true;
   if (failures) {
