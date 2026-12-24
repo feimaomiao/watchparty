@@ -125,7 +125,8 @@ async function buildWeb(root = __dirname) {
       bytes: Buffer.from(JSON.stringify({ inputs: from, compiled: compiled.map(f => f.name) }, null, 1) + '\n'),
       time: started
     });
-  stamp({}); // made from nothing we have, until it is whole
+  // made from nothing we have, until it is whole (and with none before, it isn't built until then)
+  if (fs.existsSync(path.join(dist, STAMP))) stamp({});
   for (const f of out.values()) put(dist, f);
   for (const { name } of files(dist)) if (!out.has(name)) fs.rmSync(path.join(dist, name));
   stamp(inputs);

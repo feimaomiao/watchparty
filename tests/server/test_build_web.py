@@ -132,6 +132,11 @@ def test_a_build_that_stopped_halfway_does_not_count(site: Path) -> None:
     assert build(site).returncode != 0
     (site / "web/src/page.ts").write_text(PAGE, encoding="utf-8")  # as when dist/ was last whole
     assert "npm run build" in assets.web_trouble(str(site))[0]
+    # the first one: there are no pages to go on with
+    shutil.rmtree(site / "web/dist")
+    (site / "web/dist/old.js").mkdir(parents=True)
+    assert build(site).returncode != 0 and (site / "web/dist/page.js").exists()
+    assert not assets.web_trouble(str(site))[1]
 
 
 def test_no_build_says_what_to_run_and_the_image_needs_none(site: Path) -> None:

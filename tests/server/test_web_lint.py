@@ -12,8 +12,8 @@ from helpers import own_scripts
 
 ROOT = Path(__file__).resolve().parents[2]
 # An exception is for one line and names its rules. A wider one would also turn off the rule that should refuse it,
-# so eslint can't be the one to notice.
-WIDE = re.compile(r"eslint-disable(?!-(next-)?line[ \t]+[@\w])|/\*\s*eslint\s")
+# so eslint can't be the one to notice; and @ts-nocheck, excused on its one line, turns tsc off for the whole file.
+WIDE = re.compile(r"eslint-disable(?!-(next-)?line[ \t]+[@\w])|/\*\s*eslint\s|@ts-nocheck")
 
 BAD = {
     "up_js.ts": ("import { ok } from './ok.js';\nconsole.log(ok);", "wp/file-name"),
@@ -79,7 +79,7 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
 
 
 def test_no_comment_turns_a_rule_off_for_more_than_a_line() -> None:
-    wide = [p.name for p in own_scripts() if "src" in p.parts and WIDE.search(p.read_text(encoding="utf-8"))]
+    wide = [p.name for p in own_scripts() if p.suffix != ".js" and WIDE.search(p.read_text(encoding="utf-8"))]
     assert not wide, "name the rule and one line: // eslint-disable-next-line <rule> -- <reason>, in %s" % wide
 
 
@@ -89,6 +89,7 @@ def test_what_counts_as_wide() -> None:
         "/*\n eslint-disable no-x */",
         "/* eslint no-x: 0 */",
         "x(); // eslint-disable-line",
+        "// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- why\n// @ts-nocheck",
     ):
         assert WIDE.search(text), text
     for text in (
