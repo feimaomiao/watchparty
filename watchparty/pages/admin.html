@@ -3,4 +3,5 @@
 <link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="ui-base.css"></head><body>
 <div id="app"><p class="boot">Loading…</p><noscript><p class="boot">This page needs JavaScript.</p></noscript></div>
 <script type="application/json" id="adminData">{data}</script>
-<script src="ui-base.js"></script><script src="admin.js"></script></body></html>
+<script src="ui-base.js" onerror="document.querySelector('.boot').textContent='Part of this page did not load. Reload it to try again.'"></script>
+<script src="admin.js" onerror="document.querySelector('.boot').textContent='Part of this page did not load. Reload it to try again.'"></script></body></html>

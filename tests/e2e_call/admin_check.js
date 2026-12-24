@@ -43,14 +43,18 @@ const answers = async () => {
   let browser;
   try {
     await answers();
-    browser = await playwright.chromium.launch({ executablePath: CHROME });
+    browser = await playwright.chromium.launch({ executablePath: CHROME, ignoreDefaultArgs: ['--hide-scrollbars'] });
     const p = await (await browser.newContext({ viewport: { width: 1100, height: 800 } })).newPage();
     p.setDefaultTimeout(10000);
     const text = sel => p.textContent(sel);
     const saved = () =>
       p.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/admin');
 
+    await p.route(BASE + '/admin-signin.js', r => r.abort());
     await p.goto(BASE + '/admin#chat');
+    ck('a script that did not arrive: said', /^Part of this page did not load/.test(await text('.boot')));
+    await p.unroute(BASE + '/admin-signin.js');
+    await p.reload();
     await p.waitForSelector('#signin', { state: 'visible' });
     ck('sign-in: the password alone, without Jellyfin', !(await p.isVisible('#name')) && !(await p.isVisible('#qc')));
     await p.click('#go');
@@ -194,6 +198,27 @@ const answers = async () => {
     await phone.tap('#nav-calls');
     await phone.waitForSelector('#drawer', { state: 'detached' });
     ck('phone: a page is picked in it', await phone.isVisible('#page-calls'));
+    // in a narrow window with a mouse: a scrollbar that takes room, and Base UI holds the page still in another way
+    await keys.setViewportSize({ width: 700, height: 600 });
+    await keys.addStyleTag({ content: '::-webkit-scrollbar { width: 15px }' });
+    await keys.evaluate(() => (location.hash = 'calls'));
+    await keys.waitForSelector('#page-calls', { state: 'visible' });
+    const top = () => keys.evaluate(() => scrollY);
+    ck(
+      'narrow: its scrollbar takes room',
+      await keys.evaluate(() => innerWidth > document.documentElement.clientWidth)
+    );
+    await keys.evaluate(() => scrollTo(0, 500));
+    await keys.click('#menu');
+    await keys.waitForFunction(() => document.activeElement.id === 'nav-calls');
+    await keys.keyboard.press('Escape');
+    await keys.waitForSelector('#drawer', { state: 'detached' });
+    ck('narrow: the menu shut, the page is where it was', (await top()) === 500, await top());
+    await keys.click('#menu');
+    await keys.waitForFunction(() => document.activeElement.id === 'nav-calls');
+    await keys.click('#nav-chat');
+    await keys.waitForSelector('#drawer', { state: 'detached' });
+    ck('narrow: a page picked in it is shown from its top', (await top()) === 0, await top());
     ck(
       'phone: nothing is wider than the screen',
       await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)

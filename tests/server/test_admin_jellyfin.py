@@ -338,7 +338,7 @@ def test_the_jellyfin_sign_in_this_browser_has_opens_a_session() -> None:
         me = {"Cookie": _cookie(set_cookie)}
         st, h, body = await get(me)
         assert st == 200 and ADMIN in body and h["Cache-Control"] == "no-store"
-        assert '<script src="admin.js">' in body  # (its requests renew a session that ran out)
+        assert '<script src="admin.js"' in body  # (its requests renew a session that ran out)
         assert (await get(me, "/admin/calls.json"))[0] == 200
         assert (await get(me, "/admin/session"))[0] == 200 and (await get({}, "/admin/session"))[0] == 401
         hdr = dict(me, **{"Content-Type": "application/json"})

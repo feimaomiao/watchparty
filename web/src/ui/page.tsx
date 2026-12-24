@@ -1,4 +1,4 @@
-// How a view gets onto its page, and what is there when it breaks.
+// How a view gets onto its page, what is there when it breaks, and the page's scroll.
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button } from './button.tsx';
@@ -36,4 +36,20 @@ export function mount(node: Element, view: ReactNode): () => void {
   const root = createRoot(node, { onCaughtError: () => {} }); // (componentDidCatch has it)
   root.render(<Boundary>{view}</Boundary>);
   return () => root.unmount();
+}
+
+const HELD = 'data-base-ui-scroll-locked'; // on <html> while a Dialog holds the page still, where a scrollbar takes room
+
+/**
+ * Shows the page from its top: what an effect for "another page is shown" calls and returns. A Dialog that shuts with it
+ * puts back the scroll there was, a moment later: then it does it again.
+ */
+export function toTop(): () => void {
+  window.scrollTo(0, 0);
+  const again = new MutationObserver(() => {
+    again.disconnect();
+    window.scrollTo(0, 0);
+  });
+  if (document.documentElement.hasAttribute(HELD)) again.observe(document.documentElement, { attributeFilter: [HELD] });
+  return () => again.disconnect();
 }

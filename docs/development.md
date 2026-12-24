@@ -305,6 +305,8 @@ measure anything.
 - **Popups**: a `Portal` gets `container={usePopupContainer(anchor)}`.
 - **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
   and React calls that when the effect ends.
+- **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
+  `scrollTo` as it shuts is undone where a scrollbar takes room (Windows, a mouse on a Mac).
 - **`useStore(store, pick)`**: `pick` takes something out of the store and makes no new object or list, or React draws without end.
 - **Names**: the ids, classes and attributes the tests use stay ([The names tests hold on to](#the-names-tests-hold-on-to)). A name put together
   in a component (`nav-${page}`) is listed in `test_page_names.py`, with what must be in the source instead.

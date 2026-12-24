@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { Button } from '../ui/button.tsx';
 import { Dialog, DialogClose } from '../ui/dialog.tsx';
 import { Icon } from '../ui/icon.tsx';
-import { Boundary } from '../ui/page.tsx';
+import { Boundary, toTop } from '../ui/page.tsx';
 import type { Store } from '../ui/store.ts';
 import { Tooltip } from '../ui/tooltip.tsx';
 import { Brand } from './brand.tsx';
@@ -221,7 +221,7 @@ function Shell({ calls }: { calls: Pick<Store<CallsState>, 'get' | 'subscribe'> 
     document.title = `${NAV[shown].title} · ${name} server`;
   }, [shown, name]);
   useLayoutEffect(() => {
-    window.scrollTo(0, 0);
+    return toTop();
   }, [shown]);
   useEffect(() => {
     const field = refused && document.getElementById(refused.el);
