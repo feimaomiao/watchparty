@@ -126,6 +126,13 @@ harness stubs one side):
 
 It needs ports 8797 and 8810 free, takes about 40 s, and isn't part of `run-tests.sh`.
 
+Every end-to-end script and Playwright harness ends with 1 when a page, a popup or a worker had an error nobody caught,
+whatever its own checks said: `tests/toolchain.js` listens in each browser context its `playwright` makes, and
+`tests/e2e_sim/cdp.js` in each tab it is attached to (for a tab a page opened, `browser.attach(targetId)`). The scripts
+need nothing of their own for it. They click with `page.click(...)` or `tab.click(...)`, which wait for a thing
+to be clickable and fail when it is hidden or covered; `tests/server/test_real_clicks.py` refuses `element.click()` in
+the page unless the line says why (`// clicked by script: ...`).
+
 More end-to-end scripts, for what no harness can fake. [CI](#ci) runs all of them but `voicegate_check.js`
 for a pull request that touches the browser code, the server or the scripts, once it is ready for review. By hand, start
 the throwaway Jellyfin anew (`up`) before each script that uses it: an episode one script played is an episode the next
@@ -206,14 +213,21 @@ what they check.
 | --- | --- |
 | Ids | `#wp-pp`, `#wp-signin`, `#wp-video`; without `wp-` on `/admin` and its sign-in page: `#adminForm`, `#page-rooms`, `#qc` |
 | Classes, also those that say a state | `.wp-tile--self`, `.wp-ed-row`, `body.wp-callslot`, `body.wp-pure` |
-| Attributes | `data-wp`, `data-wp-call-audio`, `data-wp-help`, `data-wp-icon`, `data-wp-icon-after`, `data-wp-mode`, `data-wp-style` |
+| Attributes, with the values the tests select by | `[data-wp="callbtn"]`, `[data-k="play"]`, `[data-mode="float"]`, `[data-for="klipyKey"]`, `data-lc`, `data-name`, `data-user`, `data-wp-help` |
 | Hooks on `window`, with the members the tests use | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpCallApp`, `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpOverlayApp`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
 | Keys in `localStorage`, which tests set before a page loads | `wp_room_auth`, `wp_room_sets_at`, `wp_lc_partsize`, `wp_lc_room_quiet_ms` |
 
-`node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 480) and the tests that use it.
+`node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 620) and the tests that use it.
 The same file is a test: it fails, in the fast layers, on a name that is no longer in any source of the pages. It looks
-through all of our own files under `web/` and `watchparty/pages/`, so how they are laid out or built doesn't matter. It
-can't tell whether a name is still on the right thing, or whether the page still calls a function a script puts in
+through all of our own files under `web/` and `watchparty/pages/`, so how they are laid out or built doesn't matter.
+- **A hook's member** has to be given to the hook: a key of the object it is set to (`window.__wpCall = { join, … }`, or
+  `const call = { join, … }; window.__wpCall = call;`), or set by itself (`R.join = …`). A type that declares it is not enough.
+- **Any other name** only has to be written somewhere. It passes while one place still has it: `data-k` taken off the
+  room's cards alone, or an id that only the CSS still names.
+- **What the tests make up themselves** (accounts, containers, ids of a harness's own) is listed in `OWN`, by whole
+  name. The test fails on an entry the pages have too, and on one no test uses.
+
+It can't tell whether a name is still on the right thing, or whether the page still calls a function a script puts in
 the place of `__wpRoomApp.aheadTick` or `__wpRoomApp.link` through the hook: the end-to-end scripts can.
 
 ### Coverage
@@ -348,11 +362,11 @@ build or the scripts:
   a new one for each script of `tests/e2e_room/`. A failed job ends with the output of what failed, and Jellyfin's log.
 - By hand, for a draft or a repeat: `gh workflow run e2e.yml --ref <branch>` runs everything. With
   `-f scripts='tests/e2e_room/room.js'` (paths, a space between them) or `-f runs='reload.js real'` (how a line of the
-  list in `tests/e2e_sim/run.sh` begins) it runs only that, in one job.
+  list in `tests/e2e_sim/run.sh` begins) it runs only that, in one job. One that names nothing (a blank) fails.
 
 Everything takes about 12 minutes, and 75 runner minutes in all, so run a script here first and start only that
-one there. `tests/server/test_workflows.py` fails when a script, or a run in `tests/e2e_sim/run.sh`, is in no job. A
-new one goes in the job that is shortest.
+one there. `tests/server/test_workflows.py` fails when a file of `tests/e2e_*/`, whatever its language, or a run in
+`tests/e2e_sim/run.sh`, is in no job. A new one goes in the job that is shortest.
 
 CI does not run `voicegate_check.js` (its speech comes from macOS's `say`), WebKit's part of `e2e_call.js`, what
 needs a live server, nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's

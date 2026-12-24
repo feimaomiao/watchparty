@@ -81,9 +81,11 @@ another process is editing.
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |
 | A Python docstring is one summary line that ends in a period, then an empty line and the details | `ruff` (D) |
-| The end-to-end scripts still match the UI they drive | `e2e.yml`; you for `voicegate_check.js` and WebKit's part of `e2e_call.js` |
-| An end-to-end script has a job in `e2e.yml`, or a reason in `MANUAL` why it can't | `test_workflows.py` |
-| The pages keep the ids, `wp-` classes, `data-wp*`, `window.__wp*` hooks and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is gone; `e2e.yml` for one on the wrong thing |
+| The end-to-end scripts still match the UI they drive | `e2e.yml` (what needs a Jellyfin: not while the pull request is a draft); you for `voicegate_check.js` and WebKit's part of `e2e_call.js` |
+| Every file of `tests/e2e_*/` has a job in `e2e.yml`, a reason in `MANUAL` why it can't, or is in `PARTS` | `test_workflows.py` |
+| An error nobody caught on a page fails the script. It is fixed in the page, never ignored in the script | `tests/toolchain.js` (`playwright`) and `tests/e2e_sim/cdp.js`, for every script and the Playwright harnesses |
+| The end-to-end scripts click as a person does (`page.click`, `tab.click`): a scripted click presses hidden buttons too | `test_real_clicks.py`; you for a value set by script (a select, a slider) |
+| The pages keep the ids, `wp-` classes, `data-*` attributes, `window.__wp*` hooks with their members, and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is in no source any more; `e2e.yml` for one on the wrong thing |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
 | A workflow job after a skipped one says when it runs | `test_workflows.py` |
