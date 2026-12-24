@@ -43,6 +43,15 @@ function classes(files, made = {}) {
     if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
     return symbol?.valueDeclaration;
   }
+  // What a component was given is read where it is written, which is where it is called className. A default value
+  // is written here.
+  const ofPart = from => ts.isParameter(from) && !ts.isCallExpression(from.parent.parent); // (LIST.map(x => ...))
+  const isGiven = from => ts.isBindingElement(from) && ofPart(from.parent.parent);
+  /** All that a component was given, or the rest of it: props, ...props. */
+  function isProps(node) {
+    const from = ts.isIdentifier(node) && declared(node);
+    return !!from && (ofPart(from) || (isGiven(from) && !!from.dotDotDotToken));
+  }
   function take(node) {
     if (read.has(node)) return;
     read.add(node);
@@ -57,8 +66,14 @@ function classes(files, made = {}) {
       if (node.operatorToken.getText() !== '&&') take(node.left);
       take(node.right);
     } else if (ts.isObjectLiteralExpression(node) && !calls(node.parent, 'cn')) {
-      for (const p of node.properties)
-        if (p.name?.getText() !== 'defaultVariants') take(ts.isPropertyAssignment(p) ? p.initializer : p);
+      for (const p of node.properties) {
+        const name = p.name?.getText(),
+          value = ts.isPropertyAssignment(p) ? p.initializer : p;
+        if (name === 'compoundVariants' && ts.isArrayLiteralExpression(value)) value.elements.forEach(compound);
+        else if (name !== 'defaultVariants') take(value);
+      }
+    } else if (ts.isPropertyAccessExpression(node) && node.name.text === 'className' && isProps(node.expression)) {
+      return;
     } else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
       take(node.expression); // (TONES[tone]: any of them)
     } else if (ts.isParenthesizedExpression(node) || ts.isJsxExpression(node)) {
@@ -68,13 +83,19 @@ function classes(files, made = {}) {
     } else if (ts.isIdentifier(node) && node.text !== 'undefined') {
       const from = declared(node);
       if (from && ts.isVariableDeclaration(from) && from.initializer) take(from.initializer);
-      // (what a component was given is read where it is written)
-      else if (!from || !(ts.isParameter(from) || ts.isBindingElement(from))) unread(node);
+      else if (from && isGiven(from) && (from.propertyName ?? from.name).getText() === 'className') {
+        if (from.initializer) take(from.initializer);
+      } else unread(node);
     } else if (ts.isCallExpression(node)) {
       const made = ts.isIdentifier(node.expression) && declared(node.expression);
       if (!made || !ts.isVariableDeclaration(made) || !made.initializer || !calls(made.initializer, 'cva'))
         unread(node);
     } else if (!/^(undefined|null|false)$/.test(node.getText())) unread(node);
+  }
+  // { size: 'big', class: 'flex' }: the others say when
+  function compound(node) {
+    if (!ts.isObjectLiteralExpression(node) || !node.properties.every(ts.isPropertyAssignment)) unread(node);
+    for (const p of node.properties) if (/^class(Name)?$/.test(p.name.getText())) take(p.initializer);
   }
   const unread = node => {
     throw new Error(`${at(node)}: which classes are these? ${node.getText()}`);
@@ -82,20 +103,31 @@ function classes(files, made = {}) {
   function look(node) {
     if (ts.isJsxAttribute(node) && node.name.getText() === 'className') take(node.initializer);
     if (calls(node, 'cn', 'cva')) take(node);
+    if (ts.isJsxSpreadAttribute(node) && !isProps(node.expression)) {
+      const type = checker.getTypeAtLocation(node.expression);
+      if ((type.isUnion() ? type.types : [type]).some(t => t.getProperty('className'))) unread(node.expression);
+    }
     ts.forEachChild(node, look);
   }
   for (const file of files) look(program.getSourceFile(file));
   return found;
 }
 
-const css = fs.readFileSync(path.join(WEB_DIST, 'ui-base.css'), 'utf8');
-/** Whether the stylesheet has a rule for it. A class is written there with a \ before all but letters, digits, - and _. */
-const has = word => {
-  const written = '.' + word.replace(/[^\w-]/g, '\\$&');
-  for (let i = css.indexOf(written); i >= 0; i = css.indexOf(written, i + 1))
-    if (!/[\w\\-]/.test(css[i + written.length])) return true;
-  return false;
-};
+/** The classes a stylesheet has rules for: of each selector the first, as another one in it has none by that. */
+function ruled(css) {
+  const found = new Set(),
+    plain = css.replace(/\/\*[^]*?\*\/|(?<!\\)"[^"\n]*"/g, '');
+  for (const [, heads] of plain.matchAll(/((?:\\.|[^\\{};])+)\{/g))
+    for (const head of heads.split(/(?<!\\),(?![^()]*\))/)) {
+      const [, name] = /\.(?=[a-z_\\-])((?:\\[0-9a-f]{1,6} |\\.|[\w-])+)/i.exec(head) ?? [];
+      // (\: is a colon, and a digit that comes first is written \32 with a space)
+      const letter = (_, code, as) => as ?? String.fromCodePoint(parseInt(code, 16));
+      if (name) found.add(name.replace(/\\(?:([0-9a-f]{1,6}) |(.))/gi, letter));
+    }
+  return found;
+}
+const there = ruled(fs.readFileSync(path.join(WEB_DIST, 'ui-base.css'), 'utf8'));
+const has = word => there.has(word);
 const unknown = found => [...found.keys()].filter(word => !HOOKS.includes(word) && !has(word));
 
 // ---- it finds one, wherever a view can have it ----
@@ -117,6 +149,11 @@ for (const [body, top] of [
   ['<p className={TONE[on]} />'],
   ['<p className={box({ size: on })} />', "const box = cva('flex', { variants: { size: { big: 'text-white' } } });"],
   [
+    '<p className={box({ size: on })} />',
+    "const box = cva('flex', { compoundVariants: [{ size: 'grid-x', class: 'text-white' }] });"
+  ],
+  ['<Part />', "const Part = ({ className = 'flex text-white' }) => <p className={className} />;"],
+  [
     "<p className={box()} />;\nexport const b = cn(cva('text-white', { defaultVariants: { size: 'big' } }))",
     'const box = cva("flex");'
   ]
@@ -125,17 +162,42 @@ for (const [body, top] of [
 for (const body of [
   '<p className={on.trim()} />',
   "<p className={cn({ 'text-white': on })} />",
-  '<p className={gone} />'
+  '<p className={gone} />',
+  '<p className={on} />', // (written as another prop, where nothing looks for classes)
+  '<p className={cn(on)} />',
+  '<p className={a} />;\nconst { a } = TONE',
+  "<>{LIST.map(x => <p className={x.className} />)}</>;\nconst LIST = [{ className: 'text-white' }]",
+  "<p {...{ className: 'text-white' }} />",
+  "<p {...more} />;\nconst more = { className: 'text-white' }",
+  '<Part tone="text-white" />;\nconst Part = (props: { tone: string }) => <p className={props.tone} />',
+  '<Part tone="text-white" />;\nconst Part = (p: { tone: string }) => <p {...{ className: p.tone }} />'
 ])
   assert.throws(() => inView(body), /which classes are these/, body);
-for (const [word, there] of [
+// (what a component was given, and hands on: read where it is written)
+for (const body of [
+  '<p className={className} />',
+  '<Part className="flex" />;\nconst Part = (props: { className?: string }) => <p className={cn(props.className)} />',
+  '<Part className="flex" />;\nconst Part = (props: { className?: string }) => <p {...props} />',
+  '<Part className="flex" />;\nconst Part = ({ on, ...rest }: { on?: 1; className?: string }) => <p {...rest} />',
+  "<p {...more} />;\nconst more = { id: 'text-white' }"
+])
+  assert.deepStrictEqual(unknown(inView(body)), [], body);
+for (const [word, is] of [
   ['flex', true],
   ['fle', false],
   ['hover:bg-ink/8', true],
   ['hover:bg-ink', false],
-  ['hidden', false] // (that is an attribute)
+  ['hidden', false], // (that is an attribute)
+  ['5', false], // (a number)
+  ['15s', false],
+  ['bad', false] // (in another one's selector)
 ])
-  assert.strictEqual(has(word), there, word);
+  assert.strictEqual(has(word), is, word);
+
+assert.deepStrictEqual(
+  [...ruled('.\\32 xl\\:flex, :where(.space-x > :not(.last)) {} @media (width) { .a\\,b:is(.c, .d *) { top: .5px } }')],
+  ['2xl:flex', 'space-x', 'a,b']
+);
 
 // ---- our views ----
 const views = fs
