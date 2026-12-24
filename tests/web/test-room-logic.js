@@ -4293,6 +4293,7 @@ const noCopyHere = (why, extra) =>
   const who = [{ user: 'alice', name: 'Ally', pic: pid }];
   eq('whoOf: the server says whose each name is', r.whoOf(who, ['Ally']), who);
   eq('whoOf: names alone', r.whoOf(undefined, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
+  eq('whoOf: a list of another kind', r.whoOf({}, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
   eq('whoOf: nobody', r.whoOf(undefined, undefined), []);
   const sq = (...a) => {
     const s = r.cropSquare(...a);

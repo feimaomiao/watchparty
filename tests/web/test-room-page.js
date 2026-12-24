@@ -96,6 +96,17 @@ async function otherServer() {
   ws.say({ type: 'room-meta', user: 'bob', meta: null });
   same(page.R.roomMeta, {}, 'no settings at all');
 
+  const subfile = { type: 'subfile', item: 'i1', user: 'bob', key: 'k1', sub: 2, fmt: 'srt' };
+  for (const none of [
+    { key: null, sub: null, fmt: null },
+    { key: undefined, sub: undefined, fmt: undefined }
+  ]) {
+    ws.say(subfile);
+    same(page.R.subfiles, { i1: { sub: 2, key: 'k1', fmt: 'srt' } });
+    ws.say({ ...subfile, ...none });
+    same(page.R.subfiles, {}, "Jellyfin's own subtitle again, said with null or by leaving the fields out");
+  }
+
   for (const junk of ['{', '7', 'null', '[]', { type: 'fireworks', at: 1 }, { kind: 'x' }]) ws.say(junk);
   ws.say({ type: 'timeline', ...timeline, rev: 4 });
   assert.strictEqual(called('onTimeline').length, 2, "frames it doesn't know are passed over");

@@ -40,7 +40,7 @@ export function colorSwatches(): { name: string; hex: string }[] {
 // Who's in a room, each with whose the name is and their picture: the server's `who`, or (a server from
 // before it) the names alone.
 export function whoOf(who: Present[] | null | undefined, names: string[] | null | undefined): Present[] {
-  return who ?? (names ?? []).map(n => ({ user: n, name: n, pic: '' }));
+  return Array.isArray(who) ? who : (names ?? []).map(n => ({ user: n, name: n, pic: '' }));
 }
 // The square of a w x h picture that becomes an account picture: around (cx, cy), 1/zoom of its short
 // side, kept inside it (so cx, cy come back moved when it would have stuck out).

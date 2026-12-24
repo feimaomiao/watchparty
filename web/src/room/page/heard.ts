@@ -194,7 +194,7 @@ export function copyPref(on: boolean): void {
 
 // the room plays a subtitle from its synced copy, or Jellyfin's again
 function subtitleFile(m: SubfileOut): void {
-  if (m.key !== null && m.sub !== null && m.fmt !== null) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt };
+  if (m.key && m.sub !== null && m.fmt !== null) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt };
   else delete R.subfiles[m.item];
   R.notice(
     (m.user === R.me ? 'You' : m.nick || m.user) +

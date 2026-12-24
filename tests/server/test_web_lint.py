@@ -143,7 +143,11 @@ def test_what_counts_as_wide() -> None:
         assert not WIDE.search(text), text
 
 
-IMPORT = re.compile(r"^(?:import\s+(?!type\b)[^;]*?|export [*{][^;]*?\bfrom )['\"](\.\.?/[^'\"]+\.tsx?)['\"]", re.M)
+IMPORT = re.compile(
+    r"(?:^(?:import\s+(?!type\b)[^;]*?|export [*{][^;]*?\bfrom )|(?<!typeof )\bimport\(\s*)['\"](\.\.?/[^'\"]+\.tsx?)['\"]",
+    re.M,
+)
+COMMENT = re.compile(r"^\s*//.*|/\*[\s\S]*?\*/", re.M)
 # what a module keeps as it loads: a `let`, or a container whose type lets anybody change it, also as a further name of
 # its `const`. One that nobody changes says so: Readonly<...>, ReadonlyMap, `as const`.
 HOLDS = r"(?:new (?:Map|Set|WeakMap|WeakSet)\b|Object\.(?:assign|create)\(|dict\b|[\[{](?![^;]*\bas const;))"
@@ -156,7 +160,7 @@ STATE = re.compile(
 
 def imports(file: Path) -> list[Path]:
     """The modules whose code this one brings along (a type is gone from what is built)."""
-    found: list[str] = IMPORT.findall(file.read_text(encoding="utf-8"))
+    found: list[str] = IMPORT.findall(COMMENT.sub("", file.read_text(encoding="utf-8")))
     return [(file.parent / name).resolve() for name in found]
 
 
@@ -230,6 +234,8 @@ def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
     for up in (
         "import {\n  n,\n  type T\n} from './held.ts';\nexport const up = () => n;",
         "export { up } from './held.ts';",
+        "import {\n  // this one; no other\n  n\n} from './held.ts';\nexport const up = () => n;",
+        "export const up = () => import('./held.ts');",
     ):
         (src / "a/up.ts").write_text(up, encoding="utf-8")
         for text in kept:
