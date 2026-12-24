@@ -99,13 +99,16 @@ const live = l => l.state === 'connected' && l.video && l.note === '' && l.still
 
     pids = family(other.process().pid);
     signal('SIGSTOP');
-    let w = await watch(A, 4800);
+    // Until the note is there: call.js looks once a second whether it has been still for 3 s, so the note
+    // comes 3 to 5 s after the stop. (Not much longer: the connection counts as lost soon after.)
+    const nothing = /Nothing is coming through. Waiting… \d+ s/;
+    let w = await watch(A, 7000, l => nothing.test(l.note));
     if (process.env.WP_SHOT) await A.screenshot({ path: path.join(process.env.WP_SHOT, 'weak-link.png') });
     signal('SIGCONT');
     console.log('     short:', JSON.stringify(w.seen));
     ck(
       '1 the tile says nothing comes through, and for how long',
-      w.seen.some(s => /Nothing is coming through. Waiting… \d+ s/.test(s))
+      w.seen.some(s => nothing.test(s))
     );
     ck('1 never that the camera was paused', !w.seen.some(s => /paused/.test(s)));
     w = await watch(A, 20000, live);
@@ -113,13 +116,14 @@ const live = l => l.state === 'connected' && l.video && l.note === '' && l.still
     await sleep(3000);
 
     signal('SIGSTOP');
-    w = await watch(A, 12000);
+    // (Chrome gives the link up after 6 to 9 s, and the note counts down to a fresh try 3 s after that)
+    const lost = /Connection lost. Reconnecting… A fresh try in \d+ s|They lost the connection/;
+    w = await watch(A, 20000, l => lost.test(l.note));
     signal('SIGCONT');
     console.log('     long: ', JSON.stringify(w.seen));
     ck(
       '2 it says the connection is lost and when a fresh one is tried',
-      w.seen.some(s => /Connection lost. Reconnecting… A fresh try in \d+ s/.test(s)) ||
-        w.seen.some(s => /They lost the connection/.test(s))
+      w.seen.some(s => lost.test(s))
     );
     w = await watch(A, 45000, live);
     ck('2 the call comes back by itself', w.done, w);
