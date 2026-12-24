@@ -3,7 +3,7 @@
 // with, those this page doesn't know too, and `must` names only what all of them have written.
 import { dict } from '../shared/dict.ts';
 import { everyOf, flag, number, orNull, recordOf, shape, text } from '../shared/shape.ts';
-import type { Shaped } from '../shared/shape.ts';
+import type { Reader, Shaped } from '../shared/shape.ts';
 
 /** The one sound track a copy carries: Jellyfin's index of it. */
 const readSound = shape({ index: number }, { codec: text, channels: number, lang: text });
@@ -13,8 +13,25 @@ export type Sound = Shaped<typeof readSound>;
 const readDownloader = shape({ device: text, session: text }, {});
 export type Downloader = Shaped<typeof readDownloader>;
 
+/**
+ * A record that keeps the fields a deletion hangs on. shape() leaves out one of the wrong type, and a copy without its
+ * `complete` is a leftover to tidy(): so a record that lost one of these can't be read, like one without its `dir`, and
+ * nothing is written or deleted. Null and missing are for shape() to say.
+ */
+function sure<T extends object>(read: Reader<T>, fields: readonly (string & keyof T)[]): Reader<T> {
+  return x => {
+    const got = read(x);
+    if (!got || typeof x !== 'object' || x === null) return undefined;
+    const lost = fields.some(k => {
+      const had: unknown = Reflect.get(x, k);
+      return had != null && got[k] === undefined;
+    });
+    return lost ? undefined : got;
+  };
+}
+
 /** A copy that is one file, whole or as far as it got (idx.copies). */
-const readCopy = shape(
+const copyShape = shape(
   { itemId: text, dir: text, bytes: number, parts: everyOf(number) },
   {
     msId: text,
@@ -47,7 +64,20 @@ const readCopy = shape(
     seen: number
   }
 );
-export type CopyRecord = Shaped<typeof readCopy>;
+export type CopyRecord = Shaped<typeof copyShape>;
+// (canResume, keepPartial and dueForDrop go by them; without `pre` its parts aren't found, and it counts as lost)
+const readCopy = sure(copyShape, [
+  'complete',
+  'kind',
+  'ver',
+  'msId',
+  'pre',
+  'type',
+  'stale',
+  'staleAt',
+  'watched',
+  'seen'
+]);
 
 /** What the server says of a conversion it holds (/copies/index), and what a roll keeps of it. */
 const about = { ok: flag, done: flag, ver: text, whole: flag, secs: number, size: number, init: number } as const;
@@ -69,7 +99,7 @@ export const readIndexAnswer = shape(
 );
 
 /** A movie in pieces (idx.rolls): `parts` has the bytes of each part that is here, by its number. */
-const readRoll = shape(
+const rollShape = shape(
   { itemId: text, dir: text, parts: recordOf(number) },
   {
     name: text,
@@ -98,7 +128,9 @@ const readRoll = shape(
     )
   }
 );
-export type RollRecord = Shaped<typeof readRoll>;
+export type RollRecord = Shaped<typeof rollShape>;
+// (recordOf in pieces/open.ts goes by the first, sweep by the others)
+const readRoll = sure(rollShape, ['ver', 'added', 'used']);
 
 /** done: episode copies deleted here (when), or fetched by hand since (minus when). */
 const readWholeIndex = shape(

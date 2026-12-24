@@ -782,6 +782,30 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     ),
     [true, true, true, true, true]
   );
+  // ...nor where a field its deletion hangs on is there, but of a type no version wrote
+  const odd = {
+    complete: 1,
+    kind: 1,
+    ver: 1,
+    msId: 1,
+    pre: 1,
+    type: 1,
+    stale: 1,
+    staleAt: '1',
+    watched: true,
+    seen: '1'
+  };
+  const oddRoll = { ver: 1, added: '1', used: '1' };
+  const roll = part => h.readIndexFile({ ...now, rolls: { d4: { ...now.rolls.d4, ...part } } });
+  const readable = (read, fields, v) => Object.keys(fields).filter(k => read({ [k]: v ? v(k) : fields[k] }));
+  eq('readIndexFile: a copy with an odd field a deletion goes by: none', readable(broken, odd), []);
+  eq('...a movie in pieces too', readable(roll, oddRoll), []);
+  eq(
+    '...null, or missing: read as ever',
+    [null, undefined].map(v => readable(broken, odd, () => v).length + readable(roll, oddRoll, () => v).length),
+    [13, 13]
+  );
+  eq('...an odd field nothing hangs on: left out, the rest read', broken({ name: 5 }).copies.b2.name, undefined);
   eq(
     'readIndexFile: not an index',
     [null, 5, 'x', [], {}, { copies: [] }, { copies: { a: null } }].map(x => h.readIndexFile(x) === undefined),

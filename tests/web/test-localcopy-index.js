@@ -155,6 +155,27 @@ async function page(text) {
     eq('...nor does a download by hand write over it', p.text, ODD);
     eq('...or remove a folder', p.removed, []);
   }
+  // a field that decides whether a copy goes, of a type no version wrote: a copy that lost it would be cleaned up
+  const { complete, ...begun } = copy('d'),
+    conversion = { ...begun, kind: 'convert', ver: 'v1' };
+  for (const [what, d] of [
+    ['complete: 1', { ...conversion, ver: null, complete: 1 }],
+    ['ver: 5', { ...conversion, ver: 5 }],
+    ['kind: {}', { ...begun, kind: {} }]
+  ]) {
+    const text = index(...GOOD, d),
+      p = await page(text);
+    eq(`a copy with ${what}: no copies here, and why`, [p.st.idx, p.st.idxErr], [null, 'badrecord']);
+    eq('...it stays, and its folder', [p.text === text, p.removed], [true, []]);
+  }
+  // ...null, or not there at all: what has neither is a leftover, as it always was
+  for (const [what, d] of [
+    ['complete and ver null', { ...conversion, ver: null, complete: null }],
+    ['neither', { ...begun, kind: 'convert' }]
+  ]) {
+    const p = await page(index(...GOOD, d));
+    eq(`a conversion with ${what}: cleaned up`, [p.saved(), p.removed], [['a', 'b', 'c'], [d.dir]]);
+  }
   // as it always was: no index yet, or one that isn't JSON
   {
     const p = await page(index(...GOOD));
