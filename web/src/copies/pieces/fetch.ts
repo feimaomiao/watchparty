@@ -1,4 +1,5 @@
-import { codeOf, thrown } from '../../shared/errors.ts';
+import { codeOf } from '../../shared/errors.ts';
+import { noRoom } from '../cuts.ts';
 import { readIndexAnswer } from '../index-file.ts';
 import type { FeedOptions } from '../feed.ts';
 import { READ_QUIET_MS, quietRead } from '../quiet-read.ts';
@@ -271,12 +272,11 @@ function fetchPart(s: Live, i: number): void {
 const ROLL_FAILS = 8,
   ROLL_PART_QUIET_MS = 90000;
 function failed(s: Session, e: unknown): void {
-  const code = codeOf(e) || thrown(e).name;
-  if (code === 'gone') {
+  if (codeOf(e) === 'gone') {
     close(s, 'gone');
     return;
   }
-  if (code === 'space' || code === 'QuotaExceededError') {
+  if (noRoom(e)) {
     s.full = true;
     s.bursting = false;
     void core().storageReport('full');

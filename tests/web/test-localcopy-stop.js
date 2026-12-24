@@ -428,6 +428,51 @@ const stepsOf = kind => STEPS.filter(s => s !== 'slot' || kind !== 'original');
     eq('...what came stays', await p.file(DIR, 'part-000.bin'), 4);
   }
 
+  // a movie in pieces (three of 1 MB), the storage full after the first
+  for (const when of ['write', 'close']) {
+    const p = await page({ kind: 'cached', type: 'Movie' });
+    p.full = 'p1 ' + when;
+    const roll = await p.lc.roll(ID, { pos: 0 });
+    for (let i = 0; i < 3; i++) await p.tick(); // (the init, then the parts)
+    p.media.length = 0;
+    for (let i = 0; i < 12; i++) {
+      p.skew += 130000;
+      await p.tick();
+    }
+    const dirs = await p.left();
+    const at = dirs.folders[0];
+    eq(`pieces: the storage is full at a ${when}: no part is asked for again`, p.media.length, 0);
+    eq('...said once', p.toasts, ["This browser's storage is full: the rest of the movie streams."]);
+    eq('...and reported', p.posts.filter(x => x.type === 'storage' && x.reason === 'full').length, 1);
+    eq(
+      '...the part that is here is kept',
+      [(await p.index()).rolls[ID].parts, await p.file(at, 'p0')],
+      [{ 0: MB }, MB]
+    );
+    eq('...and nothing of the one that is not', await p.file(at, 'p1'), undefined);
+    const Loader = roll.loaders().fLoader;
+    const got = await new Promise((onSuccess, onError) =>
+      new Loader().load({ url: '', rangeStart: 9, rangeEnd: 99, frag: { sn: 'initSegment' } }, null, {
+        onSuccess,
+        onError
+      })
+    );
+    eq('...it plays from the disk', [got.data.byteLength, p.media.length], [90, 0]);
+    roll.close();
+  }
+
+  {
+    const p = await page({ kind: 'cached', type: 'Movie' });
+    p.full = 'init close';
+    const roll = await p.lc.roll(ID, { pos: 0 });
+    for (let i = 0; i < 12; i++) {
+      p.skew += 130000;
+      await p.tick();
+    }
+    eq('pieces: no room for the init: asked for once, and said', [p.media, p.toasts.length], [[0], 1]);
+    roll.close();
+  }
+
   eq('no promise failed unheard', unhandled, []);
   reachedEnd = true;
   if (failures) {

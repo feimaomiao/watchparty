@@ -13,6 +13,10 @@ export function netFailure(e: unknown): boolean {
   const code = codeOf(e);
   return !code || /^http5/.test(String(code)) || code === 'stall';
 }
+// The storage is full: what we counted ourselves, or the browser's own error, which has a name to go by (its code is a number)
+export function noRoom(e: unknown): boolean {
+  return codeOf(e) === 'space' || thrown(e).name === 'QuotaExceededError';
+}
 
 /** Where an attempt was: no answer yet, in the answer, or saving a chunk. */
 export type CutPhase = 'connect' | 'body' | 'write';

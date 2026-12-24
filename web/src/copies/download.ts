@@ -1,6 +1,6 @@
 import { host } from '../room/host.ts';
-import { codeOf, thrown } from '../shared/errors.ts';
-import { netFailure, retryWait } from './cuts.ts';
+import { codeOf } from '../shared/errors.ts';
+import { netFailure, noRoom, retryWait } from './cuts.ts';
 import { readIndexAnswer } from './index-file.ts';
 import type { CopyRecord } from './index-file.ts';
 import { goOn } from './job.ts';
@@ -115,8 +115,7 @@ function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
               ? "Can't start yet: " + explain(e)
               : 'Download failed: ' + explain(e);
         if (code !== 'slot') copyReport(job, plan, code === 'stopped' ? 'stopped' : 'failed', e);
-        if (code === 'space' || code === 'budget' || thrown(e).name === 'QuotaExceededError')
-          void storageReport('full');
+        if (noRoom(e) || code === 'budget') void storageReport('full');
         emit();
         return code || 'error';
       }
