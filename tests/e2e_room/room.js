@@ -662,7 +662,10 @@ async function signIn(page, token, url) {
       const g = await gap(A, B);
       return !g.paused[0] && !g.paused[1];
     }, 15000);
-    await Promise.all([A, B].map(p => p.evaluate(() => window.__wpCall.join({ cam: false }))));
+    for (const p of [A, B]) {
+      await p.click('[data-wp="callbtn"]'); // Call, then Voice only
+      await p.click('[data-wp="callbtnvoice"]');
+    }
     const call = await until(
       async () => {
         const s = await Promise.all(
@@ -722,7 +725,7 @@ async function signIn(page, token, url) {
       200
     );
     ck('6e the duck survives an item change (the new <video> starts lowered)', !!dip2, dip2 || (await duckB()));
-    await Promise.all([A, B].map(p => p.evaluate(() => window.__wpCall.leave('test'))));
+    for (const p of [A, B]) await p.click('[data-wp="callleave"]');
     const undip = await until(
       async () => {
         const x = await duckB();

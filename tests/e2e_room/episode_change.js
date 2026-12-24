@@ -304,7 +304,7 @@ const ends = p =>
     ck('4 the bar says when it ends, and is right', !!e1 && e1.ok, e1);
     await A.evaluate(() => window.__wpRoomApp.togglePlay());
     // (over a minute: what it says may be 5 s early now and 5 s late then)
-    const e2 = await until(async () => ((await ends(A)).said !== e1.said ? ends(A) : null), 80000, 500);
+    const e2 = e1 && (await until(async () => ((await ends(A)).said !== e1.said ? ends(A) : null), 80000, 500));
     ck('4 a minute of pause later, it ends later', !!e2 && e2.ok, e2 || (await ends(A)));
   } catch (e) {
     ck('ran to the end', false, String((e && e.stack) || e).slice(0, 600));
