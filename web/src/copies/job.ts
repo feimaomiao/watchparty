@@ -1,4 +1,5 @@
 // The download under way (st.job): what each part of the way keeps on it.
+import { CodedError } from '../shared/errors.ts';
 import type { CutPhase, Cut } from './cuts.ts';
 import type { CopyRecord } from './index-file.ts';
 import type { PartSink } from './sink.ts';
@@ -57,6 +58,11 @@ export interface Job extends Booking, Feeding {
   proto?: string;
   waitShown?: boolean; // its check waits for this tab to be in front
   serverCheck?: boolean;
+}
+
+/** Between two steps: throws once it is stopped. (A signal tells of its abort once: whoever listens after hears nothing.) */
+export function goOn(job: Pick<Job, 'ctrl'>): void {
+  if (job.ctrl.signal.aborted) throw new CodedError('stopped');
 }
 
 /** One that knows what it writes, and where. */

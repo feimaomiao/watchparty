@@ -4,6 +4,7 @@ import { CUTS_MAX, cutKind } from './cuts.ts';
 import type { Cut } from './cuts.ts';
 import { callOn, feed, linkFrom, paceLimit } from './feed.ts';
 import type { Feed, FeedOptions } from './feed.ts';
+import { goOn } from './job.ts';
 import type { Attempt, Job, Running, Writing } from './job.ts';
 import { emitProgress, toast } from './page.ts';
 import { canResume, fetchFrom } from './record.ts';
@@ -62,7 +63,8 @@ export function freshDir(job: Running): Promise<Writing> {
     .then(() => job.root.getDirectoryHandle(rec.dir, { create: true }))
     .then(dir => Object.assign(job, { dir }));
 }
-export function transfer(job: Writing): Promise<unknown> {
+export async function transfer(job: Writing): Promise<unknown> {
+  goOn(job);
   const rec = job.rec,
     from = fetchFrom(rec, job.url, job.ver).from,
     ranged = from > 0;

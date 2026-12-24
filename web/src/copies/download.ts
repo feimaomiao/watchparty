@@ -3,6 +3,7 @@ import { codeOf, thrown } from '../shared/errors.ts';
 import { netFailure, retryWait } from './cuts.ts';
 import { readIndexAnswer } from './index-file.ts';
 import type { CopyRecord } from './index-file.ts';
+import { goOn } from './job.ts';
 import type { Job, Writing } from './job.ts';
 import { emit } from './page.ts';
 import { getPlan } from './plans.ts';
@@ -56,20 +57,23 @@ export function download(itemId: string, auto: boolean): Promise<Stopped> {
   );
 }
 function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
-  let plan: Plan | undefined, writing: Writing | undefined;
+  let plan: Plan | undefined;
   return root(!auto)
     .then(r => (st.idx ? resolved() : readIndex(r, false).then(useIndex)).then(() => r))
     .then(r => {
+      goOn(job);
       delete st.plans[itemId];
       return getPlan(itemId).then(p => {
         plan = p;
+        goOn(job);
         return prepare(job, p, r, auto);
       });
     })
-    .then(ready => {
-      writing = ready;
-      return fetchAll(ready);
+    .then(null, (e: unknown) => {
+      goOn(job); // (stopped is what it is, not "the slot is taken": Download now would wait for that and begin again)
+      throw e;
     })
+    .then(fetchAll)
     .then(ready => check(ready).then(() => ready))
     .then(({ rec }) => {
       releaseSlot(job, 'done'); // after verify, so "ready" means it plays
@@ -94,10 +98,12 @@ function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
         if (rec) {
           freeServerCopy(rec);
           // what can resume keeps its committed parts; a conversion straight from Jellyfin can't
-          if (!canResume(rec) || code === 'short') {
-            delete st.idx?.copies[rec.itemId];
-            copyEvent('deleted', rec, code === 'short' ? 'incomplete' : 'cant-resume', null, !!job.auto);
-            void (writing ? writing.root.removeEntry(rec.dir, { recursive: true }).catch(() => {}) : resolved()).then(
+          const useless = !canResume(rec) || code === 'short';
+          if (useless) copyEvent('deleted', rec, code === 'short' ? 'incomplete' : 'cant-resume', null, !!job.auto);
+          if (useless || (code === 'stopped' && !rec.bytes)) {
+            // (the store switched meanwhile: that one's own copy of it isn't this one)
+            if (st.idx?.copies[rec.itemId]?.added === rec.added) delete st.idx?.copies[rec.itemId];
+            void (job.root ? job.root.removeEntry(rec.dir, { recursive: true }).catch(() => {}) : resolved()).then(
               saveIndex
             );
           } else void saveIndex();
@@ -143,8 +149,12 @@ function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, auto: boo
         );
       return navigator.storage?.persist ? navigator.storage.persist().catch(() => false) : false;
     })
-    .then(() => (plan.how === 'convert' ? bookSlot(job, plan) : undefined))
     .then(() => {
+      goOn(job);
+      return plan.how === 'convert' ? bookSlot(job, plan) : undefined;
+    })
+    .then(() => {
+      goOn(job); // (the last look before an earlier copy may go; a slot just booked is given back in run)
       const item = plan.item,
         idxThen = indexNow(),
         prev = idxThen.copies[itemId];
@@ -202,7 +212,10 @@ function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, auto: boo
         rec.bytes
           ? dir.getDirectoryHandle(rec.dir, { create: true }).then(d => Object.assign(running, { dir: d }))
           : freshDir(running)
-      ).then(ready => saveIndex().then(() => ready));
+      ).then(ready => {
+        goOn(job); // (the store switched: this record is none of the other one's index)
+        return saveIndex().then(() => ready);
+      });
     });
 }
 /** The index a download writes in: gone when the store was switched meanwhile. */
