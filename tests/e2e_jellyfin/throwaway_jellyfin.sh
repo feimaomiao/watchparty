@@ -183,6 +183,7 @@ j -X POST "$URL/Library/VirtualFolders?name=Shows&collectionType=tvshows&refresh
 # ready once every file is in the library with its streams read: an item is listed before that, and a page that
 # opens it then finds no sound and no subtitles in it
 want=$(MSYS_NO_PATHCONV=1 docker exec wp-sptest find /media /tv '(' -name '*.mp4' -o -name '*.mkv' ')' | wc -l)
+[ "$want" -gt 0 ] || { echo "found no movies in the container" >&2; exit 1; } # (docker exec failed: 0 of 0 is not up)
 got=0
 for i in $(seq 1 120); do
   got=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaStreams" |
