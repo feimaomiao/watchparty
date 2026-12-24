@@ -134,10 +134,21 @@ async function signedOut() {
   }
 }
 
+/** Signed out before the first socket is open: it says nothing to the room, whose others would see a "guest". */
+async function signedOutConnecting() {
+  const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')] });
+  await page.start(NO_PARTS);
+  const [ws] = page.sockets;
+  page.R.A = null;
+  ws.open();
+  assert.deepStrictEqual([ws.sent, ws.readyState], [[], 3]);
+}
+
 (async () => {
   await quality();
   await otherServer();
   await signedOut();
+  await signedOutConnecting();
 })().then(
   () => console.log('all room page tests passed'),
   e => {

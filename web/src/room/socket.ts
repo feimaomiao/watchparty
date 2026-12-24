@@ -29,13 +29,15 @@ export function connect(): void {
   live.connecting = 0;
   if (lost) lost.tries++;
   ws.onopen = () => {
+    const me = R.A;
+    if (!me) return ws.close(); // (signed out while it connected: nobody to say hello as)
     backoff = 1000;
     mine.openAt = Date.now();
     send({
       type: 'hello',
       groupId: 'room:' + R.roomId,
-      user: R.A?.name || 'guest',
-      token: R.A?.token,
+      user: me.name || 'guest',
+      token: me.token,
       player: !R.failed,
       back: lost ? backNote(lost, Date.now()) : undefined,
       play: playNote(R.P, sNow())
