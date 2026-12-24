@@ -221,7 +221,9 @@ what they check.
 The same file is a test: it fails, in the fast layers, on a name that is no longer in any source of the pages. It looks
 through all of our own files under `web/` and `watchparty/pages/`, so how they are laid out or built doesn't matter.
 - **A hook's member** has to be given to the hook: a key of the object it is set to (`window.__wpCall = { join, … }`, or
-  `const call = { join, … }; window.__wpCall = call;`), or set by itself (`R.join = …`). A type that declares it is not enough.
+  `const call = { join, … }; window.__wpCall = call;`), or set by itself (`R.join = …`),
+  also through `Object.assign` or where the hook is imported from a module (`export const LC = window.__wpLocalCopyApp`).
+  A type that declares it is not enough, nor is a stand-in in `noParts`.
 - **Any other name** only has to be written somewhere. It passes while one place still has it: `data-k` taken off the
   room's cards alone, or an id that only the CSS still names.
 - **What the tests make up themselves** (accounts, containers, ids of a harness's own) is listed in `OWN`, by whole

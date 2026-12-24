@@ -112,23 +112,42 @@ def own_keys(text: str, start: int) -> str:
     return out
 
 
+TYPED = r"(?:: [^=;\n]+)?"  # `const api: Call = `
+IMPORTED = re.compile(r"import \{([^}]+)\} from")
+
+
+def called(hook: str, source: str) -> list[str]:
+    """What a source itself calls a hook: `R` in `const R = window.__wpRoomApp`."""
+    held: list[str] = re.findall(rf"(?<![\w.$])(\w+){TYPED} = (?:[^;\n]* : )?\(?window\.{hook}\b(?! &&|\.)", source)
+    return held + re.findall(rf"\b{hook} = (\w+);", source)
+
+
 @functools.cache
-def set_up(hook: str, source: str) -> tuple[str, str]:
-    """What a source calls a hook, as a pattern, and the keys of the object it is set to."""
-    held: list[str] = re.findall(rf"(?<![\w.$])(\w+)(?:: *\w+)? = (?:[^;\n]* : )?\(?window\.{hook}\b(?! &&|\.)", source)
-    held += re.findall(rf"\b{hook} = (\w+);", source)
-    names = "|".join([hook, *held])
+def exported(hook: str, files: tuple[str, ...]) -> frozenset[str]:
+    """What the files that import a hook from a module call it: `export const LC = (window.__wpLocalCopyApp = {})`."""
+    return frozenset(n for f in files if hook in f for n in called(hook, f) if re.search(rf"\bexport const {n}\b", f))
+
+
+@functools.cache
+def set_up(hook: str, source: str, shared: frozenset[str]) -> tuple[str, str]:
+    """What a source calls a hook, as a pattern, and the keys of the objects it is made of."""
+    imported = {n for names in IMPORTED.findall(source) for n in re.findall(r"\w+", names)}
+    names = "|".join([hook, *called(hook, source), *sorted(shared & imported)])
     names = "|".join([names, *re.findall(rf"(?<![\w.$])(?:{names})\[\w+\] = (\w+)\[", source)])  # (R[k] = parts[k])
-    objects = re.finditer(rf"(?<![\w.$])(?:window\.)?(?:{names})(?:: *\w+)? = \(?(?={{)", source)
+    given_to = rf"(?<![\w.$])Object\.assign\((?:window\.)?(?:{names}), "
+    names = "|".join([names, *re.findall(rf"(?<![\w.$])(?:{names}){TYPED} = Object\.assign\((\w+)[,)]", source)])
+    parts = "|".join([names, *re.findall(rf"{given_to}(\w+)\)", source)])  # (`Object.assign(R, parts)`)
+    is_set = rf"(?<![\w.$])(?:window\.)?(?:{parts}){TYPED} = (?:Object\.assign)?\(?"
+    objects = re.finditer(rf"(?:{is_set}|{given_to})(?={{)", source)
     debug = re.finditer(r"(?<![\w.$])_debug: (?={)", source)
     return names, "\n".join(own_keys(source, m.end()) for ms in (objects, debug) for m in ms)
 
 
-def given(hook: str, member: str, source: str) -> bool:
+def given(hook: str, member: str, source: str, shared: frozenset[str]) -> bool:
     """Whether a source gives the hook that member: in the object it is set to, or by itself (`R.join = `)."""
-    if hook not in source or member not in source:
+    if member not in source or not (hook in source or any(n in source for n in shared)):
         return False
-    names, keys = set_up(hook, source)
+    names, keys = set_up(hook, source, shared)
     key = rf"(?<![\w.$'\"]){member}(?=:|,\n|, | ?\}}|\([^()]*\)(?:: [^{{]+)? {{)"
     return bool(re.search(key, keys) or re.search(rf"(?<![\w$])(?:{names})\.{member} = ", source))
 
@@ -146,7 +165,8 @@ def in_source(name: str, pages: Pages) -> bool:
         return in_source(attr, pages) and has(rf"['\"`=]{re.escape(value)}['\"`\\ >]")
     if "." in name:
         hook, *_, member = name.split(".")
-        return any(given(hook, member, f) for f in pages.files)
+        shared = exported(hook, tuple(pages.files))
+        return any(given(hook, member, f, shared) for f in pages.files)
     camel = re.sub(r"-(\w)", lambda m: m[1].upper(), name.removeprefix("data-"))
     return (name in pages.text and has(rf"(?<![\w-]){re.escape(name)}(?![\w-])")) or (
         name.startswith("data-") and has(rf"\.dataset\.{camel}\b")
@@ -219,9 +239,15 @@ def test_what_the_pages_have() -> None:
       const api: CallHook = { setMic, leave }; window.__wpHost = api; interface CallHook { setCam(): void }
       <button id="adminForm" data-lc={what} data-wp="callbtn" />
     """
-    pages = Pages([js, tsx])
+    state = "export const LC = (window.__wpLocalCopyApp = {}); const noParts = { dropAhead: missing };"
+    part = """
+      import { LC, words } from './state.ts'; LC.emit = emit;
+      const R: RoomApp = Object.assign({ P: null }, noParts); window.__wpRoomApp = R; Object.assign(R, { setSub });
+    """
+    pages = Pages([js, tsx, state, part, "LC.linkNow = notImported;"])
     there = ("wp-pp", "__wpCall.join", "__wpCall.on", "__wpRoomApp.TL", "wp-set-chat", "data-k", "data-k=go", "#qc")
     there += ("data-lc-total", "__wpHost.leave", "#adminForm", "data-lc", "data-wp=callbtn")
+    there += ("__wpLocalCopyApp.emit", "__wpRoomApp.P", "__wpRoomApp.setSub")
     assert [n for n in there if not in_source(n, pages)] == []
     gone = (
         "wp-p",
@@ -234,6 +260,7 @@ def test_what_the_pages_have() -> None:
         "#v",
     )
     gone += ("wp-info-card", "data-k=join", "data-wp=go-on", "data-lc-x", "data-mode")
+    gone += ("__wpLocalCopyApp.linkNow", "__wpRoomApp.dropAhead")
     assert [n for n in gone if in_source(n, pages)] == []
 
 
