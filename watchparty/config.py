@@ -128,6 +128,7 @@ class PublicConfig(TypedDict):
     jellyfinPublicUrl: str
     subsync: NotRequired[bool]
     build: NotRequired[str]
+    jellyfinMin: NotRequired[str]
 
 
 def _url_or_empty(v: object, max_len: int = 200) -> str | None:

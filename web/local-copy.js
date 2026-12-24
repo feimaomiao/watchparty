@@ -1746,6 +1746,9 @@
     var a = api();
     return a ? a.accessToken() : '';
   }
+  function jfAuth() {
+    return 'MediaBrowser Token="' + token() + '"';
+  }
   function waitApi(fn, n) {
     var a = api();
     if (a && a.accessToken && a.accessToken()) return fn();
@@ -1815,7 +1818,7 @@
         if (!direct) body.EnableDirectPlay = false;
         return fetch(serverUrl('Items/' + itemId + '/PlaybackInfo'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Emby-Token': token() },
+          headers: { 'Content-Type': 'application/json', Authorization: jfAuth() },
           body: JSON.stringify(body)
         })
           .then(function (r) {
@@ -2253,7 +2256,7 @@
       },
       ask: function (a, b) {
         var at = fetchFrom(rec, job.url, job.ver, a, b),
-          headers = job.file ? {} : { 'X-Emby-Token': token() }; // (the ticket is the key: a simple request, no preflight)
+          headers = job.file ? {} : { Authorization: jfAuth() }; // (the ticket is the key: a simple request, no preflight)
         if (at.range) headers.Range = at.range;
         // (Jellyfin writes a row in its activity log for each /Download, and checks there that the account
         // may download: the first request is one, the small ones after it aren't)
@@ -3564,7 +3567,7 @@
           '&playSessionId=' +
           encodeURIComponent(dl.session)
       ),
-      { method: 'DELETE', headers: { 'X-Emby-Token': token() } }
+      { method: 'DELETE', headers: { Authorization: jfAuth() } }
     ).then(
       function (r) {
         if (r.ok && rec.dl === dl) {

@@ -224,7 +224,7 @@ async def jellyfin_stop_encoding(token: str, device: str, session: str) -> int |
             async with s.delete(
                 identity.JELLYFIN_URL + "/Videos/ActiveEncodings",
                 params={"deviceId": device, "playSessionId": session},
-                headers={"X-Emby-Token": token},
+                headers={"Authorization": identity.jellyfin_auth(token)},
             ) as r:
                 return r.status
     except Exception:
@@ -900,7 +900,8 @@ class CopyCache:
             fill.poke()  # (a reader that came before the .part existed waits for it: _open_copy)
             timeout = aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=COPY_FILL_READ_S)
             async with aiohttp.ClientSession(timeout=timeout) as s:
-                async with s.get(identity.JELLYFIN_URL + fill.src, headers={"X-Emby-Token": fill.token}) as r:
+                hdr = {"Authorization": identity.jellyfin_auth(fill.token)}
+                async with s.get(identity.JELLYFIN_URL + fill.src, headers=hdr) as r:
                     if r.status != 200:
                         raise IOError("Jellyfin answered HTTP %d" % r.status)
                     buf = bytearray()
@@ -1085,7 +1086,7 @@ async def jellyfin_can_see(token: str, item: str) -> bool | None:
             async with s.get(
                 identity.JELLYFIN_URL + "/Items",
                 params={"ids": item, "Limit": "1", "EnableImages": "false"},
-                headers={"X-Emby-Token": token},
+                headers={"Authorization": identity.jellyfin_auth(token)},
             ) as r:
                 if r.status in (401, 403):
                     return False

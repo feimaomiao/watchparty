@@ -540,6 +540,10 @@ def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(
     )
     f.filter(r)
     assert "SECRETticket123" not in r.getMessage() and "t=[redacted]&from=5" in r.getMessage()
+    for key in ("ApiKey", "api_key"):  # Jellyfin's token in an address, its new name and its old one
+        r = logging.LogRecord("x", logging.INFO, "", 0, "GET /v?a=1&%s=SECRETtoken1&b=2" % key, None, None)
+        f.filter(r)
+        assert r.getMessage() == "GET /v?a=1&%s=[redacted]&b=2" % key
     r = logging.LogRecord("x", logging.INFO, "", 0, "GET /emotes.json?at=7", None, None)  # not a ticket
     f.filter(r)
     assert r.getMessage() == "GET /emotes.json?at=7"

@@ -18,10 +18,10 @@ done
 MAKE
 TOKEN=$(curl -sSf -X POST "$URL/Users/AuthenticateByName" -H 'Content-Type: application/json' -H "Authorization: $AUTH" \
   -d "{\"Username\":\"wp-alice\",\"Pw\":\"$PW\"}" | python3 -c 'import sys, json; print(json.load(sys.stdin)["AccessToken"])')
-curl -sSf -o /dev/null -X POST "$URL/Library/Refresh" -H "X-Emby-Token: $TOKEN"
+curl -sSf -o /dev/null -X POST "$URL/Library/Refresh" -H "Authorization: MediaBrowser Token=\"$TOKEN\""
 n=0
 for i in $(seq 1 60); do
-  n=$(curl -sSf "$URL/Items?Recursive=true&IncludeItemTypes=Episode&searchTerm=WP%20Plain" -H "X-Emby-Token: $TOKEN" |
+  n=$(curl -sSf "$URL/Items?Recursive=true&IncludeItemTypes=Episode&searchTerm=WP%20Plain" -H "Authorization: MediaBrowser Token=\"$TOKEN\"" |
     python3 -c 'import sys, json; print(len(json.load(sys.stdin)["Items"]))')
   [ "$n" -ge 2 ] && break
   sleep 2

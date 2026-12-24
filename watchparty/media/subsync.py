@@ -201,7 +201,7 @@ def decode_cmd(ffmpeg: str, token: str, item: str, pos: int, wav: str) -> list[s
         "-loglevel",
         "error",
         "-headers",
-        "X-Emby-Token: %s\r\n" % token,
+        "Authorization: %s\r\n" % identity.jellyfin_auth(token),
         "-i",
         "%s/Items/%s/Download" % (identity.JELLYFIN_URL, item),
         "-map",
@@ -337,7 +337,7 @@ def real_runner(tools: Tools) -> Runner:
         url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, sub, fmt)
         try:
             async with ClientSession(timeout=ClientTimeout(total=60)) as s:
-                async with s.get(url, headers={"X-Emby-Token": token}) as r:
+                async with s.get(url, headers={"Authorization": identity.jellyfin_auth(token)}) as r:
                     if r.status != 200:
                         raise SubsyncError("subtitle", "Jellyfin %d" % r.status)
                     body = bytearray()  # (+= on bytes copies all of it each chunk: quadratic)
@@ -674,7 +674,7 @@ async def subs_file(request: web.Request) -> web.Response:
     url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, int(sub), fmt)
     try:
         async with ClientSession(timeout=ClientTimeout(total=60)) as s:
-            async with s.get(url, headers={"X-Emby-Token": token}) as r:
+            async with s.get(url, headers={"Authorization": identity.jellyfin_auth(token)}) as r:
                 if r.status != 200:
                     return web.Response(status=r.status if r.status in (401, 403, 404) else 502)
                 buf = bytearray()  # (+= on bytes copies all of it each chunk: quadratic)

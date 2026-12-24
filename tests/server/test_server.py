@@ -32,7 +32,7 @@ from helpers import (
     recv_type as _recv_type,
 )
 
-from watchparty import assets, keys, settings
+from watchparty import assets, identity, keys, settings
 from watchparty.app import create_app
 from watchparty.chat import hub
 from watchparty.chat.emotepoll import refresh_emotes
@@ -206,6 +206,7 @@ def test_config_json_public_subset() -> None:
         assert body["instanceName"] == "Movie Night"
         assert "reactionSet" not in body
         assert body["build"] == assets.web_build() and len(body["build"]) == 12
+        assert body["jellyfinMin"] == identity.JELLYFIN_MIN  # the sign-in says a Jellyfin is too old
         await runner.cleanup()
 
     asyncio.run(scenario())
