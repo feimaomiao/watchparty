@@ -180,6 +180,7 @@
   var toRoom = [];
   var linkDown = false, said = [];                                  // (send: whether the socket took it)
   window.__wpRoomApp.send = function (m) { if (linkDown) return false; toRoom.push(JSON.stringify(m)); return true; };
+  window.__wpRoomApp.renderInfo = function () {};                   // (room-info.js is in the part above, not in this one)
 </script>
 <script src="../../web/dist/room-shows.js"></script>
 <script src="../../web/dist/room-home.js"></script>
@@ -511,10 +512,9 @@
       function () {
         // (Settings still up) Shows: one row per listed show or movie, each change sent at once
         toRoom.length = 0;
-        got.keep = [H.roomId, H.roomMeta, H.me, H.startItem, H.notice, H.renderInfo];
+        got.keep = [H.roomId, H.roomMeta, H.me, H.startItem, H.notice];
         got.item = null;
         H.roomId = 'harness1'; H.me = 'alice'; H.roomMeta = { by: 'alice', name: 'Movie Night' };
-        H.renderInfo = function () {};
         H.startItem = function (id, resume) { got.item = [id, resume, view()].join(); };
         H.notice = function (t) { said.push(t); };
         said.length = 0;
@@ -749,7 +749,7 @@
       function () {
         document.activeElement.blur();
         toRoom.length = 0;
-        H.roomId = got.keep[0]; H.roomMeta = got.keep[1]; H.me = got.keep[2]; H.startItem = got.keep[3]; H.notice = got.keep[4]; H.renderInfo = got.keep[5];
+        H.roomId = got.keep[0]; H.roomMeta = got.keep[1]; H.me = got.keep[2]; H.startItem = got.keep[3]; H.notice = got.keep[4];
         said.length = 0;
         delete window.__wpLocalCopy;
         el('wp-roomset').innerHTML = '';

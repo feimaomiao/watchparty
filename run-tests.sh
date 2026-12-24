@@ -53,14 +53,26 @@ if [ -n "$browser" ]; then
   # the harnesses wait out the overlay's timers (render-test-layout.html: the floating chat fading
   # after 8 s) in compressed virtual time. --use-mock-keychain: on a Mac, Chrome reads its cookie key from
   # the login keychain, and a page that reads document.cookie hangs for as long as the keychain doesn't answer.
+  # What nobody caught, on the page or in its frames, windows and workers, is only in Chrome's own log, and fails a
+  # harness that ends in _OK too.
+  log=$(mktemp)
+  page() { # <virtual ms> <address>: the page's title; $log has what Chrome said
+    "$CHROME" --headless --disable-gpu --no-sandbox --use-mock-keychain --enable-logging=stderr \
+      --virtual-time-budget="$1" --dump-dom "$2" 2>"$log" | grep -oE "<title>[^<]*</title>" | head -1
+  }
+  uncaught() { grep -oE 'CONSOLE.*"Uncaught.*' "$log" | sed 's/^[^"]*//' | sort | uniq -c; }
+  # (a Chrome that writes its log another way would have us hear nothing)
+  page 100 'data:text/html,<script>Promise.reject(1); throw 2</script>' >/dev/null
+  [ "$(uncaught | wc -l)" -eq 2 ] || { echo "FAIL Chrome's log doesn't say what nobody caught on a page"; fail=1; }
   for t in tests/harness/render-*.html; do
     # a harness can ask for more virtual time: <meta name="virtual-time-budget" content="ms">
     budget=$(grep -o 'name="virtual-time-budget" content="[0-9]*' "$t" | grep -o '[0-9]*$')
-    title=$("$CHROME" --headless --disable-gpu --no-sandbox --use-mock-keychain \
-      --virtual-time-budget="${budget:-15000}" --dump-dom "$HERE/$t" 2>/dev/null | grep -oE "<title>[^<]*</title>" | head -1)
+    title=$(page "${budget:-15000}" "$HERE/$t")
     # the whole title: a failing harness lists its reasons there (X_FAIL: a; b; ...)
     case "$title" in *_OK\</title\>) ;; *) echo "FAIL $t ${title:-(no title)}"; fail=1 ;; esac
+    if [ -n "$(uncaught)" ]; then echo "FAIL $t: errors nobody caught:"; uncaught; fail=1; fi
   done
+  rm -f "$log"
   # Real-time harnesses (real WebRTC; can't run under virtual time) need playwright.
   node tests/harness/run-realtime.js; rc=$?
   if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }realtime harnesses (npm install)"; elif [ $rc != 0 ]; then fail=1; fi

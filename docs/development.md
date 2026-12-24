@@ -105,7 +105,8 @@ The layers, individually:
   driven by timers, the loaders. Each loads `room-host-stub.js` first: a stub `window.__wpHost` (the
   room page's contract), no server (a dead socket, `fetch` answering `{}`; `fakeSocket()` for a
   scriptable one) and `callStub()` for a scriptable `window.__wpCall`. Each sets `document.title` to
-  `*_OK` or `*_FAIL`; the runner loads them with headless Chrome (`CHROME=` overrides the binary).
+  `*_OK` or `*_FAIL`; the runner loads them with headless Chrome (`CHROME=` overrides the binary). An error or a
+  rejected promise nobody caught fails one that says `*_OK` too: the runner reads them in Chrome's log.
   `--virtual-time-budget` is required, not cosmetic: harnesses replay seconds of timers and `<video>`
   events, and virtual time compresses them. For a look at the chat panel, screenshot one
   (`--screenshot=`), e.g. `render-test-reply.html`.

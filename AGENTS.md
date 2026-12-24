@@ -83,7 +83,7 @@ another process is editing.
 | A Python docstring is one summary line that ends in a period, then an empty line and the details | `ruff` (D) |
 | The end-to-end scripts still match the UI they drive | `e2e.yml` (what needs a Jellyfin: not while the pull request is a draft); you for `voicegate_check.js` and WebKit's part of `e2e_call.js` |
 | Every file of `tests/e2e_*/` has a job in `e2e.yml`, a reason in `MANUAL` why it can't, or is in `PARTS` | `test_workflows.py` |
-| An error nobody caught on a page fails the script. It is fixed in the page, never ignored in the script | `tests/toolchain.js` (`playwright`) and `tests/e2e_sim/cdp.js`, for every script and the Playwright harnesses |
+| An error nobody caught on a page fails the script or the harness, and so does a script, stylesheet or font its server doesn't have. It is fixed in the page, never ignored in the script | `tests/toolchain.js` (`playwright`) and `tests/e2e_sim/cdp.js`, for every script and the Playwright harnesses; `run-tests.sh` for the errors of `render-*.html` |
 | The end-to-end scripts click as a person does (`page.click`, `tab.click`): a scripted click presses hidden buttons too | `test_real_clicks.py`; you for a value set by script (a select, a slider) |
 | The pages keep the ids, `wp-` classes, `data-*` attributes, `window.__wp*` hooks with their members, and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is in no source any more (stylesheets don't count); `e2e.yml` for one on the wrong thing, and with `tsc` for a hook's members |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
