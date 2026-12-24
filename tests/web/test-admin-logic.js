@@ -348,7 +348,8 @@ eq(
       "Jellyfin can't be reached to check your sign-in. Try again in a moment.",
       false
     ],
-    ['that sign-in has ended', 'tok-old', 401, 401, '', true]
+    ['that sign-in has ended', 'tok-old', 401, 401, '', true],
+    ['what is kept can’t be a token', 'tok-€', 401, 0, '', true]
   ]) {
     if (token) signedInAs(token);
     const { it, now } = signIn(true);

@@ -11,8 +11,8 @@ const readSignIn = shape({ token: text }, {});
 export const homeToken = (): string => readSignIn(parseJson(lsGet(SIGN_IN)))?.token ?? '';
 export const forgetHomeSignIn = (): void => lsSet(SIGN_IN, null);
 
-/** Asks for a session: with a Jellyfin token, or with a name and password. */
-export function openSession(path: string, how: { token: string } | { name: string; password: string }) {
+/** Asks for a session: with a Jellyfin token (whatever was kept as one: no header takes some), or a name and password. */
+export async function openSession(path: string, how: { token: string } | { name: string; password: string }) {
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if ('token' in how) headers.set('X-Jellyfin-Token', how.token);
   const said = 'token' in how ? { path } : { ...how, path };
