@@ -20,7 +20,9 @@ GUARD = os.path.join(".claude", "hooks", "git-guard.js")
 
 
 def git(at: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(at), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True)
+    # (no signing: with it on for all repositories, git waits for a passphrase nobody is there to type)
+    own = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "-C", str(at), *own, *args], check=True)
 
 
 @pytest.fixture(scope="module")
