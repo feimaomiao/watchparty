@@ -122,6 +122,18 @@ const answers = async () => {
         (await p.isVisible('.clr[data-for="klipyKey"]'))
     );
 
+    // --- leaving with something typed: the browser asks
+    const asked = [];
+    p.on('dialog', d => (asked.push(d.type()), d.accept()));
+    await p.click('#historySize'); // (it asks nobody who hasn't touched the page)
+    await p.reload();
+    ck('leaving: nothing typed, nothing asked', !asked.length, asked);
+    await p.fill('#historySize', '78');
+    await p.click('#historySize');
+    await p.reload();
+    ck('leaving: something typed, the browser asks', asked.join() === 'beforeunload', asked);
+    await p.waitForSelector('#page-chat', { state: 'visible' });
+
     // --- the keyboard alone, from the sign-in on
     const keys = await (await browser.newContext({ viewport: { width: 1100, height: 800 } })).newPage();
     keys.setDefaultTimeout(10000);

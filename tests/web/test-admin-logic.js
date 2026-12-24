@@ -9,7 +9,9 @@ const { createAdmin } = admin('model');
 const { createSession } = admin('session');
 const { createSignIn } = admin('signin');
 const calls = admin('calls');
+const { mock } = require('node:test');
 let failures = 0;
+process.exitCode = 1; // (an answer that never comes ends this early, and without a word)
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (!ok) {
@@ -206,6 +208,27 @@ eq(
       'save: said, and the server’s lines are new',
       [now().toast, now().status.emotes, now().saving],
       [{ text: 'Settings saved.', on: true }, 'new', false]
+    );
+  }
+  {
+    const { it, now } = start();
+    answer = () => json(200, { ok: true });
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const upAfter = ms => (mock.timers.tick(ms), now().toast.on);
+    await it.save();
+    const once = [now().toast.on, upAfter(3299), upAfter(1)];
+    await it.save();
+    const again = [upAfter(2000)];
+    await it.save();
+    again.push(upAfter(3299), upAfter(1));
+    mock.timers.reset();
+    eq(
+      'saved: said for 3.3 s, from the last save on',
+      [once, again],
+      [
+        [true, true, false],
+        [true, true, false]
+      ]
     );
   }
   for (const [name, reply, note, el] of [
