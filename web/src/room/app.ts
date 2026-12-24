@@ -91,6 +91,7 @@ export interface Player {
   ms?: ItemSource;
   psid?: string; // Jellyfin's PlaySessionId
   v?: HTMLVideoElement;
+  readyV?: HTMLVideoElement | null; // the one made ready for it, `v` once its questions are answered
   kind: 'hls' | 'file';
   method?: 'DirectPlay' | 'DirectStream' | 'Transcode';
   jf?: boolean; // Jellyfin's own stream

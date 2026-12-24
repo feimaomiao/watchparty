@@ -3476,6 +3476,19 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     );
     eq('ahead: its row says so', [t.rows[rows].action, t.rows[rows].itemId, t.rows[rows].early], ['ok', 'i2', 'media']);
 
+    // its load ends before it took what is ready: stopped at once, or the room went on to another
+    for (const end of ['stopItem', 'loadItem']) {
+      const s = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
+      await s.tick();
+      await s.tick();
+      const early = s.last(),
+        loading = /i2/.test(early.src);
+      s.R.TL = { ...s.R.TL, item: 'i2', queue: [], rev: 2 };
+      s.R.loadItem('i2', { audio: null, sub: null, start: 0, trigger: 'item' });
+      s.R[end]('i3');
+      eq('ahead, then ' + end + ' at once: its file stops loading', [loading, early.src], [true, '']);
+    }
+
     const copyOfEach = hasCopy({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
     // a copy: no link needed, and not yet on screen for the copies
     const calls = [];

@@ -49,7 +49,7 @@ export function stopItem(): void {
     p.roll?.close();
   } catch {}
   p.roll = null;
-  dropVideo(p.v);
+  dropVideo(p.v ?? p.readyV);
   p.v?.remove(); // (none yet: it was still asking its questions)
   R.tel('bind');
 }
@@ -82,6 +82,7 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
     t0: Date.now(),
     startAt: o.start || 0,
     hidden0: document.hidden,
+    readyV: ready?.v,
     tries: o.tries || 0,
     stage: 'info'
   });
