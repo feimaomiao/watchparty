@@ -13,13 +13,13 @@
 (function () {
   'use strict';
 
-  var READY_AHEAD_S = 2; // buffered ahead of the start position before tl-ready (a stream)
-  var STALL_OVER_S = 1; // buffered ahead again before a stall of ours is over (a stream)
-  var DRIFT_OK_S = 0.05; // closer than this: playbackRate 1
-  var DRIFT_RATE_MAX = 0.08; // the most playbackRate is nudged
-  var SEEK_OVER_S = { file: 1.0, hls: 2.5 }; // further off than this: seek instead (an HLS seek costs a segment)
-  var PIECES_SAFE_S = 120; // call.js's: this much of a movie in pieces on disk and the link is the call's
-  var DUCK_DB = 12,
+  const READY_AHEAD_S = 2; // buffered ahead of the start position before tl-ready (a stream)
+  const STALL_OVER_S = 1; // buffered ahead again before a stall of ours is over (a stream)
+  const DRIFT_OK_S = 0.05; // closer than this: playbackRate 1
+  const DRIFT_RATE_MAX = 0.08; // the most playbackRate is nudged
+  const SEEK_OVER_S = { file: 1.0, hls: 2.5 }; // further off than this: seek instead (an HLS seek costs a segment)
+  const PIECES_SAFE_S = 120; // call.js's: this much of a movie in pieces on disk and the link is the call's
+  const DUCK_DB = 12,
     DUCK_DB_MIN = 3,
     DUCK_DB_MAX = 30; // how far the movie drops while your partner talks (party.py's)
 
@@ -38,7 +38,7 @@
   // check and isn't taken for dead -- giving up a live socket would be a drop, pausing the room. The
   // server gives a silent player about 9 s, so a socket given up here (12 s at the least) is one it
   // has closed already.
-  var LIVE_MS = 4000,
+  const LIVE_MS = 4000,
     LIVE_MISSES = 3,
     LIVE_CONNECT_CHECKS = 5;
   function liveCheck(live, heard) {
@@ -88,7 +88,7 @@
   // serverNow: server ms now. Playing only when the picture really is moving (not paused, not
   // waiting on a click for sound, not starved). undefined: no player to speak of.
   function playNote(P, serverNow) {
-    var v = P && P.v;
+    const v = P && P.v;
     if (!v || !P.meta || !P.item || !isFinite(v.currentTime)) return undefined;
     return {
       item: P.item,
@@ -101,9 +101,9 @@
   // Clock samples {c: sent (local ms), s: server ms, r: received (local ms)}: the offset (server -
   // local) from the one with the shortest round trip, where the guess is best (error ≤ rtt/2).
   function clockOffset(samples) {
-    var best = null;
-    for (var i = 0; i < samples.length; i++) {
-      var x = samples[i],
+    let best = null;
+    for (let i = 0; i < samples.length; i++) {
+      const x = samples[i],
         rtt = x.r - x.c;
       if (rtt < 0) continue;
       if (!best || rtt < best.rtt) best = { offset: x.s - (x.c + x.r) / 2, rtt: rtt };
@@ -118,7 +118,7 @@
   // nothing on); show: the room's show for left.series. Only while the show is still at that episode
   // (a rewatch of an older one leaves the show alone), and not when the next one is of the same show
   // (that load moves the show to itself).
-  var WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 by default)
+  const WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 by default)
   function leftShow(left, now, show) {
     if (
       !left ||
@@ -138,13 +138,13 @@
   // episodes from its next on (Jellyfin's order, with UserData); onItem: the room's item. -> {id}: the
   // first one not played since; {after}: all of eps were, so the one after the last; null: leave it.
   function playedSince(ep, atMs) {
-    var u = ep && ep.UserData,
+    const u = ep && ep.UserData,
       t = u && u.Played && u.LastPlayedDate ? Date.parse(String(u.LastPlayedDate).replace(/(\.\d{3})\d+/, '$1')) : NaN;
     return isFinite(t) && t > (atMs || 0);
   }
   function healNext(eps, show, onItem) {
     if (!show || !show.next || !eps || !eps.length || eps[0].Id !== show.next || onItem === show.next) return null;
-    var i = 0;
+    let i = 0;
     while (i < eps.length && playedSince(eps[i], show.nextAt)) i++;
     if (!i) return null;
     return i < eps.length ? { id: eps[i].Id } : { after: eps[eps.length - 1].Id };
@@ -153,7 +153,7 @@
   // else this viewer's Jellyfin resume point (each page reports its place: room-player.js report).
   function resumeAt(ep, tl, now) {
     if (!ep) return 0;
-    var s =
+    const s =
       tl && tl.item === ep.Id
         ? targetPos(tl, now)
         : ep.UserData && !ep.UserData.Played
@@ -175,7 +175,7 @@
   }
   // drift = where this player is - where the room is (s). kind 'file' | 'hls'.
   function driftAction(drift, kind) {
-    var a = Math.abs(drift);
+    const a = Math.abs(drift);
     if (a <= DRIFT_OK_S) return { seek: false, rate: 1 };
     if (a > SEEK_OVER_S[kind === 'file' ? 'file' : 'hls']) return { seek: true, rate: 1 };
     return { seek: false, rate: +(1 - clamp(drift / 2, -DRIFT_RATE_MAX, DRIFT_RATE_MAX)).toFixed(4) };
@@ -184,7 +184,7 @@
   // (a copy of src/shared/buffer.ts: test-room-logic.js checks they agree).
   function bufferAhead(buffered, t) {
     try {
-      for (var i = 0; i < buffered.length; i++) {
+      for (let i = 0; i < buffered.length; i++) {
         if (buffered.start(i) <= t + 0.25 && t < buffered.end(i)) {
           return Math.max(0, buffered.end(i) - t);
         }
@@ -197,13 +197,13 @@
   // stream's start (2026-11-10: a stream whose picture began 0.4 s in played when told to, but was
   // never "ready", so the room would have waited for it for good). Such a range counts, from where
   // it begins.
-  var START_GAP_S = 1;
+  const START_GAP_S = 1;
   function startAhead(buffered, t, canPlay) {
-    var a = bufferAhead(buffered, t);
+    const a = bufferAhead(buffered, t);
     if (a > 0 || !canPlay) return a;
     try {
-      for (var i = 0; i < buffered.length; i++) {
-        var s = buffered.start(i);
+      for (let i = 0; i < buffered.length; i++) {
+        const s = buffered.start(i);
         if (s > t && s <= t + START_GAP_S) return Math.max(0, buffered.end(i) - s);
       }
     } catch (e) {}
@@ -226,16 +226,16 @@
   }
   // A seek of ours whose 'seeked' never came, though the player isn't seeking (the assignment threw,
   // or changed nothing): the flag would hold tl-ready and the drift loop for good.
-  var SEEK_FLAG_MS = 1000;
+  const SEEK_FLAG_MS = 1000;
   function seekStuck(flag, elSeeking, ms) {
     return !!flag && !elSeeking && ms >= SEEK_FLAG_MS;
   }
   // A load's time, counted only while the page is looked at (a hidden tab that never played loads no
   // media, and the room waits for that viewer by name: no time cap). w: {ms, at}. -> ms so far
-  var LOAD_TIMEOUT_MS = 60000,
+  const LOAD_TIMEOUT_MS = 60000,
     LOAD_STEP_MAX_MS = 2000;
   function visibleMs(w, now, hidden) {
-    var dt = w.at ? now - w.at : 0;
+    const dt = w.at ? now - w.at : 0;
     w.at = now;
     if (!hidden) w.ms += clamp(dt, 0, LOAD_STEP_MAX_MS); // (a tab that slept doesn't count the sleep)
     return w.ms;
@@ -255,7 +255,7 @@
   // puts each piece there before hls.js times it: nothing is ever off.
   function mp4Boxes(dv, s, e, fn) {
     while (s + 8 <= e) {
-      var sz = dv.getUint32(s);
+      const sz = dv.getUint32(s);
       if (sz < 8 || s + sz > e) return;
       fn(
         String.fromCharCode(dv.getUint8(s + 4), dv.getUint8(s + 5), dv.getUint8(s + 6), dv.getUint8(s + 7)),
@@ -267,15 +267,15 @@
   }
   // an fMP4 stream's init (ArrayBuffer) -> {track id: {scale, sound}}; null: not one
   function pieceTracks(buf) {
-    var out = {},
-      n = 0;
+    const out = {};
+    let n = 0;
     try {
-      var dv = new DataView(buf);
+      const dv = new DataView(buf);
       mp4Boxes(dv, 0, dv.byteLength, function (t, s, e) {
         if (t !== 'moov') return;
         mp4Boxes(dv, s + 8, e, function (t2, s2, e2) {
           if (t2 !== 'trak') return;
-          var id = 0,
+          let id = 0,
             scale = 0,
             sound = false;
           mp4Boxes(dv, s2 + 8, e2, function (t3, s3, e3) {
@@ -299,15 +299,15 @@
   // when a piece begins, s, by its own clock: its sound's first tfdt (what hls.js times by), else its
   // picture's. null: can't tell
   function pieceTime(buf, tracks) {
-    var snd = null,
+    let snd = null,
       pic = null;
     try {
-      var dv = new DataView(buf);
+      const dv = new DataView(buf);
       mp4Boxes(dv, 0, dv.byteLength, function (t, s, e) {
         if (t !== 'moof') return;
         mp4Boxes(dv, s + 8, e, function (t2, s2, e2) {
           if (t2 !== 'traf') return;
-          var tr = null,
+          let tr = null,
             at = null;
           mp4Boxes(dv, s2 + 8, e2, function (t3, s3) {
             if (t3 === 'tfhd') tr = tracks[dv.getUint32(s3 + 12)];
@@ -330,15 +330,15 @@
   // Where a piece goes on the item's time. time: its own (pieceTime); base: the item's own start (the
   // first piece's time, when that one was loaded: some files don't begin at 0); place: the playlist's.
   // null: leave it to hls.js (no time read, or one too far off to be the keyframe before).
-  var PIECE_OFF_MAX_S = 30;
+  const PIECE_OFF_MAX_S = 30;
   function pieceStart(time, base, place) {
     if (time == null || !isFinite(time) || !isFinite(place)) return null;
-    var at = Math.max(0, time - (base || 0));
+    const at = Math.max(0, time - (base || 0));
     return Math.abs(at - place) <= PIECE_OFF_MAX_S ? at : null;
   }
   // hls.js's own loader (an fLoader for one stream), with each piece put at its real time
   function trueTimeLoader(Base) {
-    var tracks = null,
+    let tracks = null,
       base = 0;
     function place(frag, data) {
       if (!frag || !(data instanceof ArrayBuffer)) return;
@@ -347,20 +347,20 @@
         return;
       }
       if (!tracks) return;
-      var time = pieceTime(data, tracks);
+      const time = pieceTime(data, tracks);
       if (frag.playlistOffset === 0) {
         if (time != null) base = Math.max(0, time);
         return; // the item's first piece is at 0 whatever its clock says
       }
-      var at = pieceStart(time, base, frag.playlistOffset);
+      const at = pieceStart(time, base, frag.playlistOffset);
       if (at != null) frag.setStart(at);
     }
     return function (config) {
-      var l = new Base(config),
+      const l = new Base(config),
         load = l.load;
       l.load = function (ctx, conf, cbs) {
-        var cb = {};
-        for (var k in cbs) cb[k] = cbs[k];
+        const cb = {};
+        for (const k in cbs) cb[k] = cbs[k];
         cb.onSuccess = function (res, stats, c, net) {
           try {
             place(ctx.frag, res.data);
@@ -382,13 +382,13 @@
   // buffered: the <video>'s ranges; cur: where it is; t: the jump; timed: a piece is in; asked: the
   // room's position, not the drift loop's. An empty buffer (a load just begun: its first jump to the
   // room's place) stays an ordinary seek.
-  var FAR_SEEK_S = 10,
+  const FAR_SEEK_S = 10,
     SEEK_SLACK_S = 1;
   function farSeek(buffered, cur, t, timed, asked) {
     if (!timed) return false;
     try {
       if (!buffered || !buffered.length) return false;
-      for (var i = 0; i < buffered.length; i++)
+      for (let i = 0; i < buffered.length; i++)
         if (t >= buffered.start(i) - 0.1 && t <= buffered.end(i) + SEEK_SLACK_S) return false;
       if (asked && t < buffered.start(buffered.length - 1)) return true;
     } catch (e) {
@@ -400,14 +400,14 @@
   // HOLE_MAX_S after. hls.js steps over one only while playing, and the room pauses for a player that
   // stalls, so it would sit there for good (2026-12-15: until someone jumped ahead). After
   // HOLE_STUCK_MS there, not playing, the stream is loaded again (room-sync.js holeCheck).
-  var HOLE_EDGE_S = 0.3,
+  const HOLE_EDGE_S = 0.3,
     HOLE_MAX_S = 15,
     HOLE_STUCK_MS = 2000;
   function atHole(buffered, t) {
     if (bufferAhead(buffered, t) >= HOLE_EDGE_S) return false;
     try {
-      for (var i = 0; i < buffered.length; i++) {
-        var s = buffered.start(i);
+      for (let i = 0; i < buffered.length; i++) {
+        const s = buffered.start(i);
         if (s > t && s <= t + HOLE_MAX_S) return true;
       }
     } catch (e) {}
@@ -419,7 +419,7 @@
   // up: lateLoad). Not a page waiting for a click, and not a copy or a movie in pieces (those wait on
   // their download, which a reload doesn't hurry). s: {phase, sent (tl-ready for this rev), stuck
   // (seeking, or not playable at the start position), stream, needGesture, failed, ms}
-  var READY_STUCK_MS = 25000;
+  const READY_STUCK_MS = 25000;
   function readyStuck(s) {
     return (
       (s.phase === 'loading' || s.phase === 'starting') &&
@@ -436,7 +436,7 @@
   // pos: where the player is now. -> 'net' (start loading again) | 'media' (recover) | 'fail'.
   // A player that got HLS_HEALED_S on from the last error recovered: the counts start over (they
   // never did: over a long movie the sixth blip, however far apart, ended the player).
-  var HLS_NET_MAX = 5,
+  const HLS_NET_MAX = 5,
     HLS_MEDIA_MAX = 3,
     HLS_HEALED_S = 30;
   function hlsRecovery(st, kind, pos) {
@@ -458,7 +458,7 @@
   // Seconds of a movie in pieces on disk past pos, unbroken (i: the roll's info(), end: the item's end):
   // PIECES_SAFE_S once all that's left is here, or its last two minutes would read as running out.
   function piecesHere(i, pos, end) {
-    var here = (i && i.aheadS) || 0;
+    const here = (i && i.aheadS) || 0;
     return i && i.done && end > 0 && pos + here >= end - 1 ? PIECES_SAFE_S : here;
   }
   // left: seconds from the start position to the item's end (0 = unknown): the tail of an item
@@ -471,7 +471,7 @@
   // stopped every few seconds (2026-12-16, a test's slow link: a 1 s stop every 7).
   // sinceMs: since it last did. Past BANK_MAX_MS the plain want will do: a stream with a hole a few seconds
   // on never has that much unbroken, and the room must not wait for it for good.
-  var BANK_FOR_MS = 120000,
+  const BANK_FOR_MS = 120000,
     BANK_MAX_MS = 30000;
   function bankWant(want, n, sinceMs) {
     return n < 2 || sinceMs > BANK_MAX_MS ? want : Math.max(want, n === 2 ? 8 : 15);
@@ -483,21 +483,21 @@
   // a stall with 0.55 s left wanted 1 s ahead, and held the room until someone pressed Next).
   // end: the item's end, 0 = unknown
   function stallOver(readyState, ahead, isFile, at, end, want) {
-    var left = end > 0 ? Math.max(0.01, end - at) : 0;
+    const left = end > 0 ? Math.max(0.01, end - at) : 0;
     return readyState >= 3 && (!!isFile || ahead >= needAhead(want || STALL_OVER_S, left));
   }
   // Whether the info view (room-info.js) gives the call its half of the stage. The lobby does. A title card
   // only once the room has sat paused on it for SLOT_WAIT_MS, or when the call has the half already: an
   // item coming on or changing never moves the cameras over for a few seconds and back again.
   // s: {mode 'lobby' | 'card' | null, was: it has the half now, phase, heldMs: paused on this card so long}
-  var SLOT_WAIT_MS = 2000;
+  const SLOT_WAIT_MS = 2000;
   function slotTakes(s) {
     if (s.mode !== 'card') return s.mode === 'lobby';
     return !!s.was || (s.phase === 'paused' && s.heldMs >= SLOT_WAIT_MS);
   }
   // How long a title card's words stay over the picture after its backdrop has gone (ms): a quick change of
   // episode still shows what came on, and the picture is never held back for it. shown: how long it was up
-  var TITLE_MS = 2600;
+  const TITLE_MS = 2600;
   function titleLinger(quick, shown) {
     return quick ? clamp(TITLE_MS - shown, 0, TITLE_MS) : 0;
   }
@@ -508,7 +508,7 @@
   // How a subtitle stream is drawn: 'text' (VTT from Jellyfin), 'ass', 'pgs', 'burn' (Jellyfin draws
   // it into the picture), or null (not a subtitle we know).
   function subtitleKind(codec) {
-    var c = String(codec || '').toLowerCase();
+    const c = String(codec || '').toLowerCase();
     if (c === 'ass' || c === 'ssa') return 'ass';
     if (c === 'pgssub' || c === 'pgs' || c === 'hdmv_pgs_subtitle') return 'pgs';
     if (c === 'dvdsub' || c === 'dvd_subtitle' || c === 'vobsub' || c === 'dvbsub') return 'burn';
@@ -527,7 +527,7 @@
   }
   // What this browser can decode, per canPlayType (local-copy.js's, with the <video> passed in).
   function probeCan(v) {
-    var c = function (t) {
+    const c = function (t) {
       try {
         return !!v.canPlayType(t).replace(/no/, '');
       } catch (e) {
@@ -544,8 +544,8 @@
   // A device profile from what the browser decodes (a copy of src/shared/jellyfin.ts: test-room-logic.js
   // checks they agree). Keeps HEVC to the ranges a browser shows right.
   function fallbackProfile(can) {
-    var v = ['h264'].concat(can.hevc ? ['hevc'] : [], can.vp9 ? ['vp9'] : [], can.av1 ? ['av1'] : []).join(',');
-    var a = 'aac,mp3,opus,flac',
+    const v = ['h264'].concat(can.hevc ? ['hevc'] : [], can.vp9 ? ['vp9'] : [], can.av1 ? ['av1'] : []).join(',');
+    const a = 'aac,mp3,opus,flac',
       dp = [{ Container: 'mp4,m4v', Type: 'Video', VideoCodec: v, AudioCodec: a }];
     if (can.mkv) dp.push({ Container: 'mkv', Type: 'Video', VideoCodec: v, AudioCodec: a });
     dp.push({ Container: 'webm', Type: 'Video', VideoCodec: 'vp8,vp9,av1', AudioCodec: 'vorbis,opus' });
@@ -590,7 +590,7 @@
   // The room's profile: subtitles the way this page draws them (§6.4), and H.264 only in HLS after
   // the browser refused an HEVC stream (bufferAppendError).
   function roomProfile(can, h264Only, bps) {
-    var p = fallbackProfile(can);
+    const p = fallbackProfile(can);
     p.MaxStreamingBitrate = p.MaxStaticBitrate = bps || 1e9;
     if (h264Only) p.TranscodingProfiles[0].VideoCodec = 'h264';
     p.SubtitleProfiles = [
@@ -620,15 +620,15 @@
   // agree; a DynamicsCompressor's make-up gain made 1.5x come out 0.9x).
   // How far down the call's depth 0..1 takes the movie, linear in dB: a gain, never above 1.
   function duckGain(depth, amountDb) {
-    var d = +depth,
+    const d = +depth,
       a = +amountDb;
     return d > 0 && a > 0 ? Math.min(1, Math.pow(10, (-Math.min(d, 1) * a) / 20)) : 1;
   }
   function clipCurve(max, n) {
     n = n || 4097;
-    var c = new Float32Array(n);
-    for (var i = 0; i < n; i++) {
-      var u = ((i / (n - 1)) * 2 - 1) * max,
+    const c = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const u = ((i / (n - 1)) * 2 - 1) * max,
         a = Math.abs(u);
       c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
     }
@@ -637,11 +637,11 @@
   // A sound track's place among the FILE's audio streams (ffmpeg -map 0:a:<pos>), -1 for an external
   // one or none: Jellyfin numbers an external subtitle first, so its Index is not ffmpeg's.
   function audioPos(ms, index) {
-    var pos = 0,
-      a = ((ms && ms.MediaStreams) || []).filter(function (s) {
-        return s.Type === 'Audio';
-      });
-    for (var i = 0; i < a.length; i++) {
+    let pos = 0;
+    const a = ((ms && ms.MediaStreams) || []).filter(function (s) {
+      return s.Type === 'Audio';
+    });
+    for (let i = 0; i < a.length; i++) {
       if (a[i].Index === index) return a[i].IsExternal ? -1 : pos;
       if (!a[i].IsExternal) pos++;
     }
@@ -674,7 +674,7 @@
         act: null,
         hint: false
       };
-    var undo = prev != null ? 'undo' : null;
+    const undo = prev != null ? 'undo' : null;
     if (Math.abs(j.scale - 1) >= 0.0005) {
       if (fileKey && fileKey === j.key)
         return {
@@ -689,9 +689,9 @@
         short: 'Subtitles drift from the sound'
       };
     }
-    var d = toRoomOffset(j.offset) - cur;
+    const d = toRoomOffset(j.offset) - cur;
     if (fileKey || Math.abs(d) < 0.1) return { text: 'In step with this sound.', act: undo, hint: false };
-    var how = Math.abs(d).toFixed(1) + ' s ' + (d > 0 ? 'late' : 'early');
+    const how = Math.abs(d).toFixed(1) + ' s ' + (d > 0 ? 'late' : 'early');
     return {
       text: 'The subtitles are ' + how + ' for this sound.',
       act: 'apply',
@@ -700,7 +700,7 @@
     };
   }
   function profileSounds(p) {
-    var out = {};
+    const out = {};
     (p.DirectPlayProfiles || []).forEach(function (d) {
       String(d.AudioCodec || '')
         .toLowerCase()
@@ -712,7 +712,7 @@
     return out;
   }
   function fileSound(ms, index) {
-    var a = (ms.MediaStreams || []).filter(function (s) {
+    const a = (ms.MediaStreams || []).filter(function (s) {
       return s.Type === 'Audio' && !s.IsExternal;
     });
     if (index != null)
@@ -736,20 +736,20 @@
   // none flagged); a file where they don't is streamed with the track asked for. (A copy of
   // src/shared/jellyfin.ts: test-room-logic.js checks they agree.)
   function directSound(ms) {
-    var a = ((ms && ms.MediaStreams) || []).filter(function (s) {
+    const a = ((ms && ms.MediaStreams) || []).filter(function (s) {
       return s.Type === 'Audio' && !s.IsExternal;
     });
-    var d = a.filter(function (s) {
+    const d = a.filter(function (s) {
       return s.IsDefault;
     })[0];
     return a.length && (!d || d === a[0]) ? a[0] : null;
   }
   function directSoundOk(ms, profile) {
-    var a = (ms.MediaStreams || []).filter(function (s) {
+    const a = (ms.MediaStreams || []).filter(function (s) {
       return s.Type === 'Audio' && !s.IsExternal;
     });
     if (!a.length) return true;
-    var t = directSound(ms);
+    const t = directSound(ms);
     return !!t && !!profileSounds(profile)[String(t.Codec || '').toLowerCase()];
   }
   // The track (Jellyfin index) a show's saved sound picks in this episode's source, or null. Saved is
@@ -757,11 +757,11 @@
   // language): an index counts only if it's a sound track here, since a show's episodes number their
   // tracks differently (Show A: S1 English 2 + Japanese 3, S2 Japanese 1 + English 2, S3 Japanese 1).
   function roomSoundPick(ms, saved) {
-    var a = ((ms && ms.MediaStreams) || []).filter(function (s) {
+    const a = ((ms && ms.MediaStreams) || []).filter(function (s) {
       return s.Type === 'Audio' && !s.IsExternal;
     });
     if (saved == null || saved === '') return null;
-    var t = /^\d+$/.test(String(saved))
+    const t = /^\d+$/.test(String(saved))
       ? a.filter(function (s) {
           return s.Index === +saved;
         })[0]
@@ -772,7 +772,7 @@
   }
   // what a pick of this track saves for the show: its language, else its index
   function roomSoundSave(ms, index) {
-    var t = ((ms && ms.MediaStreams) || []).filter(function (s) {
+    const t = ((ms && ms.MediaStreams) || []).filter(function (s) {
       return s.Type === 'Audio' && s.Index === index;
     })[0];
     return t && t.Language && t.Language !== 'und' ? t.Language : String(index);
@@ -787,7 +787,7 @@
     });
   }
   function roomSubSave(ms, index) {
-    var t = subTracks(ms).filter(function (s) {
+    const t = subTracks(ms).filter(function (s) {
       return s.Index === index;
     })[0];
     if (!t || !t.Language || t.Language === 'und') return String(index);
@@ -805,11 +805,11 @@
   function roomSubPick(ms, saved) {
     if (saved == null || saved === '') return null;
     if (String(saved) === '-1') return -1;
-    var w = null;
+    let w = null;
     try {
       w = JSON.parse(saved);
     } catch (e) {}
-    var a = subTracks(ms);
+    const a = subTracks(ms);
     if (!w || typeof w !== 'object') {
       return a.some(function (s) {
         return s.Index === +saved;
@@ -817,11 +817,11 @@
         ? +saved
         : null;
     }
-    var best = null,
+    let best = null,
       most = -1;
     a.forEach(function (s) {
       if (s.Language !== w.l) return;
-      var n =
+      const n =
         (!!s.IsForced === w.f ? 16 : 0) +
         (w.t && s.Title === w.t ? 8 : 0) +
         (!!s.IsExternal === w.x ? 4 : 0) +
@@ -838,13 +838,13 @@
   // language when that one is a download, which was matched by name and can be another episode's: Jellyfin
   // lists downloads first and makes one the default. Not a picture track: some have to be burned in.
   function ownSub(ms, index) {
-    var a = subTracks(ms),
+    const a = subTracks(ms),
       t = a.filter(function (s) {
         return s.Index === index;
       })[0];
     if (!t || !t.IsExternal) return index;
-    var own = a.filter(function (s) {
-      var k = subtitleKind(s.Codec);
+    const own = a.filter(function (s) {
+      const k = subtitleKind(s.Codec);
       return (
         !s.IsExternal &&
         !s.IsForced &&
@@ -856,36 +856,36 @@
     return own ? own.Index : index;
   }
   function streamSoundOk(ms, profile) {
-    var m = /[?&]AudioCodec=([^&]*)/i.exec(ms.TranscodingUrl || '');
+    const m = /[?&]AudioCodec=([^&]*)/i.exec(ms.TranscodingUrl || '');
     if (!m) return true;
-    var list = decodeURIComponent(m[1]).toLowerCase().split(',').filter(Boolean);
-    var ai = /[?&]AudioStreamIndex=(\d+)/i.exec(ms.TranscodingUrl),
+    const list = decodeURIComponent(m[1]).toLowerCase().split(',').filter(Boolean);
+    const ai = /[?&]AudioStreamIndex=(\d+)/i.exec(ms.TranscodingUrl),
       t = fileSound(ms, ai ? +ai[1] : null);
-    var src = t ? String(t.Codec || '').toLowerCase() : '',
+    const src = t ? String(t.Codec || '').toLowerCase() : '',
       out = src && list.indexOf(src) >= 0 ? src : list[0];
     return !t || !out || !!profileSounds(profile)[out];
   }
   function vttTime(s) {
-    var m = /^(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/.exec(s.trim());
+    const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{1,3})$/.exec(s.trim());
     if (!m) return null;
     return +(m[1] || 0) * 3600 + +m[2] * 60 + +m[3] + +(m[4] + '00').slice(0, 3) / 1000;
   }
   // WebVTT (what Jellyfin delivers for every text format) -> [{start, end, text}]; tags dropped.
   function parseVtt(text) {
-    var out = [],
+    const out = [],
       blocks = String(text || '')
         .replace(/\r/g, '')
         .split(/\n\n+/);
-    for (var i = 0; i < blocks.length; i++) {
-      var lines = blocks[i].split('\n'),
-        j = 0;
+    for (let i = 0; i < blocks.length; i++) {
+      const lines = blocks[i].split('\n');
+      let j = 0;
       while (j < lines.length && lines[j].indexOf('-->') === -1) j++;
       if (j >= lines.length) continue;
-      var parts = lines[j].split('-->'),
+      const parts = lines[j].split('-->'),
         a = vttTime(parts[0]),
         b = vttTime((parts[1] || '').trim().split(/\s+/)[0] || '');
       if (a === null || b === null || b <= a) continue;
-      var t = lines
+      const t = lines
         .slice(j + 1)
         .join('\n')
         .replace(/<[^>]*>/g, '')
@@ -903,23 +903,23 @@
   }
   // The cues showing at subtitle time t (video time + offset), as one string.
   function cuesAt(cues, t) {
-    var on = [];
-    for (var i = 0; i < cues.length && cues[i].start <= t; i++) if (t < cues[i].end) on.push(cues[i].text);
+    const on = [];
+    for (let i = 0; i < cues.length && cues[i].start <= t; i++) if (t < cues[i].end) on.push(cues[i].text);
     return on.join('\n');
   }
-  var ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789'; // no 0/o/1/l: read aloud or typed, it's unambiguous
+  const ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789'; // no 0/o/1/l: read aloud or typed, it's unambiguous
   function newRoomId(rand) {
-    var s = '';
-    for (var i = 0; i < 10; i++) s += ID_CHARS[Math.floor((rand || Math.random)() * ID_CHARS.length) % ID_CHARS.length];
+    let s = '';
+    for (let i = 0; i < 10; i++) s += ID_CHARS[Math.floor((rand || Math.random)() * ID_CHARS.length) % ID_CHARS.length];
     return s;
   }
   function roomIdFrom(pathname) {
-    var m = /\/room\/([a-z0-9]{6,32})\/?$/.exec(pathname || '');
+    const m = /\/room\/([a-z0-9]{6,32})\/?$/.exec(pathname || '');
     return m ? m[1] : null;
   }
   function fmtTime(s) {
     s = Math.max(0, Math.floor(s || 0));
-    var h = Math.floor(s / 3600),
+    const h = Math.floor(s / 3600),
       m = Math.floor((s % 3600) / 60),
       x = s % 60;
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
@@ -927,10 +927,10 @@
   // When the item ends by this browser's clock (ms), if the room plays on from pos: shown beside the time.
   // was: the answer shown now, kept until it is ENDS_STEP_MS off (a pause, a seek), so the clocks' own
   // small differences never flip the minute back and forth. 0: not known
-  var ENDS_STEP_MS = 5000;
+  const ENDS_STEP_MS = 5000;
   function endsAt(was, now, pos, end) {
     if (!(end > 0)) return 0;
-    var at = now + Math.max(0, end - pos) * 1000;
+    const at = now + Math.max(0, end - pos) * 1000;
     return was && Math.abs(at - was) < ENDS_STEP_MS ? was : at;
   }
   // The room's settings as a page reads them: party.py stores only what differs from these defaults.
@@ -938,13 +938,13 @@
     return !meta || meta.dropPause !== false;
   }
   function duckSetting(meta) {
-    var d = meta && meta.duck,
+    const d = meta && meta.duck,
       db = d && typeof d.db === 'number' && isFinite(d.db) ? d.db : DUCK_DB;
     return { on: !(d && d.on === false), db: clamp(Math.round(db), DUCK_DB_MIN, DUCK_DB_MAX) };
   }
   // KLIPY's own filter on the room's GIF searches (party.py GIF_FILTERS), strictest first: [its name for one,
   // what it lets through, by its docs: each takes what the one before does, and more].
-  var GIF_FILTERS = [
+  const GIF_FILTERS = [
       ['high', 'For all ages (G)'],
       ['medium', 'Mild swearing and kissing too (PG)'],
       ['low', 'Strong swearing and innuendo too (PG-13)'],
@@ -963,7 +963,7 @@
   // How text subtitles look in the room (party.py clean_sub_style: the same names, limits and defaults,
   // and only what differs from them is stored). A font is [its name here, font-family, font-weight]:
   // ones a Mac and a PC already have.
-  var SUB_FONTS = {
+  const SUB_FONTS = {
       sans: ['Default', '', ''],
       bold: ['Bold', '', '700'],
       wide: ['Wide', 'Verdana, "DejaVu Sans", sans-serif', ''],
@@ -972,16 +972,16 @@
     },
     SUB_STYLE = { font: 'sans', size: 100, color: '#ffffff', bg: '#000000', opacity: 0, pos: 6 };
   function subStyle(meta) {
-    var s = (meta && meta.subStyle) || {},
+    const s = (meta && meta.subStyle) || {},
       out = {};
-    for (var k in SUB_STYLE) out[k] = typeof s[k] === typeof SUB_STYLE[k] ? s[k] : SUB_STYLE[k];
+    for (const k in SUB_STYLE) out[k] = typeof s[k] === typeof SUB_STYLE[k] ? s[k] : SUB_STYLE[k];
     if (!Object.prototype.hasOwnProperty.call(SUB_FONTS, out.font)) out.font = SUB_STYLE.font;
     return out;
   }
   // That style as room.css's --wp-sub-* ('' = the look without one). The text's edge is dark round light
   // text and light round dark text, so it reads on any picture.
   function subStyleVars(s) {
-    var t = hexRgb(s.color),
+    const t = hexRgb(s.color),
       f = SUB_FONTS[s.font];
     return {
       font: f[1],
@@ -997,9 +997,9 @@
   // One step per mouse notch (a big delta); a trackpad's run of small deltas steps every WHEEL_STEP_PX,
   // carried in `acc` (reset when the direction turns). Copied in room.js and chat-overlay.js (a test
   // checks they agree).
-  var WHEEL_STEP_PX = 40;
+  const WHEEL_STEP_PX = 40;
   function wheelSteps(acc, dy, mode) {
-    var px = (+dy || 0) * (mode === 1 ? 33 : mode === 2 ? 400 : 1);
+    const px = (+dy || 0) * (mode === 1 ? 33 : mode === 2 ? 400 : 1);
     if (!px) return { steps: 0, acc: acc || 0 };
     if (Math.abs(px) >= WHEEL_STEP_PX) return { steps: px < 0 ? 1 : -1, acc: 0 };
     acc = (acc || 0) * px > 0 ? acc + px : px;
@@ -1009,11 +1009,11 @@
   // The room's "7TV emote sets" box -> set ids (party.py clean_emote_sets keeps the same ones): ids or
   // 7tv.app links, split on spaces and commas, no repeats, at most 5. [] = the server's own sets.
   function parseEmoteSets(text) {
-    var out = [];
+    const out = [];
     String(text || '')
       .split(/[\s,]+/)
       .forEach(function (w) {
-        var m = /emote-sets\/([0-9A-Za-z]{1,40})/.exec(w),
+        const m = /emote-sets\/([0-9A-Za-z]{1,40})/.exec(w),
           id = m ? m[1] : /^[0-9A-Za-z]{1,40}$/.test(w) ? w : '';
         if (id && out.indexOf(id) === -1) out.push(id);
       });
@@ -1023,7 +1023,7 @@
   // are chat-overlay.js's (its Settings > You), copied because the homepage doesn't load the overlay;
   // a test checks the copies agree. --
   // The colors offered: the overlay's named ones, once each (only the hex goes to the server).
-  var COLOR_SWATCHES = [
+  const COLOR_SWATCHES = [
     ['red', '#ff4d4d'],
     ['orange', '#ff9f40'],
     ['yellow', '#ffd93d'],
@@ -1049,14 +1049,14 @@
     return /^#[0-9a-f]{6}$/i.test(String(s == null ? '' : s)) ? String(s) : '';
   }
   function displayName(nick, user) {
-    var n = (nick == null ? '' : String(nick)).trim();
+    const n = (nick == null ? '' : String(nick)).trim();
     return n || (user == null ? '' : String(user));
   }
   // the color of someone who picked none: a hue from their account name
   function colorForUser(name) {
-    var h = 0;
+    let h = 0;
     name = String(name || '');
-    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
     return 'hsl(' + h + ', 70%, 66%)';
   }
   // An account picture's address on this server (rooms.py picture_get), from its id; '' for none.
@@ -1074,7 +1074,7 @@
   // The square of a w x h picture that becomes an account picture: around (cx, cy), 1/zoom of its short
   // side, kept inside it (so cx, cy come back moved when it would have stuck out).
   function cropSquare(w, h, zoom, cx, cy) {
-    var side = Math.min(w, h) / Math.max(1, zoom || 1),
+    const side = Math.min(w, h) / Math.max(1, zoom || 1),
       half = side / 2;
     cx = clamp(cx, half, w - half);
     cy = clamp(cy, half, h - half);
@@ -1083,7 +1083,7 @@
   // A name as typed -> as the server will keep it (wire.py _clean_field): no control characters,
   // trimmed, 64 code points at most (counted as the server counts: an emoji is never cut in half).
   function cleanNick(s) {
-    var cp =
+    const cp =
       String(s || '')
         .replace(/[\x00-\x1f\x7f]/g, '')
         .trim()
@@ -1100,21 +1100,21 @@
     return !!tl && (tl.phase === 'playing' || tl.phase === 'starting' || tl.phase === 'waiting');
   }
   // -- skip and up next (spec 2026-11-06) --
-  var SEG_LABEL = { Intro: 'Skip Intro', Recap: 'Skip Recap', Outro: 'Skip Credits', Preview: 'Skip Preview' };
-  var SEG_MIN_S = 2; // a shorter segment isn't worth a button
-  var SEG_JOIN_S = 2; // a Preview this close after an Outro is one span with it
-  var SKIP_LEFT_S = 2; // this close to the item's end there's nothing left to skip
-  var TAIL_S = 2; // a span ending this close to the item's end reaches it
-  var UPNEXT_S = 15; // the countdown (timeline.py's next_at is where it ends)
-  var AUTO_LEFT_S = 1; // a deadline this close to the end: tl-ended moves the room, no auto
+  const SEG_LABEL = { Intro: 'Skip Intro', Recap: 'Skip Recap', Outro: 'Skip Credits', Preview: 'Skip Preview' };
+  const SEG_MIN_S = 2; // a shorter segment isn't worth a button
+  const SEG_JOIN_S = 2; // a Preview this close after an Outro is one span with it
+  const SKIP_LEFT_S = 2; // this close to the item's end there's nothing left to skip
+  const TAIL_S = 2; // a span ending this close to the item's end reaches it
+  const UPNEXT_S = 15; // the countdown (timeline.py's next_at is where it ends)
+  const AUTO_LEFT_S = 1; // a deadline this close to the end: tl-ended moves the room, no auto
   // Jellyfin's MediaSegments Items -> [{type, label, start, end}] in seconds, sorted. end: the item's
   // (0 = unknown: nothing to clamp to).
   function parseSegments(items, end) {
-    var out = [],
+    const out = [],
       merged = [];
     (items || []).forEach(function (x) {
       if (!x || typeof SEG_LABEL[x.Type] !== 'string') return;
-      var s = x.StartTicks / 1e7,
+      const s = x.StartTicks / 1e7,
         e = end > 0 ? Math.min(x.EndTicks / 1e7, end) : x.EndTicks / 1e7;
       if (e - s >= SEG_MIN_S) out.push({ type: x.Type, label: SEG_LABEL[x.Type], start: s, end: e }); // (NaN fails this too)
     });
@@ -1122,7 +1122,7 @@
       return a.start - b.start;
     });
     out.forEach(function (x) {
-      var last = merged[merged.length - 1];
+      const last = merged[merged.length - 1];
       if (last && last.type === 'Outro' && x.type === 'Preview' && x.start <= last.end + SEG_JOIN_S)
         last.end = Math.max(last.end, x.end);
       else merged.push(x);
@@ -1137,10 +1137,10 @@
   // queued: a press on the tail moves the room on; else it goes to the end and the last second plays out.
   function skipAction(segs, pos, end, queued) {
     if (!(end > 0) || end - pos < SKIP_LEFT_S) return null;
-    for (var i = 0; i < segs.length; i++) {
-      var x = segs[i];
+    for (let i = 0; i < segs.length; i++) {
+      const x = segs[i];
       if (pos < x.start || pos >= x.end) continue;
-      var tail = reachesEnd(x, end);
+      const tail = reachesEnd(x, end);
       return { label: x.label, act: tail && queued ? 'next' : 'seek', to: tail ? end : x.end };
     }
     return null;
@@ -1148,7 +1148,7 @@
   // Where the countdown starts: the span reaching the end, else UPNEXT_S before it (null: end unknown).
   function upNextStart(segs, end) {
     if (!(end > 0)) return null;
-    for (var i = 0; i < segs.length; i++) if (reachesEnd(segs[i], end)) return segs[i].start;
+    for (let i = 0; i < segs.length; i++) if (reachesEnd(segs[i], end)) return segs[i].start;
     return Math.max(0, end - UPNEXT_S);
   }
   function upNextDeadline(start, end) {
@@ -1158,9 +1158,9 @@
   // its deadline arms nothing, or the room would jump at once; the item plays out and tl-ended moves it.
   function upNextArm(tl, now, segs, end) {
     if (!tl || tl.phase !== 'playing' || tl.nextAt != null || tl.stay || !tl.queue || !tl.queue.length) return null;
-    var start = upNextStart(segs, end);
+    const start = upNextStart(segs, end);
     if (start === null) return null;
-    var dl = upNextDeadline(start, end),
+    const dl = upNextDeadline(start, end),
       pos = targetPos(tl, now);
     return pos >= start && pos < dl ? dl : null;
   }
@@ -1169,11 +1169,11 @@
   // item's details, if they're in. auto: say tl-next auto now (never past a viewer who dropped: refused).
   function upNextView(tl, now, end, next) {
     if (!tl || !tl.item || !tl.queue || !tl.queue.length) return null;
-    var title = !next ? '' : next.Type === 'Episode' ? epLabel(next) : next.Name || '';
+    const title = !next ? '' : next.Type === 'Episode' ? epLabel(next) : next.Name || '';
     if (tl.phase === 'paused' && tl.why === 'ended')
       return { text: 'Up next', title: title, go: 'Play next', cancel: false, auto: false };
     if (tl.nextAt === null || tl.nextAt === undefined) return null;
-    var left = tl.nextAt - targetPos(tl, now),
+    const left = tl.nextAt - targetPos(tl, now),
       n = Math.max(0, Math.ceil(left));
     return {
       text: n ? 'Up next in ' + n : 'Up next',
@@ -1189,24 +1189,24 @@
   }
   // The next item made ready before the room is on it (room-player.js, aheadTick). aheadDue: from AHEAD_S
   // before the countdown to it can start; a pause there keeps what's ready but starts nothing.
-  var AHEAD_S = 60;
+  const AHEAD_S = 60;
   function aheadDue(tl, pos, start) {
     return !!(tl && tl.queue && tl.queue.length) && start !== null && pos >= start - AHEAD_S;
   }
   // Whether the connection can carry the next file beside what plays now, which comes first. here: what plays is
   // on this disk; left: s to its end; ahead: s of it loaded; link: the connection as usually measured (0:
   // unknown), now: as measured just now (0: not); need: the higher of the two files' rates, bits/s.
-  var AHEAD_BANK_S = 8,
+  const AHEAD_BANK_S = 8,
     AHEAD_LINK = 3;
   function aheadFits(o) {
     if (o.here || o.left - o.ahead <= 0.5) return true;
-    var link = o.now > 0 ? Math.min(o.now, o.link || o.now) : o.link;
+    const link = o.now > 0 ? Math.min(o.now, o.link || o.now) : o.link;
     return o.ahead >= AHEAD_BANK_S && o.need > 0 && link >= AHEAD_LINK * o.need;
   }
   // Who a start waits for (the server's waitingFor, [{user, name}]), as words: "you and Bob", or ''.
   function waitingWords(list, me) {
-    var you = false,
-      names = [];
+    let you = false;
+    const names = [];
     (list || []).forEach(function (w) {
       if (w && w.user === me) you = true;
       else if (w) names.push(w.name || w.user);
@@ -1220,7 +1220,7 @@
   // dry), low (a stream coming in slower than it plays, close to running dry), failed, ok. The server adds
   // away: their connection dropped a moment ago, and the room plays on for now (hub.py). eta, s: until it
   // can play again; for low, until it runs dry; null when there's nothing to go by.
-  var RATE_WINDOW_MS = 15000, // how far back a stream's speed is looked at
+  const RATE_WINDOW_MS = 15000, // how far back a stream's speed is looked at
     RATE_MIN_MS = 5000,
     LOW_ON_S = 10, // this little ahead, and dry within LOW_DRY_S, is low; until LOW_OFF_S is ahead
     LOW_OFF_S = 16,
@@ -1232,7 +1232,7 @@
   // Seconds of the item coming in per second, from [{t ms, end: where the buffer ends, s}]; null: too little seen
   function fillRate(seen) {
     if (seen.length < 2) return null;
-    var a = seen[0],
+    const a = seen[0],
       b = seen[seen.length - 1];
     if (b.t - a.t < RATE_MIN_MS) return null;
     return Math.max(0, ((b.end - a.end) * 1000) / (b.t - a.t));
@@ -1244,7 +1244,7 @@
     if (s.failed) return { state: 'failed', eta: null };
     if (s.click) return { state: 'click', eta: null };
     if (!s.ready || s.stalled) {
-      var ms = null;
+      let ms = null;
       if (!s.loaded) ms = s.usualMs > 0 ? s.usualMs - s.tookMs : null;
       // (as many pieces as it takes, less the time the one under way has had)
       else if (s.piece)
@@ -1256,7 +1256,7 @@
       };
     }
     if (s.stream && s.rate !== null && s.rate < 0.95 && s.ahead < s.left - 1) {
-      var dry = s.ahead / (1 - s.rate);
+      const dry = s.ahead / (1 - s.rate);
       if (s.ahead < (s.was === 'low' ? LOW_OFF_S : LOW_ON_S) && dry < (s.was === 'low' ? 2 : 1) * LOW_DRY_S)
         return { state: 'low', eta: Math.max(1, Math.round(dry)) };
     }
@@ -1267,19 +1267,19 @@
     if (!last) return h.state !== 'ok';
     if (last.state !== h.state) return true;
     if (h.state === 'ok' || now - last.at < 3000) return false;
-    var left = last.eta === null ? null : last.eta - (now - last.at) / 1000;
+    const left = last.eta === null ? null : last.eta - (now - last.at) / 1000;
     if (h.eta === null) return false; // (theirs runs out by itself)
     return left === null || Math.abs(left - h.eta) >= 4;
   }
   // One user's entry of the copy-states frame that came at `at`, its eta run down to now; null: none
   function stateOf(users, user, at, now) {
-    var best = null;
+    let best = null;
     (users || []).forEach(function (u) {
       if (u.user !== user || !u.state) return;
       if (!best || best.state === 'failed' || (u.state === 'ok' && best.state !== 'ok')) best = u; // (two tabs: the one that plays)
     });
     if (!best) return null;
-    var left = typeof best.eta === 'number' ? best.eta - (now - at) / 1000 : 0;
+    const left = typeof best.eta === 'number' ? best.eta - (now - at) / 1000 : 0;
     return { state: best.state, eta: left >= 0.5 ? left : null, name: best.name || best.user };
   }
   // 'about 6 s', 'about 40 s', 'about 2 min'
@@ -1290,7 +1290,7 @@
   // What a wait says after its words. w: {states: user -> stateOf, sinceMs: how long it has been}
   function waitTail(tl, w) {
     if (!w) return '';
-    var users =
+    const users =
       tl.phase === 'waiting'
         ? tl.why === 'dropped'
           ? []
@@ -1298,9 +1298,9 @@
         : (tl.waitingFor || []).map(function (x) {
             return x.user;
           });
-    var eta = 0;
-    for (var i = 0; i < users.length && eta !== null; i++) {
-      var s = w.states[users[i]];
+    let eta = 0;
+    for (let i = 0; i < users.length && eta !== null; i++) {
+      const s = w.states[users[i]];
       eta = s && s.eta !== null ? Math.max(eta, s.eta) : null;
     }
     if (eta) return ' ' + aboutS(eta);
@@ -1308,15 +1308,15 @@
   }
   // While the room plays: whose player is in trouble, this viewer's first. sinceMs: user -> how long so
   function troubleLine(states, me, sinceMs) {
-    var mine = states[me];
+    const mine = states[me];
     if (mine && mine.state === 'low')
       return (
         'This video comes in slower than it plays. It may stop to load' +
         (mine.eta ? ' in ' + aboutS(mine.eta) : '') +
         '.'
       );
-    for (var u in states) {
-      var s = states[u];
+    for (const u in states) {
+      const s = states[u];
       if (u === me || !s || !(sinceMs[u] >= 1500)) continue; // (a blink of one isn't worth a line)
       if (s.state === 'failed' && sinceMs[u] > FAILED_SAID_MS) continue; // (said: not over the picture all night)
       if (s.state === 'failed') return s.name + "'s video stopped working. The room goes on without it.";
@@ -1336,20 +1336,20 @@
   }
   // The status line for a timeline frame. me = this viewer's user name; w: waitTail's, when there is one
   function statusLine(tl, me, w) {
-    var s = statusWords(tl, me, w);
+    const s = statusWords(tl, me, w);
     return /…$/.test(s) && tl && tl.item ? s + waitTail(tl, w) : s;
   }
   function statusWords(tl, me, w) {
     if (!tl || !tl.item) return 'Nothing playing. Search above to start something.';
-    var who = tl.by === me ? 'You' : tl.byNick || tl.by || 'Someone';
-    var held = waitingWords(tl.waitingFor, me),
+    const who = tl.by === me ? 'You' : tl.byNick || tl.by || 'Someone';
+    const held = waitingWords(tl.waitingFor, me),
       many = held.indexOf(' and ') >= 0;
     switch (tl.phase) {
       case 'loading':
         return held ? 'Loading… waiting for ' + held + '.' : 'Loading…';
       case 'starting':
         if (held === 'you') return 'Starting when your player is ready…';
-        var only = w && (tl.waitingFor || []).length === 1 && w.states[tl.waitingFor[0].user];
+        const only = w && (tl.waitingFor || []).length === 1 && w.states[tl.waitingFor[0].user];
         if (only && only.state === 'click') return 'Starting when ' + held + ' has clicked on their page…';
         return held
           ? 'Starting when ' + held + (many ? ' are' : ' is') + ' ready…'
@@ -1374,10 +1374,10 @@
   // around it. needsTitle: a load/next names the item, once its title is known.
   function timelineNote(tl, me, title) {
     if (!tl || !tl.item) return { key: '', text: null, icon: '' };
-    var key = [tl.item, tl.why, tl.by, tl.pos].join('|'),
+    const key = [tl.item, tl.why, tl.by, tl.pos].join('|'),
       mine = tl.by === me;
-    var who = mine ? 'You' : tl.byNick || tl.by || 'Someone';
-    var text = null,
+    const who = mine ? 'You' : tl.byNick || tl.by || 'Someone';
+    let text = null,
       icon = '', // the pop-up's Material icon (chat-overlay.js notice)
       needsTitle = false;
     switch (tl.why) {
@@ -1433,16 +1433,16 @@
   // Its pictures as {id, type, tag, index} (only ones Jellyfin has a tag for): an episode's logo and
   // backdrop are its series' (Parent*); the backdrop falls back to a thumb, and an episode's to its still.
   function infoArt(it) {
-    var none = { backdrop: null, logo: null, thumb: null };
+    const none = { backdrop: null, logo: null, thumb: null };
     if (!it) return none;
-    var tags = it.ImageTags || {},
+    const tags = it.ImageTags || {},
       bd = it.BackdropImageTags || [],
       pbd = it.ParentBackdropImageTags || [];
-    var ref = function (id, type, tag, index) {
+    const ref = function (id, type, tag, index) {
       return id && tag ? { id: id, type: type, tag: tag, index: index == null ? null : index } : null;
     };
-    var backdrop = ref(it.Id, 'Backdrop', bd[0], 0) || ref(it.ParentBackdropItemId, 'Backdrop', pbd[0], 0);
-    var thumb = ref(it.Id, 'Thumb', tags.Thumb) || ref(it.ParentThumbItemId, 'Thumb', it.ParentThumbImageTag);
+    const backdrop = ref(it.Id, 'Backdrop', bd[0], 0) || ref(it.ParentBackdropItemId, 'Backdrop', pbd[0], 0);
+    const thumb = ref(it.Id, 'Thumb', tags.Thumb) || ref(it.ParentThumbItemId, 'Thumb', it.ParentThumbImageTag);
     return {
       backdrop: backdrop || thumb || (it.Type === 'Episode' ? ref(it.Id, 'Primary', tags.Primary) : null),
       logo: ref(it.Id, 'Logo', tags.Logo) || ref(it.ParentLogoItemId, 'Logo', it.ParentLogoImageTag),
@@ -1466,7 +1466,7 @@
     );
   }
   function runtimeText(ticks) {
-    var m = Math.round((ticks || 0) / 6e8);
+    const m = Math.round((ticks || 0) / 6e8);
     if (m <= 0) return '';
     return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
   }
@@ -1474,10 +1474,10 @@
   // a show's), up to three genres.
   function infoMeta(it) {
     if (!it) return [];
-    var out = [],
+    const out = [],
       y = it.ProductionYear || (it.PremiereDate ? +String(it.PremiereDate).slice(0, 4) : 0);
     if (it.Type === 'Series' && y) {
-      var end = it.EndDate ? +String(it.EndDate).slice(0, 4) : 0;
+      const end = it.EndDate ? +String(it.EndDate).slice(0, 4) : 0;
       out.push({ k: 'year', t: it.Status === 'Ended' ? (end && end !== y ? y + '–' + end : String(y)) : y + '–' });
     } else if (y) out.push({ k: 'year', t: String(y) });
     if (it.OfficialRating) out.push({ k: 'rating', t: it.OfficialRating });
@@ -1495,7 +1495,7 @@
   }
   // Who's in the room (the present frame's names), from this viewer's side. mine: this viewer's name there.
   function hereLine(names, mine) {
-    var others = (names || []).slice(),
+    const others = (names || []).slice(),
       i = others.indexOf(mine);
     if (i !== -1) others.splice(i, 1);
     if (!others.length) return 'Just you here so far';
@@ -1509,7 +1509,7 @@
   }
   // Who's in the call this viewer isn't in (the overlay's view().members), '' for nobody.
   function callLine(names) {
-    var n = (names || []).length;
+    const n = (names || []).length;
     if (!n) return '';
     if (n > 3) return names.slice(0, 2).join(', ') + ' and ' + (n - 2) + ' others are in a call';
     return (
@@ -1521,11 +1521,11 @@
   // order, each starting at the show's next episode), one round per position, so every show's next
   // episode comes before any show's second.
   function downloadPlan(lists, n) {
-    var out = [],
+    const out = [],
       seen = {};
-    for (var k = 0; k < n; k++) {
-      for (var i = 0; i < lists.length; i++) {
-        var e = lists[i] && lists[i][k];
+    for (let k = 0; k < n; k++) {
+      for (let i = 0; i < lists.length; i++) {
+        const e = lists[i] && lists[i][k];
         if (e && e.Id && !seen[e.Id]) {
           seen[e.Id] = 1;
           out.push(e);
@@ -1538,7 +1538,7 @@
   // the rest of a season, so only the first n: true episodes ahead, where a show's own list starts at
   // the one on now), then the shows' episodes. Each item once.
   function copyFeed(movies, queue, plan, n) {
-    var out = [],
+    const out = [],
       seen = {};
     movies.concat(queue.slice(0, n), plan).forEach(function (x) {
       if (x && x.Id && !seen[x.Id]) {
@@ -1551,10 +1551,10 @@
   // A listed movie's line in Settings, Shows. o: {want (all of it), how (local-copy.js movieHow), roll
   // (rollStatus: what's here in pieces), copy (status: a whole copy), streamOnly}
   function movieLine(o) {
-    var sz = function (n) {
+    const sz = function (n) {
       return n >= 1e9 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round((n || 0) / 1048576) + ' MB';
     };
-    var c = o.copy || {},
+    const c = o.copy || {},
       r = o.roll,
       held = r && r.held;
     if (c.state === 'done') return 'The whole movie is downloaded here';
@@ -1648,7 +1648,7 @@
     return typeof v === 'number' && isFinite(v) ? v : undefined;
   }
   function langOf(ms, index) {
-    var s =
+    const s =
       ms &&
       index != null &&
       (ms.MediaStreams || []).filter(function (x) {
@@ -1672,7 +1672,7 @@
   // The stream's speed, for downloads alongside it (local-copy.js reads __wpHost.stream()).
   function median(a) {
     if (!a || !a.length) return null;
-    var b = a.slice().sort(function (x, y) {
+    const b = a.slice().sort(function (x, y) {
       return x - y;
     });
     return b[Math.floor(b.length / 2)];
@@ -1681,14 +1681,14 @@
   // copy downloaded alongside the stream (local-copy.js, window.__wpLcShare) -- that fragment shared
   // the connection, so its rate says nothing about the pipe; left out of every decision.
   function cleanBps(samples, t0) {
-    var out = [];
-    for (var i = 0; i < samples.length; i++) if (samples[i].t >= t0 && !samples[i].shared) out.push(samples[i].bps);
+    const out = [];
+    for (let i = 0; i < samples.length; i++) if (samples[i].t >= t0 && !samples[i].shared) out.push(samples[i].bps);
     return out;
   }
   // the download under way (local-copy.js job()) as the bar shows it
   function dlText(j) {
     if (!j) return '';
-    var ep = /S\d+E\d+/.exec(j.name || ''),
+    const ep = /S\d+E\d+/.exec(j.name || ''),
       who = ep ? ep[0] : j.name || 'a copy';
     return '↓ ' + who + (j.pct != null ? ' ' + j.pct + '%' : '') + (j.share ? ' (alongside)' : '');
   }
@@ -1703,9 +1703,9 @@
   // what a room holds, by name: the item on, else its shows ('' while Jellyfin's names are still coming)
   function roomOn(card, items) {
     if (card.item && items[card.item]) return itemTitle(items[card.item]);
-    var names = (card.shows || [])
+    const names = (card.shows || [])
       .map(function (x) {
-        var it = items[x.series || x.movie];
+        const it = items[x.series || x.movie];
         return it ? it.Name : '';
       })
       .filter(Boolean);
@@ -1714,13 +1714,13 @@
   // the homepage list's line under a room's name: who's in it and what's on, or what it holds and when
   // it was last used
   function cardLine(card, items, nowS) {
-    var on = card.item && items[card.item] ? itemTitle(items[card.item]) : '';
+    const on = card.item && items[card.item] ? itemTitle(items[card.item]) : '';
     if (card.people.length)
       return card.people.join(', ') + ' here' + (on ? (card.phase === 'playing' ? ' · watching ' : ' · on ') + on : '');
-    var holds = roomOn(card, items) || (card.shows && card.shows.length ? '' : 'Nothing on yet');
+    const holds = roomOn(card, items) || (card.shows && card.shows.length ? '' : 'Nothing on yet');
     return (holds ? holds + ' · ' : '') + 'used ' + ago(nowS - card.active);
   }
-  var HERO_DOING = {
+  const HERO_DOING = {
     playing: 'Watching ',
     paused: 'Paused on ',
     loading: 'Starting ',
@@ -1730,10 +1730,10 @@
   // the homepage's featured room (room-home.js featureRoom), in sentences: what's on (the line under its
   // name), and who's in it or when it was last used
   function heroLines(card, items, nowS) {
-    var on = card.item && items[card.item] ? itemTitle(items[card.item]) : '',
+    const on = card.item && items[card.item] ? itemTitle(items[card.item]) : '',
       ppl = card.people,
       live = ppl.length > 0;
-    var names = ppl.length > 1 ? ppl.slice(0, -1).join(', ') + ' and ' + ppl[ppl.length - 1] : ppl[0];
+    const names = ppl.length > 1 ? ppl.slice(0, -1).join(', ') + ' and ' + ppl[ppl.length - 1] : ppl[0];
     return {
       live: live,
       who: live
@@ -1745,7 +1745,7 @@
     };
   }
 
-  var helpers = {
+  const helpers = {
     clockOffset: clockOffset,
     timelineNote: timelineNote,
     itemTitle: itemTitle,
@@ -1884,7 +1884,7 @@
   helpers.keyedUrl = keyedUrl;
   // Is a Jellyfin version ("10.8.13") below `min` ("10.10")? Not known: no.
   function tooOld(version, min) {
-    var v = /^(\d+)\.(\d+)/.exec(version || ''),
+    const v = /^(\d+)\.(\d+)/.exec(version || ''),
       m = /^(\d+)\.(\d+)/.exec(min || '');
     return !!v && !!m && (+v[1] - +m[1] || +v[2] - +m[2]) < 0;
   }
@@ -1896,30 +1896,30 @@
   // (wp_lc_budget_gb: one disk), where they're saved and when watched ones go (wp_lc_store, wp_lc_clean,
   // wp_lc_movie_days), and the tests' own knobs.
   // Streaming only is the server's, per user per room (copy-pref).
-  var SET_KEY = 'wp_room_set:',
+  const SET_KEY = 'wp_room_set:',
     SET_ROOMS_MAX = 60;
   // (a copy of src/shared/room-settings.ts: test-room-logic.js checks they agree)
-  var ROOM_SETTING =
+  const ROOM_SETTING =
     /^(?:wp_lc_(?:ahead|stream_share|quality|play)$|wp_lc_lang:|wp_lc_whole:|wp_room_(?:bitrate$|theme$|audio_|sub_))/;
   function roomSetting(k) {
     return ROOM_SETTING.test(k);
   }
   function roomSettings(ls, id) {
     try {
-      var j = JSON.parse(ls.getItem(SET_KEY + id) || 'null');
+      const j = JSON.parse(ls.getItem(SET_KEY + id) || 'null');
       if (j && j.v && typeof j.v === 'object') return j;
     } catch (e) {}
     return null;
   }
   function roomSettingGet(ls, id, k, d) {
-    var s = id ? roomSettings(ls, id) : null,
+    const s = id ? roomSettings(ls, id) : null,
       v = s ? s.v[k] : undefined;
     return typeof v === 'string' ? v : d;
   }
   function roomSettingPut(ls, id, k, v, now) {
     if (!id) return;
-    var s = roomSettings(ls, id),
-      fresh = !s;
+    let s = roomSettings(ls, id);
+    const fresh = !s;
     s = s || { v: {} };
     if (v === null) delete s.v[k];
     else s.v[k] = String(v);
@@ -1931,10 +1931,10 @@
   }
   // the rooms set longest ago go past SET_ROOMS_MAX (a deleted room's own go when this page hears of it)
   function pruneRoomSettings(ls) {
-    var all = [];
+    const all = [];
     try {
-      for (var i = 0; i < ls.length; i++) {
-        var k = ls.key(i);
+      for (let i = 0; i < ls.length; i++) {
+        const k = ls.key(i);
         if (k && k.indexOf(SET_KEY) === 0)
           all.push({ k: k, at: (roomSettings(ls, k.slice(SET_KEY.length)) || {}).at || 0 });
       }
@@ -1953,11 +1953,11 @@
   // -> whether anything was taken over
   function seedRoomSettings(ls, id, created, since, now) {
     if (!id || roomSettings(ls, id) || !(since > 0) || (created > 0 && created * 1000 >= since)) return false;
-    var v = {},
-      n = 0;
+    const v = {};
+    let n = 0;
     try {
-      for (var i = 0; i < ls.length; i++) {
-        var k = ls.key(i);
+      for (let i = 0; i < ls.length; i++) {
+        const k = ls.key(i);
         if (k && roomSetting(k)) {
           v[k] = String(ls.getItem(k));
           n++;
@@ -1974,26 +1974,26 @@
   // A level fits a connection that carries it with LINK_HEADROOM to spare (the stream's Auto keeps the
   // same). Copies' Auto takes the highest that fits, never past AUTO_COPY_MAX: what a 1080p copy needs
   // (VMAF 96-97 measured 2026-10-18), and more would fill the storage and the server's cache for nothing.
-  var LEVELS = [40e6, 20e6, 10e6, 8e6, 6e6, 5e6, 4e6, 3e6, 2e6],
+  const LEVELS = [40e6, 20e6, 10e6, 8e6, 6e6, 5e6, 4e6, 3e6, 2e6],
     LINK_HEADROOM = 0.7,
     AUTO_COPY_MAX = 5e6;
   // The connection, as this browser measured it: [{t, bps, src}] in localStorage (every room's), one
   // sample per source per LINK_EVERY_MS (the latest), LINK_KEEP at most, none older than LINK_DAYS.
   // Only what the connection held back counts: a download at a pace, or waiting for a conversion, says
   // nothing about it (local-copy.js picks its samples).
-  var LINK_KEEP = 30,
+  const LINK_KEEP = 30,
     LINK_DAYS = 30,
     LINK_EVERY_MS = 5 * 60000,
     LINK_NOW_MS = 3 * 60000;
   // the highest level a connection of bps carries (none fits: the lowest), at most max; 0: bps unknown
   function levelFor(bps, max) {
     if (!(bps > 0)) return 0;
-    for (var i = 0; i < LEVELS.length; i++)
+    for (let i = 0; i < LEVELS.length; i++)
       if (LEVELS[i] <= bps * LINK_HEADROOM && !(max > 0 && LEVELS[i] > max)) return LEVELS[i];
     return LEVELS[LEVELS.length - 1];
   }
   function linkAdd(list, s) {
-    var out = (Array.isArray(list) ? list : []).filter(function (x) {
+    const out = (Array.isArray(list) ? list : []).filter(function (x) {
       return x && x.bps > 0 && x.t > s.t - LINK_DAYS * 86400000 && !(x.src === s.src && s.t - x.t < LINK_EVERY_MS);
     });
     if (s.bps > 0) out.push({ t: s.t, bps: Math.round(s.bps), src: String(s.src || '') });
@@ -2002,10 +2002,10 @@
   // -> {usual (the median, bits/s; 0: nothing measured), now (the last LINK_NOW_MS's, 0: none), n,
   //     fits (the level usual carries), auto (copies' Auto: AUTO_COPY_MAX while nothing is measured)}
   function linkSummary(list, now) {
-    var ok = (Array.isArray(list) ? list : []).filter(function (x) {
+    const ok = (Array.isArray(list) ? list : []).filter(function (x) {
       return x && x.bps > 0 && x.t > now - LINK_DAYS * 86400000;
     });
-    var bps = function (x) {
+    const bps = function (x) {
         return x.bps;
       },
       usual = Math.round(median(ok.map(bps)) || 0),
@@ -2032,12 +2032,12 @@
   // could be another network's: a cap too low transcodes, one too high stalls). A test taken while a
   // stream fills its bank would measure what the stream leaves over, so none is taken in the
   // background: a viewer measured only by tests takes one again once those are that old.
-  var LINK_TRUST_N = 2,
+  const LINK_TRUST_N = 2,
     LINK_FRESH_MS = 3 * 86400000;
   function linkStandIn(list, now) {
-    var sum = linkSummary(list, now);
+    const sum = linkSummary(list, now);
     if (sum.now > 0) return sum.now;
-    var recent = (Array.isArray(list) ? list : [])
+    const recent = (Array.isArray(list) ? list : [])
       .filter(function (x) {
         return x && x.bps > 0 && x.t > now - LINK_FRESH_MS && x.t <= now;
       })
@@ -2054,7 +2054,7 @@
   // stalled): SLOW_STALLS stalls the connection caused (stall-telemetry.js 'network-starved', not a
   // start or a seek) within SLOW_WINDOW_MS of one item -> a pop-up, once per item, pointing at a lower
   // level. stalls: their start times, ms.
-  var SLOW_STALLS = 2,
+  const SLOW_STALLS = 2,
     SLOW_WINDOW_MS = 3 * 60000;
   function slowDue(stalls, now) {
     return (
@@ -2066,8 +2066,8 @@
   // o: {kind: 'stream' | 'copy', now (bits/s measured right now, 0: unknown), need (what it plays at, 0: unknown)}.
   // The numbers only when they show it (a measurement over the need is from before the slow spell)
   function slowText(o) {
-    var known = o.now > 0 && o.need > 0 && o.now < o.need;
-    var fits = known ? levelFor(o.now) : 0;
+    const known = o.now > 0 && o.need > 0 && o.now < o.need;
+    const fits = known ? levelFor(o.now) : 0;
     return (
       'Slow connection to the server right now' +
       (known ? ' (about ' + fmtMbps(o.now) + '; this plays at ' + fmtMbps(o.need) + ')' : '') +
@@ -2102,22 +2102,22 @@
   // then room-sync, room-shows, room-home and room-player.js in that order. State any part changes
   // lives on R; each part reads the core's helpers once (they're in place before it loads) and calls
   // the others' through R, at call time.
-  var R = (window.__wpRoomApp = {});
-  var BASE = window.__WATCHPARTY_BASE || '';
-  var $ = function (id) {
+  const R = (window.__wpRoomApp = {});
+  const BASE = window.__WATCHPARTY_BASE || '';
+  const $ = function (id) {
     return document.getElementById(id);
   };
   R.JF = ''; // Jellyfin as this browser reaches it (config.json jellyfinPublicUrl)
   R.A = null; // {server, user, name, token}: this browser's Quick Connect sign-in
   R.roomId = null;
-  var ws = null;
+  let ws = null;
   R.me = '';
-  var backoff = 1000;
+  let backoff = 1000;
   R.TL = null; // the last timeline frame
   R.advanceTo = null; // the item the room just moved on to (room-player.js: a listed show follows)
   R.SHOWS = []; // the room's shows (the shows frame; joined carries them)
   R.P = null; // the player for the current item
-  var clock = { samples: [], offset: 0, rtt: null };
+  const clock = { samples: [], offset: 0, rtt: null };
   R.suboffsets = {};
   R.subfiles = {}; // item -> {sub, key, fmt}: a subtitle the room plays synced to the sound (subsync.py)
   R.jfMin = ''; // config.json jellyfinMin: the oldest Jellyfin that works here
@@ -2131,7 +2131,7 @@
   R.seeking = false;
   R.bitrate = null; // measured once per page (or the quality picker's choice)
   R.noteWaiting = null; // a load's chat line waiting for its title
-  var showInfo = {}; // series id -> item
+  const showInfo = {}; // series id -> item
   R.roomMeta = {}; // the room's {name, by, created, access, allowed, dropPause, duck, emoteSets, gifFilter, subStyle, theme} (named: kept until deleted)
   R.joined = false; // the room has answered (joined) at least once
   R.present = []; // who's in the room (present frames), and this viewer's name among them
@@ -2142,7 +2142,7 @@
   function pref(k, d) {
     try {
       if (roomSetting(k)) return roomSettingGet(localStorage, R.roomId, k, d);
-      var v = localStorage.getItem(k);
+      const v = localStorage.getItem(k);
       return v === null ? d : v;
     } catch (e) {
       return d;
@@ -2156,10 +2156,10 @@
     } catch (e) {}
   }
   // the connection to the server (linkSummary): this browser's, every room's -- not a room setting
-  var LINK_KEY = 'wp_link';
+  const LINK_KEY = 'wp_link';
   function linkList() {
     try {
-      var j = JSON.parse(localStorage.getItem(LINK_KEY) || '[]');
+      const j = JSON.parse(localStorage.getItem(LINK_KEY) || '[]');
       return Array.isArray(j) ? j : [];
     } catch (e) {
       return [];
@@ -2196,14 +2196,14 @@
   }
   // What the page has to say on the stage, as a small panel; action {label, href | fn} is its button.
   function msg(text, action) {
-    var box = $('wp-msg');
+    const box = $('wp-msg');
     box.innerHTML = '';
     if (!text) return;
-    var p = document.createElement('div');
+    const p = document.createElement('div');
     p.className = 'wp-msgbox';
     p.appendChild(document.createTextNode(text));
     if (action) {
-      var a = document.createElement(action.href ? 'a' : 'button');
+      const a = document.createElement(action.href ? 'a' : 'button');
       a.className = 'wp-primary';
       a.textContent = action.label;
       if (action.href) a.href = action.href;
@@ -2235,18 +2235,18 @@
     });
   }
   function status(text) {
-    var el = $('wp-status');
+    const el = $('wp-status');
     if (el.textContent !== (text || '')) el.textContent = text || ''; // (a wait's seconds: twice a second)
   }
   function err(code, text) {
-    var e = new Error(text || code);
+    const e = new Error(text || code);
     e.code = code;
     return e;
   }
 
   // -- Jellyfin --
   function deviceId() {
-    var d = pref('wp_room_device', '');
+    let d = pref('wp_room_device', '');
     if (!d) {
       d = 'wproom-' + newRoomId() + newRoomId();
       setPref('wp_room_device', d);
@@ -2254,7 +2254,7 @@
     return d;
   }
   function deviceName() {
-    var ua = navigator.userAgent;
+    const ua = navigator.userAgent;
     return (
       (/Edg\//.test(ua)
         ? 'Edge'
@@ -2286,14 +2286,14 @@
   // A fetch has no timeout of its own: one that went quiet (a connection dead on a link that roamed
   // or slept) would leave a load on "Loading…", and the room waiting for this viewer. Past
   // JF_TIMEOUT_MS it's stopped and fails as 'timeout'.
-  var JF_TIMEOUT_MS = 30000;
+  const JF_TIMEOUT_MS = 30000;
   function jf(path, opt) {
     opt = opt || {};
-    var h = { Authorization: authHeader() };
+    const h = { Authorization: authHeader() };
     if (opt.body) h['Content-Type'] = 'application/json';
-    var ctrl = typeof AbortController === 'function' ? new AbortController() : null,
-      late = false;
-    var t = setTimeout(function () {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    let late = false;
+    const t = setTimeout(function () {
       late = true;
       if (ctrl) ctrl.abort();
     }, JF_TIMEOUT_MS);
@@ -2307,7 +2307,7 @@
       .then(function (r) {
         if (r.status === 401) throw err('auth');
         if (!r.ok) {
-          var he = err('http', path.split('?')[0] + ' ' + r.status);
+          const he = err('http', path.split('?')[0] + ' ' + r.status);
           he.status = r.status;
           throw he;
         }
@@ -2332,11 +2332,11 @@
   // One item, as this user sees it (the full item: MediaSources, UserData). Callers asking for the same
   // item while a request for it is out share that request; nothing is kept after it answers (UserData,
   // a resume position, must be fresh on the next ask). Keyed by an id from the room: prototype-free.
-  var itemsOut = Object.create(null);
+  const itemsOut = Object.create(null);
   function item(id) {
-    var k = (R.A && R.A.user) + '/' + id;
+    const k = (R.A && R.A.user) + '/' + id;
     if (itemsOut[k]) return itemsOut[k];
-    var pr = (itemsOut[k] = jf('/Users/' + (R.A && R.A.user) + '/Items/' + id).then(
+    const pr = (itemsOut[k] = jf('/Users/' + (R.A && R.A.user) + '/Items/' + id).then(
       function (it) {
         if (itemsOut[k] === pr) delete itemsOut[k];
         return it;
@@ -2360,7 +2360,7 @@
     return R.A && R.A.token ? R.A : (R.A = null);
   }
   function signOut() {
-    var done = function () {
+    const done = function () {
       location.reload();
     };
     // Forgotten here first: an open /admin page renews its session with this sign-in, and must not
@@ -2368,7 +2368,7 @@
     // session at /admin, which was opened with it, ends with it (keepalive: the page is leaving).
     setPref('wp_room_auth', null);
     try {
-      var adminAt = new URL((BASE || '') + '/admin', location.href);
+      const adminAt = new URL((BASE || '') + '/admin', location.href);
       fetch(adminAt.pathname + '/session', {
         method: 'DELETE',
         keepalive: true,
@@ -2381,9 +2381,9 @@
   // /admin's sign-in page sends a browser here for Quick Connect (its "Use Quick Connect": admin-signin.js)
   // and leaves a mark in the tab; signed in, the tab goes back there, where that sign-in opens the
   // page. The mark is a time and the page of /admin that was asked for, and is good for a while only.
-  var ADMIN_QC_MS = 15 * 60 * 1000;
+  const ADMIN_QC_MS = 15 * 60 * 1000;
   function backToAdmin() {
-    var m = null;
+    let m = null;
     try {
       m = JSON.parse(sessionStorage.getItem('wp_admin_qc') || 'null');
       sessionStorage.removeItem('wp_admin_qc');
@@ -2395,7 +2395,7 @@
   function signIn() {
     R.resetTheme(); // (no room's colors here)
     $('wp-signin').hidden = false;
-    var note = $('wp-signin-note');
+    const note = $('wp-signin-note');
     note.textContent = '';
     jf('/QuickConnect/Enabled')
       .then(function (on) {
@@ -2405,7 +2405,7 @@
       .then(function (qc) {
         $('wp-code').textContent = qc.Code;
         note.innerHTML = '';
-        var a = document.createElement('a');
+        const a = document.createElement('a');
         a.href = R.JF + '/web/#/quickconnect';
         a.target = '_blank';
         a.rel = 'noopener';
@@ -2417,7 +2417,7 @@
             'This page carries on by itself once you enter the code. This browser gets its own sign-in (Jellyfin → Devices lists it).'
           )
         );
-        var t0 = Date.now();
+        const t0 = Date.now();
         (function poll() {
           jf('/QuickConnect/Connect?secret=' + encodeURIComponent(qc.Secret))
             .then(function (st) {
@@ -2443,7 +2443,7 @@
             .catch(function (e) {
               // Jellyfin turned the secret down (unknown, expired): a fresh code. A blip on the network
               // (a timeout, a 5xx, offline) keeps the code the viewer may be typing in, and asks again.
-              var rejected =
+              const rejected =
                   e && (e.code === 'auth' || (e.code === 'http' && [400, 401, 403, 404].indexOf(e.status) !== -1)),
                 expired = Date.now() - t0 > 9 * 60 * 1000;
               setTimeout(rejected || expired ? signIn : poll, 3000);
@@ -2491,10 +2491,10 @@
     return false;
   };
   // Someone else moved the room's subtitle offset: one pop-up once they stop dragging, not one per step.
-  var offNoteT = Object.create(null);
+  const offNoteT = Object.create(null);
   function offsetNote(m) {
     if (!m.user || m.user === R.me) return;
-    var item = m.item,
+    const item = m.item,
       v = m.s;
     clearTimeout(offNoteT[m.user]);
     offNoteT[m.user] = setTimeout(function () {
@@ -2506,7 +2506,7 @@
     }, 1500);
   }
   // Someone else changed `what`: one pop-up once they're done trying things
-  var changeNoteT = Object.create(null);
+  const changeNoteT = Object.create(null);
   function changeNote(user, what, icon) {
     if (!user || user === R.me) return;
     clearTimeout(changeNoteT[what]);
@@ -2517,7 +2517,7 @@
   // The room's colors, from its meta; kept in this browser's settings for the room too, as they are drawn, so
   // that a reload starts in them (room.html's first script)
   function roomTheme() {
-    var theme = R.roomMeta.theme || null,
+    const theme = R.roomMeta.theme || null,
       kept = R.keptColors(theme);
     R.showTheme(theme);
     if (pref('wp_room_theme', null) !== kept) setPref('wp_room_theme', kept);
@@ -2526,10 +2526,10 @@
   // a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
   // own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
   // closes when the room's socket does, and the overlay reconnects the way it always has.
-  var joinedRaw = null,
+  let joinedRaw = null,
     chans = [];
   function openChannel() {
-    var ch = {
+    const ch = {
       readyState: 0,
       onopen: null,
       onmessage: null,
@@ -2565,7 +2565,7 @@
     if (ch.onopen) ch.onopen({});
   }
   function dropChannel(ch) {
-    var was = ch.readyState;
+    const was = ch.readyState;
     ch.readyState = 3;
     chans = chans.filter(function (x) {
       return x !== ch;
@@ -2576,7 +2576,7 @@
   // joined (local-copy.js starts nothing until then)
   function copyPref(on) {
     R.streamOnly = on;
-    var lc = window.__wpLocalCopy;
+    const lc = window.__wpLocalCopy;
     if (lc && lc.prefChanged) lc.prefChanged();
   }
   function clockPing() {
@@ -2586,19 +2586,19 @@
     if (!m.c) return; // (the liveness question's answer: not a sample)
     clock.samples.push({ c: m.c, s: m.s, r: Date.now() });
     if (clock.samples.length > 8) clock.samples.shift();
-    var best = clockOffset(clock.samples);
+    const best = clockOffset(clock.samples);
     if (best) {
       clock.offset = best.offset;
       clock.rtt = best.rtt;
     }
   }
   function connect() {
-    var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + BASE + '/ws';
+    const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + BASE + '/ws';
     ws = new WebSocket(url);
     live.asked = 0;
     live.heard = false;
     live.connecting = 0;
-    var mine = (sock = { openAt: 0, heardAt: 0 });
+    const mine = (sock = { openAt: 0, heardAt: 0 });
     if (lost) lost.tries++;
     ws.onopen = function () {
       backoff = 1000;
@@ -2616,7 +2616,7 @@
     ws.onmessage = function (e) {
       live.heard = true;
       mine.heardAt = Date.now();
-      var m;
+      let m;
       try {
         m = JSON.parse(e.data);
       } catch (x) {
@@ -2639,7 +2639,7 @@
         R.myName = m.nick || m.you; // (present lists display names)
         R.roomMeta = m.meta || {};
         R.gifSearch = !!m.gifSearch; // (the server has it: its filter is among the room's settings)
-        var took = false; // (the settings first: copies and the player read them from here on)
+        let took = false; // (the settings first: copies and the player read them from here on)
         try {
           took = seedRoomSettings(localStorage, R.roomId, R.roomMeta.created, +pref('wp_room_sets_at', 0), Date.now());
         } catch (x) {}
@@ -2652,12 +2652,12 @@
         R.renderSubStyle();
         if (typeof m.now === 'number') clock.offset = m.now - Date.now(); // rough until the pings answer
         clock.samples = [];
-        for (var i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
+        for (let i = 0; i < 5; i++) setTimeout(clockPing, i * 200);
         R.rejoined();
         R.onShows(m.shows); // before the timeline: an ended one moves a show on
         R.joined = true; // (the info view waits for the timeline: no lobby flashes up first)
         R.onTimeline(m.timeline, true);
-        var want = new URLSearchParams(location.search).get('item');
+        const want = new URLSearchParams(location.search).get('item');
         if (want && /^[0-9a-f]{32}$/.test(want) && (!m.timeline || !m.timeline.item)) R.startItem(want, true);
       } else if (m.type === 'timeline') R.onTimeline(m);
       else if (m.type === 'tl-waiting') R.onWaiting(m);
@@ -2673,7 +2673,7 @@
         R.who = whoOf(m.who, R.present);
         R.renderInfo();
       } else if (m.type === 'room-meta') {
-        var oldName = R.roomMeta.name || '',
+        const oldName = R.roomMeta.name || '',
           oldStyle = JSON.stringify(subStyle(R.roomMeta)),
           oldTheme = JSON.stringify(R.roomMeta.theme);
         R.roomMeta = m.meta || {};
@@ -2685,7 +2685,7 @@
           R.renderSubStyle();
           changeNote(m.user, 'how the subtitles look', 'subtitles');
         }
-        var who = m.user === R.me ? 'You' : m.user;
+        const who = m.user === R.me ? 'You' : m.user;
         if ((R.roomMeta.name || '') !== oldName)
           R.notice(
             R.roomMeta.name
@@ -2749,7 +2749,7 @@
     };
   }
   // sock: the current socket's times; lost: how the first socket since the last joined went (lostNote)
-  var sock = { openAt: 0, heardAt: 0 },
+  let sock = { openAt: 0, heardAt: 0 },
     lost = null;
   function socketGone(ev, gaveUp) {
     if (!lost) lost = lostNote(sock, ev, gaveUp, Date.now(), navigator.onLine, document.hidden);
@@ -2767,21 +2767,21 @@
   }
   // every LIVE_MS (liveCheck). A socket given up is let go without waiting for its close: over a dead
   // connection that handshake never ends. One that can't even open for LIVE_CONNECT_CHECKS goes too.
-  var live = { asked: 0, heard: false, connecting: 0 };
+  const live = { asked: 0, heard: false, connecting: 0 };
   function liveTick() {
     if (!ws || !R.A) return;
-    var dead = false;
+    let dead = false;
     if (ws.readyState === 0) dead = ++live.connecting >= LIVE_CONNECT_CHECKS;
     else if (ws.readyState === 1) {
-      var heard = live.heard,
-        act;
+      const heard = live.heard;
+      let act;
       live.heard = false;
       act = liveCheck(live, heard);
       if (act === 'ask' && !send({ type: 'clock', c: 0 })) live.asked = 0;
       dead = act === 'dead';
     }
     if (!dead) return;
-    var old = ws;
+    const old = ws;
     old.onopen = old.onmessage = old.onclose = old.onerror = null;
     try {
       old.close();
@@ -2810,26 +2810,28 @@
   // The room bar's Quality (the stream's, this room's): the connection as measured first (a line that
   // can't be picked), Auto with what it measured, and the level the connection usually carries marked.
   // Built again only when what it says changes (a rebuild under an open menu would close it).
-  var qualityLook = '';
+  let qualityLook = '';
   R.qualityMenu = function () {
-    var q = $('wp-quality');
+    const q = $('wp-quality');
     if (!q) return;
-    var lk = R.link(),
+    const lk = R.link(),
       set = pref('wp_room_bitrate', '0'),
       auto = !(+set > 0) && R.bitrate > 0 && R.bitrate < 1e9 ? 'Auto (≈' + fmtMbps(R.bitrate) + ')' : 'Auto';
-    var opts = [['', lk.usual ? 'Your connection: usually ' + fmtMbps(lk.usual) : 'Your connection: not measured yet']]
+    const opts = [
+      ['', lk.usual ? 'Your connection: usually ' + fmtMbps(lk.usual) : 'Your connection: not measured yet']
+    ]
       .concat([['0', auto]])
       .concat(
         LEVELS.map(function (b) {
           return [String(b), fmtMbps(b) + (b === lk.fits ? ' (recommended)' : '')];
         })
       );
-    var look = JSON.stringify(opts) + set;
+    const look = JSON.stringify(opts) + set;
     if (look !== qualityLook) {
       qualityLook = look;
       q.textContent = '';
       opts.forEach(function (o, i) {
-        var op = new Option(o[1], o[0]);
+        const op = new Option(o[1], o[0]);
         if (!i) op.disabled = true;
         q.appendChild(op);
       });
@@ -2864,7 +2866,7 @@
     // of this browser's, stays)
     // (a picker with nothing in it is left out by itself: a movie with no sound track keeps its subtitles)
     function avEmpty() {
-      var noAudio = !R.P || !$('wp-audio').options.length,
+      const noAudio = !R.P || !$('wp-audio').options.length,
         noSub = !R.P || !$('wp-sub').options.length;
       $('wp-avnone').hidden = !(noAudio && noSub);
       $('wp-audio').parentNode.hidden = noAudio;
@@ -2886,14 +2888,14 @@
       true
     );
     // fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse
-    var IDLE_MS = 3000,
-      idleT = null;
+    const IDLE_MS = 3000;
+    let idleT = null;
     function wake() {
       document.body.classList.remove('wp-idle');
       clearTimeout(idleT);
       if (!document.body.classList.contains('wp-fs')) return;
       idleT = setTimeout(function () {
-        var busy =
+        const busy =
           !$('wp-avpop').hidden ||
           document.body.classList.contains('wp-settings-open') ||
           !$('wp-results').hidden ||
@@ -2906,14 +2908,14 @@
       document.addEventListener(k, wake, true);
     });
     document.addEventListener('fullscreenchange', function () {
-      var fs = !!document.fullscreenElement;
+      const fs = !!document.fullscreenElement;
       document.body.classList.toggle('wp-fs', fs);
       $('wp-top').classList.toggle('wp-dark', fs); // (over the picture then: dark on a light page too)
       $('wp-bar').classList.toggle('wp-dark', fs);
       $('wp-fs').firstChild.textContent = fs ? 'fullscreen_exit' : 'fullscreen';
       wake();
     });
-    var seek = $('wp-seek');
+    const seek = $('wp-seek');
     seek.addEventListener('input', function () {
       R.dragging = true;
       if (R.P && R.P.duration)
@@ -2926,7 +2928,7 @@
     $('wp-audio').addEventListener('change', function () {
       if (!R.P) return;
       setPref('wp_room_audio_' + R.P.show, roomSoundSave(R.P.ms, +this.value)); // (by language: episodes number tracks differently)
-      var lc = window.__wpLocalCopy;
+      const lc = window.__wpLocalCopy;
       if (lc && lc.soundPick) lc.soundPick(R.P.show, R.P.ms, +this.value); // (the show's next copies carry it)
       R.loadItem(R.P.item, {
         audio: +this.value,
@@ -2939,12 +2941,12 @@
     $('wp-vol').addEventListener('input', function () {
       R.setVolume(this.value / 100);
     });
-    var volWheel = 0; // the wheel over the volume: 5% a step (Shift: 1%), like the arrow keys
+    let volWheel = 0; // the wheel over the volume: 5% a step (Shift: 1%), like the arrow keys
     $('wp-vol').addEventListener(
       'wheel',
       function (e) {
         e.preventDefault();
-        var w = wheelSteps(volWheel, e.deltaY || e.deltaX, e.deltaMode);
+        const w = wheelSteps(volWheel, e.deltaY || e.deltaX, e.deltaMode);
         volWheel = w.acc;
         if (w.steps) R.setVolume(Math.round(+this.value + w.steps * (e.shiftKey ? 1 : 5)) / 100);
       },
@@ -3004,7 +3006,7 @@
         });
     });
     $('wp-copy').addEventListener('click', function () {
-      var link = location.origin + BASE + '/room/' + R.roomId,
+      const link = location.origin + BASE + '/room/' + R.roomId,
         b = this;
       (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(
         function () {
@@ -3035,10 +3037,10 @@
     });
     setInterval(R.sendCopyState, 15000); // how much of what's on this browser holds (Settings, Shows)
     showSettings();
-    var dl = $('wp-dl');
+    const dl = $('wp-dl');
     setInterval(function () {
       // this browser's download under way, in the bar
-      var lc = window.__wpLocalCopy,
+      const lc = window.__wpLocalCopy,
         j = lc && lc.job ? lc.job() : null,
         t = dlText(j);
       dl.hidden = !t;
@@ -3060,14 +3062,14 @@
       q = 0; // (bumped per request, pick, or clear: a slower older answer never paints over a newer one)
     search.addEventListener('input', function () {
       clearTimeout(timer);
-      var term = search.value.trim();
+      const term = search.value.trim();
       if (term.length < 2) {
         q++;
         results.hidden = true;
         return;
       }
       timer = setTimeout(function () {
-        var my = ++q;
+        const my = ++q;
         jf(
           '/Items?userId=' +
             R.A.user +
@@ -3080,7 +3082,7 @@
             if (my !== q || search.value.trim() !== term) return;
             results.innerHTML = '';
             (r.Items || []).forEach(function (it) {
-              var row = document.createElement('div'),
+              const row = document.createElement('div'),
                 b = document.createElement('button');
               row.className = 'wp-res';
               b.type = 'button';
@@ -3088,7 +3090,7 @@
                 it.Type === 'Episode'
                   ? it.SeriesName + ' — S' + (it.ParentIndexNumber || 0) + 'E' + (it.IndexNumber || 0) + ' ' + it.Name
                   : it.Name + (it.Type === 'Series' ? ' (show)' : '');
-              var small = document.createElement('small');
+              const small = document.createElement('small');
               small.textContent = it.ProductionYear ? '  ' + it.ProductionYear : '';
               b.appendChild(small);
               b.title = it.Type === 'Series' ? 'Play its Next Up episode for the room' : 'Play it for the room';
@@ -3101,7 +3103,7 @@
               row.appendChild(b);
               // a movie goes on the room's list too: everyone downloads its start ahead, in pieces (or all of it)
               if (it.Type === 'Movie') {
-                var addm = document.createElement('button');
+                const addm = document.createElement('button');
                 addm.type = 'button';
                 addm.className = 'wp-add';
                 addm.textContent = '+ Movie';
@@ -3117,7 +3119,7 @@
               }
               // a show (or an episode: the show, starting there) goes on the room's list
               if (it.Type === 'Series' || (it.Type === 'Episode' && it.SeriesId)) {
-                var add = document.createElement('button');
+                const add = document.createElement('button');
                 add.type = 'button';
                 add.className = 'wp-add';
                 add.textContent = '+ Show';
@@ -3145,7 +3147,7 @@
       if (e.key === 'Escape' && !e.isComposing && !$('wp-avpop').hidden) {
         // Escape closes the open popover first, from a field inside it too, and focus that was in it goes
         // back to the button that opens it (not lost to the page)
-        var had = $('wp-avpop').contains(document.activeElement);
+        const had = $('wp-avpop').contains(document.activeElement);
         $('wp-avpop').hidden = true;
         if (had) $('wp-avbtn').focus();
         return;
@@ -3164,7 +3166,7 @@
         else R.cancelNext();
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
-        var by = e.shiftKey ? 1 : 5; // Shift: the fine step
+        const by = e.shiftKey ? 1 : 5; // Shift: the fine step
         R.setVolume(Math.round(+$('wp-vol').value + (e.key === 'ArrowUp' ? by : -by)) / 100);
       }
     });
@@ -3177,28 +3179,28 @@
   // What only this page knows, for stall-telemetry.js: a 'wp-tel' event on window (its onTel says what
   // each op means). Kept until that script is in: it loads beside the socket, and an item can start
   // loading first; t is when it happened.
-  var telKept = [];
+  let telKept = [];
   function telFire(d) {
     try {
       window.dispatchEvent(new CustomEvent('wp-tel', { detail: d }));
     } catch (e) {}
   }
   function tel(op, trigger) {
-    var d = { op: op, trigger: trigger, t: performance.now() };
+    const d = { op: op, trigger: trigger, t: performance.now() };
     if (telKept) telKept.push(d);
     else telFire(d);
   }
   function telReady() {
-    var kept = telKept;
+    const kept = telKept;
     telKept = null;
     (kept || []).forEach(telFire);
   }
 
-  var loaded = {};
+  const loaded = {};
   function loadScriptOnce(file) {
     if (!loaded[file])
       loaded[file] = new Promise(function (resolve, reject) {
-        var s = document.createElement('script');
+        const s = document.createElement('script');
         s.src = BASE + '/' + file;
         s.onload = resolve;
         s.onerror = function () {
@@ -3215,7 +3217,7 @@
     if (R.roomId || new URLSearchParams(location.search).get('item')) start();
     else R.startHome();
   }
-  var started = false;
+  let started = false;
   function start() {
     if (started) {
       if (!ws) connect();
@@ -3271,7 +3273,7 @@
     };
     // The page, for the overlay and local-copy.js (window.__wpHost; chat-overlay.js says what each
     // part is), set before either loads.
-    var lastPipe = null;
+    let lastPipe = null;
     window.__wpHost = {
       // the server's /config.json (the one boot read: room.html asks for it first thing), a promise
       config: function () {
@@ -3314,7 +3316,7 @@
       // the item's}); null for anything its src tells (a whole copy, a stream)
       source: function (v) {
         if (!v || !R.P || R.P.v !== v || !R.P.roll) return null;
-        var end = R.itemEnd();
+        const end = R.itemEnd();
         return { kind: 'pieces', hereS: piecesHere(R.P.roll.info(), v.currentTime, end), end: end };
       },
       // the stream's pipe (median of the clean samples of the last 120 s; the last such value while
@@ -3385,18 +3387,18 @@
         return LEVELS.slice();
       }
     };
-    var stream = {
+    const stream = {
       pipeBps: function () {
-        var a = R.P && R.P.abr;
-        var m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null;
+        const a = R.P && R.P.abr;
+        const m = a ? median(cleanBps(a.tp, Date.now() / 1000 - 120)) : null;
         if (m) lastPipe = m;
         return lastPipe;
       },
       contentBps: function () {
-        var fr = R.P && R.P.abr ? R.P.abr.frags.slice(-10) : [],
-          by = 0,
+        const fr = R.P && R.P.abr ? R.P.abr.frags.slice(-10) : [];
+        let by = 0,
           du = 0;
-        for (var i = 0; i < fr.length; i++) {
+        for (let i = 0; i < fr.length; i++) {
           by += fr[i].bytes;
           du += fr[i].dur;
         }
@@ -3433,9 +3435,9 @@
     setInterval(slowTick, 2000);
   }
   // the slow-night pop-up (slowDue): stalls counted from the player's health (stall-telemetry.js)
-  var slow = { item: null, seen: 0, stalls: [], told: {} };
+  let slow = { item: null, seen: 0, stalls: [], told: {} };
   function slowTick() {
-    var h = window.__wpPlayHealth,
+    const h = window.__wpPlayHealth,
       p = R.P,
       host = window.__wpHost;
     if (!h || !p || !window.__wpNotice) return;
@@ -3444,19 +3446,19 @@
       slow.seen = h.stalledAt;
       if (h.stallKind === 'network-starved') slow.stalls.push(h.stalledAt);
     }
-    var now = Date.now();
+    const now = Date.now();
     if (slow.told[p.item] || !slowDue(slow.stalls, now)) return;
     slow.told[p.item] = true;
-    var o = { kind: p.copy ? 'copy' : 'stream', now: 0, need: 0 };
+    const o = { kind: p.copy ? 'copy' : 'stream', now: 0, need: 0 };
     try {
       if (p.copy) {
-        var lc = window.__wpLocalCopy,
+        const lc = window.__wpLocalCopy,
           st = lc && lc.rollStatus ? lc.rollStatus(p.item) : null,
           secs = p.info && p.info.RunTimeTicks ? p.info.RunTimeTicks / 1e7 : 0;
         o.now = R.link().now;
         o.need = st && secs ? ((st.need || st.size || 0) * 8) / secs : 0;
       } else {
-        var sm = host && host.stream ? host.stream() : null;
+        const sm = host && host.stream ? host.stream() : null;
         o.now = (sm && sm.pipeBps()) || 0;
         o.need = (sm && sm.contentBps()) || (R.bitrate < 1e9 ? R.bitrate : 0) || 0;
       }
@@ -3465,7 +3467,7 @@
   }
   // /config.json: asked for in room.html's <head> (window.__wpConfigP) while the scripts load, once for
   // the page: boot and the overlay and local-copy.js (window.__wpHost.config) share it
-  var configP = null;
+  let configP = null;
   function boot() {
     R.roomId = roomIdFrom(location.pathname);
     wireUi();
@@ -3496,7 +3498,7 @@
         try {
           sessionStorage.removeItem('wp_admin_qc'); // (signed in already: nothing will take /admin's mark)
         } catch (e) {}
-        var saved = R.A;
+        const saved = R.A;
         if (saved.user && saved.name) {
           // Who this is, kept from the sign-in: the page comes up now, and Jellyfin is asked alongside (a
           // renamed account, a sign-in it has since dropped). A dropped one is forgotten and the page loaded
@@ -3658,7 +3660,7 @@
   R.hlsRecovery = hlsRecovery;
   R.LOAD_TIMEOUT_MS = LOAD_TIMEOUT_MS;
   // the page starts once every part is in
-  var PARTS = ['sync', 'shows', 'home', 'gifs', 'colors', 'player', 'info'],
+  const PARTS = ['sync', 'shows', 'home', 'gifs', 'colors', 'player', 'info'],
     have = {};
   R.ready = function (part) {
     have[part] = true;

@@ -3,8 +3,8 @@
  * window.__wpRoomApp (R) it shares. ES5 only. */
 (function () {
   'use strict';
-  var R = window.__wpRoomApp;
-  var $ = R.$,
+  const R = window.__wpRoomApp;
+  const $ = R.$,
     driftAction = R.driftAction,
     dropHeld = R.dropHeld,
     err = R.err,
@@ -19,16 +19,16 @@
     statusLine = R.statusLine,
     targetPos = R.targetPos,
     timelineNote = R.timelineNote;
-  var parseSegments = R.parseSegments,
+  const parseSegments = R.parseSegments,
     skipAction = R.skipAction,
     upNextArm = R.upNextArm,
     upNextStart = R.upNextStart,
     upNextView = R.upNextView;
-  var resumeDue = R.resumeDue,
+  const resumeDue = R.resumeDue,
     seekStuck = R.seekStuck,
     stallOver = R.stallOver,
     startAhead = R.startAhead;
-  var fillRate = R.fillRate,
+  const fillRate = R.fillRate,
     needAhead = R.needAhead,
     playerState = R.playerState,
     stateDue = R.stateDue,
@@ -36,7 +36,7 @@
     troubleLine = R.troubleLine;
 
   // -- what the room says --
-  var noteKey = null; // the last chat line's key
+  let noteKey = null; // the last chat line's key
   // (a pop-up, chat-overlay.js's notice: what happened in the room isn't a chat line)
   function notice(text, icon) {
     try {
@@ -44,8 +44,8 @@
     } catch (e) {}
   }
   function narrate(tl, quiet) {
-    var title = R.P && tl && R.P.item === tl.item && R.P.info ? itemTitle(R.P.info) : '';
-    var n = timelineNote(tl, R.me, title);
+    const title = R.P && tl && R.P.item === tl.item && R.P.info ? itemTitle(R.P.info) : '';
+    const n = timelineNote(tl, R.me, title);
     if (n.key === noteKey) return;
     noteKey = n.key;
     R.noteWaiting = null;
@@ -57,7 +57,7 @@
     notice(n.text, n.icon);
   }
   function onTimeline(tl, quiet) {
-    var prev = R.TL;
+    const prev = R.TL;
     R.TL = tl;
     if (tl) delete R.TL.type;
     narrate(tl, quiet);
@@ -99,7 +99,7 @@
   // known (room-player.js: same show or not), or now, with nothing on.
   function noteLeft(prev, tl, quiet) {
     if (quiet || !prev || !prev.item || (tl && tl.item === prev.item)) return;
-    var info = R.P && R.P.item === prev.item ? R.P.info : null;
+    const info = R.P && R.P.item === prev.item ? R.P.info : null;
     if (!info || info.Type !== 'Episode' || !info.SeriesId) return;
     R.leftItem = {
       item: prev.item,
@@ -110,7 +110,7 @@
     if (!tl || !tl.item) R.settleLeft(null);
   }
   R.settleLeft = function (now) {
-    var l = R.leftItem;
+    const l = R.leftItem;
     R.leftItem = null;
     if (l && R.leftShow(l, now, R.showOf(l.series))) R.advanceShow(l.series, l.item, 1);
   };
@@ -122,19 +122,19 @@
     R.renderInfo();
   }
   // -- how this player is doing, told to the room; how the others' are, said in the status line --
-  var health = { sent: null, now: { state: 'ok', eta: null }, seen: [], p: null, rev: -1, revAt: 0 };
-  var others = Object.create(null); // user -> {state, at: since when}
-  var linesAt = 0; // when the lines that count seconds were last drawn
+  const health = { sent: null, now: { state: 'ok', eta: null }, seen: [], p: null, rev: -1, revAt: 0 };
+  let others = Object.create(null); // user -> {state, at: since when}
+  let linesAt = 0; // when the lines that count seconds were last drawn
   // a Jellyfin stream's pieces: {s: what one takes to come in, by the speed it has had lately, dur: how much
   // it plays, at: when the last one came}; null: not known
   function pieceOf(p) {
-    var f = p.abr && p.abr.frags[p.abr.frags.length - 1],
+    const f = p.abr && p.abr.frags[p.abr.frags.length - 1],
       pipe = p.abr && R.stream ? R.stream.pipeBps() : null,
       bps = p.abr && R.stream ? R.stream.contentBps() : null;
     return f && f.dur > 0 && pipe > 0 && bps > 0 ? { s: (f.dur * bps) / pipe, dur: f.dur, at: f.at } : null;
   }
   function healthNow() {
-    var p = R.P,
+    const p = R.P,
       v = p && p.v,
       tl = R.TL,
       now = Date.now(),
@@ -143,17 +143,17 @@
       health.p = p;
       health.seen = [];
     }
-    var ahead = v && p.meta ? startAhead(v.buffered, v.currentTime, v.readyState >= 3) : 0,
+    const ahead = v && p.meta ? startAhead(v.buffered, v.currentTime, v.readyState >= 3) : 0,
       seen = health.seen,
       last = seen[seen.length - 1];
     if (v && p.meta) {
       // (dry, the place may be past what's here: the room's, a moment on. Nothing came in for that)
-      var to = ahead > 0 || !last ? v.currentTime + ahead : last.end;
+      const to = ahead > 0 || !last ? v.currentTime + ahead : last.end;
       if (last && to < last.end - 1) seen.length = 0; // (a jump back, out of it: another stretch of the stream)
       seen.push({ t: now, end: to });
       while (seen.length && now - seen[0].t > R.RATE_WINDOW_MS) seen.shift();
     }
-    var gate = tl.phase === 'loading' || tl.phase === 'starting',
+    const gate = tl.phase === 'loading' || tl.phase === 'starting',
       stream = !!p && p.kind !== 'file' && !p.roll;
     return playerState({
       failed: R.failed,
@@ -175,7 +175,7 @@
   }
   // every tick: said when it changes, or when its estimate turns out well off (R.sendCopyState carries it)
   function healthTick() {
-    var on = !!(R.TL && R.TL.item && R.P && R.P.item === R.TL.item);
+    const on = !!(R.TL && R.TL.item && R.P && R.P.item === R.TL.item);
     health.now = on ? healthNow() : { state: 'ok', eta: null };
     if (on && stateDue(health.sent, health.now, Date.now())) R.sendCopyState();
     if (Date.now() - linesAt >= 500) renderLine();
@@ -186,10 +186,10 @@
     return health.now;
   }
   function heardStates() {
-    var now = Date.now(),
+    const now = Date.now(),
       next = Object.create(null);
     (R.HOLDERS || []).forEach(function (u) {
-      var s = stateOf(R.HOLDERS, u.user, now, now),
+      const s = stateOf(R.HOLDERS, u.user, now, now),
         was = others[u.user];
       if (s) next[u.user] = { state: s.state, at: was && was.state === s.state ? was.at : now };
     });
@@ -197,17 +197,17 @@
     renderLine();
   }
   function statusText() {
-    var tl = R.TL;
+    const tl = R.TL;
     if (R.offline) return 'Reconnecting…'; // (what the others do isn't known now)
     if (!tl || !tl.item) return '';
-    var now = Date.now(),
+    const now = Date.now(),
       states = Object.create(null),
       since = Object.create(null);
     if (health.rev !== tl.item + tl.phase) {
       health.rev = tl.item + tl.phase;
       health.revAt = now;
     }
-    for (var u in others) {
+    for (const u in others) {
       states[u] = stateOf(R.HOLDERS, u, R.holdersAt, now);
       since[u] = now - others[u].at;
     }
@@ -229,7 +229,7 @@
   } // (nothing on: the stage says so; room.css hides it under the info view)
   // who dropped, and Keep watching: gone as soon as the room moves on (a page that gave up can't steer)
   function renderDrop() {
-    var on = dropHeld(R.TL) && !R.failed,
+    const on = dropHeld(R.TL) && !R.failed,
       box = $('wp-drop');
     box.hidden = !on;
     if (on) $('wp-drop-who').textContent = (R.TL.byNick || R.TL.by || 'Someone') + ' dropped';
@@ -237,7 +237,7 @@
   // asked: to where the room stands (a jump, a pause), not the drift loop's
   function seekTo(t, asked) {
     if (!R.P || !R.P.v) return;
-    var v = R.P.v;
+    const v = R.P.v;
     // a jump out of what a Jellyfin stream has loaded: a fresh load there (room.js farSeek)
     if (R.P.jf && R.P.kind === 'hls' && R.farSeek(v.buffered, v.currentTime, t, R.P.ptsShift != null, asked)) {
       R.reloadAt(t, 'far-seek');
@@ -253,7 +253,7 @@
   // player only (never a room command: ▶ would pause everyone).
   function playSafe() {
     if (!R.P || !R.P.v || !R.P.v.paused) return;
-    var r = R.P.v.play();
+    const r = R.P.v.play();
     if (r && r.catch)
       r.catch(function (e) {
         if (!e || e.name !== 'NotAllowedError' || !R.P) return;
@@ -273,10 +273,10 @@
       });
   }
   function apply() {
-    var v = R.P && R.P.v;
+    const v = R.P && R.P.v;
     if (!v || !R.P.meta || !R.TL) return;
     clearTimeout(R.playTimer);
-    var now = sNow();
+    const now = sNow();
     if (R.TL.phase === 'playing') {
       if (now < R.TL.at) {
         if (Math.abs(v.currentTime - R.TL.pos) > 0.3) seekTo(R.TL.pos, true);
@@ -285,7 +285,7 @@
           playSafe();
         }, R.TL.at - now);
       } else {
-        var d = v.currentTime - targetPos(R.TL, now);
+        const d = v.currentTime - targetPos(R.TL, now);
         if (driftAction(d, R.P.kind).seek) seekTo(targetPos(R.TL, now) + (R.P.kind === 'file' ? 0.05 : 0.3));
         playSafe();
       }
@@ -293,7 +293,7 @@
       v.pause();
       v.playbackRate = 1;
       if (R.TL.phase === 'paused') R.tel('held');
-      var at = reachable(R.TL.pos, itemEnd());
+      const at = reachable(R.TL.pos, itemEnd());
       if (Math.abs(v.currentTime - at) > 0.3) seekTo(at, true);
       checkReady();
     }
@@ -307,13 +307,13 @@
   // (2026-11-09: after a reload the room played on while the viewer sat on "Click anywhere"). Asked
   // once, with a silent sound of its own: the movie's player isn't touched. No answer, or anything
   // but a refusal, counts as yes (playSafe still catches a start that is refused after all).
-  var SOUND_ASK_MS = 3000;
-  var sound = { state: '', asked: false, since: 0, held: false }; // state: '' not known yet | 'ok' | 'need' (a click first)
+  const SOUND_ASK_MS = 3000;
+  const sound = { state: '', asked: false, since: 0, held: false }; // state: '' not known yet | 'ok' | 'need' (a click first)
   function silentWav() {
-    var n = 400,
+    const n = 400,
       b = new DataView(new ArrayBuffer(44 + n * 2));
-    var str = function (o, s) {
-      for (var i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i));
+    const str = function (o, s) {
+      for (let i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i));
     };
     str(0, 'RIFF');
     b.setUint32(4, 36 + n * 2, true);
@@ -357,7 +357,7 @@
       sound.state = 'ok';
       return;
     }
-    var ua = navigator.userActivation;
+    const ua = navigator.userActivation;
     if (ua && ua.hasBeenActive) {
       sound.state = 'ok';
       return;
@@ -369,9 +369,9 @@
       sound.since = Date.now();
     });
     try {
-      var a = new Audio(),
+      const a = new Audio(),
         url = silentWav();
-      var over = function (s) {
+      const over = function (s) {
         try {
           a.pause();
           URL.revokeObjectURL(url);
@@ -380,7 +380,7 @@
         checkReady();
       };
       a.src = url;
-      var p = a.play();
+      const p = a.play();
       if (!p || !p.then) {
         over('ok');
         return;
@@ -412,7 +412,7 @@
   }
   // tl-ready once per rev, when this player can play from the start position
   function checkReady() {
-    var v = R.P && R.P.v;
+    const v = R.P && R.P.v;
     if (sound.held && (!R.TL || R.TL.phase !== 'starting' || !R.P || !R.P.needGesture)) soundRelease(); // called off, or another item's player
     if (
       !v ||
@@ -422,10 +422,10 @@
       R.sentReadyRev === R.TL.rev
     )
       return;
-    var end = itemEnd(),
+    const end = itemEnd(),
       at = reachable(R.TL.pos, end);
     if (R.seeking || v.readyState < 3 || Math.abs(v.currentTime - at) > 0.5) return;
-    var ahead = startAhead(v.buffered, v.currentTime, true);
+    const ahead = startAhead(v.buffered, v.currentTime, true);
     if (!readyEnough(ahead, R.P.kind === 'file', end ? end - at : 0, wantAhead(R.READY_AHEAD_S))) return;
     if (R.TL.phase === 'starting' && !soundReady()) return;
     R.sentReadyRev = R.TL.rev;
@@ -436,7 +436,7 @@
   // short of the start position this rev, then a fresh load there.
   function stuckCheck(v) {
     if (!R.P.jf) return; // (a copy or a movie in pieces waits on its download)
-    var tl = R.TL,
+    const tl = R.TL,
       p = R.P,
       sent = R.sentReadyRev === tl.rev,
       waiting = (tl.phase === 'loading' || tl.phase === 'starting') && !sent,
@@ -447,7 +447,7 @@
       return;
     }
     if (!p.stuckFor || p.stuckFor.rev !== tl.rev) p.stuckFor = { ms: 0, at: 0, rev: tl.rev };
-    var ms = R.visibleMs(p.stuckFor, Date.now(), document.hidden);
+    const ms = R.visibleMs(p.stuckFor, Date.now(), document.hidden);
     if (
       R.readyStuck({
         phase: tl.phase,
@@ -466,7 +466,7 @@
   // loaded again there. One try per place: a hole still there after a fresh load is the stream's own,
   // and the ready backstop above has it.
   function holeCheck(v) {
-    var p = R.P,
+    const p = R.P,
       at = p.jf && p.kind === 'hls' && v.paused && !nearEnd() && R.atHole(v.buffered, v.currentTime);
     if (!at || R.failed || (R.holeAt && R.holeAt.item === p.item && Math.abs(R.holeAt.pos - v.currentTime) < 1)) {
       p.holeFor = null;
@@ -480,11 +480,11 @@
   function itemEnd() {
     // a movie in pieces still converting: its player knows only as far as the server has converted
     if (R.P && R.P.roll && !R.P.roll.done() && R.P.duration) return R.P.duration;
-    var d = R.P && R.P.v ? R.P.v.duration : NaN;
+    const d = R.P && R.P.v ? R.P.v.duration : NaN;
     return isFinite(d) && d > 0 ? Math.min(d, R.P.duration || d) : (R.P && R.P.duration) || 0;
   }
   function nearEnd() {
-    var e = itemEnd();
+    const e = itemEnd();
     return !!(R.P && R.P.v && e && R.P.v.currentTime >= e - 1);
   }
   // (latched only if the socket took it: the tick and the player's 'ended' say it again)
@@ -506,9 +506,9 @@
     dry.at.push(Date.now());
   }
   // how often this item ran dry here lately, and so how much it wants ahead before it goes on (bankWant)
-  var dry = { item: null, at: [] };
+  let dry = { item: null, at: [] };
   function wantAhead(want) {
-    var now = Date.now(),
+    const now = Date.now(),
       at = R.P && dry.item === R.P.item ? dry.at : [],
       n = at.filter(function (t) {
         return now - t < R.BANK_FOR_MS;
@@ -533,7 +533,7 @@
   function tick() {
     R.duckLease();
     askSound(); // (early: the answer is in before the first start)
-    var v = R.P && R.P.v;
+    const v = R.P && R.P.v;
     renderSkip(); // (first: with no player it has to go)
     healthTick();
     if (!v || !R.P.meta || !R.TL) return;
@@ -575,7 +575,7 @@
     )
       playSafe();
     if (R.TL.phase === 'playing' && sNow() >= R.TL.at && !v.paused && !R.seeking && v.readyState >= 3 && !nearEnd()) {
-      var target = targetPos(R.TL, sNow()),
+      const target = targetPos(R.TL, sNow()),
         act = driftAction(v.currentTime - target, R.P.kind);
       if (act.seek) seekTo(target + (R.P.kind === 'file' ? 0.05 : 0.3));
       else if (v.playbackRate !== act.rate) v.playbackRate = act.rate;
@@ -584,20 +584,20 @@
   }
 
   // -- skip and up next: what the room's position says (spec 2026-11-06) --
-  var segItems = {}; // item -> its MediaSegments Items, for the page's life (a failure isn't kept)
-  var segFor = null,
+  const segItems = {}; // item -> its MediaSegments Items, for the page's life (a failure isn't kept)
+  let segFor = null,
     segKnown = null; // the item asked for; the item whose answer (or failure) is in
-  var segMemo = null;
-  var skipNow = null,
+  let segMemo = null;
+  let skipNow = null,
     upNow = null; // what the box shows now (skipAction, upNextView)
-  var autoAt = 0; // tl-next auto again no sooner than this
+  let autoAt = 0; // tl-next auto again no sooner than this
   // once per item change. Any failure is no segments: never a sign-out (jf only throws), and the next time
   // the room comes to this item asks again
   function askSegments(item) {
     if (item === segFor) return;
     segFor = item;
     segKnown = null;
-    var done = function () {
+    const done = function () {
       if (segFor === item) {
         segKnown = item;
         renderSkip();
@@ -614,7 +614,7 @@
   }
   // parsed at use: the item's end isn't known when the answer comes, and moves when the <video> says
   function segments(item, end) {
-    var raw = segItems[item];
+    const raw = segItems[item];
     if (!segMemo || segMemo.item !== item || segMemo.end !== end || segMemo.raw !== raw)
       segMemo = { item: item, end: end, raw: raw, segs: parseSegments(raw, end) };
     return segMemo.segs;
@@ -628,10 +628,10 @@
   // Not under a title card, without a player, or on a failed page (hub.py ignores its tl-* frames).
   // Someone cancelled: a press on the tail plays it out rather than moving the room on after all.
   function renderSkip() {
-    var tl = R.TL,
+    const tl = R.TL,
       on = !!(tl && tl.item && R.P && R.P.meta) && !R.failed && !R.infoShown(),
       now = sNow();
-    var end = on ? itemEnd() : 0,
+    const end = on ? itemEnd() : 0,
       q = on && tl.queue && tl.queue.length > 0;
     skipNow = on ? skipAction(segments(tl.item, end), targetPos(tl, now), end, q && !tl.stay) : null;
     upNow = on ? upNextView(tl, now, end, q ? R.itemInfo(tl.queue[0]) : null) : null;
@@ -651,13 +651,14 @@
   // every tick: the first player to reach the countdown arms it (latched only if the socket took it);
   // at zero, auto, again a second on if the room hasn't moved (the other clock may be behind)
   function upNextTick() {
-    var tl = R.TL,
+    const tl = R.TL,
       end = itemEnd(),
       now = sNow();
     if (R.failed) return;
-    var dl = segKnown === tl.item && R.sentNextRev !== tl.rev ? upNextArm(tl, now, segments(tl.item, end), end) : null;
+    const dl =
+      segKnown === tl.item && R.sentNextRev !== tl.rev ? upNextArm(tl, now, segments(tl.item, end), end) : null;
     if (dl !== null && sayNext('arm', dl)) R.sentNextRev = tl.rev;
-    var up = upNextView(tl, now, end, null);
+    const up = upNextView(tl, now, end, null);
     if (up && up.auto && Date.now() >= autoAt && sayNext('auto')) autoAt = Date.now() + 1000;
   }
   // where the countdown to the next item can start, or null while that isn't known
@@ -688,12 +689,12 @@
   // click itself: on the picture, 'refocus' when that click also brought this window to the front
   function cameBy(from) {
     if (typeof from === 'string') return from;
-    var el = from && from.currentTarget;
+    const el = from && from.currentTarget;
     if (!el || el.tagName !== 'VIDEO') return 'button';
     return Date.now() - (R.focusAt || 0) < 500 ? 'refocus' : 'picture';
   }
   function togglePlay(from) {
-    var via = cameBy(from);
+    const via = cameBy(from);
     if (!R.TL || !R.TL.item || (R.P && R.P.needGesture)) return;
     if (dropHeld(R.TL)) {
       send({ type: 'tl-cmd', op: 'play', via: via });
@@ -703,7 +704,7 @@
       send({ type: 'tl-cmd', op: 'pause', via: via });
       return;
     }
-    var end = itemEnd();
+    const end = itemEnd();
     // finished (seeks stop a second short of the end, so only the end itself is this close): the next
     // one when something is queued (11-26: a ▶ on a finished episode restarted it, and the room sat on
     // it till the next night), else from the top
@@ -718,7 +719,7 @@
   }
   // A media key, a headset or the system's own controls: they say which, so play never pauses the room
   function mediaKey(op) {
-    var going = !!R.TL && !dropHeld(R.TL) && /^(playing|starting|waiting)$/.test(R.TL.phase);
+    const going = !!R.TL && !dropHeld(R.TL) && /^(playing|starting|waiting)$/.test(R.TL.phase);
     if (going === (op === 'pause')) togglePlay('media');
   }
   // the title card's Play again on a finished item: from the top, even with something queued
@@ -730,7 +731,7 @@
   // never past the last second: a start there could never get everyone ready
   function seekRoom(pos) {
     if (!R.TL || !R.TL.item) return;
-    var end = itemEnd();
+    const end = itemEnd();
     send({ type: 'tl-cmd', op: 'seek', pos: Math.max(0, end ? Math.min(pos, end - 1) : pos), rev: R.TL.rev });
   }
   function curPos() {
@@ -760,13 +761,13 @@
     return Promise.resolve(it);
   }
   function startItem(id0, resume) {
-    var id = id0;
+    let id = id0;
     R.item(id0)
       .then(playableItem)
       .then(function (it) {
         id = it.Id;
-        var pos = resume && it.UserData ? (it.UserData.PlaybackPositionTicks || 0) / 1e7 : 0;
-        var q =
+        const pos = resume && it.UserData ? (it.UserData.PlaybackPositionTicks || 0) / 1e7 : 0;
+        const q =
           it.Type === 'Episode' && it.SeriesId
             ? jf(
                 '/Shows/' + it.SeriesId + '/Episodes?userId=' + R.A.user + '&startItemId=' + id + '&limit=30&fields='
