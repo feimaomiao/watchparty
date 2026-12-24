@@ -3,8 +3,8 @@
  * window.__wpCallApp (C) with it. ES5 only. */
 (function () {
   'use strict';
-  var C = window.__wpCallApp;
-  var PHOTO_MAX = C.PHOTO_MAX,
+  const C = window.__wpCallApp;
+  const PHOTO_MAX = C.PHOTO_MAX,
     PHOTO_PART = C.PHOTO_PART,
     PHOTO_WAIT_MS = C.PHOTO_WAIT_MS,
     S = C.S,
@@ -28,11 +28,11 @@
   // and forwards to the subject, whose browser takes a still from its own camera at the camera's
   // biggest size and sends it back in base64 parts, relayed (never stored) to me only.
   function photoPending(id) {
-    for (var r in S.photoReq) if (own(S.photoReq, r) && S.photoReq[r].id === id) return true;
+    for (const r in S.photoReq) if (own(S.photoReq, r) && S.photoReq[r].id === id) return true;
     return false;
   }
   function photoEvent(ev) {
-    for (var i = 0; i < S.photoListeners.length; i++) {
+    for (let i = 0; i < S.photoListeners.length; i++) {
       try {
         S.photoListeners[i](ev);
       } catch (e) {
@@ -41,7 +41,7 @@
     }
   }
   function photoErr(reason) {
-    var e = new Error(reason);
+    const e = new Error(reason);
     e.reason = reason;
     return e;
   }
@@ -49,13 +49,13 @@
     if (!S.inCall || !S.peers[id]) return Promise.reject(photoErr('not-in-call'));
     if (!photosAllOn(S.members)) return Promise.reject(photoErr('not-everyone'));
     if (photoPending(id)) return Promise.reject(photoErr('busy'));
-    var rid = 'ph-' + newCallId().slice(1, 24);
+    const rid = 'ph-' + newCallId().slice(1, 24);
     return new Promise(function (resolve, reject) {
-      var rq = (S.photoReq[rid] = { id: id, parts: [], resolve: resolve, reject: reject, t0: Date.now() });
+      const rq = (S.photoReq[rid] = { id: id, parts: [], resolve: resolve, reject: reject, t0: Date.now() });
       rq.timer = setTimeout(function () {
         endPhotoReq(rid, null, 'timeout');
       }, PHOTO_WAIT_MS);
-      var ch = S.peers[id].photoCh,
+      const ch = S.peers[id].photoCh,
         req = { type: 'call-photo-req', to: id, rid: rid };
       if (ch && ch.readyState === 'open') req.p2p = true;
       wsSend(req);
@@ -64,7 +64,7 @@
   }
   // Settle one of my requests: with the photo, or failed (reason).
   function endPhotoReq(rid, shot, reason) {
-    var rq = S.photoReq[rid];
+    const rq = S.photoReq[rid];
     if (!rq) return;
     delete S.photoReq[rid];
     clearTimeout(rq.timer);
@@ -82,7 +82,7 @@
     emit();
   }
   function onPhotoFrame(f) {
-    var rq = typeof f.rid === 'string' ? S.photoReq[f.rid] : null;
+    const rq = typeof f.rid === 'string' ? S.photoReq[f.rid] : null;
     if (f.type === 'call-photo-req') {
       answerPhoto(f);
       return;
@@ -102,17 +102,17 @@
     }
     if (f.type === 'call-photo-end') {
       if (f.p2p) return; // (the bytes come on the photo channel: onPhotoData)
-      var blob = null;
+      let blob = null;
       try {
-        var bin = atob(rq.parts.join('')),
+        const bin = atob(rq.parts.join('')),
           bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         blob = new Blob([bytes], { type: 'image/jpeg' });
       } catch (e) {
         endPhotoReq(f.rid, null, 'garbled');
         return;
       }
-      var m = memberOf(rq.id),
+      const m = memberOf(rq.id),
         p = S.peers[rq.id] || {};
       endPhotoReq(f.rid, {
         blob: blob,
@@ -127,8 +127,8 @@
   // Someone asked for a photo of me. My own setting, the room's and my camera decide; the photo
   // comes from my raw camera track (never what anyone receives), and I'm shown what was taken.
   function answerPhoto(f) {
-    var rid = typeof f.rid === 'string' ? f.rid : '';
-    var no = function (reason) {
+    const rid = typeof f.rid === 'string' ? f.rid : '';
+    const no = function (reason) {
       wsSend({ type: 'call-photo-no', rid: rid, reason: reason });
     };
     if (!rid || !S.inCall) return;
@@ -148,21 +148,21 @@
       no('busy');
       return;
     }
-    var t0 = Date.now(),
+    const t0 = Date.now(),
       peer = S.peers[f.from],
       ch = f.p2p && peer && peer.photoCh;
     capturePhoto()
       .then(function (shot) {
-        var took = Date.now() - t0,
+        const took = Date.now() - t0,
           p2p = !!(ch && ch.readyState === 'open');
-        var sent = p2p
+        const sent = p2p
           ? sendPhotoP2P(ch, rid, shot)
           : blobBase64(shot.blob).then(function (b64) {
-              for (var i = 0, seq = 0; i < b64.length; i += PHOTO_PART, seq++)
+              for (let i = 0, seq = 0; i < b64.length; i += PHOTO_PART, seq++)
                 wsSend({ type: 'call-photo-part', rid: rid, seq: seq, data: b64.slice(i, i + PHOTO_PART) });
             });
         return sent.then(function () {
-          var end = { type: 'call-photo-end', rid: rid, w: shot.w, h: shot.h };
+          const end = { type: 'call-photo-end', rid: rid, w: shot.w, h: shot.h };
           if (p2p) end.p2p = true;
           wsSend(end);
           wsSend({
@@ -191,14 +191,14 @@
   // The photo on the pair's photo channel: {t:'photo', rid, w, h, size}, the JPEG in binary
   // chunks, {t:'end', rid}. Held back while the channel's buffer is full (one photo at a time:
   // photoBusy), so a slow link never balloons the browser's send queue.
-  var P2P_CHUNK = 64 * 1024,
+  const P2P_CHUNK = 64 * 1024,
     P2P_HIGH = 4 << 20,
     P2P_LOW = 1 << 20,
     P2P_MAX = 32 << 20;
   function sendPhotoP2P(ch, rid, shot) {
     return blobBytes(shot.blob).then(function (buf) {
       ch.send(JSON.stringify({ t: 'photo', rid: rid, w: shot.w, h: shot.h, size: buf.byteLength }));
-      var off = 0;
+      let off = 0;
       return new Promise(function (resolve, reject) {
         function pump() {
           if (ch.readyState !== 'open') {
@@ -231,7 +231,7 @@
   function blobBytes(blob) {
     if (blob.arrayBuffer) return blob.arrayBuffer();
     return new Promise(function (resolve, reject) {
-      var r = new FileReader();
+      const r = new FileReader();
       r.onload = function () {
         resolve(r.result);
       };
@@ -243,8 +243,8 @@
   }
   // the requester's side: only for a request of mine to THIS peer
   function onPhotoData(peer, d) {
-    var inn = peer.photoIn,
-      j = null;
+    const inn = peer.photoIn;
+    let j = null;
     if (typeof d === 'string') {
       try {
         j = JSON.parse(d);
@@ -253,7 +253,7 @@
       }
       if (!j || typeof j.rid !== 'string') return;
       if (j.t === 'photo') {
-        var rq = S.photoReq[j.rid];
+        const rq = S.photoReq[j.rid];
         peer.photoIn =
           rq && rq.id === peer.id && j.size > 0 && j.size <= P2P_MAX
             ? { rid: j.rid, w: j.w | 0, h: j.h | 0, size: j.size, chunks: [], got: 0 }
@@ -266,7 +266,7 @@
         endPhotoReq(j.rid, null, 'garbled');
         return;
       }
-      var m = memberOf(peer.id);
+      const m = memberOf(peer.id);
       endPhotoReq(j.rid, {
         blob: new Blob(inn.chunks, { type: 'image/jpeg' }),
         w: inn.w,
@@ -287,9 +287,9 @@
   }
   function blobBase64(blob) {
     return new Promise(function (resolve, reject) {
-      var r = new FileReader();
+      const r = new FileReader();
       r.onload = function () {
-        var s = String(r.result || '');
+        const s = String(r.result || '');
         resolve(s.slice(s.indexOf(',') + 1));
       };
       r.onerror = function () {
@@ -307,10 +307,10 @@
   // frame of the new size is taken (grabStill), then it goes back to the call's capture size
   // (S.capH) and every link's encoding is re-applied. Resolves {blob (JPEG), w, h, dark}.
   function capturePhoto() {
-    var vt = track('video');
+    const vt = track('video');
     if (!vt) return Promise.reject(new Error('no camera'));
     S.photoBusy = true;
-    var cur = {},
+    let cur = {},
       caps = {};
     try {
       cur = vt.getSettings() || {};
@@ -318,15 +318,15 @@
     try {
       caps = vt.getCapabilities ? vt.getCapabilities() || {} : {};
     } catch (e) {}
-    var big = vt.applyConstraints ? photoSize(cur, caps, PHOTO_MAX) : null,
-      raised = false,
+    const big = vt.applyConstraints ? photoSize(cur, caps, PHOTO_MAX) : null;
+    let raised = false,
       want = null;
     // Chrome restarts the camera at the bigger size only when no other page holds it (checked
     // 2026-10-10: shared, the track just stays as it was) -- so trust the track, not the promise
-    var up = big
+    const up = big
       ? vt.applyConstraints({ width: { ideal: big.w }, height: { ideal: big.h }, frameRate: { ideal: 30 } }).then(
           function () {
-            var got = {};
+            let got = {};
             try {
               got = vt.getSettings() || {};
             } catch (e) {}
@@ -338,8 +338,8 @@
           }
         )
       : Promise.resolve();
-    var fin = function () {
-      var back =
+    const fin = function () {
+      const back =
         raised && track('video') === vt
           ? vt.applyConstraints(sizeConstraints(S.capH)).then(null, function () {})
           : Promise.resolve();
@@ -372,33 +372,33 @@
   // hands back black), and the brighter of the two is kept.
   // Resolves {blob, w, h, dark}: dark = the camera never gave a lit frame in time.
   function grabStill(vt, want) {
-    var pick = null;
-    var take = function (h, src) {
-      var r = stillPick(pick, !want || h >= want.h * 0.95, frameLuma(src), Date.now());
+    let pick = null;
+    const take = function (h, src) {
+      const r = stillPick(pick, !want || h >= want.h * 0.95, frameLuma(src), Date.now());
       pick = r.st;
       return r.take;
     };
-    var done = function (shot) {
+    const done = function (shot) {
       shot.dark = pick.luma !== null && pick.luma < STILL.black;
       return shot;
     };
-    var viaVideo = function () {
-      var box = document.createElement('div');
+    const viaVideo = function () {
+      const box = document.createElement('div');
       box.className = 'wp-float';
       box.style.cssText =
         'position:fixed;left:-10000px;top:0;width:4px;height:4px;overflow:hidden;opacity:0;pointer-events:none';
-      var v = document.createElement('video');
+      const v = document.createElement('video');
       v.muted = true;
       v.playsInline = true;
       v.autoplay = true;
       box.appendChild(v);
       document.body.appendChild(box);
       v.srcObject = new MediaStream([vt]);
-      var pr = v.play();
+      const pr = v.play();
       if (pr && pr.then) pr.then(null, function () {});
-      var t0 = Date.now();
+      const t0 = Date.now();
       pick = null;
-      var wait = function () {
+      const wait = function () {
         if (v.videoWidth > 0 && take(v.videoHeight, v)) return Promise.resolve();
         if (!(v.videoWidth > 0) && Date.now() - t0 > STILL.maxMs) return Promise.reject(new Error('no frame'));
         return delay(80).then(wait);
@@ -419,14 +419,14 @@
         );
     };
     if (typeof ImageCapture === 'function') {
-      var ic = null;
+      let ic = null;
       try {
         ic = new ImageCapture(vt);
       } catch (e) {
         ic = null;
       }
       if (ic && ic.grabFrame) {
-        var once = function () {
+        const once = function () {
           return ic.grabFrame().then(function (bmp) {
             if (!take(bmp.height, bmp)) {
               if (bmp.close) bmp.close();
@@ -440,7 +440,7 @@
         };
         return once().then(function (shot) {
           if (!shot.dark) return shot;
-          var luma = pick.luma;
+          const luma = pick.luma;
           return viaVideo().then(
             function (v) {
               return !v.dark || pick.luma > luma ? v : shot;
@@ -455,7 +455,7 @@
     return viaVideo();
   }
   // Mean brightness (0..255) of a frame, from a 32x18 copy; null if it can't be read.
-  var lumaCanvas = null;
+  let lumaCanvas = null;
   function frameLuma(src) {
     try {
       if (!lumaCanvas) {
@@ -463,11 +463,11 @@
         lumaCanvas.width = 32;
         lumaCanvas.height = 18;
       }
-      var g = lumaCanvas.getContext('2d', { willReadFrequently: true });
+      const g = lumaCanvas.getContext('2d', { willReadFrequently: true });
       g.drawImage(src, 0, 0, 32, 18);
-      var d = g.getImageData(0, 0, 32, 18).data,
-        sum = 0;
-      for (var i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      const d = g.getImageData(0, 0, 32, 18).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
       return sum / (d.length / 4);
     } catch (e) {
       return null;
@@ -475,7 +475,7 @@
   }
   function encodeStill(src, w, h) {
     return new Promise(function (resolve, reject) {
-      var c = document.createElement('canvas');
+      const c = document.createElement('canvas');
       c.width = w;
       c.height = h;
       c.getContext('2d').drawImage(src, 0, 0, w, h);

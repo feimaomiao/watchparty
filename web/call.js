@@ -12,7 +12,7 @@
   'use strict';
 
   // ---- pure helpers (node-tested in test-call-logic.js) ----
-  var VIDEO = [
+  const VIDEO = [
     { name: 'off', h: 0, fps: 0, bps: 0 },
     { name: 'low', h: 360, fps: 15, bps: 150000 },
     { name: 'med', h: 540, fps: 24, bps: 500000 },
@@ -22,19 +22,19 @@
     // 1080p source (3.0 Mbps stayed at 720; 10-10)
     { name: 'full', h: 1080, fps: 30, bps: 3500000 }
   ];
-  var AUDIO = [24000, 32000, 64000]; // Opus; index 0 is the floor
-  var MAX = { v: VIDEO.length - 1, a: AUDIO.length - 1 };
-  var MOVIE_V = 3; // what a viewer receives at most outside pure call, link not free: 720p
-  var CALM_MS = 10000; // one step up per 10 s of room (~40 s floor->full)
-  var STALE_MS = 5000;
-  var STALL_HOLD_MS = 10000;
-  var BLIP_MS = 30000; // a squeeze shorter than this comes straight back after CALM_MS
-  var REFRESH_MS = 5000; // pressure + receive caps are re-sent this often (soft state)
-  var FREE_HOLD_MS = 10000; // a free link stays free this long after it last was (episode changes)
+  const AUDIO = [24000, 32000, 64000]; // Opus; index 0 is the floor
+  const MAX = { v: VIDEO.length - 1, a: AUDIO.length - 1 };
+  const MOVIE_V = 3; // what a viewer receives at most outside pure call, link not free: 720p
+  const CALM_MS = 10000; // one step up per 10 s of room (~40 s floor->full)
+  const STALE_MS = 5000;
+  const STALL_HOLD_MS = 10000;
+  const BLIP_MS = 30000; // a squeeze shorter than this comes straight back after CALM_MS
+  const REFRESH_MS = 5000; // pressure + receive caps are re-sent this often (soft state)
+  const FREE_HOLD_MS = 10000; // a free link stays free this long after it last was (episode changes)
 
   function tierIndex(kind, value) {
     if (kind === 'v') {
-      for (var i = 0; i < VIDEO.length; i++) if (VIDEO[i].name === value) return i;
+      for (let i = 0; i < VIDEO.length; i++) if (VIDEO[i].name === value) return i;
       return -1;
     }
     return AUDIO.indexOf(value);
@@ -43,9 +43,9 @@
   // RTCRtpEncodingParameters for a tier. Video never upscales: a 360p camera at "high" sends 360p.
   function encodingFor(kind, idx, srcHeight) {
     if (kind === 'a') return { active: true, maxBitrate: AUDIO[idx] };
-    var t = VIDEO[idx];
+    const t = VIDEO[idx];
     if (!t || !t.bps) return { active: false };
-    var src = srcHeight > 0 ? srcHeight : 720;
+    const src = srcHeight > 0 ? srcHeight : 720;
     return { active: true, maxBitrate: t.bps, maxFramerate: t.fps, scaleResolutionDownBy: Math.max(1, src / t.h) };
   }
 
@@ -57,8 +57,8 @@
   // ask (what I ask them for): my receive setting, the size they have on this screen (displayV is
   // already under the pure-call / free-link ceiling). 'none' = the top tier.
   function lowest(list) {
-    var best = list[0];
-    for (var i = 1; i < list.length; i++) if (list[i].v < best.v) best = list[i];
+    let best = list[0];
+    for (let i = 1; i < list.length; i++) if (list[i].v < best.v) best = list[i];
     return best.v >= MAX.v ? { v: best.v, why: 'none' } : best;
   }
   function sendLimit(up, peerDown, adapt) {
@@ -95,10 +95,10 @@
   }
   // When a pure line is due: it held PURE_LOG_HOLD_MS (the ceiling takes a moment to settle after the
   // switch, and a camera coming back climbs through the tiers) and it isn't the one sent last.
-  var PURE_LOG_HOLD_MS = 10000;
+  const PURE_LOG_HOLD_MS = 10000;
   function pureDue(st, line, now) {
     if (line !== st.line) return { line: line, since: now, sent: st.sent, due: false };
-    var due = line !== st.sent && now - st.since >= PURE_LOG_HOLD_MS;
+    const due = line !== st.sent && now - st.since >= PURE_LOG_HOLD_MS;
     return { line: line, since: st.since, sent: due ? line : st.sent, due: due };
   }
   function capsText(c) {
@@ -114,14 +114,14 @@
   // 'high' gives the 720 lines it is named for; past 720 device px only 'full' (1080) is sharper.
   // ceil = the viewer's receive ceiling (receiveCeil): MOVIE_V, or MAX.v in pure call; anything
   // else (missing, or an array index from .map) reads as MOVIE_V.
-  var DELIVERS = [0, 200, 600, 720]; // per tier index: lines it really gives
+  const DELIVERS = [0, 200, 600, 720]; // per tier index: lines it really gives
   function ceilOf(ceil) {
     return ceil > MOVIE_V ? Math.min(ceil, MAX.v) : MOVIE_V;
   }
   function tierForDisplay(devicePx, ceil) {
-    var top = ceilOf(ceil);
+    const top = ceilOf(ceil);
     if (!(devicePx > 0)) return 1; // nothing shown: the smallest live tier
-    for (var i = 1; i < DELIVERS.length && i < top; i++) if (DELIVERS[i] >= devicePx) return i;
+    for (let i = 1; i < DELIVERS.length && i < top; i++) if (DELIVERS[i] >= devicePx) return i;
     return top;
   }
   // Per person (setDisplayHeights): a camera that is NOT on this screen at all (outside the
@@ -152,7 +152,7 @@
   // A movie in pieces (a party room; local-copy-roll.js) with this much on disk past the room: hls.js
   // keeps only ~60 s of it buffered, at 1.0x, which alone would read as a drain. Under this the roll
   // fetches at full speed (ROLL_URGENT_S, the same number): then it is a stream like any other.
-  var PIECES_SAFE_S = 120;
+  const PIECES_SAFE_S = 120;
   function piecesSafe(h) {
     return !!h && h.srcKind === 'pieces' && h.hereS >= PIECES_SAFE_S;
   }
@@ -175,7 +175,7 @@
     // corrections seek everyone at once), at startup ('unknown': no ingest history yet) or with
     // data in hand ('not-network') says nothing about the link, and would otherwise turn every
     // camera off for minutes. Older telemetry without a kind counts as network.
-    var netStall = !h.stallKind || h.stallKind === 'network-starved' || h.stallKind === 'transient';
+    const netStall = !h.stallKind || h.stallKind === 'network-starved' || h.stallKind === 'transient';
     if (netStall && (h.stalled || (h.stalledAt && now - h.stalledAt < STALL_HOLD_MS))) return 3;
     if (piecesSafe(h)) return 0;
     if (!h.playing || h.ingestRate === null || h.ingestRate === undefined) return 0;
@@ -216,15 +216,15 @@
   // one step (it is tiny next to video), then video one rung per CALM_MS. Any drop restarts
   // the clock. downAt = when this squeeze began (cleared back at full).
   function nextTier(state, pressure, now) {
-    var ceil = shedOrder(pressure);
-    var v = Math.min(state.v, ceil.v),
+    const ceil = shedOrder(pressure);
+    let v = Math.min(state.v, ceil.v),
       a = Math.min(state.a, ceil.a);
-    var downAt = state.downAt === undefined ? null : state.downAt;
+    const downAt = state.downAt === undefined ? null : state.downAt;
     if (v < state.v || a < state.a) return { v: v, a: a, calmSince: null, downAt: downAt === null ? now : downAt };
     if (v >= ceil.v && a >= ceil.a) {
       return { v: v, a: a, calmSince: null, downAt: v >= MAX.v && a >= MAX.a ? null : downAt };
     }
-    var since = state.calmSince === null ? now : state.calmSince;
+    const since = state.calmSince === null ? now : state.calmSince;
     if (now - since < CALM_MS) return { v: v, a: a, calmSince: since, downAt: downAt };
     if (downAt !== null && since - downAt <= BLIP_MS) {
       return { v: ceil.v, a: ceil.a, calmSince: null, downAt: ceil.v >= MAX.v && ceil.a >= MAX.a ? null : downAt };
@@ -236,7 +236,7 @@
 
   // A reload drops the call (pagehide leaves); the reloaded tab rejoins the SAME room if the
   // page went away in a call no more than REJOIN_MS ago. mark = {room, cam, t} from pagehide.
-  var REJOIN_MS = 120000;
+  const REJOIN_MS = 120000;
   function rejoinPlan(mark, room, now) {
     if (!mark || !room || mark.room !== room || typeof mark.t !== 'number') return null;
     if (now < mark.t || now - mark.t > REJOIN_MS) return null;
@@ -244,7 +244,7 @@
   }
 
   function newCallId() {
-    var r = '';
+    let r = '';
     while (r.length < 10) r += Math.random().toString(36).slice(2);
     return 'c' + Date.now().toString(36) + '-' + r.slice(0, 10);
   }
@@ -260,19 +260,19 @@
     return myId < peerId;
   }
 
-  var DEFAULT_CAPS = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
+  const DEFAULT_CAPS = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
   // saved caps (or Settings' choice, as JSON), validated field by field
   function parseCaps(json) {
-    var raw = null;
+    let raw = null;
     try {
       raw = JSON.parse(json);
     } catch (e) {
       raw = null;
     }
-    var out = { up: {}, down: {} };
-    var dirs = ['up', 'down'];
-    for (var i = 0; i < dirs.length; i++) {
-      var d = dirs[i],
+    const out = { up: {}, down: {} };
+    const dirs = ['up', 'down'];
+    for (let i = 0; i < dirs.length; i++) {
+      const d = dirs[i],
         src = raw && typeof raw === 'object' && raw[d] && typeof raw[d] === 'object' ? raw[d] : {};
       out[d].v = tierIndex('v', src.v) >= 0 ? src.v : DEFAULT_CAPS[d].v;
       out[d].a = tierIndex('a', src.a) >= 0 ? src.a : DEFAULT_CAPS[d].a;
@@ -286,7 +286,7 @@
   // The camera's capture height: 720p, raised to 1080p while some link is being sent 'full' and
   // dropped back CAPTURE_HOLD_MS after the last one (a pure-call viewer resizing a window or
   // rotating speakers doesn't make the camera flap). fullAt = when a link last wanted 'full'.
-  var CAPTURE_HOLD_MS = 30000;
+  const CAPTURE_HOLD_MS = 30000;
   // ...and while call photos are on for everyone (2026-10-13): a photo is then a frame the camera
   // already delivers -- no restart, so no black frames to wait out and no flash when it goes back.
   // Every link still gets its own tier (encodingFor scales down from the camera's height), so only
@@ -309,13 +309,13 @@
   // cur = track.getSettings(); caps = track.getCapabilities().
   function photoSize(cur, caps, max) {
     if (!cur || !(cur.width > 0) || !(cur.height > 0)) return null;
-    var cw = caps && caps.width && caps.width.max,
+    const cw = caps && caps.width && caps.width.max,
       ch = caps && caps.height && caps.height.max;
     if (!(cw > 0) || !(ch > 0)) return null;
-    var aspect = cur.width / cur.height;
-    var h = Math.min(ch, max.h, cw / aspect, max.w / aspect);
+    const aspect = cur.width / cur.height;
+    let h = Math.min(ch, max.h, cw / aspect, max.w / aspect);
     h = Math.floor(h / 2) * 2;
-    var w = Math.floor((h * aspect) / 2) * 2;
+    const w = Math.floor((h * aspect) / 2) * 2;
     if (h <= cur.height * 1.05) return null;
     return { w: w, h: h };
   }
@@ -324,7 +324,7 @@
   // that page lets go, until it is asked again (checked 2026-12-23). So it is: CAPTURE_AGAIN_MS after
   // each ask that changed nothing, then no more (a camera may have its reasons, and each ask can
   // restart it). cur, caps: as photoSize.
-  var CAPTURE_AGAIN_MS = [2000, 4000, 8000, 16000, 32000];
+  const CAPTURE_AGAIN_MS = [2000, 4000, 8000, 16000, 32000];
   function captureShort(want, cur, caps) {
     if (want < 1080 || !cur || Math.min(cur.width, cur.height) >= 1080) return false;
     return !!photoSize(cur, caps, { w: 1920, h: 1920 });
@@ -335,11 +335,11 @@
   // that isn't black, once its brightness has settled (within STILL.steady of the frame before)
   // or STILL.settleMs after the size arrived; past STILL.maxMs, whatever the camera gives.
   // luma: the frame's mean brightness 0..255, null where it can't be measured (taken as fine).
-  var STILL = { black: 12, steady: 0.08, settleMs: 1500, maxMs: 4000 };
+  const STILL = { black: 12, steady: 0.08, settleMs: 1500, maxMs: 4000 };
   function stillPick(st, sized, luma, now) {
     st = st || { t0: now, sizedAt: null, luma: null };
-    var next = { t0: st.t0, sizedAt: st.sizedAt === null && sized ? now : st.sizedAt, luma: luma };
-    var take = now - st.t0 >= STILL.maxMs;
+    const next = { t0: st.t0, sizedAt: st.sizedAt === null && sized ? now : st.sizedAt, luma: luma };
+    let take = now - st.t0 >= STILL.maxMs;
     if (!take && sized) {
       if (luma === null) take = true;
       else if (luma >= STILL.black) {
@@ -363,14 +363,14 @@
   // before profile 2 (10-bit); everything else (VP8, H.264, AV1, rtx/red/fec) after, in the
   // browser's order, so a side without VP9 still settles on a codec both have. null: no VP9 here.
   function preferCodec(codecs, mime) {
-    var want = [],
-      rest = [],
-      i,
-      m = String(mime).toLowerCase();
+    let want = [];
+    const rest = [];
+    let i;
+    const m = String(mime).toLowerCase();
     for (i = 0; i < (codecs || []).length; i++)
       (String(codecs[i].mimeType).toLowerCase() === m ? want : rest).push(codecs[i]);
     if (!want.length) return null;
-    var p0 = function (c) {
+    const p0 = function (c) {
       return /profile-id=(?!0\b)/.test(c.sdpFmtpLine || '') ? 1 : 0;
     };
     want = want
@@ -393,14 +393,14 @@
   // picture here, from each receiver's estimatedPlayoutTimestamp (sender time now playing; Chrome
   // reports it only for an audio+video pair that shares a stream, i.e. one it lip-syncs).
   function collectStats(list) {
-    var byId = {},
-      i,
+    const byId = {};
+    let i,
       s,
       pairId = null,
       pair = null,
       aPlay = null,
       vPlay = null;
-    var c = {
+    const c = {
       inV: 0,
       inA: 0,
       outV: 0,
@@ -445,7 +445,7 @@
           c.outV += s.bytesSent || 0;
           if (s.frameHeight) c.outH = s.frameHeight;
           if (s.framesPerSecond) c.outFps = s.framesPerSecond;
-          var cod = s.codecId && byId[s.codecId];
+          const cod = s.codecId && byId[s.codecId];
           if (cod && cod.mimeType) c.codec = String(cod.mimeType).split('/').pop().toLowerCase(); // 'vp9'
         } else if (s.kind === 'audio') c.outA += s.bytesSent || 0;
       } else if (s.type === 'transport' && s.selectedCandidatePairId) {
@@ -467,7 +467,7 @@
     }
     if (pair) {
       if (typeof pair.currentRoundTripTime === 'number') c.rttMs = Math.round(pair.currentRoundTripTime * 1000);
-      var lc = byId[pair.localCandidateId],
+      const lc = byId[pair.localCandidateId],
         rc = byId[pair.remoteCandidateId];
       c.cand = (lc && lc.candidateType) || null;
       c.candRemote = (rc && rc.candidateType) || null;
@@ -478,15 +478,15 @@
   // Rates between two collectStats() samples dtMs apart. A counter that went DOWN means the
   // pair was rebuilt in between: count from zero rather than report a negative rate.
   function statsDelta(prev, cur, dtMs) {
-    var d = function (k) {
-      var a = cur[k] || 0,
+    const d = function (k) {
+      const a = cur[k] || 0,
         b = (prev && prev[k]) || 0;
       return a >= b ? a - b : a;
     };
-    var kbps = function (bytes) {
+    const kbps = function (bytes) {
       return dtMs > 0 ? Math.round((bytes * 8) / dtMs) : 0;
     }; // bytes*8/ms = kbps
-    var recv = d('recv'),
+    const recv = d('recv'),
       lost = d('lost');
     return {
       inKbps: kbps(d('inV') + d('inA')),
@@ -509,7 +509,7 @@
   // answer, or null; s: {cam: theirs is on, frames, pkts: decoded / sound packets in all so far, null: none}.
   // -> {t, frames, pkts, moveAt, heardAt, slowAt, seen: it has moved at all}. A gap between samples (a
   // sleeping tab) starts over: nothing was looked at then.
-  var FLOW = { gapMs: 4000, slowFps: 6 };
+  const FLOW = { gapMs: 4000, slowFps: 6 };
   function flowStep(f, s, now) {
     if (!f || !s.cam || now - f.t > FLOW.gapMs)
       return {
@@ -521,7 +521,7 @@
         slowAt: null,
         seen: !!(f && f.seen && s.cam)
       };
-    var got = s.frames !== null && f.frames !== null ? Math.max(0, s.frames - f.frames) : 0,
+    const got = s.frames !== null && f.frames !== null ? Math.max(0, s.frames - f.frames) : 0,
       slow = got > 0 && (got * 1000) / Math.max(1, now - f.t) < FLOW.slowFps;
     return {
       t: now,
@@ -533,11 +533,11 @@
       seen: f.seen || got > 0
     };
   }
-  var AV = { badMs: 400, n: 30, gapMs: 300000, aPkts: 40 };
+  const AV = { badMs: 400, n: 30, gapMs: 300000, aPkts: 40 };
   function avWatch(st, skewMs, moving, now) {
-    var healAt = st ? st.healAt : null;
+    const healAt = st ? st.healAt : null;
     if (!moving || typeof skewMs !== 'number') return { n: 0, healAt: healAt, heal: false };
-    var n = Math.abs(skewMs) > AV.badMs ? (st ? st.n : 0) + 1 : 0;
+    const n = Math.abs(skewMs) > AV.badMs ? (st ? st.n : 0) + 1 : 0;
     if (n >= AV.n && (healAt === null || now - healAt >= AV.gapMs)) return { n: 0, healAt: now, heal: true };
     return { n: n, healAt: healAt, heal: false };
   }
@@ -549,11 +549,10 @@
   // -- gets DTX; a peer on older code never receives it. No-op for a line that already says so.
   function withDtx(sdp) {
     if (typeof sdp !== 'string') return sdp;
-    var nl = sdp.indexOf('\r\n') >= 0 ? '\r\n' : '\n',
+    const nl = sdp.indexOf('\r\n') >= 0 ? '\r\n' : '\n',
       lines = sdp.split(nl),
-      pts = {},
-      i,
-      m;
+      pts = {};
+    let i, m;
     for (i = 0; i < lines.length; i++) if ((m = /^a=rtpmap:(\d+) opus\/48000/i.exec(lines[i]))) pts[m[1]] = false;
     for (i = 0; i < lines.length; i++) {
       m = /^a=fmtp:(\d+) (.*)$/.exec(lines[i]);
@@ -574,7 +573,7 @@
   // Everyone in the call (at least two people, grace included) has call photos on.
   function photosAllOn(members) {
     if (!members || members.length < 2) return false;
-    for (var i = 0; i < members.length; i++) if (members[i].photos !== true) return false;
+    for (let i = 0; i < members.length; i++) if (members[i].photos !== true) return false;
     return true;
   }
 
@@ -598,7 +597,7 @@
   //   estimated -48: at -48 that noise held a duck for good; -45 changed nothing on the speech runs.
   // - Clicks (20 ms): 1-2 polls over open, and 2 of 8 armed at the estimated armMs 40. At 60 none do,
   //   and speech gets depth > 0 about 50 ms after its first poll over open, depth 1 at about 125 ms.
-  var DUCK = {
+  const DUCK = {
     openDb: -40,
     keepDb: -45,
     armMs: 60,
@@ -609,17 +608,17 @@
     stepMs: 50,
     frozenMs: 60
   };
-  var DB_SILENT = -127; // what RTP's audio level calls silence
+  const DB_SILENT = -127; // what RTP's audio level calls silence
   function dbOf(level) {
     return level > 0 ? Math.max(DB_SILENT, (20 * Math.log(level)) / Math.LN10) : DB_SILENT;
   }
   function duckStep(st, db, dtMs, D) {
-    var dt = dtMs > 0 ? dtMs : 0,
+    const dt = dtMs > 0 ? dtMs : 0,
       up = Math.min(dt, D.stepMs);
-    var arm = st.armMs,
-      hold = st.holdMs,
-      depth = st.depth,
-      voice;
+    let arm = st.armMs;
+    const hold = st.holdMs,
+      depth = st.depth;
+    let voice;
     if (depth > 0) {
       arm = 0;
       voice = db >= D.keepDb;
@@ -629,7 +628,7 @@
       voice = arm >= D.armMs;
     }
     if (voice) return { armMs: 0, holdMs: D.holdMs, depth: Math.min(1, depth + up / D.attackMs) };
-    var left = dt - hold;
+    const left = dt - hold;
     return {
       armMs: arm,
       holdMs: Math.max(0, hold - dt),
@@ -643,7 +642,7 @@
   // relayOnly: the server's "Always use the relay" (call-ok relay, config turnForce; sent only with a
   // TURN server in the list): the browser offers relayed addresses only, so every pair goes through it.
   function rtcConfig(serverIce, relayOnly) {
-    var c = { iceServers: Array.isArray(serverIce) ? serverIce : [] };
+    const c = { iceServers: Array.isArray(serverIce) ? serverIce : [] };
     if (relayOnly && c.iceServers.length) c.iceTransportPolicy = 'relay';
     return c;
   }
@@ -658,34 +657,34 @@
   // (stalled / starved) gives the voice back to its element at 100% until the next click.
   // gapMs: a check that comes later than this (a wake from sleep, a background tab's throttled
   // timers) says nothing, either way: one late tick must never fail a voice by itself.
-  var BOOST = { stallMs: 2500, starvedMs: 3500, voiceDb: -40, silentPeak: 1e-5, gapMs: 2000 };
+  const BOOST = { stallMs: 2500, starvedMs: 3500, voiceDb: -40, silentPeak: 1e-5, gapMs: 2000 };
   // st {stallMs, quietMs}; s {dtMs: wall time since the last check, clockMs: how far the context's
   // clock moved, db: the sender's level now, peak: the boost output's peak now}.
   function boostVerdict(st, s, B) {
     if (!(s.dtMs > 0) || s.dtMs > B.gapMs) return { st: st, fail: null };
-    var dt = s.dtMs;
-    var stall = dt >= 300 && s.clockMs < dt * 0.5 ? st.stallMs + dt : 0;
-    var quiet = st.quietMs;
+    const dt = s.dtMs;
+    const stall = dt >= 300 && s.clockMs < dt * 0.5 ? st.stallMs + dt : 0;
+    let quiet = st.quietMs;
     if (s.peak > B.silentPeak)
       quiet = 0; // it plays: nothing wrong
     else if (s.db >= B.voiceDb) quiet += dt; // voice coming in, nothing coming out
-    var fail = stall >= B.stallMs ? 'stalled' : quiet >= B.starvedMs ? 'starved' : null;
+    const fail = stall >= B.stallMs ? 'stalled' : quiet >= B.starvedMs ? 'starved' : null;
     return { st: { stallMs: stall, quietMs: quiet }, fail: fail };
   }
 
   // A soft clipper's curve over its input domain ±1 (the voice scaled by 1/max): linear below 0.6,
   // bounded by ±1. A copy of src/shared/clip-curve.ts (test-call-logic.js checks they agree).
   function softClipCurve(max, n) {
-    var c = new Float32Array(n);
-    for (var i = 0; i < n; i++) {
-      var u = ((i / (n - 1)) * 2 - 1) * max,
+    const c = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const u = ((i / (n - 1)) * 2 - 1) * max,
         a = Math.abs(u);
       c[i] = a <= 0.6 ? u : (u < 0 ? -1 : 1) * (0.6 + 0.4 * Math.tanh((a - 0.6) / 0.4));
     }
     return c;
   }
 
-  var helpers = {
+  const helpers = {
     VIDEO: VIDEO,
     AUDIO: AUDIO,
     MOVIE_V: MOVIE_V,
@@ -753,14 +752,14 @@
   // One part of this file loads only when first needed, sharing window.__wpCallApp (C):
   // call-photos.js at the first photo. part(name) loads one once (beside this file); the core calls
   // in through C, guarded where it must stay in step.
-  var C = (window.__wpCallApp = {});
-  var SELF_DIR = ((document.currentScript && document.currentScript.src) || '').replace(/[^\/]*$/, '');
-  var partLoads = {};
+  const C = (window.__wpCallApp = {});
+  const SELF_DIR = ((document.currentScript && document.currentScript.src) || '').replace(/[^\/]*$/, '');
+  const partLoads = {};
   function part(name) {
     if (!partLoads[name])
       partLoads[name] = new Promise(function (resolve, reject) {
-        var base = window.__wpBase ? window.__wpBase.replace(/\/+$/, '') + '/' : SELF_DIR;
-        var sc = document.createElement('script');
+        const base = window.__wpBase ? window.__wpBase.replace(/\/+$/, '') + '/' : SELF_DIR;
+        const sc = document.createElement('script');
         sc.src = base + 'call-' + name + '.js';
         sc.onload = function () {
           if (C.parts && C.parts[name]) resolve();
@@ -776,20 +775,20 @@
     }); // (a later call tries again)
     return partLoads[name];
   }
-  var GRACE_MS = 15000; // ICE failed/disconnected this long -> the peer is gone
-  var CONNECT_MS = 20000; // a pair that never reached "connected" is rebuilt after this
-  var RESTART_QUIET_MS = 5000; // an offerer's fresh, still-connecting pc ignores restart requests
-  var RECREATE_COOLDOWN_MS = 3000;
-  var TICK_MS = 1000;
-  var EMIT_COALESCE_MS = 40; // the peers' getStats answers of one tick land within this
-  var REPORT_MS = 30000; // one call-stats report per pair this often
-  var CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
-  var CAM_FULL = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
+  const GRACE_MS = 15000; // ICE failed/disconnected this long -> the peer is gone
+  const CONNECT_MS = 20000; // a pair that never reached "connected" is rebuilt after this
+  const RESTART_QUIET_MS = 5000; // an offerer's fresh, still-connecting pc ignores restart requests
+  const RECREATE_COOLDOWN_MS = 3000;
+  const TICK_MS = 1000;
+  const EMIT_COALESCE_MS = 40; // the peers' getStats answers of one tick land within this
+  const REPORT_MS = 30000; // one call-stats report per pair this often
+  const CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  const CAM_FULL = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
   // call photos (spec 2026-10-10): relayed by the server in base64 parts, never stored there
-  var PHOTO_MAX = { w: 3840, h: 2160 };
-  var PHOTO_PART = 192 * 1024; // base64 chars per call-photo-part frame (server cap 256 KB)
-  var MIC_RETRY_MS = 5000; // how often a mic that's gone is asked for again
-  var PHOTO_WAIT_MS = 20000; // a photo that hasn't arrived by then has failed
+  const PHOTO_MAX = { w: 3840, h: 2160 };
+  const PHOTO_PART = 192 * 1024; // base64 chars per call-photo-part frame (server cap 256 KB)
+  const MIC_RETRY_MS = 5000; // how often a mic that's gone is asked for again
+  const PHOTO_WAIT_MS = 20000; // a photo that hasn't arrived by then has failed
 
   function lsGet(k) {
     try {
@@ -813,7 +812,7 @@
     return Object.prototype.hasOwnProperty.call(o, k);
   }
   // the rejoin mark is per TAB (sessionStorage): a reload keeps it, another tab never sees it
-  var REJOIN_KEY = 'wp_call_rejoin';
+  const REJOIN_KEY = 'wp_call_rejoin';
   function rejoinMark(v) {
     try {
       if (v) sessionStorage.setItem(REJOIN_KEY, JSON.stringify(v));
@@ -824,7 +823,7 @@
   function takeRejoin() {
     if (S.rejoinChecked || !S.lastRoom) return null;
     S.rejoinChecked = true;
-    var mark = null;
+    let mark = null;
     try {
       mark = JSON.parse(sessionStorage.getItem(REJOIN_KEY) || 'null');
     } catch (e) {}
@@ -839,9 +838,9 @@
 
   // the server's STUN/TURN for mesh pairs (call-ok ice). Kept off S: snapshot() and callstats must
   // never carry TURN credentials.
-  var serverIce = null,
+  let serverIce = null,
     serverRelay = false;
-  var S = {
+  const S = {
     send: null,
     id: null,
     inCall: false,
@@ -930,17 +929,17 @@
   };
 
   function parseVol(json) {
-    var out = dict(),
-      o = null;
+    const out = dict();
+    let o = null;
     try {
       o = JSON.parse(json || '{}');
     } catch (e) {}
-    if (o && typeof o === 'object') for (var k in o) if (own(o, k) && o[k] && typeof o[k] === 'object') out[k] = o[k];
+    if (o && typeof o === 'object') for (const k in o) if (own(o, k) && o[k] && typeof o[k] === 'object') out[k] = o[k];
     return out;
   }
   function track(kind) {
     if (!S.local) return null;
-    var t = kind === 'audio' ? S.local.getAudioTracks() : S.local.getVideoTracks();
+    const t = kind === 'audio' ? S.local.getAudioTracks() : S.local.getVideoTracks();
     return t.length ? t[0] : null;
   }
   // What peers receive: the voice-isolated mic while it's running, else the raw one. The ONE
@@ -951,10 +950,10 @@
     return track(kind);
   }
   function setAudioSend() {
-    var t = sendTrack('audio');
-    for (var id in S.peers) {
+    const t = sendTrack('audio');
+    for (const id in S.peers) {
       if (!own(S.peers, id)) continue;
-      var tr = S.peers[id].tx.audio;
+      const tr = S.peers[id].tx.audio;
       if (tr && tr.sender.track !== t)
         tr.sender.replaceTrack(t).then(null, function (e) {
           log('replaceTrack', e);
@@ -977,7 +976,7 @@
     return S.mic && !S.micGone;
   }
   function joinFrame(resume) {
-    var f = { type: 'call-join', id: S.id, cam: S.cam, mic: micOn(), photos: S.photos };
+    const f = { type: 'call-join', id: S.id, cam: S.cam, mic: micOn(), photos: S.photos };
     // a resume also says whether the call was in pure mode: after a server restart the first one
     // back restores it
     if (resume) {
@@ -987,17 +986,17 @@
     return f;
   }
   function memberOf(id) {
-    for (var i = 0; i < S.members.length; i++) if (S.members[i].id === id) return S.members[i];
+    for (let i = 0; i < S.members.length; i++) if (S.members[i].id === id) return S.members[i];
     return null;
   }
 
   // ---- snapshot for the UI ----
   function snapshot() {
-    var peers = dict(),
+    const peers = dict(),
       now = Date.now();
-    for (var id in S.peers) {
+    for (const id in S.peers) {
       if (!own(S.peers, id)) continue;
-      var p = S.peers[id],
+      const p = S.peers[id],
         m = memberOf(id);
       if (m) {
         p.user = m.user;
@@ -1008,7 +1007,7 @@
         p.photos = m.photos === true;
       }
       if (p.audioEl) applyVol(p); // the name (the volume's key) may be new
-      var vt = p.remote.getVideoTracks()[0];
+      const vt = p.remote.getVideoTracks()[0];
       peers[id] = {
         stream: p.remote,
         state: p.pc.connectionState,
@@ -1037,8 +1036,8 @@
         shooting: !!C.photoPending && C.photoPending(id)
       };
     }
-    var off = [];
-    for (var i = 0; i < S.members.length; i++)
+    const off = [];
+    for (let i = 0; i < S.members.length; i++)
       if (S.members[i].photos !== true && S.members[i].id !== S.id)
         off.push(S.members[i].nick || S.members[i].user || 'guest');
     return {
@@ -1085,8 +1084,8 @@
       clearTimeout(S.emitT);
       S.emitT = null;
     }
-    var snap = snapshot();
-    for (var i = 0; i < S.listeners.length; i++) {
+    const snap = snapshot();
+    for (let i = 0; i < S.listeners.length; i++) {
       try {
         S.listeners[i](snap);
       } catch (e) {
@@ -1124,7 +1123,7 @@
       if (S.pendingRtc.length < 200) S.pendingRtc.push([id, kind, g, data]);
       return;
     }
-    var peer = S.peers[id];
+    let peer = S.peers[id];
     if (kind === 'restart') {
       // The answerer rebuilt its pc and needs a fresh offer (only offerers make them).
       if (!isOfferer(S.id, id)) return;
@@ -1150,7 +1149,7 @@
   }
 
   function handleSig(peer, kind, data) {
-    var pc = peer.pc;
+    const pc = peer.pc;
     if (kind === 'ice') {
       if (!data) return;
       pc.addIceCandidate(data).then(null, function (e) {
@@ -1159,7 +1158,7 @@
       return;
     }
     if (kind !== 'offer' && kind !== 'answer') return;
-    var collision = kind === 'offer' && (peer.makingOffer || pc.signalingState !== 'stable');
+    const collision = kind === 'offer' && (peer.makingOffer || pc.signalingState !== 'stable');
     peer.ignoreOffer = !peer.polite && collision;
     if (peer.ignoreOffer) return;
     pc.setRemoteDescription(data)
@@ -1187,9 +1186,9 @@
   // answerer's used to go out in none ("a=msid:-"), so whoever joined first got the later
   // joiner's voice and picture drifting apart until a reload (2026-10-12).
   function attachLocal(peer) {
-    var ts = peer.pc.getTransceivers();
-    for (var i = 0; i < ts.length; i++) {
-      var tr = ts[i],
+    const ts = peer.pc.getTransceivers();
+    for (let i = 0; i < ts.length; i++) {
+      const tr = ts[i],
         kind = tr.receiver && tr.receiver.track && tr.receiver.track.kind;
       if (!kind || tr.stopped) continue;
       if (tr.direction !== 'sendrecv') {
@@ -1207,7 +1206,7 @@
           log('setStreams', e);
         }
       }
-      var t = sendTrack(kind);
+      const t = sendTrack(kind);
       if (tr.sender.track !== t)
         tr.sender.replaceTrack(t).then(null, function (e) {
           log('replaceTrack', e);
@@ -1220,7 +1219,7 @@
   function preferVp9(tr) {
     try {
       if (!tr || !tr.setCodecPreferences || !window.RTCRtpReceiver || !RTCRtpReceiver.getCapabilities) return;
-      var list = preferCodec((RTCRtpReceiver.getCapabilities('video') || {}).codecs, 'video/VP9');
+      const list = preferCodec((RTCRtpReceiver.getCapabilities('video') || {}).codecs, 'video/VP9');
       if (list) tr.setCodecPreferences(list);
     } catch (e) {
       log('codec', e);
@@ -1231,8 +1230,8 @@
   // for a fresh offer; one built because an offer just arrived doesn't.
   function ensurePeer(id, announce) {
     if (S.peers[id]) return S.peers[id];
-    var pc = new RTCPeerConnection(rtcConfig(serverIce, serverRelay));
-    var peer = {
+    const pc = new RTCPeerConnection(rtcConfig(serverIce, serverRelay));
+    const peer = {
       id: id,
       pc: pc,
       ctl: null,
@@ -1271,7 +1270,7 @@
     peer.photoCh = pc.createDataChannel('photo', { negotiated: true, id: 1 });
     peer.photoCh.binaryType = 'arraybuffer';
     peer.photoCh.onmessage = function (e) {
-      var d = e.data;
+      const d = e.data;
       part('photos').then(
         function () {
           C.onPhotoData(peer, d);
@@ -1318,7 +1317,7 @@
       emit();
     };
     pc.onconnectionstatechange = function () {
-      var st = pc.connectionState;
+      const st = pc.connectionState;
       if (st === 'connected') {
         peer.badSince = null;
         peer.everConnected = true;
@@ -1364,7 +1363,7 @@
     if (peer.audioEl.srcObject !== peer.remote) peer.audioEl.srcObject = peer.remote;
     applySink(peer);
     applyVol(peer);
-    var pr = peer.audioEl.play();
+    const pr = peer.audioEl.play();
     if (pr && pr.then)
       pr.then(
         function () {
@@ -1378,8 +1377,8 @@
       );
   }
   function refreshAudioBlocked() {
-    var b = false;
-    for (var id in S.peers)
+    let b = false;
+    for (const id in S.peers)
       if (own(S.peers, id) && S.peers[id].audioBlocked && S.peers[id].audioEl && S.peers[id].audioEl.paused) b = true;
     if (b !== S.audioBlocked) {
       S.audioBlocked = b;
@@ -1388,9 +1387,9 @@
   }
   // From a click ("tap to enable audio"): a user gesture lets the blocked elements play.
   function resumeAudio() {
-    for (var id in S.peers) {
+    for (const id in S.peers) {
       if (!own(S.peers, id)) continue;
-      var p = S.peers[id];
+      const p = S.peers[id];
       if (p.audioEl) {
         p.audioBlocked = false;
         playAudio(p);
@@ -1399,7 +1398,7 @@
   }
 
   function closePeer(id, why) {
-    var peer = S.peers[id];
+    const peer = S.peers[id];
     if (!peer) return;
     log('close peer', id, why);
     delete S.peers[id];
@@ -1425,7 +1424,7 @@
   }
 
   function onCtl(peer, raw) {
-    var m = null;
+    let m = null;
     try {
       m = JSON.parse(raw);
     } catch (e) {
@@ -1434,28 +1433,28 @@
     if (!m || typeof m !== 'object') return;
     if (m.t === 'sig') incoming(peer.id, m.kind, m.g, m.data);
     else if (m.t === 'caps' && m.down) {
-      var v = m.down.v,
+      const v = m.down.v,
         a = m.down.a;
       if (v >= 0 && v <= MAX.v && a >= 0 && a <= MAX.a && v === (v | 0) && a === (a | 0))
         peer.peerDown = { v: v, a: a };
     } else if (m.t === 'pressure') {
-      var p = m.p | 0;
+      const p = m.p | 0;
       peer.peerP = Math.max(0, Math.min(3, p));
     } else if (m.t === 'bye') closePeer(peer.id, 'bye');
   }
 
   // ---- adaptation: 1 Hz, per link ----
   function applyEnc(peer, kind, idx) {
-    var tr = peer.tx[kind];
+    const tr = peer.tx[kind];
     if (!tr || !tr.sender) return;
-    var params = tr.sender.getParameters();
+    const params = tr.sender.getParameters();
     if (!params.encodings || !params.encodings.length) return; // not negotiated yet: retry next tick
-    var vt = track('video'),
-      h = 0;
+    const vt = track('video');
+    let h = 0;
     try {
       h = vt ? vt.getSettings().height || 0 : 0;
     } catch (e) {}
-    var enc = encodingFor(kind === 'video' ? 'v' : 'a', idx, h),
+    const enc = encodingFor(kind === 'video' ? 'v' : 'a', idx, h),
       e0 = params.encodings[0];
     e0.active = enc.active;
     if (enc.active) {
@@ -1465,7 +1464,7 @@
         e0.scaleResolutionDownBy = enc.scaleResolutionDownBy;
       }
     }
-    var key = kind === 'video' ? 'v' : 'a';
+    const key = kind === 'video' ? 'v' : 'a';
     tr.sender.setParameters(params).then(
       function () {
         peer.applied[key] = idx;
@@ -1480,9 +1479,9 @@
   function tick() {
     if (!S.inCall) return;
     duckWake();
-    var now = Date.now();
+    const now = Date.now();
     S.myPressure = S.prio === 'cams' ? 0 : pressureFromHealth(window.__wpPlayHealth, now);
-    var free = linkFree(window.__wpPlayHealth, copyJob(), now);
+    const free = linkFree(window.__wpPlayHealth, copyJob(), now);
     if (free) S.freeAt = now;
     setFree(free || (S.free && now - S.freeAt < FREE_HOLD_MS));
     if (S.micGone && now >= S.micRetryAt) {
@@ -1491,7 +1490,7 @@
     }
     boostCheck(now);
     if (!S.admitted) return;
-    var id;
+    let id;
     // Soft state: re-send pressure and receive caps every REFRESH_MS, so one lost or
     // mis-ordered message can't pin a link low for the rest of the night.
     if (now - S.refreshedAt >= REFRESH_MS) {
@@ -1504,11 +1503,11 @@
       S.sentPressure = S.myPressure;
       for (id in S.peers) if (own(S.peers, id)) ctlSend(S.peers[id], { t: 'pressure', p: S.myPressure });
     }
-    var up = capsIdx(S.caps).up,
-      anyFull = false;
+    const up = capsIdx(S.caps).up;
+    let anyFull = false;
     for (id in S.peers) {
       if (!own(S.peers, id)) continue;
-      var peer = S.peers[id];
+      const peer = S.peers[id];
       if (peer.badSince !== null && now - peer.badSince > GRACE_MS) {
         closePeer(id, 'ice gone');
         continue;
@@ -1519,7 +1518,7 @@
       }
       // my pressure throttles my upload; theirs throttles what I send into their downlink
       peer.adapt = nextTier(peer.adapt, Math.max(S.myPressure, peer.peerP), now);
-      var eff = effectiveCap(up, peer.peerDown, peer.adapt);
+      const eff = effectiveCap(up, peer.peerDown, peer.adapt);
       if (eff.v >= MAX.v) anyFull = true;
       if (eff.v !== peer.applied.v) applyEnc(peer, 'video', eff.v);
       if (eff.a !== peer.applied.a) applyEnc(peer, 'audio', eff.a);
@@ -1538,13 +1537,13 @@
       peer.pureLog = null;
       return;
     }
-    var m = memberOf(peer.id),
-      vt = track('video'),
-      camH = 0;
+    const m = memberOf(peer.id),
+      vt = track('video');
+    let camH = 0;
     try {
       camH = vt ? vt.getSettings().height || 0 : 0;
     } catch (e) {}
-    var line = pureLine(
+    const line = pureLine(
       (m && m.user) || peer.user || '?',
       sendLimit(up.v, peer.peerDown.v, peer.adapt.v),
       askLimit(capsIdx(S.caps).down.v, peer.displayV),
@@ -1563,10 +1562,10 @@
   // CAPTURE_HOLD_MS after the last such reason. The live track is
   // re-sized in place; a camera opened later (toggle, device switch) opens at S.capH.
   function manageCapture(anyFull, now) {
-    var tg = captureTarget(anyFull, S.fullAt, now);
+    const tg = captureTarget(anyFull, S.fullAt, now);
     S.fullAt = tg.fullAt;
     if (S.capBusy || S.photoBusy) return;
-    var vt = track('video');
+    const vt = track('video');
     if (tg.h !== S.capH) S.capAsks = 0;
     else if (!askAgain(vt, now)) return;
     if (!vt || !S.cam || !vt.applyConstraints) {
@@ -1576,7 +1575,7 @@
     S.capBusy = true;
     S.capAsks++;
     S.capAskedAt = now;
-    var want = tg.h;
+    const want = tg.h;
     vt.applyConstraints(sizeConstraints(want))
       .then(null, function (e) {
         reportError('capture size', e);
@@ -1600,14 +1599,14 @@
   }
   // Every link's video encoding again: its scale-down depends on the camera's current height.
   function reapplyVideo() {
-    for (var id in S.peers) if (own(S.peers, id) && S.peers[id].applied) S.peers[id].applied.v = -1;
+    for (const id in S.peers) if (own(S.peers, id) && S.peers[id].applied) S.peers[id].applied.v = -1;
   }
 
   // Every non-grace roster member we have no pair with gets one: rebuilds a pair after ICE loss,
   // a connect timeout or a lost first offer, with nobody clicking anything.
   function reconcile(now) {
-    for (var i = 0; i < S.members.length; i++) {
-      var m = S.members[i];
+    for (let i = 0; i < S.members.length; i++) {
+      const m = S.members[i];
       if (m.id === S.id || m.grace || S.peers[m.id]) continue;
       if (S.closedAt[m.id] && now - S.closedAt[m.id] < RECREATE_COOLDOWN_MS) continue;
       ensurePeer(m.id, true);
@@ -1617,24 +1616,24 @@
   function sampleStats(peer) {
     peer.pc.getStats().then(
       function (r) {
-        var list = [];
+        const list = [];
         r.forEach(function (s) {
           list.push(s);
         });
-        var c = collectStats(list),
+        const c = collectStats(list),
           now = Date.now();
-        var changed = Math.abs(c.level - peer.level) > 0.02;
+        const changed = Math.abs(c.level - peer.level) > 0.02;
         peer.level = c.level;
         peer.inTier = c.inH ? { height: c.inH, fps: c.inFps } : null;
-        var moving = noteAv(peer, c);
-        var sound = c.aPkts !== null && peer.avAPkts != null && c.aPkts - peer.avAPkts >= AV.aPkts;
+        const moving = noteAv(peer, c);
+        const sound = c.aPkts !== null && peer.avAPkts != null && c.aPkts - peer.avAPkts >= AV.aPkts;
         peer.avAPkts = c.aPkts;
         noteFlow(peer, c, now);
         maybeReport(peer, c, now);
         if (changed) emitSoon();
         if (S.peers[peer.id] !== peer) return; // closed while getStats ran
         if (moving && !sound) return; // silence (DTX): no word on lip sync
-        var w = (S.avWatch[peer.id] = avWatch(S.avWatch[peer.id], c.avSkewMs, moving, now));
+        const w = (S.avWatch[peer.id] = avWatch(S.avWatch[peer.id], c.avSkewMs, moving, now));
         if (w.heal) healAv(peer, c.avSkewMs);
       },
       function () {}
@@ -1642,20 +1641,20 @@
   }
   // For the tile's words (overlay linkNote). One that stood still for a while says so in the telemetry
   // once it moves again: how long, and whether the sound had stopped too.
-  var STILL_MS = 3000;
+  const STILL_MS = 3000;
   function noteFlow(peer, c, now) {
-    var was = peer.flow,
+    const was = peer.flow,
       m = memberOf(peer.id),
       on = !!(m && m.cam) && !pausedFor(peer),
       f = (peer.flow = flowStep(was, { cam: on, frames: c.vFrames, pkts: c.aPkts }, now));
     if (!was || !f.seen) return;
-    var still = now - f.moveAt >= STILL_MS;
+    const still = now - f.moveAt >= STILL_MS;
     if ((still && now - f.moveAt < 62000) || f.slowAt || now - was.moveAt >= STILL_MS || was.slowAt) emitSoon(); // (its seconds count)
     if (still) {
       peer.stillQuiet = peer.stillQuiet || now - f.heardAt >= STILL_MS;
       return;
     }
-    var ms = f.moveAt - was.moveAt;
+    const ms = f.moveAt - was.moveAt;
     if (ms >= STILL_MS && now - was.t <= FLOW.gapMs)
       wsSend({
         type: 'call-event',
@@ -1673,7 +1672,7 @@
   // Whether the picture moved since the last sample, keeping its skew for the next report (the
   // latest, not the worst: the first seconds of every pair are off while the browser lines up).
   function noteAv(peer, c) {
-    var moving = c.vFrames !== null && peer.avFrames !== null && c.vFrames > peer.avFrames;
+    const moving = c.vFrames !== null && peer.avFrames !== null && c.vFrames > peer.avFrames;
     peer.avFrames = c.vFrames;
     if (moving && typeof c.avSkewMs === 'number') peer.avLast = c.avSkewMs;
     return moving;
@@ -1694,11 +1693,11 @@
       return;
     }
     if (now - peer.rep.t < REPORT_MS) return;
-    var m = memberOf(peer.id),
+    const m = memberOf(peer.id),
       who = (m && m.user) || peer.user;
-    var data = statsDelta(peer.rep.c, c, now - peer.rep.t);
+    const data = statsDelta(peer.rep.c, c, now - peer.rep.t);
     peer.rep = { c: c, t: now };
-    var skew = peer.avLast;
+    const skew = peer.avLast;
     peer.avLast = null;
     if (!who) return;
     data.peer = who;
@@ -1715,7 +1714,7 @@
     // their pressure peerP)); dispV = the tier their picture on MY screen asks for
     data.prio = S.prio;
     // my own quality settings (tier 0..4): what capped tierV or the ask, by whose choice
-    var mine = capsIdx(S.caps);
+    const mine = capsIdx(S.caps);
     data.capUpV = mine.up.v;
     data.capDownV = mine.down.v;
     if (peer.applied) data.tierV = peer.applied.v;
@@ -1728,8 +1727,8 @@
     data.agc = !!S.proc.agc;
     data.voiceIso = voiceIsoState();
     // the camera's real height (a camera another page also holds can't be raised: capH says 1080, this 720)
-    var cvt = track('video'),
-      ch = 0;
+    const cvt = track('video');
+    let ch = 0;
     try {
       ch = cvt ? cvt.getSettings().height || 0 : 0;
     } catch (e) {}
@@ -1737,8 +1736,8 @@
     data.free = !!S.free;
     data.capH = ch || S.capH;
     try {
-      var ctx = S.context && S.context();
-      for (var k in ctx) if (own(ctx, k)) data[k] = ctx[k];
+      const ctx = S.context && S.context();
+      for (const k in ctx) if (own(ctx, k)) data[k] = ctx[k];
     } catch (e) {}
     if (!C.relayTake) {
       wsSend({ type: 'call-stats', data: data });
@@ -1747,16 +1746,16 @@
     // the relay probe runs (call-relayprobe.js): its numbers for these same 30 s ride this row
     // (asked of its Worker, so the row leaves a moment later)
     C.relayTake(function (relay) {
-      for (var rk in relay) if (own(relay, rk)) data[rk] = relay[rk];
+      for (const rk in relay) if (own(relay, rk)) data[rk] = relay[rk];
       if (S.inCall) wsSend({ type: 'call-stats', data: data });
     });
   }
   // Errors the call code would otherwise swallow, as call-events (at most one per message a
   // minute; the server rate-limits too).
-  var reported = {};
+  const reported = {};
   function reportError(where, e) {
-    var msg = where + ': ' + ((e && (e.name || e.message)) || String(e));
-    var now = Date.now();
+    const msg = where + ': ' + ((e && (e.name || e.message)) || String(e));
+    const now = Date.now();
     if (reported[msg] && now - reported[msg] < 60000) return;
     reported[msg] = now;
     wsSend({
@@ -1766,20 +1765,20 @@
   }
   // ---- devices ----
   function audioConstraints(exact) {
-    var a = { echoCancellation: S.proc.ec, noiseSuppression: S.proc.ns, autoGainControl: S.proc.agc };
+    const a = { echoCancellation: S.proc.ec, noiseSuppression: S.proc.ns, autoGainControl: S.proc.agc };
     if (exact && S.dev.mic) a.deviceId = { exact: S.dev.mic };
     return a;
   }
   function sizeConstraints(h) {
-    var c = h >= 1080 ? CAM_FULL : CAM;
+    const c = h >= 1080 ? CAM_FULL : CAM;
     return { width: c.width, height: c.height, frameRate: c.frameRate };
   }
   function videoConstraints(exact) {
-    var v = sizeConstraints(S.capH);
+    const v = sizeConstraints(S.capH);
     if (exact && S.dev.cam) v.deviceId = { exact: S.dev.cam };
     return v;
   }
-  var GONE = { OverconstrainedError: 1, NotFoundError: 1 };
+  const GONE = { OverconstrainedError: 1, NotFoundError: 1 };
   // getUserMedia with the chosen devices; a chosen device that isn't there (unplugged, or a
   // stale id) falls back to the system default. The choice is KEPT (plugging it back in and
   // picking again works); devMiss says what happened.
@@ -1788,11 +1787,11 @@
     // Calling through it threw out of join() before any promise, so the Join button did nothing
     // and reported nothing on a plain-http address.
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      var ie = new Error(window.isSecureContext === false ? 'insecure page' : 'no media devices');
+      const ie = new Error(window.isSecureContext === false ? 'insecure page' : 'no media devices');
       ie.name = window.isSecureContext === false ? 'InsecureContextError' : 'NotSupportedError';
       return Promise.reject(ie);
     }
-    var want = { audio: audio ? audioConstraints(true) : false, video: video ? videoConstraints(true) : false };
+    const want = { audio: audio ? audioConstraints(true) : false, video: video ? videoConstraints(true) : false };
     return navigator.mediaDevices.getUserMedia(want).then(
       function (st) {
         if (audio) S.devMiss.mic = false;
@@ -1800,7 +1799,7 @@
         return st;
       },
       function (e) {
-        var picked = (audio && S.dev.mic) || (video && S.dev.cam);
+        const picked = (audio && S.dev.mic) || (video && S.dev.cam);
         if (!picked || !e || !GONE[e.name]) throw e;
         return navigator.mediaDevices
           .getUserMedia({
@@ -1840,7 +1839,7 @@
   // a device switch keeps make-before-break.
   // No new mic and the old one is stopped: nothing is going out. The roster says so, and tick tries again.
   function micDown() {
-    var t = track('audio');
+    const t = track('audio');
     if (S.micGone || !S.inCall || (t && t.readyState === 'live')) return;
     S.micGone = true;
     S.micRetryAt = Date.now() + MIC_RETRY_MS;
@@ -1849,17 +1848,17 @@
   function reacquireMic(breakFirst) {
     if (!S.inCall || !S.local) return Promise.resolve();
     if (breakFirst) {
-      var was = track('audio');
+      const was = track('audio');
       if (was) was.stop();
     }
     return getMedia(true, false).then(
       function (st) {
-        var nt = st.getAudioTracks()[0];
+        const nt = st.getAudioTracks()[0];
         if (!S.inCall || !S.local) {
           nt.stop();
           return;
         }
-        var old = track('audio');
+        const old = track('audio');
         if (old) {
           S.local.removeTrack(old);
           old.stop();
@@ -1886,12 +1885,12 @@
   function reacquireCam() {
     if (!S.inCall || !S.cam) return Promise.resolve();
     return getMedia(false, true).then(function (st) {
-      var nt = st.getVideoTracks()[0];
+      const nt = st.getVideoTracks()[0];
       if (!S.inCall || !S.cam) {
         nt.stop();
         return;
       }
-      var old = track('video');
+      const old = track('video');
       if (old) {
         S.local.removeTrack(old);
         old.stop();
@@ -1910,7 +1909,7 @@
     lsSet('wp_dev_' + kind, S.dev[kind]);
     wsSend({ type: 'call-event', data: { ev: 'device-switch', detail: kind } });
     if (kind === 'spk') {
-      for (var p in S.peers) if (own(S.peers, p)) applySink(S.peers[p]);
+      for (const p in S.peers) if (own(S.peers, p)) applySink(S.peers[p]);
       emit();
       return Promise.resolve();
     }
@@ -1934,9 +1933,9 @@
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices)
       return Promise.resolve({ mic: [], cam: [], spk: [], labeled: false });
     return navigator.mediaDevices.enumerateDevices().then(function (ds) {
-      var out = { mic: [], cam: [], spk: [], labeled: false };
+      const out = { mic: [], cam: [], spk: [], labeled: false };
       ds.forEach(function (d) {
-        var k =
+        const k =
           d.kind === 'audioinput' ? 'mic' : d.kind === 'videoinput' ? 'cam' : d.kind === 'audiooutput' ? 'spk' : null;
         if (!k || !d.deviceId) return;
         if (d.label) out.labeled = true;
@@ -1946,12 +1945,12 @@
     });
   }
   // ---- speaker + per-person volume (remote voices play from per-peer <audio> elements) ----
-  var CAN_SINK = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
-  var CAN_SINK_CTX = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
+  const CAN_SINK = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+  const CAN_SINK_CTX = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
   function applySink(peer) {
     if (boostCtx && CAN_SINK_CTX && boostCtx.sinkId !== (S.dev.spk || ''))
       boostCtx.setSinkId(S.dev.spk || '').then(null, function () {});
-    var el = peer && peer.audioEl;
+    const el = peer && peer.audioEl;
     if (!el || !CAN_SINK || el.sinkId === (S.dev.spk || '')) return;
     el.setSinkId(S.dev.spk || '').then(
       function () {
@@ -1973,11 +1972,11 @@
   // playback AudioContext on the chosen speaker; the element stays playing but muted, because
   // Chrome feeds Web Audio a remote WebRTC stream only while an element plays it. Until that
   // context runs (it needs a click after a reload), a boosted voice plays at 100%.
-  var VOL_MAX = 2;
+  const VOL_MAX = 2;
   // each voice's volume until this viewer moves it: boosted, as a voice at 100% was lost under the
   // movie; the room's movie starts lower too
-  var VOL_DEFAULT = 1.5;
-  var boostCtx = null,
+  const VOL_DEFAULT = 1.5;
+  let boostCtx = null,
     clipCurve = null;
   // the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
   function softClip() {
@@ -1992,13 +1991,13 @@
     }
     if (CAN_SINK_CTX && S.dev.spk) boostCtx.setSinkId(S.dev.spk).then(null, function () {});
     boostCtx.onstatechange = function () {
-      for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
+      for (const id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
     };
     return boostCtx;
   }
   // A boosted voice after a reload: the call rejoins with no click, so the context can't start
   // yet (the voice plays at 100% meanwhile); the next click anywhere starts it.
-  var boostWaiting = false;
+  let boostWaiting = false;
   function boostOnClick() {
     if (boostWaiting) return;
     boostWaiting = true;
@@ -2010,7 +2009,7 @@
         if (boostCtx)
           boostCtx.resume().then(
             function () {
-              for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
+              for (const id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
             },
             function () {}
           );
@@ -2019,7 +2018,7 @@
     );
   }
   function boostOff(peer) {
-    var b = peer.boost;
+    const b = peer.boost;
     if (!b) return;
     peer.boost = null;
     try {
@@ -2032,7 +2031,7 @@
   // A fresh boost path for every boosted voice (the same context): after the video tab closes and
   // when pure call switches, the two moves that came before the silence of 2026-11-10 (BOOST).
   function soundAgain() {
-    for (var id in S.peers)
+    for (const id in S.peers)
       if (own(S.peers, id) && S.peers[id].boost) {
         boostOff(S.peers[id]);
         applyVol(S.peers[id]);
@@ -2041,25 +2040,25 @@
   // The boost check, each tick (boostVerdict). A failure plays that voice from its element at
   // 100% (peer.boostFail keeps applyVol off the boost) and the next click tries the boost again.
   function boostCheck(now) {
-    for (var id in S.peers) {
+    for (const id in S.peers) {
       if (!own(S.peers, id)) continue;
-      var peer = S.peers[id],
+      const peer = S.peers[id],
         b = peer.boost;
       if (!b || !b.mon) continue;
-      var ctx = b.lim.context,
+      const ctx = b.lim.context,
         clock = ctx.currentTime * 1000;
       if (!b.chk) {
         b.chk = { at: now, clock: clock, st: { stallMs: 0, quietMs: 0 } };
         continue;
       }
-      var buf = b.monBuf || (b.monBuf = new Float32Array(b.mon.fftSize)),
-        peak = 0;
+      const buf = b.monBuf || (b.monBuf = new Float32Array(b.mon.fftSize));
+      let peak = 0;
       b.mon.getFloatTimeDomainData(buf);
-      for (var i = 0; i < buf.length; i++) {
-        var a = buf[i] < 0 ? -buf[i] : buf[i];
+      for (let i = 0; i < buf.length; i++) {
+        const a = buf[i] < 0 ? -buf[i] : buf[i];
         if (a > peak) peak = a;
       }
-      var r = boostVerdict(
+      const r = boostVerdict(
         b.chk.st,
         { dtMs: now - b.chk.at, clockMs: clock - b.chk.clock, db: peerDb(peer, now), peak: peak },
         BOOST
@@ -2081,7 +2080,7 @@
   // From a click: the boost again. A context whose clock stopped is replaced (a new one starts
   // only in a gesture, which this is).
   function boostRetry() {
-    var any = false,
+    let any = false,
       id;
     for (id in S.peers)
       if (own(S.peers, id) && S.peers[id].boostFail) {
@@ -2092,7 +2091,7 @@
     if (S.boostStalled && boostCtx) {
       S.boostStalled = false;
       for (id in S.peers) if (own(S.peers, id)) boostOff(S.peers[id]);
-      var old = boostCtx;
+      const old = boostCtx;
       boostCtx = null;
       try {
         old.close().then(null, function () {});
@@ -2104,16 +2103,16 @@
   }
   function peerVol(peer) {
     // 0 when muted (this viewer's own, by name)
-    var who = peer.user || (memberOf(peer.id) || {}).user,
+    const who = peer.user || (memberOf(peer.id) || {}).user,
       pv = who && S.vol[who];
-    var v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : VOL_DEFAULT;
+    const v = pv && typeof pv.v === 'number' && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : VOL_DEFAULT;
     return pv && pv.m ? 0 : v;
   }
   function applyVol(peer) {
     if (!peer || !peer.audioEl) return;
-    var v = peerVol(peer);
-    var tr = v > 1 && peer.remote && !peer.boostFail ? peer.remote.getAudioTracks()[0] : null,
-      ctx = tr ? boostContext() : null;
+    const v = peerVol(peer);
+    const tr = v > 1 && peer.remote && !peer.boostFail ? peer.remote.getAudioTracks()[0] : null;
+    let ctx = tr ? boostContext() : null;
     if (ctx && ctx.state !== 'running') {
       ctx.resume().then(null, function () {});
       boostOnClick();
@@ -2132,16 +2131,16 @@
       peer.audioEl.volume = Math.min(1, v);
       return;
     }
-    var b = peer.boost;
+    let b = peer.boost;
     if (!b || b.track !== tr) {
       // (a new track after a renegotiation: a new source)
       boostOff(peer);
-      var src = ctx.createMediaStreamSource(new MediaStream([tr])),
+      const src = ctx.createMediaStreamSource(new MediaStream([tr])),
         gain = ctx.createGain(),
         lim = ctx.createWaveShaper();
       lim.curve = softClip();
       // mon: what this path puts out, for boostCheck (an analyser is pulled without an output)
-      var mon = ctx.createAnalyser();
+      const mon = ctx.createAnalyser();
       mon.fftSize = 2048;
       src.connect(gain);
       gain.connect(lim);
@@ -2161,14 +2160,14 @@
     if (!user) return;
     if (v > 1) boostContext(); // created during the slider's own input (a gesture)
     if (boostCtx && boostCtx.state !== 'running') boostCtx.resume().then(null, function () {});
-    var cur = S.vol[user] || { v: VOL_DEFAULT, m: false };
+    const cur = S.vol[user] || { v: VOL_DEFAULT, m: false };
     S.vol[user] = {
       v: v === undefined || v === null ? cur.v : Math.max(0, Math.min(VOL_MAX, +v)),
       m: muted === undefined ? cur.m : !!muted
     };
     if (S.vol[user].v === VOL_DEFAULT && !S.vol[user].m) delete S.vol[user];
     lsSet('wp_call_vol', JSON.stringify(S.vol));
-    for (var id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
+    for (const id in S.peers) if (own(S.peers, id)) applyVol(S.peers[id]);
     emit();
   }
   // ---- the movie's duck: 25 ms poll of who's talking (the envelope is with the pure helpers above) ----
@@ -2194,8 +2193,8 @@
   // The voice's level: the RTP audio level of its transceiver's receiver. A level that isn't there
   // reads as silent, and so does a frozen one (DUCK says why).
   function peerDb(peer, now) {
-    var rx = peer.tx && peer.tx.audio && peer.tx.audio.receiver,
-      s = null;
+    const rx = peer.tx && peer.tx.audio && peer.tx.audio.receiver;
+    let s = null;
     try {
       s = rx && rx.getSynchronizationSources()[0];
     } catch (e) {}
@@ -2207,15 +2206,15 @@
     return now - peer.duckRtpAt > DUCK.frozenMs ? DB_SILENT : dbOf(s.audioLevel);
   }
   function duckBeat() {
-    var d = S.duck,
+    const d = S.duck,
       now = Date.now(),
       dt = d.at ? now - d.at : 0,
-      h = duckHost(),
-      db = DB_SILENT,
+      h = duckHost();
+    let db = DB_SILENT,
       heard = false;
     d.at = now;
     if (duckWanted(h)) {
-      for (var id in S.peers) {
+      for (const id in S.peers) {
         if (own(S.peers, id) && duckHeard(S.peers[id])) {
           heard = true;
           db = Math.max(db, peerDb(S.peers[id], now));
@@ -2223,7 +2222,7 @@
       }
     }
     d.st = duckStep(d.st, db, dt, DUCK);
-    var depth = d.st.depth;
+    const depth = d.st.depth;
     if (heard) {
       d.allMs += dt;
       if (depth > 0) d.onMs += dt;
@@ -2244,9 +2243,9 @@
     }
   }
   function duckWake() {
-    var h = duckHost();
+    const h = duckHost();
     if (S.duck.timer || !duckWanted(h)) return;
-    for (var id in S.peers) {
+    for (const id in S.peers) {
       if (own(S.peers, id) && duckHeard(S.peers[id])) {
         S.duck.timer = setInterval(duckBeat, DUCK.pollMs);
         return;
@@ -2256,12 +2255,12 @@
 
   // A short tone through the chosen speaker, from the user's click.
   function testSpeaker() {
-    var rate = 48000,
+    const rate = 48000,
       n = Math.round(rate * 0.6),
       buf = new ArrayBuffer(44 + n * 2),
       dv = new DataView(buf);
-    var w = function (o, str) {
-      for (var i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i));
+    const w = function (o, str) {
+      for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i));
     };
     w(0, 'RIFF');
     dv.setUint32(4, 36 + n * 2, true);
@@ -2276,16 +2275,16 @@
     dv.setUint16(34, 16, true);
     w(36, 'data');
     dv.setUint32(40, n * 2, true);
-    for (var i = 0; i < n; i++) {
-      var env = Math.min(1, i / 2400, (n - i) / 2400); // no clicks at the ends
+    for (let i = 0; i < n; i++) {
+      const env = Math.min(1, i / 2400, (n - i) / 2400); // no clicks at the ends
       dv.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 660 * i) / rate) * 0.25 * env * 32767), true);
     }
-    var url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-    var a = new Audio(url);
-    var go = function () {
+    const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    const a = new Audio(url);
+    const go = function () {
       return a.play().then(null, function () {});
     };
-    var done = function () {
+    const done = function () {
       setTimeout(function () {
         URL.revokeObjectURL(url);
       }, 2000);
@@ -2304,8 +2303,8 @@
   // click (join, or the setting): one created later can stay 'suspended', and a suspended
   // context sends SILENCE while everything looks fine — so it's confirmed running, or we
   // fall back to the raw mic and say so.
-  var VI_ID = '@sapphi-red/web-noise-suppressor/rnnoise';
-  var SIMD_PROBE = [
+  const VI_ID = '@sapphi-red/web-noise-suppressor/rnnoise';
+  const SIMD_PROBE = [
     0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11
   ];
   function viContext() {
@@ -2319,7 +2318,7 @@
   function whenRunning(ac, ms) {
     if (ac.state === 'running') return Promise.resolve();
     return new Promise(function (resolve, reject) {
-      var t = setTimeout(function () {
+      const t = setTimeout(function () {
         reject(new Error('audio context ' + ac.state));
       }, ms);
       ac.onstatechange = function () {
@@ -2332,13 +2331,13 @@
     });
   }
   function startVoiceIso(ac) {
-    var raw = track('audio');
+    const raw = track('audio');
     if (!S.inCall || !raw) {
       if (ac) ac.close().then(null, function () {});
       return;
     }
     stopVoiceIso(true);
-    var gen = ++S.vi.gen;
+    const gen = ++S.vi.gen;
     if (!ac) ac = viContext();
     if (!ac) {
       viFailed(new Error('AudioWorklet unsupported'));
@@ -2348,8 +2347,8 @@
     S.vi.err = null;
     S.vi.ac = ac;
     emit();
-    var base = (window.__wpBase || '').replace(/\/+$/, '');
-    var simd = false;
+    const base = (window.__wpBase || '').replace(/\/+$/, '');
+    let simd = false;
     try {
       simd = WebAssembly.validate(new Uint8Array(SIMD_PROBE));
     } catch (e) {}
@@ -2364,12 +2363,12 @@
         if (gen !== S.vi.gen) return; // turned off / restarted meanwhile
         // gate: also turn down what RNNoise leaves between words, on its own voice probability
         // (our patch to the vendored worklet; an older cached worklet ignores it)
-        var node = new AudioWorkletNode(ac, VI_ID, {
+        const node = new AudioWorkletNode(ac, VI_ID, {
           processorOptions: { maxChannels: 1, wasmBinary: res[1], gate: true }
         });
-        var cur = track('audio') || raw; // the mic may have been swapped meanwhile
-        var src = ac.createMediaStreamSource(new MediaStream([cur]));
-        var dst = ac.createMediaStreamDestination();
+        const cur = track('audio') || raw; // the mic may have been swapped meanwhile
+        const src = ac.createMediaStreamSource(new MediaStream([cur]));
+        const dst = ac.createMediaStreamDestination();
         src.connect(node);
         node.connect(dst);
         S.vi.node = node;
@@ -2391,7 +2390,7 @@
   // The mic was swapped under a running voice isolation: same context/worklet/processed track
   // (peers keep receiving it untouched), only the source moves to the new raw mic.
   function rebindVoiceIso() {
-    var v = S.vi,
+    const v = S.vi,
       raw = track('audio');
     if (!v.ac || !v.node || !raw) return;
     if (v.src) {
@@ -2417,7 +2416,7 @@
   // Release everything (worklet, nodes, the processed track, the context); the sent audio goes
   // back to the raw mic. quiet: no state change/emit (a restart or a fall-back follows).
   function stopVoiceIso(quiet) {
-    var v = S.vi;
+    const v = S.vi;
     if (v.node) {
       try {
         v.node.port.postMessage('destroy');
@@ -2429,7 +2428,7 @@
         v.src.disconnect();
       } catch (e) {}
     }
-    var had = !!v.track;
+    const had = !!v.track;
     if (v.track) {
       try {
         v.track.stop();
@@ -2449,7 +2448,7 @@
   }
   // Start voice isolation from the next click/key anywhere on the page (a join without one).
   function viOnGesture() {
-    var go = function () {
+    const go = function () {
       document.removeEventListener('pointerdown', go, true);
       document.removeEventListener('keydown', go, true);
       if (S.inCall && S.vi.want && S.vi.state !== 'on' && S.vi.state !== 'starting') startVoiceIso(viContext());
@@ -2474,7 +2473,7 @@
   function noteIce(ice, relay) {
     serverIce = ice;
     serverRelay = !!relay;
-    for (var k in S.peers) {
+    for (const k in S.peers) {
       if (!own(S.peers, k) || !S.peers[k].pc) continue;
       try {
         S.peers[k].pc.setConfiguration(rtcConfig(serverIce, serverRelay));
@@ -2498,8 +2497,8 @@
       emit();
       return;
     }
-    for (var i = 0; i < S.members.length; i++) {
-      var m = S.members[i];
+    for (let i = 0; i < S.members.length; i++) {
+      const m = S.members[i];
       if (m.id !== S.id && !m.grace && !S.peers[m.id]) ensurePeer(m.id, true);
     }
     // Absence from the roster is NOT a reason to close: after a server restart the roster is
@@ -2539,20 +2538,20 @@
     } else if (f.type === 'call-ok') {
       noteIce(Array.isArray(f.ice) ? f.ice : null, f.relay === true); // (none now = none: a relay taken away)
       if (S.joining) {
-        var j = S.joining;
+        const j = S.joining;
         S.joining = null;
         j.resolve();
       }
       S.admitted = true;
-      for (var i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i], true);
+      for (let i = 0; i < (f.peers || []).length; i++) if (!S.peers[f.peers[i]]) ensurePeer(f.peers[i], true);
       onRoster(S.members);
-      var q = S.pendingRtc;
+      const q = S.pendingRtc;
       S.pendingRtc = [];
-      for (var n = 0; n < q.length; n++) incoming(q[n][0], q[n][1], q[n][2], q[n][3]);
+      for (let n = 0; n < q.length; n++) incoming(q[n][0], q[n][1], q[n][2], q[n][3]);
       if (f.probe) relayProbe(f.probe);
       emit();
     } else if (f.type === 'call-error') {
-      var wasJoining = S.joining;
+      const wasJoining = S.joining;
       if (wasJoining) {
         S.joining = null;
         teardown(false);
@@ -2560,7 +2559,7 @@
       }
       emit();
     } else if (f.type === 'rtc' && S.inCall && typeof f.from === 'string') {
-      var d = f.data || {};
+      const d = f.data || {};
       incoming(f.from, f.kind, d.g, d.d);
     } else if (PHOTO_FRAMES[f.type] && S.inCall) {
       part('photos').then(
@@ -2571,7 +2570,7 @@
       );
     }
   }
-  var PHOTO_FRAMES = { 'call-photo-req': 1, 'call-photo-part': 1, 'call-photo-end': 1, 'call-photo-no': 1 };
+  const PHOTO_FRAMES = { 'call-photo-req': 1, 'call-photo-part': 1, 'call-photo-end': 1, 'call-photo-no': 1 };
   // pure call is the whole call's mode (10-10): kept by the server, in every call-state
   // live: from a call-state (a switch just happened), not a joined (the state as found)
   function notePure(v, live) {
@@ -2586,19 +2585,19 @@
   function join(opts) {
     if (S.inCall) return Promise.resolve();
     if (S.joinWait) return S.joinWait; // clicked again while the browser asks: the same join
-    var wantCam = !!(opts && opts.cam);
+    const wantCam = !!(opts && opts.cam);
     rejoinMark(null);
     // inside the click (see startVoiceIso). With no user activation (the automatic rejoin after a
     // reload) a context would stay suspended and fail, so voice isolation waits for the first click.
-    var gesture = !navigator.userActivation || navigator.userActivation.isActive;
-    var viAc = S.vi.want && gesture ? viContext() : null;
+    const gesture = !navigator.userActivation || navigator.userActivation.isActive;
+    const viAc = S.vi.want && gesture ? viContext() : null;
     if (gesture && VOL_DEFAULT > 1) boostContext(); // the boosted voices need a running context: made in the click
     // the one a leave suspended (teardown), woken again; with no click (an automatic rejoin) only once
     // the page has had one, else the first click does it (boostOnClick)
-    var woke = gesture || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+    const woke = gesture || !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
     if (woke && boostCtx && boostCtx.state === 'suspended') boostCtx.resume().then(null, function () {});
-    var gen = ++S.joinGen;
-    var w = getMedia(true, wantCam)
+    const gen = ++S.joinGen;
+    const w = getMedia(true, wantCam)
       .then(null, function (e) {
         if (viAc) viAc.close().then(null, function () {});
         throw e;
@@ -2610,7 +2609,7 @@
             t.stop();
           });
           if (viAc) viAc.close().then(null, function () {});
-          var gone = new Error('join cancelled');
+          const gone = new Error('join cancelled');
           gone.name = 'JoinCancelled';
           throw gone;
         }
@@ -2637,7 +2636,7 @@
           startVoiceIso(viAc); // raw mic goes out until it's running
         else if (S.vi.want) viOnGesture();
         if (!S.timer) S.timer = setInterval(tick, TICK_MS);
-        var p = new Promise(function (resolve, reject) {
+        const p = new Promise(function (resolve, reject) {
           S.joining = { resolve: resolve, reject: reject };
         });
         wsSend(joinFrame());
@@ -2645,7 +2644,7 @@
         return p;
       });
     S.joinWait = w;
-    var settled = function () {
+    const settled = function () {
       if (S.joinWait === w) S.joinWait = null;
     };
     w.then(settled, settled);
@@ -2670,7 +2669,7 @@
     S.camGen++;
     S.joinWait = null;
     S.camWait = null; // a pending join / camera won't land
-    for (var id in S.peers)
+    for (const id in S.peers)
       if (own(S.peers, id)) {
         ctlSend(S.peers[id], { t: 'bye' });
         closePeer(id, 'leave');
@@ -2692,7 +2691,7 @@
     S.dispPx = null;
     S.fullAt = null;
     S.micGone = false;
-    if (C.endPhotoReq) for (var rid in S.photoReq) if (own(S.photoReq, rid)) C.endPhotoReq(rid, null, 'left');
+    if (C.endPhotoReq) for (const rid in S.photoReq) if (own(S.photoReq, rid)) C.endPhotoReq(rid, null, 'left');
     if (S.timer) {
       clearInterval(S.timer);
       S.timer = null;
@@ -2708,7 +2707,7 @@
 
   function setMic(on) {
     S.mic = !!on;
-    var t = track('audio');
+    const t = track('audio');
     if (t) t.enabled = S.mic;
     if (S.vi.track) S.vi.track.enabled = S.mic;
     if (S.inCall) wsSend(mediaFrame());
@@ -2716,9 +2715,9 @@
   }
 
   function setVideoTrack(t) {
-    for (var id in S.peers) {
+    for (const id in S.peers) {
       if (!own(S.peers, id)) continue;
-      var tr = S.peers[id].tx.video;
+      const tr = S.peers[id].tx.video;
       if (tr)
         tr.sender.replaceTrack(t).then(null, function (e) {
           log('replaceTrack', e);
@@ -2735,7 +2734,7 @@
         emit();
       } // the camera still being asked won't land
       if (!S.cam) return Promise.resolve();
-      var old = track('video');
+      const old = track('video');
       if (old) {
         S.local.removeTrack(old);
         old.stop();
@@ -2748,11 +2747,11 @@
     }
     if (S.cam) return Promise.resolve();
     if (S.camWait) return S.camWait; // a second "on" while asking: the same request
-    var gen = ++S.camGen;
-    var w = getMedia(false, true).then(
+    const gen = ++S.camGen;
+    const w = getMedia(false, true).then(
       function (st) {
         if (S.camWait === w) S.camWait = null;
-        var t = st.getVideoTracks()[0];
+        const t = st.getVideoTracks()[0];
         if (!S.inCall || gen !== S.camGen || S.cam) {
           st.getTracks().forEach(function (x) {
             x.stop();
@@ -2781,14 +2780,14 @@
 
   // What I ask a peer to send me: my receive setting, lowered to what the screen shows of THEM.
   function downCaps(peer) {
-    var d = capsIdx(S.caps).down;
+    const d = capsIdx(S.caps).down;
     return { v: Math.min(d.v, peer.displayV, receiveCeil(S.pure || S.free)), a: d.a };
   }
   // One peer, or all of them; only a change is sent (a new ctl channel resets sentDown).
   function sendDownCaps(only) {
-    for (var id in S.peers) {
+    for (const id in S.peers) {
       if (!own(S.peers, id) || (only && S.peers[id] !== only)) continue;
-      var peer = S.peers[id],
+      const peer = S.peers[id],
         down = downCaps(peer),
         key = down.v + '/' + down.a;
       if (peer.sentDown === key || !peer.ctl || peer.ctl.readyState !== 'open') continue;
@@ -2801,7 +2800,7 @@
   function setDisplayHeights(map) {
     map = map || {};
     S.dispPx = map;
-    for (var id in S.peers) {
+    for (const id in S.peers) {
       if (!own(S.peers, id)) continue;
       S.peers[id].displayV = displayTier(map[id], receiveCeil(S.pure || S.free));
     }
@@ -2831,7 +2830,7 @@
   // what's downloading here (linkFree): a copy, or a movie's parts in a burst (job() shows only the former)
   function copyJob() {
     try {
-      var lc = window.__wpLocalCopy,
+      const lc = window.__wpLocalCopy,
         j = lc && lc.job ? lc.job() : null;
       return j || (lc && lc.rollBusy && lc.rollBusy() ? { roll: true } : null);
     } catch (e) {
@@ -2847,7 +2846,7 @@
   }
 
   function setCaps(caps) {
-    var was = capsText(S.caps);
+    const was = capsText(S.caps);
     S.caps = parseCaps(capsJson(caps || {}));
     lsSet('wp_call_caps', capsJson(S.caps));
     if (capsText(S.caps) !== was)
@@ -2863,7 +2862,7 @@
       fn(snapshot());
     } catch (e) {}
     return function () {
-      var i = S.listeners.indexOf(fn);
+      const i = S.listeners.indexOf(fn);
       if (i !== -1) S.listeners.splice(i, 1);
     };
   }
@@ -2931,7 +2930,7 @@
     onPhoto: function (fn) {
       S.photoListeners.push(fn);
       return function () {
-        var i = S.photoListeners.indexOf(fn);
+        const i = S.photoListeners.indexOf(fn);
         if (i !== -1) S.photoListeners.splice(i, 1);
       };
     },
