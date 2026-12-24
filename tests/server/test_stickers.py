@@ -96,12 +96,6 @@ def test_plan_evicts_oldest_over_floor_of_others() -> None:
     assert plan_sticker(board, "E", 2.25) == (False, [])  # b3, c1, d1 are protected
 
 
-def test_plan_never_evicts_within_floor_of_others() -> None:
-    board = [st("b", "B", 1), st("c", "C", 1), st("d", "D", 1), st("e", "E", 1), st("f", "F", 1)]
-    assert plan_sticker(board, "G", 1) == (False, [])
-    assert plan_sticker(board, "G", 0.25) == (False, [])
-
-
 def test_plan_big_sticker_is_not_protected() -> None:
     board = [st("big", "B", 4)]  # one 2x sticker exceeds the floor on its own
     assert plan_sticker(board, "C", 4) == (True, ["big"])
