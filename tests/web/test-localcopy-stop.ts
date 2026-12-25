@@ -1,9 +1,9 @@
 // A download that ends before its time: Stop (or a pause) at every step of its planning, and a storage that is full.
-// The real local-copy.js, as built, on a page of our own (copies-page.js). Run: node tests/web/test-localcopy-stop.js
+// The real local-copy.js, as built, on a page of our own (copies-page.ts). Run: node tests/web/test-localcopy-stop.ts
 //
 // Until 2026-12-24 nothing looked at Stop between the click and the first byte: the whole file came and was saved.
 'use strict';
-const { DIR, ID, MB, SLOT, page, turns } = require('./copies-page.js');
+const { DIR, ID, MB, SLOT, page, turns } = require('./copies-page.ts');
 
 let failures = 0;
 function eq(name, got, want) {

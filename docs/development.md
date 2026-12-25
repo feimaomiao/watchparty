@@ -120,7 +120,7 @@ The layers, individually:
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
 - **Node** (`tests/web/test-*-logic.js`) — the pure helpers of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
   downloads). Node runs the `.ts` files themselves, types stripped. It runs no `.tsx`, and no `.ts` that imports one or a stylesheet.
-  `node tests/web/test-overlay-logic.js` etc. `test-room-page.js` runs the served `room.js` whole, on a page made
+  `node tests/web/test-overlay-logic.ts` etc. `test-room-page.js` runs the served `room.js` whole, on a page made
   for it (`fake-room.js`: its elements, clock, storage and socket): for what only shows once the parts work together.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
   driven by timers, the loaders. Each loads `room-host-stub.js` first: a stub `window.__wpHost` (the
@@ -298,7 +298,7 @@ measure anything.
     measured, so 26.8% isn't the whole picture of the browser code's testing. Several files at 0%
     here, such as `web/src/callview/stage.ts`, are exercised by those harnesses.
   - Code a test loads with `vm.runInNewContext` and no filename isn't credited to its file. That is how
-    `test-localcopy-logic.js` runs `local-copy.js` as built for a part of its cases, so what of
+    `test-localcopy-logic.ts` runs `local-copy.js` as built for a part of its cases, so what of
     `web/src/copies/` only a page reaches reads low.
 - Coverage output (`.coverage`, `htmlcov/`, `coverage/`) is gitignored and stays out of the Docker
   image (`.dockerignore`).
@@ -445,7 +445,7 @@ Node read every `.js` as a module, `.claude/hooks/git-guard.js` too, and a hook 
 - **Names**: the ids, classes and attributes the tests use stay ([The names tests hold on to](#the-names-tests-hold-on-to)). A name put together
   in a component (`nav-${page}`) is listed in `test_page_names.py`, with what must be in the source instead.
 
-It is tested in three places. **Node** (`tests/web/test-admin-logic.js`) has what the `.ts` modules decide: what is sent, what
+It is tested in three places. **Node** (`tests/web/test-admin-logic.ts`) has what the `.ts` modules decide: what is sent, what
 an answer changes. `test-ui-logic.js` has the store of `web/src/ui/`. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
 are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.js`) has it with the
 server, a mouse, a finger and the keyboard. `tests/harness/render-test-ui.html` is for `web/src/ui/` itself: the tokens, `room.css` beside

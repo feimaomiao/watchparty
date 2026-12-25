@@ -1,5 +1,5 @@
 // web/src/admin/ without its components: what a save sends, what the server's answers do, the session, the sign-in, and
-// the calls' tables. Run: node tests/web/test-admin-logic.js
+// the calls' tables. Run: node tests/web/test-admin-logic.ts
 // What it looks like, and that the components are wired to this: tests/harness/render-test-admin.html and
 // tests/e2e_call/admin_check.js.
 'use strict';

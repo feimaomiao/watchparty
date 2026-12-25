@@ -1,5 +1,5 @@
 // What the dock shows and what its buttons do (web/src/callview/dock*.ts), and the photos' cards (shots.ts), without the
-// page. Run: node tests/web/test-callview-dock.js. How it looks: tests/harness/render-test-callui.html; under a real mouse
+// page. Run: node tests/web/test-callview-dock.ts. How it looks: tests/harness/render-test-callui.html; under a real mouse
 // and keyboard: tests/harness/run-dock-hover.js.
 'use strict';
 const assert = require('assert');

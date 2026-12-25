@@ -6,6 +6,28 @@
     "tsBuildInfoFile": "../node_modules/.cache/tests.tsbuildinfo"
   },
   "include": [".", "../build-web.ts", "../eslint.config.ts"],
-  "exclude": [],
+  "exclude": [
+    "web/copies-page.ts",
+    "web/test-stickers-logic.ts",
+    "web/test-colors-logic.ts",
+    "web/test-callview-logic.ts",
+    "web/test-picker-logic.ts",
+    "web/test-callview-dock.ts",
+    "web/test-gifs-logic.ts",
+    "web/test-localcopy-first.ts",
+    "web/test-localcopy-index.ts",
+    "web/test-localcopy-stop.ts",
+    "web/test-callview-settings.ts",
+    "web/test-gifsearch-logic.ts",
+    "web/test-telemetry-logic.ts",
+    "web/test-relayprobe-logic.ts",
+    "web/test-localcopy-roll-logic.ts",
+    "web/test-copies-window.ts",
+    "web/test-chat-logic.ts",
+    "web/test-admin-logic.ts",
+    "web/test-call-logic.ts",
+    "web/test-overlay-logic.ts",
+    "web/test-localcopy-logic.ts"
+  ],
   "references": [{ "path": "tsconfig.pages.json" }]
 }

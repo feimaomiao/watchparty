@@ -1,6 +1,6 @@
 // The picker of emotes and GIFs (web/src/picker/) without a page: its sections, what a search finds, what stays the same
 // object, and where an arrow key goes. What it looks like, and the focus: tests/harness/render-test-picker.html,
-// render-test-gifs.html and render-test-gif-search.html. Run: node tests/web/test-picker-logic.js
+// render-test-gifs.html and render-test-gif-search.html. Run: node tests/web/test-picker-logic.ts
 'use strict';
 const assert = require('assert');
 const { test } = require('node:test');

@@ -1,6 +1,6 @@
 // The window of the party copies and the download settings (web/src/copies/window/) without a page: what the rows say,
 // and what the two stores do with the copies' engine, which is a made-up one here. What they look like, and the focus:
-// tests/harness/render-test-downloads.html. Run: node tests/web/test-copies-window.js
+// tests/harness/render-test-downloads.html. Run: node tests/web/test-copies-window.ts
 'use strict';
 const assert = require('assert');
 const { test } = require('node:test');

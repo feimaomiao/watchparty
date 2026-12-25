@@ -1,4 +1,4 @@
-// Pure-helper tests for web/src/stall-telemetry.ts. Run: node tests/web/test-telemetry-logic.js
+// Pure-helper tests for web/src/stall-telemetry.ts. Run: node tests/web/test-telemetry-logic.ts
 'use strict';
 const t = {
   ...require('../../web/src/telemetry/stall.ts'),

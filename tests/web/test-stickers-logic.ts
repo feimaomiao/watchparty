@@ -1,5 +1,5 @@
 // What the stickers over the picture decide (web/src/stickers/) without a page: the cost and the cooldown a drag says,
-// and where the tray goes. The drag itself: tests/harness/render-test-fx.html. Run: node tests/web/test-stickers-logic.js
+// and where the tray goes. The drag itself: tests/harness/render-test-fx.html. Run: node tests/web/test-stickers-logic.ts
 'use strict';
 const assert = require('assert');
 const { test } = require('node:test');

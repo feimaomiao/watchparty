@@ -1,5 +1,5 @@
 // The room's GIFs and the viewer's own (web/src/gifs/) without a page: the form that adds one, and the list in Settings.
-// What they look like: tests/harness/render-test-gifs.html. Run: node tests/web/test-gifs-logic.js
+// What they look like: tests/harness/render-test-gifs.html. Run: node tests/web/test-gifs-logic.ts
 'use strict';
 const assert = require('assert');
 const { test } = require('node:test');

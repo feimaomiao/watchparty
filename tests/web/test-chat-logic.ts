@@ -1,6 +1,6 @@
 // The chat without a page: its list as data (web/src/overlay/rows.ts), and what the socket's frames, sending, typing,
 // commands and the pop-ups make of it (web/src/overlay/page/), with a stand-in for the page they reach for. How it is
-// drawn: tests/harness/run-chat.js and the render-*.html beside it. Run: node tests/web/test-chat-logic.js
+// drawn: tests/harness/run-chat.js and the render-*.html beside it. Run: node tests/web/test-chat-logic.ts
 'use strict';
 const assert = require('assert');
 const { beforeEach, mock, test } = require('node:test');

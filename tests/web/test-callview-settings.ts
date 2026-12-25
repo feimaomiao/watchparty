@@ -1,5 +1,5 @@
 // What Settings' Chat, Call and Devices show, and what their controls do (web/src/callview/settings*.ts), without the
-// page. Run: node tests/web/test-callview-settings.js. How it looks: tests/harness/render-test-callui.html and -layout.html.
+// page. Run: node tests/web/test-callview-settings.ts. How it looks: tests/harness/render-test-callui.html and -layout.html.
 'use strict';
 const assert = require('assert');
 const { mock } = require('node:test');

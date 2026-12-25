@@ -1,6 +1,6 @@
 // The relay probe (web/src/call/probe-worker.ts): its summary, and its Worker's program run here against a
 // made-up clock and made-up sockets. Then the page's part as it is served (in web/dist/call.js), with
-// the program it really pastes. Run: node tests/web/test-relayprobe-logic.js
+// the program it really pastes. Run: node tests/web/test-relayprobe-logic.ts
 'use strict';
 const fs = require('fs'),
   path = require('path'),

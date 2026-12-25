@@ -1,5 +1,5 @@
 // Who asks for a movie's record first: the player's clock or the player opening it in pieces. The real local-copy.js,
-// as built, on a stub page. Run: node tests/web/test-localcopy-first.js
+// as built, on a stub page. Run: node tests/web/test-localcopy-first.ts
 //
 // What the room says is on (nowItem()) is a few names, no record: no Type, no MediaSources. The clock that looks at the
 // player every 2 s kept it as the item's record, and when it came round before the player had opened the movie, that

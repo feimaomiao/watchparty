@@ -1,4 +1,4 @@
-// Tests of the call's pure modules (web/src/call/). Run: node tests/web/test-call-logic.js
+// Tests of the call's pure modules (web/src/call/). Run: node tests/web/test-call-logic.ts
 'use strict';
 const c = {
   ...require('../../web/src/call/tiers.ts'),

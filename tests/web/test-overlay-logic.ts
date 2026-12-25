@@ -1,4 +1,4 @@
-// Tests of the overlay's logic (web/src/overlay/): what knows nothing of the page. Run: node tests/web/test-overlay-logic.js
+// Tests of the overlay's logic (web/src/overlay/): what knows nothing of the page. Run: node tests/web/test-overlay-logic.ts
 const assert = require('assert');
 const from = (dir, names) =>
   Object.assign({}, ...names.split(' ').map(name => require(`../../web/src/${dir}/${name}.ts`)));

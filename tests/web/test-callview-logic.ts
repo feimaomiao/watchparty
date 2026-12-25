@@ -1,5 +1,5 @@
 // What the call's view on the page (web/src/callview/) decides and says, without the page. Run: node
-// tests/web/test-callview-logic.js. How it looks and what it does on a page: tests/harness/render-test-call*.html.
+// tests/web/test-callview-logic.ts. How it looks and what it does on a page: tests/harness/render-test-call*.html.
 'use strict';
 const assert = require('assert');
 const { PhotoError, joinCancelled, joinFailure, noMedia, photoFailure } = require('../../web/src/call/errors.ts');

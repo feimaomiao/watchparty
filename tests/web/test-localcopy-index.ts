@@ -1,5 +1,5 @@
 // index.json, where one record can't be read: people's downloads are in it, so no save may write over it, and no
-// folder goes. The real local-copy.js, as built, on a stub page. Run: node tests/web/test-localcopy-index.js
+// folder goes. The real local-copy.js, as built, on a stub page. Run: node tests/web/test-localcopy-index.ts
 'use strict';
 const fs = require('fs'),
   path = require('path'),

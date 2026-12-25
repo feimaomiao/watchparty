@@ -1,10 +1,10 @@
 // Party copies (web/src/copies/): the pure helpers, and local-copy.js as built, each case on a
-// stub page. Run: node tests/web/test-localcopy-logic.js
+// stub page. Run: node tests/web/test-localcopy-logic.ts
 'use strict';
 const fs = require('fs'),
   path = require('path');
 const { WEB_DIST } = require('../toolchain.ts');
-const { ID: MOVIE, MB, page: moviePage, until } = require('./copies-page.js');
+const { ID: MOVIE, MB, page: moviePage, until } = require('./copies-page.ts');
 const { nothing } = require('./no-react.ts');
 const { directSound, fallbackProfile } = require('../../web/src/shared/jellyfin.ts');
 const h = {
@@ -1350,7 +1350,7 @@ function fakeDir() {
     h.freshSession(orig);
     eq('freshSession: an original has none', orig.url, '/Items/x/Download');
   }
-  // movies in pieces, each case on a page of its own (copies-page.js): the server and Jellyfin say what they say there
+  // movies in pieces, each case on a page of its own (copies-page.ts): the server and Jellyfin say what they say there
   {
     const movie = o => moviePage({ kind: 'cached', type: 'Movie', ...o }),
       OTHER = 'b'.repeat(32),

@@ -1,4 +1,4 @@
-// Movies in pieces (web/src/copies/), the pure helpers. Run: node tests/web/test-localcopy-roll-logic.js
+// Movies in pieces (web/src/copies/), the pure helpers. Run: node tests/web/test-localcopy-roll-logic.ts
 'use strict';
 const fs = require('fs'),
   path = require('path');
@@ -251,7 +251,7 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
 }
 
 // ---- rollWhyOf: what the room's play row says stopped it ----
-// (each code: end to end in test-localcopy-logic.js's rollWhy cases)
+// (each code: end to end in test-localcopy-logic.ts's rollWhy cases)
 eq("rollWhyOf: a name on Object's prototype is no code", h.rollWhyOf('toString'), 'error');
 
 // ---- rollPace + rollBudget ----
