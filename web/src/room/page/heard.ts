@@ -118,11 +118,12 @@ function joined(m: JoinedOut): void {
   clockStart(m.now);
   R.rejoined();
   R.onShows(m.shows ?? []); // before the timeline: an ended one moves a show on
+  const want = new URLSearchParams(location.search).get('item');
+  if (m.fresh && !want) R.fresh = true; // (a reconnect finds it there; ?item= is a new room by design: room.ts)
   R.joined = true; // (the info view waits for the timeline: no lobby flashes up first)
   R.onTimeline(m.timeline, true);
   // (and its subtitles been synced, or put back)
   if (on && R.P === on && on.subNow != null && R.subfiles[on.item]?.key !== file) R.setSub(on.subNow);
-  const want = new URLSearchParams(location.search).get('item');
   if (want && /^[0-9a-f]{32}$/.test(want) && !m.timeline?.item) R.startItem(want, true);
 }
 

@@ -24,6 +24,7 @@ export const state: RoomState = {
   who: [],
   joined: false,
   offline: false,
+  fresh: false,
   roomMeta: {},
   gifSearch: false,
   streamOnly: undefined,

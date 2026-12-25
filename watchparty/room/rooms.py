@@ -146,7 +146,7 @@ class PartyRooms:
         """A named party room (so kept until deleted): its id. ValueError when the server has ROOMS_MAX."""
         hub = self.hub
         if self.full():
-            raise ValueError("this server has %d rooms already: delete one first" % ROOMS_MAX)
+            raise ValueError("This server has %d rooms already. Delete one first." % ROOMS_MAX)
         name = room_name(name) or (user + "'s room")[:60]
         for _ in range(20):
             rid = "".join(secrets.choice(_ROOM_ID_CHARS) for _ in range(10))
@@ -234,7 +234,7 @@ class PartyRooms:
         if room is None:
             raise LookupError(rid)
         if user != room.party.meta.get("by"):
-            raise PermissionError("only the room's creator can delete it")
+            raise PermissionError("Only the room's creator can delete it.")
         hub.rooms.pop(group, None)
         if room.expire is not None:
             room.expire.cancel()
@@ -264,12 +264,23 @@ class PartyRooms:
             "active": int(room.active_at),
         }
 
+    @staticmethod
+    def _untouched(room: Room) -> bool:
+        """Nobody is in it, and there is nothing to come back to: no name, shows, movie, chat or GIFs."""
+        p = room.party
+        return not (room.clients or p.kept or p.shows or p.timeline.item or room.history or p.gifs)
+
     def list_for(self, user: str) -> list[RoomCard]:
         """The homepage's room list: every party room `user` may join.
 
-        People-in-it first, then the most recently used (10-31: all rooms, to anyone signed in).
+        People-in-it first, then the most recently used (10-31: all rooms, to anyone signed in). One a wrong
+        link opened, and nobody did anything in, isn't listed once they have left.
         """
-        cards = [self.card(g[len(tlmod.ROOM_PREFIX) :], r) for g, r in self.hub.rooms.items() if r.party.lets_in(user)]
+        cards = [
+            self.card(g[len(tlmod.ROOM_PREFIX) :], r)
+            for g, r in self.hub.rooms.items()
+            if r.party.lets_in(user) and not self._untouched(r)
+        ]
         cards.sort(key=lambda c: (-len(c["people"]), -c["active"]))
         return cards
 

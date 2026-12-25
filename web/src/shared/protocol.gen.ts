@@ -337,7 +337,8 @@ export type ServerMessage =
  *
  * present: the names of `who`, for a page from before it. pics: {user: picture id} of the history's
  * writers. goneGifs: the ids of personal GIFs shown here that are in nobody's set any more. gifSearch: the
- * search key's id, None without a search. now: the server's clock, in ms.
+ * search key's id, None without a search. fresh: no room had this id, so this hello made one (a mistyped
+ * link, or one whose room is gone). now: the server's clock, in ms.
  */
 export interface JoinedOut {
   type: 'joined';
@@ -364,6 +365,7 @@ export interface JoinedOut {
   goneGifs: string[];
   gifSearch: string | null;
   streamOnly: boolean;
+  fresh: boolean;
   now: number;
 }
 

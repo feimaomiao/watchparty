@@ -117,7 +117,8 @@ looked at it; one marked `Sent` is as unchecked, but `tsc` stops a page that lea
    `jellyfinAuth: true`, the hello's Jellyfin token determines the user identity.
 3. The server replies with `{"type": "joined", ...}` containing the room's chat history, present
    users, active stickers, subtitle offsets/synced files, `timeline`, `meta`, `shows`, `gifs`,
-   `myGifs`, `goneGifs`, `gifSearch`, `streamOnly`,
+   `myGifs`, `goneGifs`, `gifSearch`, `streamOnly`, `fresh` (no room had this id, so the hello made one:
+   the page says so, and the homepage's list leaves it out while nobody is in it and nothing was done there),
    server clock `now`, and `build` (`assets.web_build()`, so stale tabs offer a reload).
 4. Each socket writes through its own bounded `Outbox` queue so one slow reader never stalls a
    room broadcast.

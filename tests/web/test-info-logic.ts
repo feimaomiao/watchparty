@@ -72,6 +72,7 @@ interface Changing {
   joined: boolean;
   present: string[];
   who: object[];
+  fresh: boolean;
   roomMeta: { name?: string };
   SHOWS: object[];
   TL: object | null;
@@ -83,6 +84,7 @@ const room: Changing = {
   joined: true,
   present: ['Alice'],
   who: [{ user: 'alice', name: 'Alice', pic: '' }],
+  fresh: false,
   roomMeta: {},
   SHOWS: [],
   TL: null,
@@ -155,7 +157,15 @@ function make() {
 }
 const tl = (o: object) => ({ item: 'a-1', phase: 'paused', pos: 0, at: 0, why: '', queue: [], ...o });
 function fresh(o: Partial<Changing>) {
-  const anew: Partial<Changing> = { SHOWS: [], TL: null, P: null, roomMeta: {}, joined: true, statusText: () => '' };
+  const anew: Partial<Changing> = {
+    SHOWS: [],
+    TL: null,
+    P: null,
+    roomMeta: {},
+    fresh: false,
+    joined: true,
+    statusText: () => ''
+  };
   Object.assign(R, anew, o);
   mock.timers.tick(10000); // (what the views before this one were waiting for)
   for (const list of [events, focused, done, asked]) list.length = 0;
@@ -180,6 +190,13 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   );
   eq('how to start', v.acts(), ['*find: Find something to play', 'shows: Choose shows']);
   eq('no name: it says what is up', [v.words().title.name, v.stage.art], ['Nothing on yet', null]);
+  R.fresh = true;
+  v.view.draw();
+  eq(
+    'a link that led to no room: said, with the same to do',
+    [v.words().title.name, /^No room has this link/.test(v.words().over), v.acts().length],
+    ['A new room', true, 2]
+  );
   R.roomMeta = { name: 'Friday' };
   v.view.draw();
   eq('a name takes the title', [v.words().title.name, v.words().over.slice(0, 16)], ['Friday', 'Nothing on yet. ']);

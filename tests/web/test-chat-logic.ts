@@ -85,7 +85,17 @@ const joined = (more?: Partial<JoinedOut>): JoinedOut => ({
   ...{ type: 'joined', you: 'alice', room: 'room:r1', present: ['alice', 'bob'], history: [], reactionSet: ['👍'] },
   ...{ emoteRev: 0, stickers: [], call: { members: [], pure: false, pureBy: '', purePaused: false } },
   ...{ nick: '', color: '', who: [], pics: dict(), build: '', suboffsets: dict(), subfiles: dict(), timeline: IDLE },
-  ...{ meta: {}, shows: [], gifs: [], myGifs: [], goneGifs: [], gifSearch: null, streamOnly: false, now: T0 },
+  ...{
+    meta: {},
+    shows: [],
+    gifs: [],
+    myGifs: [],
+    goneGifs: [],
+    gifSearch: null,
+    streamOnly: false,
+    fresh: false,
+    now: T0
+  },
   ...more
 });
 const rows = () => chat.get().rows,
