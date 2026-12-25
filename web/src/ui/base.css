@@ -93,3 +93,11 @@
 :where([data-ui-view], [data-base-ui-portal]) [hidden] {
   display: none !important;
 }
+/* A phone's field. Safari zooms the page in on one with smaller text as it gets the focus, and leaves it so: the edges of
+   the page are gone then. Every field of every view, whatever it has set. */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']),
+  textarea {
+    font-size: 16px !important;
+  }
+}

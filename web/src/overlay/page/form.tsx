@@ -139,6 +139,7 @@ export function Form() {
           className="wp-input"
           data-wp="input"
           autoComplete="off"
+          enterKeyHint="send"
           rows={1}
           placeholder="Message…"
           maxLength={2000}
