@@ -1440,7 +1440,7 @@ async function signIn(page, token, url) {
       const x = document.querySelectorAll('#wp-showlist select')[1];
       const o = [...x.options].find(y => /^E3 /.test(y.textContent));
       x.value = o.value;
-      x.dispatchEvent(new Event('change'));
+      x.dispatchEvent(new Event('change', { bubbles: true })); // (as a real one does)
       return o.value;
     });
     await E.click('.wp-set-go[data-for="wp-set-room"]');

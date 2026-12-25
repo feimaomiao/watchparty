@@ -1,5 +1,6 @@
 // What a list of shows is made of (web/src/shows/), for New room and for Settings, Shows: the search, and the lists a
-// show's episode is picked in. Run: node tests/web/test-shows-logic.js
+// show's episode is picked in. Then the room's list (web/src/room/shows/), on a stub of what room.js shares.
+// Run: node tests/web/test-shows-logic.js
 'use strict';
 const assert = require('assert');
 const { mock } = require('node:test');
@@ -7,6 +8,7 @@ const { createEpisodePicker } = require('../../web/src/shows/episode-picker.ts')
 const { libraryOf } = require('../../web/src/shows/library.ts');
 const { createSearch } = require('../../web/src/shows/search.ts');
 const { resultText, sizeText, wholeText } = require('../../web/src/shows/words.ts');
+const { createShowList, rowKeys } = require('../../web/src/room/shows/list.ts');
 
 mock.timers.enable({ apis: ['setTimeout', 'Date'] });
 const settle = async () => {
@@ -265,6 +267,412 @@ const later = () => {
     ].map(resultText),
     ['Alpha', 'Gamma  (2019) — movie']
   );
+  // ---- the room's list, with this viewer's changes in it at once ----
+  const ids = l => l.map(x => x.series ?? x.movie).join();
+  {
+    const sent = [],
+      drawn = [];
+    let link = true;
+    const list = createShowList({
+      send: m => link && !!sent.push(m),
+      now: () => 77,
+      changed: l => drawn.push(ids(l))
+    });
+    const a = { series: 'a', next: 'a1', by: 'x' },
+      b = { series: 'b', next: null, by: 'x' },
+      m = { movie: 'm', by: 'x' };
+    const whole = (...all) => ({
+      type: 'room-meta',
+      shows: all.map(x => (x.movie ? { movie: x.movie } : { series: x.series, next: x.next ?? null }))
+    });
+    list.came([a, b, m]);
+    list.came([a, b, m]);
+    eq('the same list again is no change', drawn.splice(0), ['a,b,m']);
+    eq('one of it', [list.of('b'), list.of('zz')], [b, null]);
+
+    eq('moved up: here at once', [list.moveUp('m'), ids(list.get())], [true, 'a,m,b']);
+    list.moveUp('m');
+    eq('...and again, before the room has said anything', sent.splice(0), [whole(a, m, b), whole(m, a, b)]);
+    eq('the first has nothing to go over', [list.moveUp('m'), sent.length], [false, 0]);
+    list.came([a, m, b]);
+    eq("the first one's answer takes the second back from nobody", ids(list.get()), 'm,a,b');
+    list.came([m, a, b, { movie: 'theirs', by: 'y' }]);
+    eq('...and brings what somebody else did', ids(list.get()), 'm,a,b,theirs');
+    list.came([a, m, b]);
+    eq('once the room had them, it is somebody else who moves one back', ids(list.get()), 'a,m,b');
+
+    eq(
+      'an episode',
+      [list.pickNext('a', 'a2'), sent.pop()],
+      [true, { type: 'shows', op: 'next', series: 'a', next: 'a2' }]
+    );
+    eq('...picked now, by the clock of the room', list.of('a'), { ...a, next: 'a2', nextAt: 77 });
+    eq('the one it is at already: nothing to say', [list.pickNext('a', 'a2'), sent.length], [true, 0]);
+    eq('off: with the episode just picked', [list.takeOff('b'), sent.pop()], [true, whole({ ...a, next: 'a2' }, m)]);
+    eq(
+      'added: an episode or none',
+      [list.add(b), sent.pop()],
+      [true, { type: 'shows', op: 'add', series: 'b', next: null }]
+    );
+    eq('...a movie', [list.add({ movie: 'n' }), sent.pop()], [true, { type: 'shows', op: 'add', movie: 'n' }]);
+    eq('...one that is on it', [list.add(m), sent.length, ids(list.get())], [true, 0, 'a,m,b,n']);
+
+    drawn.length = 0;
+    mock.timers.tick(4999);
+    eq('what the room never took is held', ids(list.get()), 'a,m,b,n');
+    mock.timers.tick(1);
+    eq('...and let go', [ids(list.get()), list.of('a').next, drawn.pop()], ['a,m,b', 'a1', 'a,m,b']);
+    link = false;
+    eq('what could not be sent is no change', [list.takeOff('a'), ids(list.get())], [false, 'a,m,b']);
+  }
+  {
+    // React moves every row that was after one it has already placed: which of them it puts in again
+    const moved = (was, now, held) => {
+      const keys = rowKeys(
+        was.map(id => ({ id, key: id })),
+        now,
+        held
+      );
+      let last = -1;
+      return now.filter((id, i) => {
+        const at = was.indexOf(keys[i]);
+        if (at < 0 || at < last) return true;
+        last = at;
+        return false;
+      });
+    };
+    const was = ['a', 'b', 'c', 'd'];
+    eq(
+      'no row in use: each keeps its key',
+      rowKeys(
+        was.map(id => ({ id, key: id })),
+        ['d', 'a', 'x'],
+        null
+      ),
+      ['d', 'a', 'x']
+    );
+    for (const now of ['dcba', 'bcda', 'xda', 'cadb', 'dbxac'])
+      for (const held of was) {
+        const order = [...now];
+        if (order.includes(held)) assert(!moved(was, order, held).includes(held), `${held} stays in ${now}`);
+      }
+    const twice = rowKeys(
+      [
+        { id: 'a', key: 'a' },
+        { id: 'b', key: 'b+' }
+      ],
+      ['b', 'a'],
+      'a'
+    );
+    eq('a row made again twice is another one each time', twice, ['b++', 'a']);
+  }
+
+  // ---- Settings, Shows, and what is downloaded ahead ----
+  {
+    const sent = [],
+      asked = [],
+      say = new Map(),
+      states = new Map();
+    const R = {
+      A: { user: 'u1' },
+      SHOWS: [],
+      HOLDERS: [],
+      TL: null,
+      P: null,
+      sNow: () => 1000,
+      curPos: () => 12,
+      pref: (key, or) => or,
+      setPref: (key, value) => sent.push([key, value]),
+      send: m => !!sent.push(m),
+      showOf: key => list.of(key),
+      sayHealth: said => (said ? sent.push('said') : 0, { state: 'ok', eta: null }),
+      item: id => Promise.resolve({ Id: id, SeasonId: 'season' }),
+      jf(path) {
+        asked.push(path);
+        const answer = [...say].find(([k]) => path.includes(k))?.[1] ?? {};
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      }
+    };
+    const lc = {
+      now: { can: true, why: '' },
+      started: 0,
+      ahead: () => 2,
+      status: id => ({ state: states.get(id) ?? 'none' }),
+      rollStatus: () => null,
+      movieHow: id => (id === 'plain' ? 'original' : 'convert'),
+      whole: () => false,
+      streamOnly: () => false,
+      usedBytes: () => 2147483648,
+      budget: () => 5,
+      budgetSet: () => 10,
+      nowState: () => lc.now,
+      downloadNow: () => Promise.resolve(lc.started++),
+      setWhole: (id, on) => sent.push([id, on]),
+      setRoomList: l => (lc.list = l),
+      getItem: () => Promise.reject(new Error('no'))
+    };
+    global.window = { __wpRoomApp: R };
+    const { createShowsView } = require('../../web/src/room/shows/view.ts');
+    const { aheadN, advanceShow, episodesOf, lookUp, nameOf } = require('../../web/src/room/shows/ahead.ts');
+    const { feedCopies, sendCopyState } = require('../../web/src/room/shows/feed.ts');
+    const { badgeOf, holdersLine, nowSays } = require('../../web/src/room/shows/words.ts');
+    const list = createShowList({ send: () => true, now: () => 1, changed: l => (R.SHOWS = [...l]) });
+    const by = 'x',
+      ep = (n, more) => ({
+        Id: 'e' + n,
+        Type: 'Episode',
+        Name: 'Part ' + n,
+        IndexNumber: n,
+        ParentIndexNumber: 1,
+        ...more
+      });
+
+    // how many are kept ahead, before local-copy.js can say
+    for (const [kept, n] of [
+      ['', 2],
+      ['0', 0],
+      ['9', 9],
+      ['10', 2],
+      ['x', 2],
+      ['3.7', 3]
+    ]) {
+      R.pref = () => kept;
+      eq(`ahead, "${kept}" kept`, aheadN(), n);
+    }
+    R.pref = (key, or) => or;
+    window.__wpLocalCopy = lc;
+
+    // what Jellyfin says of the list
+    list.came([
+      { series: 's', next: 'e1', by },
+      { movie: 'mov', by },
+      { series: 'none', next: null, by }
+    ]);
+    say.set('Ids=', new Error('down'));
+    say.set('startItemId=e1', { Items: [ep(1), ep(2), ep(3)] });
+    await lookUp(list.get());
+    eq('a name that is not known yet', nameOf('s'), '…');
+    eq(
+      '...the episodes are, two of them',
+      episodesOf(list.of('s')).map(e => e.Id),
+      ['e1', 'e2']
+    );
+    eq(
+      'a show with no episode is not asked about',
+      asked.filter(p => /none.Episodes/.test(p)),
+      []
+    );
+    say.set('Ids=', {
+      Items: [
+        { Id: 's', Type: 'Series', Name: 'Show' },
+        { Id: 'mov', Type: 'Movie', Name: 'Film', ProductionYear: 1999 },
+        { Id: 'none', Name: 'None' }
+      ]
+    });
+    asked.length = 0;
+    await lookUp(list.get());
+    eq(
+      '...asked for again the next time, and only that',
+      [nameOf('s'), nameOf('mov'), asked.length],
+      ['Show', 'Film (1999)', 1]
+    );
+    mock.timers.tick(600000);
+    await lookUp(list.get());
+    eq('episodes ten minutes old are looked up again', asked.length, 2);
+
+    // what every browser downloads ahead, whether or not anybody looks at the list
+    R.TL = { item: 'mov', queue: ['q'] };
+    feedCopies();
+    eq(
+      'fed: the movies, from where the room is, then the episodes',
+      lc.list.map(x => [x.Id, x.pos]),
+      [
+        ['mov', 12],
+        ['e1', undefined],
+        ['e2', undefined]
+      ]
+    );
+
+    // the show's next was watched since: on to the first one that wasn't, said once
+    say.set('startItemId=e1', {
+      Items: [ep(1, { UserData: { Played: true, LastPlayedDate: '2026-01-01T00:00:00Z' } }), ep(2)]
+    });
+    mock.timers.tick(600000);
+    await lookUp(list.get());
+    mock.timers.tick(600000);
+    await lookUp(list.get());
+    eq('healed once', sent.splice(0), [{ type: 'shows', op: 'next', series: 's', next: 'e2' }]);
+    await advanceShow('s', 'e1', 1);
+    await advanceShow('s', 'e1', 0);
+    await advanceShow('other', 'e1', 0);
+    eq(
+      'moved on: to the one after it, not to the one it is at',
+      sent.splice(0).map(m => m.next),
+      ['e2']
+    );
+
+    eq('at another episode, nothing is known yet', episodesOf({ series: 's', next: 'e3', by }), []);
+
+    // what this page says it holds
+    sendCopyState();
+    R.P = { item: 'before' };
+    sendCopyState();
+    eq('nothing without a player of what is on', sent.length, 0);
+    const video = (...spans) => ({
+      currentTime: 10,
+      duration: 100,
+      buffered: { length: spans.length, start: i => spans[i][0], end: i => spans[i][1] }
+    });
+    const holds = P => {
+      R.P = { item: 'mov', ...P };
+      sendCopyState();
+      const { mode, ahead, held, budget } = sent.shift();
+      eq('...and it is marked as said', sent.shift(), 'said');
+      return [mode, ahead, held, budget];
+    };
+    eq('no video yet', holds({}), ['stream', 0, 0, 5]);
+    eq('a stream: what is buffered where it plays', holds({ v: video([0, 5], [10.2, 40]) }), ['stream', 30, 0, 5]);
+    eq('a whole copy', holds({ v: video(), copy: true, duration: 90 }), ['copy', 80, 0, 5]);
+    eq('in pieces', holds({ v: video(), copy: true, roll: { info: () => ({ aheadS: 7, held: 3 }) } }), [
+      'pieces',
+      7,
+      3,
+      5
+    ]);
+
+    // the view: at rest, then up
+    const view = createShowsView(list),
+      rows = () => view.store.get().rows;
+    view.draw();
+    eq('out of sight nothing is drawn', rows(), []);
+    asked.length = 0;
+    view.show(true);
+    await settle();
+    eq(
+      'up: a row for each',
+      rows().map(r => [r.id, r.says.name, r.says.first, r.says.canPlay, !!r.picker]),
+      [
+        ['s', 'Show', true, true, true],
+        ['mov', 'Film (1999)', false, true, false],
+        ['none', 'None', false, false, true]
+      ]
+    );
+    eq(
+      '...a badge for each episode ahead',
+      rows()[0].says.badges.map(b => b.text),
+      ['E1 ·', 'E2 ·']
+    );
+    eq('...and its lists are asked for', asked.filter(p => /\/s\/Seasons/.test(p)).length, 1);
+    eq('what is used', view.store.get().used, '2.0 GB of 10 GB used');
+    const before = view.store.get();
+    view.draw();
+    eq('nothing new: the same list', [rows() === before.rows, view.store.get().now === before.now], [true, true]);
+    states.set('e2', 'done');
+    view.draw();
+    eq(
+      'one is here now: its row alone is new',
+      rows().map((r, i) => r === before.rows[i]),
+      [false, true, true]
+    );
+    eq('...and says so', rows()[0].says.badges[1], {
+      id: 'e2',
+      text: 'E2 ✓',
+      title: 'S1E2 Part 2: downloaded here',
+      done: true
+    });
+
+    view.held('mov');
+    list.came([
+      { series: 'none', next: null, by },
+      { movie: 'mov', by }
+    ]);
+    view.draw();
+    eq(
+      'the row in use keeps its key, another is made again',
+      rows().map(r => r.key),
+      ['none+', 'mov']
+    );
+    eq('...no keyboard was lost', view.store.get().lost, null);
+    list.came([{ series: 'none', next: null, by }]);
+    view.draw();
+    eq('the row in use went: its place', view.store.get().lost, { at: 1 });
+    const { lost } = view.store.get();
+    list.came([]);
+    view.draw();
+    eq('...said once', view.store.get().lost === lost, true);
+
+    // a movie of the list
+    list.came([
+      { movie: 'plain', by },
+      { movie: 'mov', by }
+    ]);
+    view.draw();
+    eq(
+      'one that plays as it is has no parts to pick',
+      rows().map(r => r.says.movie.noParts),
+      [true, false]
+    );
+    view.pickWhole('mov', true);
+    delete window.__wpLocalCopy;
+    view.pickWhole('mov', true);
+    eq('all of it: kept by local-copy.js, or before it is there', sent.splice(0), [
+      ['mov', true],
+      ['wp_lc_whole:mov', 'on']
+    ]);
+    eq('Download now, without it', view.store.get().now, {
+      can: false,
+      text: 'Download now',
+      title: "Party copies aren't ready here"
+    });
+    window.__wpLocalCopy = lc;
+
+    // Download now with Streaming only on: the first click says what the second does
+    lc.now = { can: true, why: 'streamonly' };
+    view.downloadNow();
+    eq('asked first', [lc.started, view.store.get().now.text], [0, 'Turn off Streaming only and download?']);
+    mock.timers.tick(4100);
+    eq('...for four seconds', view.store.get().now.text, 'Download now');
+    view.downloadNow();
+    eq('...then it asks again', lc.started, 0);
+    view.downloadNow();
+    eq('the second click goes ahead', [lc.started, view.store.get().now.text], [1, 'Download now']);
+    lc.now = { can: true, why: '' };
+    view.downloadNow();
+    eq('without it, the first does', lc.started, 2);
+    view.show(false);
+    list.came([]);
+    view.draw();
+    eq('out of sight again it rests', rows().length, 2);
+
+    // words
+    const u = (mode, more) => ({
+      user: 'al',
+      name: 'Al',
+      item: 'i',
+      mode,
+      ahead: 65,
+      held: 2147483648,
+      budget: 4294967296,
+      ...more
+    });
+    eq(
+      'who holds what',
+      holdersLine([u('pieces'), u('copy', { name: '' }), u('stream'), u('copy', { item: 'j' })], 'i'),
+      'Now playing — Al: 1:05 downloaded ahead (2.0 GB of 4.0 GB) · al: the whole thing downloaded · Al: streaming (1:05 buffered)'
+    );
+    eq('...of what is on', [holdersLine([u('copy')], 'j'), holdersLine([u('copy', { item: null })], null)], ['', '']);
+    eq('a badge', badgeOf(ep(4), { state: 'partial', pct: 40 }), {
+      id: 'e4',
+      text: 'E4 40%',
+      title: 'S1E4 Part 4: partly downloaded',
+      done: false
+    });
+    eq(
+      'downloading, and what a click adds',
+      [false, true].map(can => nowSays({ can, why: 'downloading' }, false).title),
+      ['Downloading now', 'Downloading ahead already: keep it going even while you stream']
+    );
+  }
   console.log('all shows tests passed');
 })().catch(e => {
   console.error(e);

@@ -2,7 +2,8 @@
 <meta name="virtual-time-budget" content="25000"><meta charset="utf-8">
 <title>LAYOUT_PENDING</title>
 <link rel="stylesheet" href="../../web/dist/chat-overlay.css">
-<link rel="stylesheet" href="no-motion.css"></head>
+<link rel="stylesheet" href="no-motion.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
 <!-- Harness for the per-viewer layouts: chat Sidebar/Floating and video Sidebar/Floating chosen
      independently (every combination), the camera column, chat off, the draggable chat button
@@ -104,6 +105,8 @@
     var T = window.__WATCHPARTY_TEST__, p = T.state.panel, area = $('[data-wp="call"]', p), btn = T.state.btn, dock = $('.wp-dock');
     if (dock) dock.dispatchEvent(new MouseEvent('mouseenter'));   // hovered: the full dock (it auto-hides otherwise, see 11)
     try {
+      var sheets = $$('link[rel="stylesheet"]').map(function (l) { return l.href.split('/').pop(); });
+      ck('0 the chat puts its stylesheet before the one of the React views, which is the last', !!$('link[data-wp-style]') && sheets[sheets.length - 1] === 'ui-base.css', sheets);
       btn.click();                                           // open the chat
       inCall(true);
 

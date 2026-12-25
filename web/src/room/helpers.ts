@@ -16,7 +16,7 @@ import {
 import { HOLE_STUCK_MS, atHole, farSeek } from './loading.ts';
 import { clamp } from './numbers.ts';
 import { GIF_FILTERS, dropPauseOn, duckSetting, gifFilter, hexRgb, parseEmoteSets } from './settings.ts';
-import { copyBadge, copyFeed, downloadPlan, epWhere, healNext, movieLine } from './shows.ts';
+import { epWhere } from './shows.ts';
 import { targetPos } from './timeline.ts';
 import { trueTimeLoader } from './true-time.ts';
 import { epLabel, fmtTime } from './words.ts';
@@ -32,11 +32,8 @@ export const helpers = {
   cleanNick,
   colorForUser,
   colorSwatches,
-  copyBadge,
-  copyFeed,
   cropSquare,
   displayName,
-  downloadPlan,
   dropPauseOn,
   duckSetting,
   epLabel,
@@ -45,14 +42,12 @@ export const helpers = {
   farSeek,
   fmtTime,
   gifFilter,
-  healNext,
   hereLine,
   heroLines,
   hexRgb,
   imageUrl,
   infoArt,
   infoMeta,
-  movieLine,
   parseEmoteSets,
   picPath,
   slotTakes,

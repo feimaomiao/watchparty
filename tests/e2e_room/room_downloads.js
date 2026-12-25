@@ -538,7 +538,7 @@ const shot = async (p, n) => {
     ck("6 deleted here: it doesn't come back by itself", g6.copy.state === 'none' && !g6.roll, g6);
     await C.evaluate(() => localStorage.setItem('wp_lc_room_quiet_ms', '600000'));
     const n6 = await C.evaluate(() => ({
-      dis: document.getElementById('wp-dlnow').disabled,
+      dis: document.querySelector('#wp-dlnow').matches(':disabled, [aria-disabled="true"]'),
       now: window.__wpLocalCopy.nowState()
     }));
     ck('6 Download now can', !n6.dis && n6.now.can, n6);

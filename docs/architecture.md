@@ -293,8 +293,9 @@ and the tests hear it as one nobody caught.
 
 1. `web/room.html` computes `window.__WATCHPARTY_BASE`, prefetches `/emotes.json?room=<id>` on
    room URLs (`window.__wpEmotesPrefetch`), and loads the room scripts in order (`async = false`):
-   `room.js` → `room-sync.js` → `room-shows.js` → `room-home.js` → `room-gifs.js` → `room-colors.js` →
+   `ui-base.js` ([React views](#react-views)) → `room.js` → `room-sync.js` → `room-shows.js` → `room-home.js` → `room-gifs.js` → `room-colors.js` →
    `room-player.js` → `room-info.js`. They share `window.__wpRoomApp` (`R`).
+   `ui-base.css` is the last stylesheet, and stays it: `chat-overlay.js` puts its own before it.
 2. After Jellyfin sign-in (`afterSignIn()` in `web/src/room.ts`), `room.js` populates
    `window.__wpHost`, opens the room WebSocket, and loads siblings via `loadScriptOnce`:
    - `stall-telemetry.js` (exposes `window.__wpPlayHealth`)

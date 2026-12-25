@@ -136,12 +136,13 @@ def test_react_is_in_one_script() -> None:
 def test_each_page_loads_it_before_the_scripts_that_take_it() -> None:
     """And its stylesheet after the page's own, whose rules for plain elements would win otherwise."""
     takes_it = {p.name for p in DIST.glob("*.js") if b"__wpUiBase" in p.read_bytes()} - {"ui-base.js"}
-    assert {"admin.js", "admin-signin.js"} <= takes_it
+    assert {"admin.js", "admin-signin.js", "room-shows.js"} <= takes_it
     seen: set[str] = set()
     for page in PAGES:
         html = page.read_text(encoding="utf-8")
-        scripts = re.findall(r'<script\b[^>]*\bsrc="(?:\./)?([\w.-]+)', html)
-        sheets = re.findall(r'<link\b[^>]*\bhref="(?:\./)?([\w.-]+\.css)', html)
+        # (as an attribute, or in room.html's lists of what it loads)
+        scripts = re.findall(r"""["'](?:\./)?([\w.-]+\.js)["']""", html)
+        sheets = re.findall(r"""["'](?:\./)?([\w.-]+\.css)["']""", html)
         for name in takes_it.intersection(scripts):
             assert "ui-base.js" in scripts[: scripts.index(name)], f"{page.name}: ui-base.js comes before {name}"
             assert sheets[-1:] == ["ui-base.css"], f"{page.name}: ui-base.css is its last stylesheet"

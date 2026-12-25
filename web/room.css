@@ -671,35 +671,7 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 #wp-you .wp-pic-side input { flex: 1 1 60px; min-width: 0; }
 @media (max-width: 420px) { #wp-you .wp-pic-box { flex-direction: column; } }
 
-/* Shows (room-shows.js): a row per show or movie. Its name with Play, earlier and off at the end; under it where
-   a show starts, or how much of a movie comes here; then what this browser holds of it */
-#wp-upempty { margin: 14px 0; }
-.wp-ed-row.wp-show { grid-template-columns: auto minmax(0, 1fr) repeat(3, auto); gap: 8px; padding: 12px 0; }
-.wp-ed-row.wp-show b { font-size: 15.5px; }
-.wp-show:focus { outline: none; }
-.wp-show:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 2px; border-radius: 4px; }
-.wp-ed-row.wp-show button { grid-row: 1; width: 32px; height: 32px; padding: 0; }
-.wp-show button:nth-of-type(1) { grid-column: 3; }
-.wp-show button:nth-of-type(2) { grid-column: 4; }
-.wp-show button:nth-of-type(3) { grid-column: 5; }
-.wp-show button[aria-disabled="true"] { opacity: .35; cursor: default; border-color: var(--line); }
-.wp-show .wp-play { color: var(--accent); }
-.wp-show select { height: 32px; box-sizing: border-box; font-size: 13px; }
-.wp-show-n, .wp-eps { grid-column: 1 / -1; color: var(--dim); font-size: 13px; }
-.wp-eps { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.wp-eps:empty { display: none; }
-.wp-badge-dl { font-variant-numeric: tabular-nums; }
-.wp-badge-dl.wp-done { color: var(--wp-live); }
-/* (said to a screen reader only) */
-#wp-showsaid { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
-#wp-settings .wp-ed-find { margin: 16px 0; }
-#wp-settings .wp-ed-find input { padding: 8px 10px; }
-/* (in the page's flow: the sheet scrolls, and would cut a list that floats) */
-#wp-settings .wp-ed-res { position: static; margin-top: 6px; max-height: none; box-shadow: none; }
-#wp-holders { padding: 12px 0; color: var(--dim); font-size: 13px; line-height: 1.5; border-top: 1px solid var(--line); }
-#wp-upfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
-#wp-used { flex: 1 1 auto; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
-#wp-upfoot button:disabled, .wp-guests-save button:disabled { opacity: .45; cursor: default; }
+.wp-guests-save button:disabled { opacity: .45; cursor: default; }
 
 /* This room: the name, and who can join and Delete, its creator's */
 #wp-settings #wp-set-roomname { width: 264px; }
@@ -756,9 +728,8 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
   .wp-set-go { padding: 12px; font-size: 15px; }
   #wp-set-body { padding: 0 16px 32px; }
   #wp-settings h3 { height: 44px; margin: 0 -16px; padding: 6px 16px 0; }
-  .wp-ed-row.wp-show button { width: 40px; height: 40px; }
-  .wp-show select, #wp-settings #wp-set-roomname { height: 40px; }
-  #wp-set-shows .wp-set-btn, #wp-set-room .wp-set-btn { min-height: 40px; }
+  #wp-settings #wp-set-roomname { height: 40px; }
+  #wp-set-room .wp-set-btn { min-height: 40px; }
 }
 /* a narrow phone: what a row can't hold beside its name goes under it */
 @media (max-width: 480px) {

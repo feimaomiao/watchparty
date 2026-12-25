@@ -295,7 +295,7 @@
   }
 
   function lobby(body) {
-    var shows = R.roomShows(),
+    var shows = R.SHOWS,
       back = homeBack();
     if (!shows.length) {
       setArt(null);
@@ -550,7 +550,7 @@
   function titleCard(body) {
     var tl = R.TL,
       it = got[tl.item],
-      shows = tl.phase === 'paused' ? R.roomShows() : [];
+      shows = tl.phase === 'paused' ? R.SHOWS : [];
     getItem(tl.item);
     if (pick >= shows.length || pick === onNowAt(shows)) pick = -1;
     if (pick >= 0) {
@@ -650,7 +650,7 @@
           feat,
           pick,
           home,
-          JSON.stringify(R.roomShows()),
+          JSON.stringify(R.SHOWS),
           tl.item,
           tl.phase,
           tl.why,
@@ -704,7 +704,7 @@
     if (home || !R.joined || !tl || !tl.item) return false;
     home = true;
     pick = -1;
-    var on = onNowAt(R.roomShows());
+    var on = onNowAt(R.SHOWS);
     if (on >= 0) feat = on; // (what's on, featured: the strip beside it to switch)
     render();
     return true;

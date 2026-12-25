@@ -51,7 +51,7 @@ export function playedSince(ep: Item | undefined, atMs: number | undefined): boo
   return isFinite(t) && t > (atMs || 0);
 }
 export function healNext(
-  eps: Item[] | null | undefined,
+  eps: readonly Item[] | null | undefined,
   show: ShowWire | null | undefined,
   onItem: string | null | undefined
 ): { id: string } | { after: string } | null {
@@ -87,7 +87,10 @@ export function epWhere(ep: Item | null | undefined, tl: On, now: number): strin
 // The room's shows -> what this browser downloads: each show's next n episodes (lists, in the room's
 // order, each starting at the show's next episode), one round per position, so every show's next
 // episode comes before any show's second.
-export function downloadPlan<T extends { Id: string }>(lists: (T[] | null | undefined)[], n: number): T[] {
+export function downloadPlan<T extends { Id: string }>(
+  lists: readonly (readonly T[] | null | undefined)[],
+  n: number
+): T[] {
   const out = [],
     seen = new Set<string>();
   for (let k = 0; k < n; k++) {

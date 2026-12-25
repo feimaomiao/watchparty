@@ -4540,7 +4540,9 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       Date
     };
     vm.runInNewContext(fs.readFileSync(path.join(WEB_DIST, 'room-sync.js'), 'utf8'), ctx);
-    vm.runInNewContext(fs.readFileSync(__dirname + '/../../web/room-shows.js', 'utf8'), ctx);
+    // (React is there on the page, and nothing is drawn here)
+    ctx.window.__wpUiBase = new Proxy({}, { get: () => new Proxy({}, { get: () => function () {} }) });
+    vm.runInNewContext(fs.readFileSync(path.join(WEB_DIST, 'room-shows.js'), 'utf8'), ctx);
     const settle = async () => {
       for (let i = 0; i < 10; i++) await new Promise(d => setImmediate(d));
     };

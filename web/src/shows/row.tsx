@@ -7,7 +7,7 @@ import { Icon } from '../ui/icon.tsx';
 export function RowHead({ name, className, children }: { name: string; className?: string; children: ReactNode }) {
   return (
     <div data-slot="row-head" className={cn('flex items-center gap-1.5', className)}>
-      <b title={name} className="min-w-0 flex-1 truncate font-serif font-semibold">
+      <b title={name} className="min-w-0 flex-1 truncate font-serif leading-[normal] font-semibold">
         {name}
       </b>
       {children}

@@ -4,6 +4,7 @@
      with the parts of Settings a room has -->
 <meta name="virtual-time-budget" content="160000">
 <link rel="stylesheet" href="../../web/dist/room.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css">
 <link rel="stylesheet" href="render-test-room-home.css"></head>
 <body>
 <!-- the homepage, as room.html has it -->
@@ -38,8 +39,7 @@
   <div id="wp-set-body">
     <section id="wp-set-you" class="wp-set-part" data-jump="You" data-icon="person"><h3>You</h3><div id="wp-you"></div></section>
     <section id="wp-set-shows" class="wp-set-part" data-jump="Shows" data-icon="video_library" data-group="Everyone here" hidden><h3>Shows</h3>
-      <p id="wp-upempty" hidden>Nothing on it yet</p><div id="wp-showlist"></div><p id="wp-showsaid" role="status"></p><div id="wp-showadd"></div>
-      <div id="wp-holders" hidden></div><div id="wp-upfoot"><span id="wp-used"></span><button id="wp-dlnow" type="button">Download now</button><button id="wp-copies" type="button">Copies…</button></div></section>
+      <div id="wp-showsview"></div></section>
     <section id="wp-set-room" class="wp-set-part" data-jump="This room" data-icon="group" data-group="Everyone here" hidden><h3>This room</h3>
       <label for="wp-set-roomname">Name</label><input id="wp-set-roomname" type="text" maxlength="60">
       <div id="wp-roomcolors"></div><div id="wp-roomset"></div>
@@ -88,7 +88,7 @@
     ready: function () {}, A: { user: 'u1' }, JF: 'http://jf', me: 'Alice', myName: 'Alice', present: ['Alice'], who: [{ user: 'Alice', name: 'Alice', pic: '' }],
     face: function (p, cls) { var x = document.createElement('span'); x.className = cls; x.textContent = p.name.charAt(0); return x; },
     roomMeta: { name: 'Test Room' }, joined: true, TL: null, P: null,
-    roomShows: function () { return [{ series: 's1', next: 'e1b' }, { series: 's2', next: 'e2' }]; },
+    SHOWS: [{ series: 's1', next: 'e1b' }, { series: 's2', next: 'e2' }],
     openSettings: function () {}, togglePlay: function () {}, playNext: function () {},
     startItem: function (id) { started.push(id); }
   };
@@ -174,6 +174,7 @@
     if (device && device.addEventListener) device.addEventListener('change', show);
   })();
 </script>
+<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/room.js"></script>
 <script>
   // what the page sends its room (there is no socket here)
@@ -296,16 +297,23 @@
     var themesSent = function () { return toRoom.splice(0).map(function (m) { return JSON.stringify(JSON.parse(m).theme); }).join(); };
     function drag(inp, v) { inp.focus(); inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); }
     // Settings, Shows: what the room says it has now; a row's name, its lists (what each shows), its buttons
-    var room = function (list) { H.onShows(list); };
-    var rowOf = function (id) { var i = H.roomShows().map(function (x) { return x.series || x.movie; }).indexOf(id); return el('wp-showlist').children[i]; };
+    // (React draws a moment after a change, before anything else runs: `now` waits for it)
+    var now = function (f) { window.__wpUiBase['react-dom'].flushSync(f); };
+    var room = function (list) { now(function () { H.onShows(list); }); };
+    var press = function (b) { now(function () { b.click(); }); };
+    var type = function (text) {                                    // (React doesn't hear field.value = ...)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(find(), text);
+      now(function () { find().dispatchEvent(new Event('input', { bubbles: true })); });
+    };
+    var rowOf = function (id) { var i = H.SHOWS.map(function (x) { return x.series || x.movie; }).indexOf(id); return el('wp-showlist').children[i]; };
     var names = function () { return [].map.call(el('wp-showlist').querySelectorAll('b'), function (b) { return b.textContent; }).join('|'); };
     var pickOf = function (id, n) { return rowOf(id).querySelectorAll('select')[n]; };
     var picks = function (id) { return [0, 1].map(function (n) { var s = pickOf(id, n); return s.options[s.selectedIndex] ? s.options[s.selectedIndex].textContent : ''; }).join('|'); };
-    var choose = function (id, n, v) { pickOf(id, n).value = v; change(pickOf(id, n)); };
+    var choose = function (id, n, v) { pickOf(id, n).value = v; now(function () { change(pickOf(id, n)); }); };
     var btn = function (id, n) { return rowOf(id).querySelectorAll('button')[n]; };   // Play, earlier, off
     var find = function () { return el('wp-showadd').querySelector('input'); };
     var found = function () { return el('wp-showadd').querySelectorAll('.wp-ed-res button'); };
-    var roomHas = function (id) { return H.roomShows().some(function (x) { return (x.series || x.movie) === id; }); };
+    var roomHas = function (id) { return H.SHOWS.some(function (x) { return (x.series || x.movie) === id; }); };
     var sentNow = function () { return toRoom.splice(0).join(); };
     var guest = function (n) { return el('wp-roomguests').querySelector('input[value="' + n + '"]'); };
     var people = function () { return [].map.call(el('wp-roomguests').querySelectorAll('.wp-ed-people input'), function (c) { return c.value; }).join('+'); };
@@ -519,14 +527,15 @@
         H.notice = function (t) { said.push(t); };
         said.length = 0;
         window.__wpLocalCopy = { status: function (id) { return { state: got.done === id ? 'done' : 'none' }; }, rollStatus: function () { return null; },
-          whole: function () { return false; }, setWhole: function (id, on) { got.whole = id + on; }, usedBytes: function () { return 2147483648; }, open: function () { got.copies = document.activeElement.id; },
-          nowState: function () { return { can: true, why: '' }; } };
+          whole: function () { return false; }, setWhole: function (id, on) { got.whole = id + on; }, usedBytes: function () { return 2147483648; }, budgetSet: function () { return 10; }, ahead: function () { return 2; }, movieHow: function () { return ''; }, streamOnly: function () { return false; },
+          setRoomList: function () {}, getItem: function () { return Promise.reject(new Error('none')); }, open: function () { got.copies = document.activeElement.id; },
+          nowState: function () { return got.now || { can: true, why: '' }; } };
         el('wp-settings-close').click();
       },
       { wait: 100, fn: function () {
         document.body.classList.remove('wp-home-mode');              // (the room's header in sight, with its Shows button)
         el('wp-set-shows').hidden = el('wp-set-room').hidden = false;
-        H.wireShows();
+        now(H.wireShows);
         srv.asked.length = 0;
         room([{ series: 'alpha', next: 'alpha-1-2' }, { movie: 'gamma' }, { series: 'beta', next: null }]);
         ck('shows: nothing drawn, no episode lists asked for, while it is out of sight', !el('wp-showlist').children.length && !/seasonId/.test(srv.asked.join()), srv.asked);
@@ -543,6 +552,9 @@
           shown(rowOf('alpha').querySelector('.wp-play')), picks('beta'));
         ck('shows: the storage used', /^2\.0 GB of 10 GB used/.test(el('wp-used').textContent), el('wp-used').textContent);
         ck('shows: rows inside the sheet', el('wp-set-body').scrollWidth <= el('wp-set-body').clientWidth);
+        got.now = { can: false, why: 'downloading' };
+        el('wp-dlnow').focus(); now(H.renderShows);
+        ck('shows: Download now, once it is at it: off, and the keyboard stays', el('wp-dlnow').getAttribute('aria-disabled') === 'true' && document.activeElement === el('wp-dlnow'), document.activeElement.id);
         el('wp-copies').focus(); el('wp-copies').click();
         ck('shows: Copies… opens the copies over it', got.copies === 'wp-copies' && shown(el('wp-set-shows')));
         choose('alpha', 1, 'alpha-1-3');
@@ -572,49 +584,55 @@
         ck('shows: ...while the rest follows', picks('beta') === 'Season 2|E3 Part 3' && !!rowOf('alpha').querySelector('.wp-done'), [picks('beta'), rowOf('alpha').textContent]);
         room([{ series: 'delta', next: 'delta-1-1' }, { series: 'beta', next: 'beta-2-3' }, { series: 'alpha', next: 'alpha-2-1' }]);
         ck('shows: a new order, one added and one gone: around the list in use', names().split('|').slice(1).join() === 'Beta,Alpha' && names().split('|').length === 3, names());
-        ck('shows: ...which keeps the keyboard', document.activeElement === got.list);
+        // (React gives a row it has moved the keyboard back, but an open list has closed by then)
+        got.moved = got.watch.takeRecords().some(function (m) { return [].indexOf.call(m.addedNodes, rowOf('alpha')) >= 0; });
+        ck('shows: ...which keeps the keyboard, and was not moved', document.activeElement === got.list && !got.moved, got.moved);
         got.watch.disconnect();
         got.list.blur();
       } },
       { wait: 100, fn: function () {
         ck('shows: ...and the new one has its name', names() === 'Delta|Beta|Alpha', names());
         ck('shows: ...and follows once it is left', picks('alpha') === 'Season 2|E1 Part 1 ✓' && !toRoom.length, [picks('alpha'), toRoom]);
-        find().focus(); find().value = 'gam'; find().dispatchEvent(new Event('input', { bubbles: true }));
+        find().focus(); type('gam');
       } },
       { wait: 4500, fn: function () {
         room([{ series: 'beta', next: 'beta-2-3' }, { series: 'alpha', next: 'alpha-2-1' }]);
         ck('shows: what is typed in the search, and its results, stay', find().value === 'gam' && document.activeElement === find() && found().length === 1 && shown(found()[0]), find().value);
         key(find(), 'Escape');
         ck('shows: Escape empties a search, and Settings stays', shown(el('wp-set-shows')));
-        found()[0].click();
+        key(find(), 'ArrowDown');
+        ck('shows: down from the search is what it found', document.activeElement === found()[0], document.activeElement.tagName);
+        key(found()[0], 'ArrowUp');
+        ck('shows: ...and up is the search again', document.activeElement === find(), document.activeElement.tagName);
+        press(found()[0]);
         ck('shows: a result picked: the search is ready for the next', find().value === '' && !shown(el('wp-showadd').querySelector('.wp-ed-res')) && document.activeElement === find());
       } },
       { wait: 100, fn: function () {
         ck('shows: ...and it is added', sentNow() === '{"type":"shows","op":"add","movie":"gamma"}' && names() === 'Beta|Alpha|Gamma (2019)', names());
-        find().value = 'del'; find().dispatchEvent(new Event('input', { bubbles: true }));
+        type('del');
       } },
       { wait: 400, fn: function () {
-        found()[0].click();
-        find().value = 'zzz'; find().dispatchEvent(new Event('input', { bubbles: true }));
+        press(found()[0]);
+        type('zzz');
       } },
       { wait: 400, fn: function () {
         room([{ series: 'beta', next: 'beta-2-3' }, { series: 'alpha', next: 'alpha-2-1' }, { movie: 'gamma' }, { series: 'delta', next: 'delta-1-2' }]);
         ck('shows: a show is added at the viewer\'s Next Up', sentNow() === '{"type":"shows","op":"add","series":"delta","next":"delta-1-2"}');
         ck('shows: a search that finds nothing says so', /Nothing in Jellyfin/.test(el('wp-showadd').textContent) && !found().length, el('wp-showadd').textContent);
-        find().value = ''; find().dispatchEvent(new Event('input', { bubbles: true }));
+        type('');
         room([{ series: 'beta', next: 'beta-2-3' }, { series: 'alpha', next: 'alpha-2-1' }, { movie: 'gamma' }]);
-        got.up = btn('gamma', 1); got.up.focus(); got.up.click();
+        got.up = btn('gamma', 1); got.up.focus(); press(got.up);
         ck('shows: earlier: the whole list as it is now, each at its episode', sentNow() ===
           '{"type":"room-meta","shows":[{"series":"beta","next":"beta-2-3"},{"movie":"gamma"},{"series":"alpha","next":"alpha-2-1"}]}');
         room([{ series: 'beta', next: 'beta-2-3' }, { movie: 'gamma' }, { series: 'alpha', next: 'alpha-2-1' }]);
         ck('shows: ...the button keeps the keyboard', names() === 'Beta|Gamma (2019)|Alpha' && document.activeElement === got.up && got.up.getAttribute('aria-disabled') === 'false', names());
-        got.up.click(); toRoom.length = 0;
+        press(got.up); toRoom.length = 0;
         room([{ movie: 'gamma' }, { series: 'beta', next: 'beta-2-3' }, { series: 'alpha', next: 'alpha-2-1' }]);
-        got.up.click();
+        press(got.up);
         ck('shows: ...at the top it does nothing, the keyboard still on it', got.up.getAttribute('aria-disabled') === 'true' && document.activeElement === got.up && !toRoom.length, toRoom);
         // off: from the list at that click, not the one last drawn
         room([{ movie: 'gamma' }, { series: 'beta', next: 'beta-1-1' }, { series: 'alpha', next: 'alpha-2-2' }]);
-        btn('beta', 2).focus(); btn('beta', 2).click();
+        btn('beta', 2).focus(); press(btn('beta', 2));
         ck('shows: off: the rest of the list as it is now', sentNow() === '{"type":"room-meta","shows":[{"movie":"gamma"},{"series":"alpha","next":"alpha-2-2"}]}');
         ck('shows: ...said to a screen reader', el('wp-showsaid').textContent === 'Beta is off the list', el('wp-showsaid').textContent);
         room([{ movie: 'gamma' }, { series: 'alpha', next: 'alpha-2-2' }]);
@@ -624,20 +642,20 @@
         // quick ones, before the room has answered the first: each builds on the one before, and its answers, which
         // come late and one by one, take none back
         room([{ series: 'alpha', next: 'alpha-2-2' }, { series: 'beta', next: 'beta-1-1' }, { movie: 'gamma' }, { series: 'delta', next: 'delta-1-2' }]);
-        btn('gamma', 1).click(); btn('gamma', 1).click();
+        press(btn('gamma', 1)); press(btn('gamma', 1));
         ck('shows: earlier twice at once: two places', names() === 'Gamma (2019)|Alpha|Beta|Delta', names());
         toRoom.length = 0;
         choose('alpha', 1, 'alpha-2-3'); toRoom.length = 0;
-        btn('beta', 2).click();
+        press(btn('beta', 2));
         ck('shows: ...off: with the order and the episode just picked', sentNow() === '{"type":"room-meta","shows":[{"movie":"gamma"},{"series":"alpha","next":"alpha-2-3"},{"series":"delta","next":"delta-1-2"}]}');
         room([{ series: 'alpha', next: 'alpha-2-2' }, { movie: 'gamma' }, { series: 'beta', next: 'beta-1-1' }, { series: 'delta', next: 'delta-1-3' }]);
         ck('shows: ...the first answer takes none back, and brings what someone else did', names() === 'Gamma (2019)|Alpha|Delta', names());
-        btn('delta', 2).click();
+        press(btn('delta', 2));
         ck('shows: ...nor does the next click', sentNow() === '{"type":"room-meta","shows":[{"movie":"gamma"},{"series":"alpha","next":"alpha-2-3"}]}');
         room([{ movie: 'gamma' }, { series: 'alpha', next: 'alpha-2-3' }]);
         room([{ movie: 'gamma' }, { series: 'alpha', next: 'alpha-2-3' }, { series: 'beta', next: 'beta-1-1' }]);
         ck('shows: ...once the room has them, someone else can put one back', names() === 'Gamma (2019)|Alpha|Beta', names());
-        btn('beta', 2).click(); toRoom.length = 0;                 // (one the room never takes)
+        press(btn('beta', 2)); toRoom.length = 0;                 // (one the room never takes)
       } },
       { wait: 5500, fn: function () {
         ck('shows: one the room never took is let go', names() === 'Gamma (2019)|Alpha|Beta', names());

@@ -3911,7 +3911,9 @@
     l.rel = 'stylesheet';
     l.setAttribute('data-wp-style', '1');
     l.href = BASE + '/chat-overlay.css';
-    (document.head || document.documentElement).appendChild(l);
+    // (before the React views' own, which has to be the last: room.html)
+    var views = document.querySelector('link[href$="/ui-base.css"]');
+    (views ? views.parentNode : document.head || document.documentElement).insertBefore(l, views);
   }
 
   // ---- a page started, and errors in this server's scripts (telemetry; 2026-11-11: a viewer's room

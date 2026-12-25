@@ -26,7 +26,10 @@
     window.addEventListener('storage', show);             // or in another tab
     if (device && device.addEventListener) device.addEventListener('change', show);
   })();
-  document.write('<link rel="stylesheet" href="' + window.__WATCHPARTY_BASE + '/room.css">');
+  // (ui-base.css stays the last one: chat-overlay.js puts the chat's before it)
+  ['room.css', 'ui-base.css'].forEach(function (f) {
+    document.write('<link rel="stylesheet" href="' + window.__WATCHPARTY_BASE + '/' + f + '">');
+  });
   // The chat's emote map, asked for now: the room's own socket sends its history as soon as the chat
   // joins, and the chat (chat-overlay.js, loaded much later) takes this request over when the URL is
   // the one it wants (its emotesUrl; a new room's id isn't known yet, so it asks again then).
@@ -108,17 +111,8 @@
     <section id="wp-set-shows" class="wp-set-part" data-jump="Shows" data-icon="video_library" data-group="Everyone here" aria-labelledby="wp-set-shows-h" hidden>
       <h3 id="wp-set-shows-h">Shows</h3>
       <p class="wp-set-lede">Everyone here shares this list. Each browser downloads what comes next on it.</p>
-      <p id="wp-upempty" class="wp-dim" hidden>Nothing on it yet: add what you'll watch.</p>
-      <!-- a row per show or movie, adding one, and what this browser and the others hold (room-shows.js) -->
-      <div id="wp-showlist"></div>
-      <p id="wp-showsaid" role="status"></p>
-      <div id="wp-showadd"></div>
-      <div id="wp-holders" hidden></div>
-      <div id="wp-upfoot">
-        <span id="wp-used"></span>
-        <button id="wp-dlnow" class="wp-set-btn" type="button">Download now</button>
-        <button id="wp-copies" class="wp-set-btn" type="button" title="This browser's party copies">Copies…</button>
-      </div>
+      <!-- a row per show or movie, adding one, and what this browser and the others hold (room-shows.tsx) -->
+      <div id="wp-showsview"></div>
     </section>
     <section id="wp-set-room" class="wp-set-part" data-jump="This room" data-icon="group" data-group="Everyone here" aria-labelledby="wp-set-room-h" hidden>
       <h3 id="wp-set-room-h">This room</h3>
@@ -263,9 +257,10 @@ like this</span></div>
   Array.prototype.forEach.call(document.querySelectorAll('[data-wp-help]'), function (a) {
     a.href = window.__WATCHPARTY_BASE + '/help.html';
   });
-  // room.js (the core), then its parts, run in this order (async = false); the page starts once all are in
+  // what the React views have in common, room.js (the core), then its parts, run in this order (async = false); the page
+  // starts once all are in
   (function () {
-    ['room.js', 'room-sync.js', 'room-shows.js', 'room-home.js', 'room-gifs.js', 'room-colors.js', 'room-player.js', 'room-info.js'].forEach(function (f) {
+    ['ui-base.js', 'room.js', 'room-sync.js', 'room-shows.js', 'room-home.js', 'room-gifs.js', 'room-colors.js', 'room-player.js', 'room-info.js'].forEach(function (f) {
       var s = document.createElement('script');
       s.src = window.__WATCHPARTY_BASE + '/' + f;
       s.async = false;

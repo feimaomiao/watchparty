@@ -13,7 +13,7 @@ const SRC = path.join(__dirname, '../../web/src').replace(/\\/g, '/');
 // .bad in signin-view.tsx's own [&>.bad]).
 const HOOKS = [
   ...['bad', 'changed', 'clr', 'material-icons', 'nav', 'note', 'on', 'page', 'save', 'saveNote'],
-  ...['wp-ed-find', 'wp-ed-res', 'wp-whole']
+  ...['wp-ed-find', 'wp-ed-res', 'wp-whole', 'wp-show', 'wp-play', 'wp-eps', 'wp-badge-dl', 'wp-done', 'wp-show-n']
 ];
 
 /**

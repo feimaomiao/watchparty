@@ -13,6 +13,276 @@
     setPref = R.setPref,
     signOut = R.signOut;
 
+  // -- what New room's rows and its search are made of (Settings, Shows has the same in web/src/shows/, which New room
+  // takes too once it is a React view) --
+  function mkIconBtn(icon, title, fn, cls) {
+    var b = mkBtn('', title, fn);
+    b.className = 'wp-icon' + (cls ? ' ' + cls : '');
+    b.setAttribute('aria-label', title);
+    b.innerHTML = '<span class="material-icons">' + icon + '</span>';
+    return b;
+  }
+  function mkBtn(text, title, fn) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.title = title;
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      fn();
+    });
+    return b;
+  }
+  function gb(n) {
+    return n >= 1e9 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round((n || 0) / 1048576) + ' MB';
+  }
+  function put(el, text) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+  function myNextUp(series) {
+    return jf('/Shows/NextUp?userId=' + R.A.user + '&seriesId=' + series + '&limit=1').then(function (r) {
+      var up = (r.Items || [])[0];
+      return up
+        ? up.Id
+        : jf('/Shows/' + series + '/Episodes?userId=' + R.A.user + '&limit=1&fields=').then(function (e) {
+            return ((e.Items || [])[0] || {}).Id || null;
+          });
+    });
+  }
+  // A search of Jellyfin for a show or a movie to add: onPick(item). none: what to say when it finds nothing
+  // (left out: nothing is said).
+  function showSearch(onPick, none) {
+    var box = document.createElement('div'),
+      q = document.createElement('input'),
+      res = document.createElement('div'),
+      timer = null,
+      seq = 0; // (bumped per request, pick, or clear: a slower older answer never paints over a newer one)
+    box.className = 'wp-ed-find';
+    q.type = 'search';
+    q.placeholder = 'Add a show or a movie…';
+    q.autocomplete = 'off';
+    q.setAttribute('aria-label', 'Add a show or a movie: search Jellyfin');
+    res.className = 'wp-ed-res';
+    res.hidden = true;
+    box.appendChild(q);
+    box.appendChild(res);
+    function result(it) {
+      var movie = it.Type === 'Movie';
+      return mkBtn(
+        it.Name + (it.ProductionYear ? '  (' + it.ProductionYear + ')' : '') + (movie ? ' — movie' : ''),
+        movie ? 'Add it: everyone downloads it ahead, in parts or whole' : 'Add it, starting at your Jellyfin Next Up',
+        function () {
+          seq++;
+          res.hidden = true;
+          q.value = '';
+          q.focus(); // (the button had it, and is gone)
+          onPick(it);
+        }
+      );
+    }
+    function look(term) {
+      var my = ++seq;
+      jf(
+        '/Items?userId=' +
+          R.A.user +
+          '&searchTerm=' +
+          encodeURIComponent(term) +
+          '&IncludeItemTypes=Series,Movie&Recursive=true&Limit=10&Fields=ProductionYear'
+      ).then(
+        function (j) {
+          if (my !== seq || q.value.trim() !== term) return;
+          var items = j.Items || [];
+          res.innerHTML = '';
+          items.forEach(function (it) {
+            res.appendChild(result(it));
+          });
+          if (!items.length && none) res.innerHTML = '<p class="wp-dim" role="status">' + none + '</p>';
+          res.hidden = !res.firstChild;
+        },
+        function () {}
+      );
+    }
+    q.addEventListener('input', function () {
+      clearTimeout(timer);
+      var term = q.value.trim();
+      if (term.length < 2) {
+        seq++;
+        res.hidden = true;
+        return;
+      }
+      timer = setTimeout(function () {
+        look(term);
+      }, 250);
+    });
+    return box;
+  }
+  // The episode a show is at, in two lists: its season, and that season's episodes. onPick(id): the viewer
+  // chose one (a season: its first one not watched yet, null: it has none); its false: that couldn't be done,
+  // and the lists go back. follow(next): the episode the show has now; lists in use catch up once they are
+  // left. `first`: a show with no episode takes its first one not watched yet, else it says to choose one.
+  function episodePicker(series, onPick, first) {
+    var season = document.createElement('select'),
+      ep = document.createElement('select'),
+      next, // the episode the show has,
+      shown, // and the one the lists are at
+      late = true, // the lists are behind,
+      wait = 0, // and are not asked for before then: Jellyfin has just failed to say
+      seasons = null,
+      asked = 0; // (a slower older answer never paints over a newer one)
+    season.setAttribute('aria-label', 'Season');
+    ep.setAttribute('aria-label', 'Next episode');
+    function inUse() {
+      var a = document.activeElement;
+      return ep.options.length > 0 && (a === season || a === ep);
+    }
+    function episodes(seasonId) {
+      return jf('/Shows/' + series + '/Episodes?userId=' + R.A.user + '&seasonId=' + seasonId + '&fields=').then(
+        function (j) {
+          return j.Items || [];
+        }
+      );
+    }
+    function played(e) {
+      return !!(e.UserData && e.UserData.Played);
+    }
+    function unwatched(eps) {
+      var e =
+        eps.filter(function (x) {
+          return !played(x);
+        })[0] || eps[0];
+      return e ? e.Id : null;
+    }
+    function draw(eps, at) {
+      ep.innerHTML = '';
+      eps.forEach(function (e) {
+        var text = 'E' + (e.IndexNumber || '?') + ' ' + (e.Name || '') + (played(e) ? ' ✓' : '');
+        ep.appendChild(new Option(text + R.epWhere(e, R.TL, R.sNow()), e.Id));
+      });
+      ep.value = at || '';
+      if (ep.selectedIndex >= 0) return;
+      var none = new Option('Choose an episode', '');
+      none.disabled = true;
+      ep.insertBefore(none, ep.firstChild);
+      ep.value = '';
+    }
+    function failed() {
+      late = true;
+      wait = Date.now() + 30000;
+    }
+    function pick(id) {
+      shown = id;
+      late = onPick(id) === false;
+    }
+    function load() {
+      var my = ++asked,
+        want = next;
+      late = false;
+      // (the seasons and the episode's own season at once; then that season's episodes)
+      Promise.all([
+        seasons || jf('/Shows/' + series + '/Seasons?userId=' + R.A.user),
+        want
+          ? R.item(want).then(
+              function (it) {
+                return it.SeasonId;
+              },
+              function () {
+                return null;
+              }
+            )
+          : null
+      ])
+        .then(function (got) {
+          seasons = got[0];
+          var list = seasons.Items || [],
+            sid = got[1] || (list[0] && list[0].Id);
+          if (!sid) return;
+          return episodes(sid).then(function (eps) {
+            if (my !== asked) return;
+            if (inUse()) {
+              late = true;
+              return;
+            }
+            season.innerHTML = '';
+            list.forEach(function (x) {
+              season.appendChild(new Option(x.Name || 'Season ' + x.IndexNumber, x.Id));
+            });
+            season.value = sid;
+            var at = want || (first ? unwatched(eps) : null);
+            draw(eps, at);
+            if (at && at !== want) pick(at);
+            else shown = at;
+          });
+        })
+        .then(null, function () {
+          if (my === asked) failed();
+        });
+    }
+    season.addEventListener('change', function () {
+      var my = ++asked;
+      ep.innerHTML = '';
+      episodes(season.value).then(
+        function (eps) {
+          if (my !== asked) return;
+          var at = unwatched(eps);
+          draw(eps, at);
+          pick(at);
+        },
+        function () {
+          if (my === asked) failed();
+        }
+      );
+    });
+    ep.addEventListener('change', function () {
+      pick(ep.value);
+    });
+    [season, ep].forEach(function (s) {
+      s.addEventListener('blur', function () {
+        if (late) load();
+      });
+    });
+    return {
+      season: season,
+      ep: ep,
+      // again: what the lists say of each episode (watched, where it was left) may have changed too
+      follow: function (now, again) {
+        if (now !== next) {
+          next = now;
+          late = next !== shown;
+          wait = 0;
+        }
+        if (again) {
+          late = true;
+          wait = 0;
+        }
+        if (late && Date.now() >= wait && !inUse()) load();
+      }
+    };
+  }
+
+  // How much of a movie this viewer downloads, in this room: in pieces as it's watched, or the whole of it.
+  // fn(whole) on a pick; set(whole, the movie's item) shows it, but not under a list in use
+  var WHOLE_BPS = 5.4e6; // the Smaller quality with its sound (a room's default)
+  function wholeSelect(fn) {
+    var s = document.createElement('select');
+    s.className = 'wp-whole';
+    s.title = 'What this browser downloads of it, in this room (the others pick their own)';
+    s.setAttribute('aria-label', 'How much of it to download');
+    s.appendChild(new Option('In parts', 'part'));
+    s.appendChild(new Option('Whole movie', 'whole'));
+    s.addEventListener('change', function () {
+      fn(s.value === 'whole');
+    });
+    return {
+      el: s,
+      set: function (whole, info) {
+        if (s === document.activeElement) return;
+        var secs = info && info.RunTimeTicks ? info.RunTimeTicks / 1e7 : 0;
+        put(s.options[1], 'Whole movie' + (secs ? ' (up to ~' + gb((secs * WHOLE_BPS) / 8) + ')' : ''));
+        s.value = whole ? 'whole' : 'part';
+      }
+    };
+  }
+
   // -- New room's form: a name, and the shows with where each starts (season and episode; the default is the
   // adder's Jellyfin Next Up). colors: its Colors block. onSave(the room, {movie id: whole here}) --
   function makeEditor(box, colors, onSave, onCancel) {
@@ -36,9 +306,9 @@
     name.title = 'A named room stays until someone deletes it';
     var list = document.createElement('div'),
       rows = [];
-    var find = R.showSearch(function (it) {
+    var find = showSearch(function (it) {
       if (it.Type === 'Movie') return addMovieRow(it.Id, it);
-      R.myNextUp(it.Id).then(
+      myNextUp(it.Id).then(
         function (n) {
           addShowRow(it.Id, n, it);
         },
@@ -61,8 +331,8 @@
       settings = roomSettings(null);
     var foot = document.createElement('div');
     foot.className = 'wp-ed-foot';
-    foot.appendChild(R.mkBtn('Cancel', '', onCancel));
-    var save = R.mkBtn('Create room', '', function () {
+    foot.appendChild(mkBtn('Cancel', '', onCancel));
+    var save = mkBtn('Create room', '', function () {
       save.disabled = true;
       var whole = {}; // (this viewer's own, for this room: never sent)
       rows.forEach(function (r) {
@@ -110,7 +380,7 @@
     // a movie: its name, how much of it this browser downloads, up, off (no season or episode to pick)
     function addMovieRow(movie, info) {
       var r = { movie: movie, whole: false },
-        pick = R.wholeSelect(function (on) {
+        pick = wholeSelect(function (on) {
           r.whole = on;
         });
       pick.set(false, info);
@@ -118,7 +388,7 @@
     }
     function addShowRow(series, next, info) {
       var r = { series: series, next: next },
-        at = R.episodePicker(
+        at = episodePicker(
           series,
           function (id) {
             r.next = id;
@@ -141,7 +411,7 @@
         return false;
       el.className = 'wp-ed-row' + (r.movie ? ' wp-ed-movie' : '');
       nm.textContent = info.Name;
-      var up = R.mkIconBtn(
+      var up = mkIconBtn(
           'arrow_upward',
           'Earlier in the list (' + (r.movie ? 'it downloads' : 'its episodes download') + ' first)',
           function () {
@@ -153,7 +423,7 @@
             }
           }
         ),
-        rm = R.mkIconBtn('close', 'Take it off', function () {
+        rm = mkIconBtn('close', 'Take it off', function () {
           rows.splice(rows.indexOf(r), 1);
           list.removeChild(el);
           noted();

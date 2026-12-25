@@ -91,7 +91,7 @@ def in_source(name: str, pages: str) -> bool:
     if name in FIELD_ERRORS:
         return has(r"\bid={`\$\{id}Err`") and in_source("#" + FIELD_ERRORS[name], pages)
     if name.startswith("__") and name not in SET_BY_TESTS:
-        return has(rf"\b{name}\s*=(?![=>])")
+        return has(rf"\b{name}\s*=(?![=>])|\bObject\.assign\(window, \{{ {name}:")
     if name.startswith("#"):
         return name[1:] in pages and has(rf"(?:\bid(?:=\{{?|', |\", )|\.id\s*=\s*)\\?['\"]{name[1:]}['\"\\]")
     if "=" in name:

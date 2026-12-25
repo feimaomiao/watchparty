@@ -152,7 +152,6 @@ export interface RoomState {
   holdersAt: number;
   suboffsets: Record<string, number>; // item -> s
   subfiles: Record<string, SubFile>; // item -> the subtitle the room plays synced to the sound (subsync.py)
-  showInfo: Record<string, Item>; // series id -> item
   TL: Timeline | null;
   P: Player | null; // the player for the current item
   failed: boolean; // it can't play the item: it doesn't count for the room's start gate (tl-player off)
@@ -275,6 +274,18 @@ export interface RoomPlayer {
   toggleFullscreen: () => void;
 }
 
+/** What room-shows.tsx puts on R. */
+export interface RoomShows {
+  onShows: (list: ShowWire[]) => void;
+  renderShows: () => void;
+  wireShows: () => void;
+  showOf: (key: string) => ShowWire | null;
+  advanceShow: (series: string, episode: string, by: number) => void;
+  addToList: (id: string, movie: boolean, next?: string | null) => void;
+  feedCopies: () => void;
+  sendCopyState: () => void;
+}
+
 /** What TypeScript uses of what the parts still in JavaScript put on R. */
 export interface RoomParts {
   // room-info.js
@@ -287,19 +298,11 @@ export interface RoomParts {
   itemInfo(id: string | undefined): Item | null;
   goHome(): boolean;
   leaveHome(): boolean;
-  // room-shows.js
-  onShows(list: ShowWire[]): void;
-  renderShows(): void;
-  wireShows(): void;
-  showOf(key: string): ShowWire | null;
-  advanceShow(series: string, episode: string, by: number): void;
-  addToList(id: string, movie: boolean, next?: string | null): void;
-  feedCopies(): void;
-  sendCopyState(): void;
   // room-home.js
   startHome(): void;
   startRoomNav(): void;
   openSettings(part: SettingsPart): void;
+  closeSettings(): void;
   settingsSlot(): HTMLElement | null;
   settingsChanged(): void;
   renderRoomName(): void;
@@ -314,13 +317,17 @@ export interface RoomParts {
   keptColors(theme: Theme | null | undefined): string | null;
 }
 
-export type RoomApp = RoomState & RoomCore & RoomSync & RoomPlayer & RoomParts & typeof helpers;
+export type RoomApp = RoomState & RoomCore & RoomSync & RoomPlayer & RoomShows & RoomParts & typeof helpers;
 
 declare global {
   interface Window {
     /** /config.json, asked for by room.html before the scripts are there. */
     __wpConfigP?: Promise<unknown>;
     __wpRoomApp?: RoomApp;
+  }
+  interface WindowEventMap {
+    /** Settings opened, shut, or at another part (room-home.js). */
+    'wp-settings': CustomEvent<{ open: boolean; part: string }>;
   }
 }
 
