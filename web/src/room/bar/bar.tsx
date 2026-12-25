@@ -1,6 +1,7 @@
 // The player's bar: where the film is, play and the jumps, what comes next, this browser's download, volume, subtitles
 // on and off, and full screen.
 import { cn } from 'cn';
+import type { MouseEvent } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Icon } from '../../ui/icon.tsx';
 import { PickInput } from '../../ui/pick-input.tsx';
@@ -17,6 +18,12 @@ const { clock, bar } = shown;
 /** Where it is, of how long: under a hand, where that is. */
 const timeOf = ({ held, pos, duration }: Clock): string =>
   fmtTime(held !== null && duration ? (held * duration) / 1000 : pos) + ' / ' + fmtTime(duration);
+
+/**
+ * A slider the mouse let go of (keys make no click on one): the keyboard is the player's again, and the bars go in full
+ * screen.
+ */
+const letGo = (e: MouseEvent<HTMLInputElement>): void => e.currentTarget.blur();
 
 function Seek() {
   const at = useStore(clock, c => c.held ?? c.at),
@@ -36,6 +43,7 @@ function Seek() {
       onPointerUp={e => release(e.currentTarget.value)}
       onPointerCancel={lose}
       onBlur={lose}
+      onClick={letGo}
       onStep={drag}
       onPick={drop}
     />
@@ -208,6 +216,7 @@ function Volume() {
         step={1}
         value={volume}
         className="w-24 min-w-0 accent-accent @max-[621px]/wp-bar:w-18 @max-[401px]/wp-bar:w-13"
+        onClick={letGo}
         onStep={set}
         onPick={set}
       />

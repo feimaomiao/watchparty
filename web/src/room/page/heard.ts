@@ -30,7 +30,7 @@ export function hear(m: ServerMessage, ws: WebSocket, reconnect: () => void): vo
     case 'tl-waiting':
       return R.onWaiting(m);
     case 'shows':
-      return R.onShows(m.shows);
+      return R.onShows(m.shows ?? []);
     case 'copy-pref':
       return copyPref(m.streamOnly);
     case 'copy-states':
@@ -117,7 +117,7 @@ function joined(m: JoinedOut): void {
   R.renderSubStyle();
   clockStart(m.now);
   R.rejoined();
-  R.onShows(m.shows); // before the timeline: an ended one moves a show on
+  R.onShows(m.shows ?? []); // before the timeline: an ended one moves a show on
   R.joined = true; // (the info view waits for the timeline: no lobby flashes up first)
   R.onTimeline(m.timeline, true);
   // (and its subtitles been synced, or put back)

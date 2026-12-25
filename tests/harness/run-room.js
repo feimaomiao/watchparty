@@ -1,7 +1,8 @@
 // The real room.html and help.html with a stand-in for the server, by a real mouse and keyboard:
 //   1. what a page has before its first paint, with nothing else loaded: light or dark, the room's colors, and what is
 //      asked for early; and that nothing is painted before both stylesheets are in,
-//   2. light or dark as it is picked in Settings, on this device and in another tab.
+//   2. light or dark as it is picked in Settings, on this device and in another tab,
+//   3. who has the keyboard after a click on a slider of the player's bar.
 // Usage: node tests/harness/run-room.js   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let chromium;
@@ -201,6 +202,29 @@ const ROOM = 'k3x9q2m7pa',
     await pick('dark');
     await is('Dark again: nothing kept', 'dark,dark,');
     ok('mode: ...the name in its color', (await ink()) === was.ink, await ink());
+    await p.keyboard.press('Escape');
+
+    // -- a slider of the bar gives the keyboard back to the player once the mouse lets go --
+    const focused = () => p.evaluate(() => document.activeElement?.id || '');
+    for (const id of ['wp-vol', 'wp-seek']) {
+      const box = await p.locator('#' + id).boundingBox();
+      await p.mouse.click(box.x + box.width / 3, box.y + box.height / 2);
+      ok(`${id}: a click leaves the keys to the player`, (await focused()) !== id);
+      await p.mouse.move(box.x + box.width / 3, box.y + box.height / 2);
+      await p.mouse.down();
+      await p.mouse.move(box.x + box.width / 2, box.y - 60, { steps: 4 });
+      await p.mouse.up();
+      ok(`${id}: ...and so does a drag that ends beside it`, (await focused()) !== id);
+      await p.focus('#' + id);
+      await p.keyboard.press('ArrowRight');
+      ok(`${id}: by keyboard it keeps them`, (await focused()) === id, await focused());
+      await p.evaluate(() => document.activeElement.blur());
+    }
+    const loud = () => p.locator('#wp-vol').inputValue();
+    await p.locator('#wp-vol').click({ position: { x: 20, y: 5 } });
+    const before = await loud();
+    await p.keyboard.press('ArrowUp');
+    ok('a key after a click on the volume is the player’s', +(await loud()) === +before + 5, [before, await loud()]);
     await close();
   } catch (e) {
     fails.push('threw ' + e.stack);
