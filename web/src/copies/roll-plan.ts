@@ -12,7 +12,6 @@ const ROLL_LOW = 0.25; // a full window refills once this share of it is missing
 export const ROLL_FRONT_S = 30,
   ROLL_FRONT_WAIT_MS = 15000;
 
-// the fragment playing at t s: the last one starting at or before it (-1: none yet)
 /** The bytes held of each part, by its number. */
 export type Parts = Record<string, number>;
 /** A conversion's index, as far as the server has it. */
@@ -24,6 +23,7 @@ export interface Pieces {
   done: boolean;
 }
 
+// the fragment playing at t s: the last one starting at or before it (-1: none yet)
 export function fragAt(frags: Frag[], t: number): number {
   let lo = 0,
     hi = frags.length - 1,
@@ -105,14 +105,6 @@ export function rangeHere(held: Parts, a: number, b: number, part: number): bool
   return true;
 }
 
-// What a rolling copy should hold now. o: {pos (s, where the room is), ix {init, frags, end (bytes
-// there are, while fetching), size, done}, held {i: bytes}, part, budget (bytes this movie may
-// hold), backS, whole (all of it, while it fits the budget: estimate until the size is known)}. The window: from the part ROLL_BACK_S behind the room to as many parts as the
-// budget allows (at least 2 ahead), only parts the server has whole (or the last, once done).
-// -> {at: the room's part, from, to, want: [parts to fetch, nearest first], drop: [parts held
-//     outside it], missing (parts of [at, to] not here, fetchable or not), aheadS (s here,
-//     unbroken, from pos), frontS (s the server has converted, Infinity once done), whole (it's after
-//     all of it: nothing dropped, the parts behind the room fetched last), need (bytes of all of it)}
 interface Holding {
   pos: number;
   ix: Pieces;
@@ -123,6 +115,14 @@ interface Holding {
   whole?: boolean;
   estimate?: number | null;
 }
+// What a rolling copy should hold now. o: {pos (s, where the room is), ix {init, frags, end (bytes
+// there are, while fetching), size, done}, held {i: bytes}, part, budget (bytes this movie may
+// hold), backS, whole (all of it, while it fits the budget: estimate until the size is known)}. The window: from the part ROLL_BACK_S behind the room to as many parts as the
+// budget allows (at least 2 ahead), only parts the server has whole (or the last, once done).
+// -> {at: the room's part, from, to, want: [parts to fetch, nearest first], drop: [parts held
+//     outside it], missing (parts of [at, to] not here, fetchable or not), aheadS (s here,
+//     unbroken, from pos), frontS (s the server has converted, Infinity once done), whole (it's after
+//     all of it: nothing dropped, the parts behind the room fetched last), need (bytes of all of it)}
 export function rollPlan(o: Holding) {
   const P = o.part,
     ix = o.ix,
@@ -185,9 +185,9 @@ export function rollPlan(o: Holding) {
     frontS: ix.done ? Infinity : last ? last[2] + last[3] : 0
   };
 }
+export type RollPlan = ReturnType<typeof rollPlan>;
 // whether to fetch now: a burst under way goes on while anything is wanted; otherwise one starts
 // when the room's part or the next is missing, or a quarter (ROLL_LOW) of the window is
-export type RollPlan = ReturnType<typeof rollPlan>;
 export function rollGo(
   plan: Pick<RollPlan, 'want' | 'at' | 'to' | 'missing'> & { whole?: boolean },
   bursting: boolean,

@@ -109,8 +109,8 @@ function snapBase(idx: CopyIndex): void {
   for (const [k, r] of Object.entries(idx.copies)) idxBase[k] = JSON.stringify(r);
   for (const [k, r] of Object.entries(idx.rolls)) idxBase['roll:' + k] = JSON.stringify(r);
 }
-/** What this browser's tabs hold in common, while fn is at work: a browser without locks goes on without. */
 const canLock = (): boolean => !!navigator.locks?.request;
+/** What this browser's tabs hold in common, while fn is at work: a browser without locks goes on without. */
 export async function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
   return canLock() ? navigator.locks.request(name, fn) : fn();
 }
@@ -192,15 +192,9 @@ export function useIndex(j: CopyIndex): void {
   st.idxErr = null;
   snapBase(j);
 }
-// Start-up cleanup, for records no tab is downloading (heldJobs: another tab's download is left
-// alone entirely -- any change to its record would make this tab's next save overwrite it).
-// A download that was running when its tab closed is a partial now; a conversion cut off that way
-// can't resume, so its parts go (and its file in the server's transcode cache). The folders are
-// listed BEFORE the locks are asked: a download starting meanwhile takes its lock before it makes
-// its folder, so a folder seen here either has a record or a lock by now, or is an orphan (a
-// record replaced or deleted while its folder stayed). Only names dirName() makes are touched --
-// a folder store is the viewer's own folder.
+/** One for each item a tab is downloading (holdJob, heldJobs). */
 const JOB_LOCK = 'wp-lc-job:';
+/** The folders dirName() makes. */
 export const OWN_DIR_RE = / \[[0-9a-f]{8}\]$/;
 // the names of the folders in dir (as many as came, when the browser can't list it)
 export function listDirs(dir: Folder): Promise<string[]> {
