@@ -49,6 +49,10 @@ const roll = {
     const cur = openNow();
     return !!cur?.fetch || !!cur?.bursting;
   },
+  liveRoll() {
+    const cur = openNow();
+    return cur?.owner && cur.rec ? cur.rec : null;
+  },
   // An episode is due (roomTick): a movie's fill ahead stops, what's here stays, and it picks up after.
   // Only once the server holds the whole conversion: until then the slot is taken anyway, and freeing
   // the booking would stop the server's fetch and cost the parts. -> whether it stopped.

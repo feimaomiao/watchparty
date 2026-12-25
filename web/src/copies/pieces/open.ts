@@ -174,10 +174,6 @@ function recordOf(s: Session, root: FileSystemDirectoryHandle): RollRecord | nul
       sourceSize: p.sourceSize || null
     };
     rolls()[id] = rec;
-    LC.liveRoll = () => {
-      const cur = openNow();
-      return cur?.owner && cur.rec ? cur.rec : null;
-    };
     void LC.saveIndex(); // (before its folder: another tab's start-up sweep spares only listed ones)
   }
   return rec;
