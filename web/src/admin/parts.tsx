@@ -4,7 +4,7 @@ import { cn } from 'cn';
 import { createContext, use, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '../ui/button.tsx';
 import { Checkbox } from '../ui/checkbox.tsx';
-import { Field, FieldDescription, FieldError, FieldLabel } from '../ui/field.tsx';
+import { about, Field, FieldDescription, FieldError, FormRow } from '../ui/field.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { Input, Textarea } from '../ui/input.tsx';
 import { useStore } from '../ui/use-store.ts';
@@ -68,36 +68,14 @@ export function Said({ id, line, className }: { id: string; line: Line | null; c
   );
 }
 
-/** What a control says about itself: `desc` and what was refused, as aria-describedby finds them. */
-function useAbout(id: FieldId, desc: boolean) {
-  const error = useAdminState(s => s.errors.get(id));
-  return {
-    error,
-    control: {
-      id,
-      'aria-describedby': [desc && id + 'Desc', id + 'Err'].filter(Boolean).join(' '),
-      'aria-invalid': error ? true : undefined
-    }
-  };
-}
-export const Desc = ({ id, children }: { id?: string; children: ReactNode }) => (
-  <FieldDescription id={id} className="mt-[.25em] [&+&]:mt-[.6em]">
-    {children}
-  </FieldDescription>
-);
-const ErrorLine = ({ id, error }: { id: FieldId; error: string | undefined }) => (
-  <FieldError id={`${id}Err`} className="mt-[.35em]">
-    {error}
-  </FieldError>
-);
+/** Why the server, or the page, refused what is in it. */
+const useError = (id: FieldId) => useAdminState(s => s.errors.get(id)) ?? null;
 
-interface About {
+interface Labels {
   label: string;
   desc?: ReactNode;
 }
-const FIELD = 'mb-[1.8em]';
-const LABEL = 'mb-[.25em]';
-const BOX = 'rounded-[.2em] border-2 border-field px-[.25em] py-[.4em] text-[110%] aria-invalid:border-alert';
+export const BOX = 'rounded-[.2em] border-2 border-field px-[.25em] py-[.4em] text-[110%] aria-invalid:border-alert';
 
 /** `kind`: what is typed into it, for the browser: its keyboard on a phone, and the arrows of a number. */
 export function TextField({
@@ -108,7 +86,7 @@ export function TextField({
   between,
   after,
   ...input
-}: About & {
+}: Labels & {
   id: TextId;
   kind?: 'text' | 'url' | 'number';
   /** Between the field and what it does. */
@@ -123,92 +101,81 @@ export function TextField({
   spellCheck?: boolean;
 }) {
   const admin = useAdmin(),
-    value = useAdminState(s => s.draft[id]),
-    { error, control } = useAbout(id, !!desc);
+    value = useAdminState(s => s.draft[id]);
   return (
-    <Field className={FIELD}>
-      <FieldLabel htmlFor={id} className={LABEL}>
-        {label}
-      </FieldLabel>
-      <Input
-        {...control}
-        {...input}
-        type={kind}
-        inputMode={kind === 'url' ? 'url' : undefined}
-        autoComplete="off"
-        className={BOX}
-        value={value}
-        onChange={e => admin.type(id, e.target.value)}
-      />
-      {between}
-      {desc && <Desc id={`${id}Desc`}>{desc}</Desc>}
-      <ErrorLine id={id} error={error} />
-      {after}
-    </Field>
+    <FormRow id={id} label={label} desc={desc} error={useError(id)} after={after}>
+      {control => (
+        <>
+          <Input
+            {...control}
+            {...input}
+            type={kind}
+            inputMode={kind === 'url' ? 'url' : undefined}
+            autoComplete="off"
+            className={BOX}
+            value={value}
+            onChange={e => admin.type(id, e.target.value)}
+          />
+          {between}
+        </>
+      )}
+    </FormRow>
   );
 }
 
 /** One thing a line. */
-export function LinesField({ id, label, desc, ...area }: About & { id: TextId; rows: number; placeholder: string }) {
+export function LinesField({ id, label, desc, ...area }: Labels & { id: TextId; rows: number; placeholder: string }) {
   const admin = useAdmin(),
-    value = useAdminState(s => s.draft[id]),
-    { error, control } = useAbout(id, !!desc);
+    value = useAdminState(s => s.draft[id]);
   return (
-    <Field className={FIELD}>
-      <FieldLabel htmlFor={id} className={LABEL}>
-        {label}
-      </FieldLabel>
-      <Textarea
-        {...control}
-        {...area}
-        spellCheck={false}
-        className={cn(BOX, 'text-[100%] leading-[1.4]')}
-        value={value}
-        onChange={e => admin.type(id, e.target.value)}
-      />
-      {desc && <Desc id={`${id}Desc`}>{desc}</Desc>}
-      <ErrorLine id={id} error={error} />
-    </Field>
+    <FormRow id={id} label={label} desc={desc} error={useError(id)}>
+      {control => (
+        <Textarea
+          {...control}
+          {...area}
+          spellCheck={false}
+          className={cn(BOX, 'text-[100%] leading-[1.4]')}
+          value={value}
+          onChange={e => admin.type(id, e.target.value)}
+        />
+      )}
+    </FormRow>
   );
 }
 
 /** A secret (a token, a password): never shown back. "Saved" in it while one is kept, and Clear to remove it. */
-export function SecretField({ id, label, desc, fresh }: About & { id: SecretId; fresh?: boolean }) {
+export function SecretField({ id, label, desc, fresh }: Labels & { id: SecretId; fresh?: boolean }) {
   const admin = useAdmin(),
-    { typed, cleared, kept } = useAdminState(s => s.secrets[id]),
-    { error, control } = useAbout(id, !!desc);
+    { typed, cleared, kept } = useAdminState(s => s.secrets[id]);
   const saved = kept && !cleared;
   return (
-    <Field className={FIELD}>
-      <FieldLabel htmlFor={id} className={LABEL}>
-        {label}
-      </FieldLabel>
-      <div className="flex items-stretch gap-2">
-        <Input
-          {...control}
-          type="password"
-          autoComplete={fresh ? 'new-password' : 'off'}
-          placeholder={saved ? 'Saved. Type a new one to replace it' : cleared ? 'Cleared when you save' : 'Not set'}
-          className={cn(BOX, 'flex-1')}
-          value={typed}
-          onChange={e => admin.typeSecret(id, e.target.value)}
-        />
-        <PlainButton
-          className="clr min-h-0"
-          data-for={id}
-          hidden={!saved}
-          aria-label={`Clear ${label}`}
-          onClick={() => {
-            admin.clearSecret(id);
-            document.getElementById(id)?.focus(); // (the button is gone)
-          }}
-        >
-          Clear
-        </PlainButton>
-      </div>
-      {desc && <Desc id={`${id}Desc`}>{desc}</Desc>}
-      <ErrorLine id={id} error={error} />
-    </Field>
+    <FormRow id={id} label={label} desc={desc} error={useError(id)}>
+      {control => (
+        <div className="flex items-stretch gap-2">
+          <Input
+            {...control}
+            type="password"
+            autoComplete={fresh ? 'new-password' : 'off'}
+            placeholder={saved ? 'Saved. Type a new one to replace it' : cleared ? 'Cleared when you save' : 'Not set'}
+            className={cn(BOX, 'flex-1')}
+            value={typed}
+            onChange={e => admin.typeSecret(id, e.target.value)}
+          />
+          <PlainButton
+            className="clr min-h-0"
+            data-for={id}
+            hidden={!saved}
+            aria-label={`Clear ${label}`}
+            onClick={() => {
+              admin.clearSecret(id);
+              document.getElementById(id)?.focus(); // (the button is gone)
+            }}
+          >
+            Clear
+          </PlainButton>
+        </div>
+      )}
+    </FormRow>
   );
 }
 
@@ -218,15 +185,15 @@ export function CheckField({
   desc,
   more,
   disabled
-}: About & { id: FlagId; more?: string; disabled?: boolean }) {
+}: Labels & { id: FlagId; more?: string; disabled?: boolean }) {
   const admin = useAdmin(),
     checked = useAdminState(s => s.draft[id]),
-    { error, control } = useAbout(id, !!desc);
+    error = useError(id);
   return (
-    <Field className={FIELD}>
+    <Field>
       <label className="flex min-h-[1.83em] cursor-pointer items-center gap-[.75em]">
         <Checkbox
-          {...control}
+          {...about(id, !!desc, error)}
           disabled={disabled}
           className="size-[24.4px] border-[1.87px] text-[13.33px]"
           checked={checked}
@@ -235,9 +202,9 @@ export function CheckField({
         {label}
       </label>
       <div className="ml-[2.58em]">
-        {desc && <Desc id={`${id}Desc`}>{desc}</Desc>}
-        {more && <Desc>{more}</Desc>}
-        <ErrorLine id={id} error={error} />
+        {desc && <FieldDescription id={`${id}Desc`}>{desc}</FieldDescription>}
+        {more && <FieldDescription className="[*+&]:mt-[.6em]">{more}</FieldDescription>}
+        <FieldError id={`${id}Err`}>{error}</FieldError>
       </div>
     </Field>
   );

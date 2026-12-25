@@ -1,12 +1,12 @@
 // The seven pages of settings, in the order Jellyfin's dashboard has them: the server, what it plays, then the parts.
 import type { ReactNode } from 'react';
-import { Field, FieldLabel } from '../ui/field.tsx';
+import { FormRow } from '../ui/field.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { Input } from '../ui/input.tsx';
 import { Tooltip } from '../ui/tooltip.tsx';
 import {
+  BOX,
   CheckField,
-  Desc,
   Heading,
   Lede,
   LinesField,
@@ -302,35 +302,33 @@ const Notifications = ({ shown }: { shown: Page }) => (
   </Sheet>
 );
 
-const Advanced = ({ shown }: { shown: Page }) => (
-  <Sheet page="advanced" shown={shown} title="Advanced">
-    <TextField
-      id="clientIpHeader"
-      spellCheck={false}
-      label="Viewer address header"
-      desc="The header the proxy in front of this server puts each viewer's address in (its last entry is taken), for the logs and the sign-in lock: X-Forwarded-For behind Tailscale Serve and most proxies, CF-Connecting-IP behind a Cloudflare Tunnel."
-    />
-    <Field className="mb-[1.8em]">
-      <FieldLabel htmlFor="ffmpeg" className="mb-[.25em]">
-        ffmpeg
-      </FieldLabel>
-      <Input
-        id="ffmpeg"
-        readOnly
-        value={useAdmin().first.ffmpeg}
-        placeholder="None"
-        aria-describedby="ffmpegDesc"
-        className="rounded-[.2em] border-2 border-field px-[.25em] py-[.4em] text-[110%]"
+const Advanced = ({ shown }: { shown: Page }) => {
+  const { ffmpeg } = useAdmin().first;
+  return (
+    <Sheet page="advanced" shown={shown} title="Advanced">
+      <TextField
+        id="clientIpHeader"
+        spellCheck={false}
+        label="Viewer address header"
+        desc="The header the proxy in front of this server puts each viewer's address in (its last entry is taken), for the logs and the sign-in lock: X-Forwarded-For behind Tailscale Serve and most proxies, CF-Connecting-IP behind a Cloudflare Tunnel."
       />
-      <Desc id="ffmpegDesc">
-        For the subtitle timing check in party rooms (the Docker image has it). A program this server runs, so not set
-        from this page: <code>"ffmpeg"</code> in config.json on the server (a command name or a path; empty: no check),
-        read when the server starts.
-      </Desc>
-    </Field>
-    <Save />
-  </Sheet>
-);
+      <FormRow
+        id="ffmpeg"
+        label="ffmpeg"
+        desc={
+          <>
+            For the subtitle timing check in party rooms (the Docker image has it). A program this server runs, so not
+            set from this page: <code>"ffmpeg"</code> in config.json on the server (a command name or a path; empty: no
+            check), read when the server starts.
+          </>
+        }
+      >
+        {control => <Input {...control} readOnly value={ffmpeg} placeholder="None" className={BOX} />}
+      </FormRow>
+      <Save />
+    </Sheet>
+  );
+};
 
 export const Sheets = ({ shown }: { shown: Page }) => (
   <>

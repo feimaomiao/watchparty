@@ -1,23 +1,11 @@
 // The sign-in, laid out as Jellyfin's own is: User, Password, Sign in, and under it Use Quick Connect.
-import { useEffect, useRef, type ReactNode } from 'react';
-import { Field, FieldLabel } from '../ui/field.tsx';
+import { useEffect, useRef } from 'react';
+import { FormRow } from '../ui/field.tsx';
 import { Input } from '../ui/input.tsx';
 import { useStore } from '../ui/use-store.ts';
 import { Brand } from './brand.tsx';
-import { PlainButton, WideButton } from './parts.tsx';
+import { BOX, PlainButton, WideButton } from './parts.tsx';
 import type { SignIn } from './signin.ts';
-
-function Labeled({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  return (
-    <Field className="mb-[1.8em]">
-      <FieldLabel htmlFor={id} className="mb-[.25em]">
-        {label}
-      </FieldLabel>
-      {children}
-    </Field>
-  );
-}
-const BOX = 'rounded-[.2em] border-2 border-field px-[.25em] py-[.4em] text-[110%]';
 
 export function SignInView({ signIn, server, jellyfin }: { signIn: SignIn; server: string; jellyfin: boolean }) {
   const { note, bad, asking, quick, busy, at } = useStore(signIn.store, s => s);
@@ -52,28 +40,32 @@ export function SignInView({ signIn, server, jellyfin }: { signIn: SignIn; serve
         }}
       >
         {jellyfin && (
-          <Labeled id="name" label="User">
+          <FormRow id="name" label="User">
+            {control => (
+              <Input
+                {...control}
+                ref={name}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-describedby="note"
+                className={BOX}
+              />
+            )}
+          </FormRow>
+        )}
+        <FormRow id="password" label="Password">
+          {control => (
             <Input
-              ref={name}
-              id="name"
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
+              {...control}
+              ref={password}
+              type="password"
+              autoComplete="current-password"
               aria-describedby="note"
               className={BOX}
             />
-          </Labeled>
-        )}
-        <Labeled id="password" label="Password">
-          <Input
-            ref={password}
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            aria-describedby="note"
-            className={BOX}
-          />
-        </Labeled>
+          )}
+        </FormRow>
         <WideButton id="go" type="submit" disabled={busy}>
           Sign in
         </WideButton>
