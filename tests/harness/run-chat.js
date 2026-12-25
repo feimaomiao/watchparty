@@ -40,11 +40,19 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
     await p.waitForFunction(() => document.querySelector('.wp-panel').getBoundingClientRect().right <= innerWidth);
     return p;
   }
+  // As the next frame shows it: a new ResizeObserver is called in there, after the list's own. (Between two frames a
+  // picture can have come that nobody has seen yet.)
   const gap = p =>
-    p.evaluate(() => {
-      const box = document.querySelector('[data-wp="msgs"]');
-      return Math.round(box.scrollHeight - box.scrollTop - box.clientHeight);
-    });
+    p.evaluate(
+      () =>
+        new Promise(done => {
+          const box = document.querySelector('[data-wp="msgs"]');
+          new ResizeObserver((_, me) => {
+            me.disconnect();
+            done(Math.round(box.scrollHeight - box.scrollTop - box.clientHeight));
+          }).observe(box);
+        })
+    );
   // two frames: the sizes that changed are seen in the first
   const drawn = p => p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   const inView = p =>
@@ -67,7 +75,6 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
       hold = 300;
       const p = await open('mode=' + mode);
       const end = async what => {
-        await drawn(p);
         const px = await gap(p);
         ok('at the end: ' + what, px <= 1, px);
       };
@@ -116,7 +123,6 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
     await p.evaluate(() => mapIn());
     await p.waitForSelector('.wp-panel img.wp-emote');
     await inView(p);
-    await drawn(p);
     ok('at the end', (await gap(p)) <= 1, await gap(p));
     await p.close();
 
@@ -249,7 +255,7 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
       await list()
     );
     await p.keyboard.type('0');
-    await p.keyboard.press(TAB === 'Tab' ? 'Tab' : 'Tab');
+    await p.keyboard.press('Tab');
     ok(
       'Tab takes it',
       (await p.inputValue(wp('input'))) === 'Em10 ' && (await focus(p)) === 'input',
