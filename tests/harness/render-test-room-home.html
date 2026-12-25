@@ -190,7 +190,8 @@
     var on = function () { return [].filter.call(el('wp-roomguests').querySelectorAll('.wp-ed-people input'), function (c) { return c.checked; }).map(function (c) { return c.value; }).join('+'); };
     var BLUE = '#93b5ff', ROSE = '#f7a1cf', LEMON = '#eedb6c', VIOLET = '#b9a0ff', NAVY = '#102040';
     // New room's dialog, there with the keyboard in it, and off the page again
-    var upNow = function () { return shown(el('wp-edit')) && el('wp-edit').contains(document.activeElement); };
+    // (the dialog itself has the focus for a frame, then the first thing in it)
+    var upNow = function () { return shown(el('wp-edit')) && el('wp-edit').contains(document.activeElement) && document.activeElement !== el('wp-edit'); };
     var goneNow = function () { return !el('wp-edit'); };
     var got = {}, evil = '<img src=x onerror="window.__xss=1"><b>bold</b>', asked0 = 0;
     var steps = [
