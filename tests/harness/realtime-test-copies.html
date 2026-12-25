@@ -173,6 +173,16 @@
         );
         video.removeAttribute('src');
         video.load();
+        if (/Firefox/.test(navigator.userAgent)) {
+          // one file of it doesn't fit on the disk any more: Firefox writes as far as it can, then says this
+          lc.revoke(id);
+          Response.prototype.blob = function () {
+            return Promise.reject(new DOMException('The operation was aborted. ', 'AbortError'));
+          };
+          var full = await window.__wpLocalCopy.copyFor(id, ms, null);
+          ck('no room to play it: streamed instead', !full.url && full.why === 'unreadable', full.url + full.why);
+          ck('...and kept', lc.st.idx.copies[id] && !lc.st.idx.copies[id].stale, 'gone');
+        }
         await (await navigator.storage.getDirectory()).removeEntry('watchparty-copies', { recursive: true });
         document.title = fails.length ? 'COPIES_FAIL: ' + fails.join('; ') : 'COPIES_OK';
       })().catch(function (e) {

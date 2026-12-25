@@ -242,7 +242,11 @@ export function revoke(itemId: string): void {
 // as much disk as the movie takes, for each GB, until the address is given back.
 const joined = (files: File[], type: string): Blob | Promise<Blob> => {
   const movie = new Blob(files, { type });
-  return files.length > 1 && /Firefox\//.test(navigator.userAgent) ? new Response(movie).blob() : movie;
+  if (files.length < 2 || !/Firefox\//.test(navigator.userAgent)) return movie;
+  // (it says "aborted" of a disk that filled up on the way, and takes back what it wrote)
+  return new Response(movie).blob().catch(() => {
+    throw err('space', 'out of storage space');
+  });
 };
 // the addresses being made, by item and sig: a second one would take the first away from who has it
 const making = new Map<string, Promise<string>>();
