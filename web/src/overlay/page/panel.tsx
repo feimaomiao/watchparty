@@ -8,7 +8,7 @@ import { get } from './find.ts';
 import { contain } from './float.ts';
 import { Form } from './form.tsx';
 import { Messages, NewBar } from './list.tsx';
-import { fillPicker } from './picker.ts';
+import { wirePicker } from './picker.ts';
 
 /** (Floating, the chat is dragged by it.) */
 function Head() {
@@ -80,5 +80,5 @@ export function buildPanel(): void {
   // The room's player shortcuts (m, f, space, the arrows) never hear a key pressed in here, and the wheel scrolls
   // the chat's own lists, never the page behind it.
   contain(p, '[data-wp="msgs"],[data-wp="ac"],.wp-emote-scroll');
-  fillPicker(p);
+  wirePicker(p);
 }

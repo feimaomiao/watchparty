@@ -16,6 +16,7 @@ import type {
   Gif,
   JoinedOut,
   MemberView,
+  MineAttached,
   MsgOut,
   PhotoEndOut,
   PhotoNoOut,
@@ -25,6 +26,7 @@ import type {
   StickerNoOut,
   StickerWire
 } from '../shared/protocol.gen.ts';
+import type { GifSearch } from '../gif-search/search.ts';
 import type { GifAsk } from './gifs.ts';
 
 // ---- what is drawn: emotes and GIFs ----
@@ -54,25 +56,6 @@ export interface Emoticon {
 /** What a message's text is made of. */
 export type Token = { type: 'text'; value: string } | ({ type: 'emoji' } & Emoticon) | EmoteToken;
 export type EmoteToken = { type: 'emote'; zw: boolean } & NamedEmote;
-
-/** A cell of a grid of emotes, which the search hides and shows. */
-export interface PickItem {
-  id?: string; // a GIF's
-  lower: string; // its name, for the search
-  el: HTMLElement;
-  shown: boolean;
-}
-/** The grid of all emotes: made once for a map. */
-export interface EmoteGrid {
-  map: EmoteMap;
-  grid: HTMLElement;
-  items: PickItem[];
-}
-/** What was picked in a grid. */
-export interface Picked {
-  el: HTMLElement;
-  name: string | null;
-}
 
 // ---- where things are ----
 
@@ -236,13 +219,6 @@ export interface StickerDrag {
   cx?: number;
   cy?: number;
 }
-/** The GIF search in one place. */
-export interface GifView {
-  hide(): void;
-  /** Whether it is up; if so it has the focus now. */
-  focus(): boolean;
-}
-
 /** What more than one of the overlay's scripts reads or writes, and the tests (__WATCHPARTY_TEST__.state). */
 export interface OverlayState {
   /** What only overlay-call.js keeps, and only overlay-stickers.js: they fill them in. */
@@ -259,6 +235,8 @@ export interface OverlayState {
   recentEmotes: string[];
   /** What names draw: 7TV's and the room's GIFs in one. */
   emoteMap: EmoteMap;
+  gifs: Gif[]; // the room's own GIFs, in the order they were added
+  myGifs: MineAttached[]; // the viewer's own (asMine)
   // the elements, once they are made
   panel: HTMLElement | null;
   dock: HTMLElement | null;
@@ -342,21 +320,6 @@ export interface OverlayCore {
   // emotes and GIFs
   /** An icon of the icon font before an element's text, or after it; '' takes it off. */
   setIcon(el: Element | null, name: string, after?: boolean): void;
-  /** The grid of all emotes for one place: `build` wires it, once. */
-  allGrid(place: string, build: (grid: HTMLElement) => void): EmoteGrid;
-  /** The room's GIFs and the viewer's own for one place. all: a set with none is shown too. n: how many are. */
-  gifSets(
-    place: string,
-    q: string,
-    build: (grid: HTMLElement, mine: boolean) => void,
-    all?: boolean
-  ): { el: HTMLElement; n: number };
-  /** Shows what matches; how many do. */
-  filterAll(grid: { items: PickItem[] }, q: string | null | undefined): number;
-  pickedName(e: Event, root: HTMLElement): Picked | null;
-  debounced<A extends unknown[]>(fn: (...args: A) => void, ms: number): (...args: A) => void;
-  SEARCH_DEBOUNCE_MS: number;
-  mkEmoteHead(label: string): HTMLElement;
   mkEmoteImg(e: NamedEmote): HTMLImageElement;
   appendTokens(parent: HTMLElement, tokens: Token[], names: string[]): void;
   attachedTokens(gif: Attached): Token[];
@@ -469,15 +432,14 @@ export interface OverlayStickers {
   dropToasts(): void;
   toggleTray(open?: boolean): void;
   placeTray(): void;
-  trayGifs(): { el: HTMLElement; n: number };
-  /** A sticker whose button is gone isn't dragged any more. */
-  dropLostDrag(): void;
+  /** What there is to pick in it changed. */
+  trayChanged(): void;
 }
 
 /** What overlay-gifsearch.js puts on O. */
 export interface OverlayGifSearch {
-  /** The search, in the picker or the tray: `wire` hears a grid it can be picked in. */
-  gifSearchInto(box: HTMLElement, wire: (grid: HTMLElement) => void): GifView;
+  /** The search, the same one in the picker and the tray. */
+  gifSearch: GifSearch;
   /** The server's search: which key it has, none for no search. */
   gifSearchIs: (id: string | null | undefined) => void;
   gifFilterIs: (filter: string | null | undefined) => void;
@@ -508,10 +470,6 @@ interface TestHook {
 export type OverlayApp = OverlayCore & OverlayPure & OverlayCall & OverlayStickers & OverlayGifSearch;
 
 declare global {
-  interface HTMLElement {
-    /** The GIF a cell of a grid stands for (.wp-gif-pick). */
-    _wpGif?: PickGif;
-  }
   interface Window {
     __wpOverlayApp?: OverlayApp;
     __wpOverlay?: OverlayActions;

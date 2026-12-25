@@ -3,12 +3,11 @@
  * before it starts; they share window.__wpOverlayApp (O, overlay/app.ts). Its modules are in stickers/. */
 import type { OverlayStickers } from './overlay/app.ts';
 import { addSticker, clearStickers, refreshStickerFaces, removeSticker } from './stickers/board.ts';
-import { dropLostDrag } from './stickers/drag.ts';
 import { onStickerNo } from './stickers/drop.ts';
 import { O } from './stickers/from-overlay.ts';
 import { fxPref, placeFx } from './stickers/layer.ts';
 import { dropToasts, maybeToast } from './stickers/toasts.ts';
-import { placeTray, toggleTray, trayGifs } from './stickers/tray.ts';
+import { placeTray, toggleTray, trayChanged } from './stickers/tray.ts';
 
 const stickers: OverlayStickers = {
   addSticker,
@@ -22,8 +21,7 @@ const stickers: OverlayStickers = {
   dropToasts,
   toggleTray,
   placeTray,
-  trayGifs,
-  dropLostDrag
+  trayChanged
 };
 Object.assign(O, stickers);
 O.ready('stk');

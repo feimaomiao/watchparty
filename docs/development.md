@@ -649,15 +649,19 @@ web/                            # what the browser loads; nothing else lives her
                                 #   message does); chat.ts (what the chat shows: the store panel.tsx, list.tsx and
                                 #   form.tsx draw), changed by rows.ts, lines.ts, compose.ts, reply.ts, suggest.ts;
                                 #   follow.ts (the end of the list stays in sight), notices.ts and notice-list.tsx (the
-                                #   pop-ups), picker.ts, grids.ts, layout.ts, dock.ts, ...
+                                #   pop-ups), picker.ts and to-pick.ts, layout.ts, dock.ts, ...
     overlay-stickers.ts         # a part of chat-overlay.js: what lies over the picture, and the tray (loaded beside it)
     stickers/                   # its modules: layer.ts (where the picture is), board.ts (the stickers on it), drag.ts,
-                                #   drop.ts, toasts.ts (messages over the picture), tray.ts, state.ts (K, what they
-                                #   keep). Pure: cooldown.ts
+                                #   drop.ts, toasts.ts and toasts-view.tsx (messages over the picture), tray.ts, state.ts
+                                #   (K, what they keep). Pure: cooldown.ts, cost.ts, place-tray.ts
     overlay-gifsearch.ts        # another: the KLIPY search, in the emote picker and the sticker tray
     gif-search/                 # its modules: search.ts (what it asks, and what there is to show), klipy.ts (its answers)
-    room-gifs.ts                # a part of the room page: the GIFs people add, the room's and their own
-    gifs/                       # its modules: sets.ts (the two sets), names.ts, form.ts (adds one), list.ts (Settings')
+    picker/                     # what the chat's emote picker and the sticker tray both draw: picker.tsx, cells.tsx,
+                                #   gif-search.tsx, over model.ts (a store of what shows), sections.ts (what there is to
+                                #   pick, and what a search finds) and walk-cells.ts (the arrow keys)
+    room-gifs.tsx               # a part of the room page: the GIFs people add, the room's and their own
+    gifs/                       # its modules: sets.ts (the two sets), names.ts, form.ts and gif-form.tsx (add one),
+                                #   list.ts and gif-list.tsx (Settings')
     telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
   chat-overlay.css              # panel + button styles
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)

@@ -5,8 +5,18 @@
 // (run-tests.sh runs render-*.html).
 // No server here: the socket is a dead one (fakeSocket() makes a scriptable one), fetch answers {} and
 // beacons go nowhere; a page replaces any of these after loading this. Also for the pages, as globals:
-// fakeSocket(), callStub(snap, methods) + emit(patch), fakeStream(), tileSigns(tile), and uncaught (errors thrown in a
-// handler, which never reach a page's checks).
+// fakeSocket(), callStub(snap, methods) + emit(patch), fakeStream(), tileSigns(tile), uncaught (errors thrown in a
+// handler, which never reach a page's checks), drawn() and typeIn().
+// The views have drawn what they were told. (On a page they do a moment later, before anybody sees it.)
+function drawn() {
+  window.__wpUiBase['react-dom'].flushSync();
+}
+// Text into a field, as a person types it: React hears no plain `field.value = ...`.
+function typeIn(field, text) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, text);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  drawn();
+}
 var uncaught = [];
 window.addEventListener('error', function (e) {
   uncaught.push(e.message);

@@ -1,7 +1,6 @@
-// Watch party overlay: GIF search on KLIPY, for the emote picker and the sticker tray (gif-search/).
+// Watch party overlay: GIF search on KLIPY, for the emote picker and the sticker tray (gif-search/, drawn by picker/).
 // A part of chat-overlay.js, which loads it beside itself before it starts.
 import { createSearch } from './gif-search/search.ts';
-import { gifSearchInto } from './gif-search/view.ts';
 import { overlayApp } from './overlay/app.ts';
 
 const O = overlayApp();
@@ -15,7 +14,7 @@ const gifs = createSearch(
   (...asked) => fetch(...asked)
 );
 
-O.gifSearchInto = (box, wire) => gifSearchInto(gifs, box, wire, () => O.dropLostDrag());
+O.gifSearch = gifs;
 O.gifSearchIs = gifs.keyIs;
 O.gifFilterIs = gifs.filterIs;
 O.ready('gifsearch');

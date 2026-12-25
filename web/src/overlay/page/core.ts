@@ -3,31 +3,14 @@
 import { host } from '../../room/host.ts';
 import { dict } from '../../shared/dict.ts';
 import { serverUrl } from '../../shared/page.ts';
-import type { ErrorOut, Gif, MineAttached } from '../../shared/protocol.gen.ts';
-import type {
-  EmoteGrid,
-  GifView,
-  OverlayCall,
-  OverlayGifSearch,
-  OverlayState,
-  OverlayStickers,
-  PickGif,
-  PickItem
-} from '../app.ts';
+import type { ErrorOut } from '../../shared/protocol.gen.ts';
+import type { OverlayCall, OverlayGifSearch, OverlayState, OverlayStickers } from '../app.ts';
 import type { ReplyTo } from '../messages.ts';
 import type { NowPlaying } from '../words.ts';
 import { chat } from './chat.ts';
 
 /** This server, whole: a script error's file is a whole URL (errSource matches it against this). */
 export const BASE = serverUrl();
-
-/** One set of GIFs in one place: the cells stay the same elements as the list changes. */
-export interface GifGrid {
-  el: HTMLElement;
-  grid: HTMLElement;
-  items: PickItem[];
-  list: PickGif[] | null;
-}
 
 /** What only chat-overlay.js reads, beside what the scripts share. What the chat shows is chat.ts's. */
 interface State extends OverlayState {
@@ -52,13 +35,7 @@ interface State extends OverlayState {
   emoteFetching: boolean;
   emotePending: boolean;
   warmed: Set<string>; // 7TV picture URLs already fetched ahead, or past WARM_MAX (warmEmotes)
-  gifs: Gif[]; // the room's own GIFs, in the order they were added
-  myGifs: MineAttached[]; // the viewer's own (asMine)
-  gifView: GifView | null; // the search, in the picker
   goneGifs: Set<string>; // attached GIFs with no picture (any more), by gifKey: their name is drawn
-  allGrids: Map<string, EmoteGrid>;
-  gifGrids: Map<string, GifGrid>;
-  gifSets: Map<string, HTMLElement>;
   // the elements
   btn: HTMLElement | null;
   chatHover: boolean;
@@ -102,12 +79,8 @@ export const state: State = {
   warmed: new Set(),
   gifs: [],
   myGifs: [],
-  gifView: null,
   goneGifs: new Set(),
   emoteMap: dict(),
-  allGrids: new Map(),
-  gifGrids: new Map(),
-  gifSets: new Map(),
   recentEmotes: [],
   get replyTo() {
     return chat.get().reply;
@@ -175,10 +148,15 @@ const noParts: OverlayCall & OverlayStickers & OverlayGifSearch = {
   maybeToast: missing,
   dropToasts: missing,
   placeTray: missing,
-  trayGifs: missing,
-  dropLostDrag: missing,
+  trayChanged: missing,
 
-  gifSearchInto: missing,
+  gifSearch: {
+    store: { get: missing, subscribe: missing },
+    search: missing,
+    next: missing,
+    keyIs: missing,
+    filterIs: missing
+  },
   gifSearchIs: missing,
   gifFilterIs: missing
 };

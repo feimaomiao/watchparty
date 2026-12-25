@@ -331,9 +331,9 @@ export interface RoomHome {
   roomsApi: Api;
 }
 
-/** What room-gifs.ts and room-colors.tsx put on R. */
+/** What room-gifs.tsx and room-colors.tsx put on R. */
 export interface RoomParts {
-  // room-gifs.ts
+  // room-gifs.tsx
   renderGifs(gifs?: Gif[]): void;
   renderMyGifs(gifs: OwnGif[]): void;
   gifForm(box: HTMLElement, mine: boolean, done: (gif: object | null) => void): void;

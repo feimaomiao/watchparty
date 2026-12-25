@@ -6,12 +6,11 @@ import { emoteChangeLines, readEmotes } from '../emotes.ts';
 import { asMine, mergeEmotes } from '../gifs.ts';
 import { show } from './chat.ts';
 import { BASE, O, state } from './core.ts';
-import { input } from './find.ts';
 import { noteBuild } from './lines.ts';
 import { notice } from './notices.ts';
-import { pickerGifs } from './picker.ts';
 import { redrawEmotes } from './rows.ts';
 import { pageReport } from './telemetry.ts';
+import { picker } from './to-pick.ts';
 import { sysDisplayText } from '../words.ts';
 
 const WARM_MAX = 300; // 7TV pictures fetched ahead (warmEmotes): ~40 KB each, so ~12 MB, once per browser
@@ -28,20 +27,19 @@ function emotesUrl(): string {
 function emotesChanged(): void {
   state.emoteMap = mergeEmotes(state.emotes7, state.gifs, BASE);
   redrawEmotes();
+  toPickChanged();
+}
+function toPickChanged(): void {
+  picker.look();
+  O.trayChanged();
 }
 export function setGifs(list: Gif[] | undefined): void {
   state.gifs = list ?? [];
   emotesChanged();
-  gifCells();
 }
 export function setMyGifs(list: OwnGif[] | undefined): void {
   state.myGifs = asMine(list);
-  gifCells();
-}
-// the lists in the picker and the tray, where they have been opened
-function gifCells(): void {
-  if (state.panel && state.gifSets.has('picker')) pickerGifs(input(state.panel, 'emotesearch').value);
-  if (state.gifSets.has('tray')) O.trayGifs();
+  toPickChanged();
 }
 // Fetches the 7TV pictures before anything draws them, the viewer's recent ones first. 7TV's servers can be
 // 200 ms away and a first look at an emote takes four round trips, but browsers keep a picture for a year.

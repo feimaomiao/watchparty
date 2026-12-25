@@ -18,7 +18,9 @@ const HOOKS = [
   ...['wp-ed-row', 'wp-ed-movie'],
   ...['wp-ed-find', 'wp-ed-res', 'wp-res', 'wp-add', 'wp-whole', 'wp-show', 'wp-play', 'wp-eps', 'wp-badge-dl'],
   ...['wp-done', 'wp-show-n', 'wp-lc-dlg', 'wp-info-act', 'wp-info-epname', 'wp-info-strip', 'wp-info-tile'],
-  ...['wp-info-tname', 'wp-info-tnext', 'wp-info-face', 'wp-face-pic']
+  ...['wp-info-tname', 'wp-info-tnext', 'wp-info-face', 'wp-face-pic'],
+  ...['wp-gifs', 'wp-emote-pick', 'wp-gif-pick', 'wp-gif-add', 'wp-emote-head', 'wp-emote-empty', 'wp-gs', 'wp-gs-btn'],
+  ...['wp-gs-more', 'wp-gifform', 'wp-gifform-pic', 'wp-gifform-name', 'wp-gifform-note']
 ];
 
 /**

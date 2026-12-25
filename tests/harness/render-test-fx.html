@@ -29,7 +29,7 @@
 <script>
   var fails = [], res = {};
   function check(name, cond) { if (!cond) fails.push(name); }
-  function frame(o) { window.__wpSocket.onmessage({ data: JSON.stringify(o) }); }
+  function frame(o) { window.__wpSocket.onmessage({ data: JSON.stringify(o) }); drawn(); }
   function sentOf(type) {
     return window.__wpSocket.sent.map(function (d) { return JSON.parse(d); })
       .filter(function (m) { return m.type === type; });
@@ -142,6 +142,24 @@
         item.dispatchEvent(P('pointermove', 900, 450));
         item.dispatchEvent(P('pointerup', 900, 450));
         check('drop outside the movie cancels', sentOf('sticker').length === n0);
+        var other = item.nextElementSibling;
+        // what ends a drag without the pointer coming up on the picture: Escape, and the browser taking the pointer away
+        [
+          ['Escape', function () { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); }],
+          ['pointercancel', function () { item.dispatchEvent(P('pointercancel', 400, 300)); }],
+          ['lost capture', function () { item.dispatchEvent(P('lostpointercapture', 400, 300)); }],
+          ['another finger', function () { other.dispatchEvent(P('pointerdown', 10, 10)); other.dispatchEvent(P('pointercancel', 10, 10)); }]
+        ].forEach(function (by) {
+          item.dispatchEvent(P('pointerdown', 10, 10));
+          item.dispatchEvent(P('pointermove', 400, 300));
+          var there = document.querySelectorAll('.wp-stk-ghost').length;
+          by[1]();
+          check(by[0] + ' ends a drag', there === 1 && !document.querySelector('.wp-stk-ghost'));
+          item.dispatchEvent(P('pointermove', 410, 300));
+          item.dispatchEvent(P('pointerup', 410, 300));
+          check(by[0] + ': nothing sent', sentOf('sticker').length === n0 && !document.querySelector('.wp-stk-ghost'));
+        });
+        check('the tray is still there', tray.style.display !== 'none');
       },
       function () {
         // 7. my own sticker: click to remove
@@ -191,7 +209,7 @@
       },
       function () {
         // 12. the chat on screen has the message: no pop-up, and one still up goes as it opens
-        var up = function () { return document.querySelectorAll('.wp-toast:not(.wp-toast--out)').length; };
+        var up = function () { drawn(); return document.querySelectorAll('.wp-toast:not(.wp-toast--out)').length; };
         frame({ type: 'msg', id: '9', user: 'Bob', nick: 'Bob', text: 'chat closed', ts: 9, reactions: {} });
         check('chat closed: a toast', up() >= 1);
         T.state.btn.click();

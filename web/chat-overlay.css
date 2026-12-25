@@ -139,8 +139,8 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 6px;
   scrollbar-width: thin; scrollbar-color: rgba(var(--wp-ink-rgb), .16) transparent;
 }
-.wp-msgs::-webkit-scrollbar, .wp-emote-grid::-webkit-scrollbar, .wp-ac::-webkit-scrollbar { width: 8px; }
-.wp-msgs::-webkit-scrollbar-thumb, .wp-emote-grid::-webkit-scrollbar-thumb, .wp-ac::-webkit-scrollbar-thumb {
+.wp-msgs::-webkit-scrollbar, .wp-ac::-webkit-scrollbar { width: 8px; }
+.wp-msgs::-webkit-scrollbar-thumb, .wp-ac::-webkit-scrollbar-thumb {
   background: rgba(var(--wp-ink-rgb), .14); border-radius: 4px; border: 2px solid transparent;
   background-clip: padding-box;
 }
@@ -281,61 +281,10 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   box-shadow: 0 -10px 28px rgba(0, 0, 0, calc(.6 * var(--wp-shadow))); padding: 8px; max-height: 280px;
   display: flex; flex-direction: column; z-index: 7;
 }
-.wp-emote-bar { display: flex; gap: 6px; margin-bottom: 8px; }
-.wp-emote-search {
-  box-sizing: border-box; flex: 1 1 auto; min-width: 0; padding: 7px 9px;
-  border-radius: 7px; border: 1px solid var(--wp-line); background: rgba(var(--wp-paper-rgb), .4);
-  color: var(--wp-text); font-family: var(--wp-sans); font-size: 13px;
-}
-.wp-emote-search:focus { outline: none; border-color: rgba(var(--wp-accent-rgb), .55); }
+/* (what scrolls in it, and in the sticker tray: the rest of both is web/src/picker/) */
 .wp-emote-scroll {
-  overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: rgba(var(--wp-ink-rgb), .16) transparent;
 }
-.wp-emote-head {
-  font-size: 9.5px; letter-spacing: .11em; text-transform: uppercase; color: var(--wp-faint);
-  padding: 2px 2px 5px;
-}
-.wp-emote-head + .wp-emote-grid { margin-bottom: 8px; }
-.wp-emote-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, 40px);
-  gap: 4px; align-content: start; justify-content: space-between;
-}
-/* Fixed 40px cells with a hard-capped image box: 7TV emotes vary wildly in aspect ratio
-   (some are 4:1), and an unbounded width made wide ones spill across their neighbours. */
-.wp-emote-pick {
-  border: 0; background: transparent; cursor: pointer; padding: 2px; border-radius: 6px;
-  width: 40px; height: 40px; overflow: hidden;
-  display: flex; align-items: center; justify-content: center;
-  transition: background .1s;
-}
-.wp-emote-pick:hover { background: rgba(var(--wp-ink-rgb), .1); }
-.wp-emote-pick .wp-emote {
-  height: auto; width: auto; max-height: 30px; max-width: 100%;
-}
-.wp-emote-pick .wp-emoji { font-size: 22px; }
-/* the room's GIFs, above the emotes: larger, and a last tile that adds one */
-.wp-emote-grid.wp-gif-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); margin-bottom: 8px; }
-.wp-gif-pick { width: auto; height: 64px; background: rgba(var(--wp-ink-rgb), .04); }
-.wp-gif-pick .wp-emote { max-height: 60px; border-radius: 4px; }
-.wp-gif-add { flex-direction: column; gap: 2px; font: 11px var(--wp-sans); color: var(--wp-dim); }
-.wp-gif-add::before { font-size: 20px; }
-[data-wp-icon].wp-gif-add::before { margin-right: 0; }
-.wp-emote-picker--form > .wp-emote-bar, .wp-emote-picker--form > .wp-emote-scroll { display: none; }
-.wp-emote-empty { color: var(--wp-faint); font-size: 12px; padding: 8px 2px; }
-/* GIF search (overlay-gifsearch.js): its button beside the search there, and its view in place of the rest */
-.wp-gs { display: none; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.wp-gs-on > .wp-gs { display: flex; }
-.wp-gs-on > .wp-emote-bar, .wp-gs-on > .wp-emote-scroll { display: none; }
-.wp-gs-btn {
-  flex: none; padding: 0 9px; border: 1px solid var(--wp-line); border-radius: 6px; background: var(--wp-elev-2);
-  color: var(--wp-text); font: 12px var(--wp-sans); white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s;
-}
-.wp-gs-btn:hover { background: var(--wp-raised-hi); border-color: rgba(var(--wp-ink-rgb), .16); }
-.wp-gs-btn::before { font-size: 16px; }
-.wp-gs-note { color: var(--wp-dim); font-size: 12px; line-height: 1.4; padding: 6px 2px; overflow-wrap: anywhere; }
-.wp-gs-btn[hidden], .wp-gs-note:empty { display: none; }
-.wp-gs-more { width: 100%; padding: 7px 9px; }
 
 /* ---- autocomplete ---- */
 .wp-ac {
@@ -494,9 +443,8 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-panel :focus-visible, .wp-btn:focus-visible {
   outline: 2px solid var(--wp-accent); outline-offset: 2px; border-radius: 6px;
 }
-/* the two text fields already show focus through their own border — a ring on top of that
-   is just noise, and the search field is focused programmatically every time it opens */
-.wp-input:focus-visible, .wp-emote-search:focus-visible { outline: none; }
+/* the text field already shows focus through its own border: a ring on top of that is just noise */
+.wp-input:focus-visible { outline: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .wp-panel { transition: none; }
@@ -837,9 +785,6 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   background: var(--wp-elev); border: 1px solid var(--wp-line); border-radius: 10px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, .6); color: var(--wp-text); font: 12px var(--wp-sans);
 }
-.wp-stktray .wp-emote-pick { touch-action: none; cursor: grab; }
-.wp-stktray > .wp-emote-bar { margin-bottom: 0; }
-.wp-stk-hint { color: var(--wp-dim); font-size: 11px; }
 .wp-dk-stk.wp-stk-cool { position: relative; opacity: .55; }
 .wp-dk-stk.wp-stk-cool::after {
   content: attr(data-cool); position: absolute; right: -2px; bottom: -2px; min-width: 14px;

@@ -55,7 +55,15 @@ const { chat, draw, show } = require(src + 'page/chat.ts'),
 
 // what the overlay's other scripts put there, noted
 const calls = [];
-for (const name of ['toCall', 'clearStickers', 'addSticker', 'gifFilterIs', 'gifSearchIs', 'refreshStickerFaces'])
+for (const name of [
+  'toCall',
+  'clearStickers',
+  'addSticker',
+  'gifFilterIs',
+  'gifSearchIs',
+  'refreshStickerFaces',
+  'trayChanged'
+])
   O[name] = (...args) => void calls.push([name, ...args]);
 O.maybeToast = (m, replay) => void calls.push(['toast', m.id, !!replay]);
 

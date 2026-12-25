@@ -1,5 +1,4 @@
 // What only the stickers keep (K), for as long as the page is there. The tests read it at state.stk.
-import type { GifView } from '../overlay/app.ts';
 import { O } from './from-overlay.ts';
 
 /** A place on the window, px. */
@@ -13,8 +12,8 @@ interface Kept {
   /** When this viewer's own last ones landed: three in ten seconds, and the server lets them wait. */
   stkDrops: number[];
   stkCoolUntil: number; // until then, says the server; 0: it said nothing
+  toasts: number; // the pop-ups there are
   stkLastAt: Point | null; // where the last one was dropped: what the server says of it stands there
-  gifView: GifView | null; // the search, in the tray
 }
-export const K: Kept = { fxTimer: null, stkDrops: [], stkCoolUntil: 0, stkLastAt: null, gifView: null };
+export const K: Kept = { fxTimer: null, stkDrops: [], stkCoolUntil: 0, stkLastAt: null, toasts: 0 };
 O.state.stk = K;

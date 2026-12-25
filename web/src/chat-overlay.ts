@@ -19,15 +19,6 @@ import { buildButton } from './overlay/page/dock.ts';
 import { appendTokens, attachedTokens, facePic, mkEmoteImg, mkPic, myNames, picUrl } from './overlay/page/draw.ts';
 import { loadEmotes } from './overlay/page/emote-map.ts';
 import { NO_DRAG, contain, dragBox, floatView, savePos, savedPos, wheelRange } from './overlay/page/float.ts';
-import {
-  SEARCH_DEBOUNCE_MS,
-  allGrid,
-  debounced,
-  filterAll,
-  gifSets,
-  mkEmoteHead,
-  pickedName
-} from './overlay/page/grids.ts';
 import { applyLayout, oncePerFrame } from './overlay/page/layout.ts';
 import { addSystemLine, clearDivider, clearNewbar } from './overlay/page/lines.ts';
 import { mountNotices } from './overlay/page/notice-list.tsx';
@@ -122,7 +113,6 @@ function loadCall(): void {
 const core: OverlayCore = {
   accessToken,
   addSystemLine,
-  allGrid,
   appendTokens,
   applyChatAlpha,
   applyLayout,
@@ -135,25 +125,20 @@ const core: OverlayCore = {
   clearNewbar,
   contain,
   currentLayout,
-  debounced,
   dockIdleMs,
   dragBox,
   facePic,
-  filterAll,
   FLOAT_MARGIN,
   floatView,
   gifGone,
-  gifSets,
   host,
   layoutPrefs,
-  mkEmoteHead,
   mkEmoteImg,
   mkPic,
   myNames,
   NO_DRAG,
   noteRecent,
   notice,
-  pickedName,
   picUrl,
   placeDock,
   plainEmote,
@@ -164,7 +149,6 @@ const core: OverlayCore = {
   renderDockLook,
   savedPos,
   savePos,
-  SEARCH_DEBOUNCE_MS,
   setCamPick,
   setCamTurn,
   setIcon,

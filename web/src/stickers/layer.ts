@@ -41,7 +41,7 @@ function hostPicture(): Box | null {
   return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
 }
 
-const fxBusy = (): boolean => valuesOf(state.stickers).some(st => st.el) || !!state.fx?.querySelector('.wp-toast');
+const fxBusy = (): boolean => valuesOf(state.stickers).some(st => st.el) || K.toasts > 0;
 
 // Re-fit the layer and everything on it; runs on resize/fullscreen, on every add, and every
 // 500 ms while anything is showing (the player moves/resizes the video on its own).

@@ -1,79 +1,63 @@
-import { el } from '../room/dom.ts';
+// A set's GIFs, as Settings lists them.
 import type { OwnGif } from '../shared/protocol.gen.ts';
-import { gifForm } from './form.ts';
-import { make } from './make.ts';
+import { createStore, keepRows, type Readable } from '../ui/store.ts';
 import { whyNot, type GifSet } from './sets.ts';
 
-/**
- * Settings: a set's GIFs, and adding one. What it gives back draws the list as it is now; with none, as it was (who may
- * remove one can change on its own). Rows are kept as the list changes, and the form is never drawn again: either may
- * be in use.
- */
-export function gifList<G extends OwnGif>(set: GifSet<G>): (now?: G[]) => void {
-  interface Row {
-    id: string;
-    el: HTMLElement;
-    x: HTMLButtonElement; // Remove
+export interface GifRow {
+  readonly key: string; // its id
+  readonly name: string;
+  readonly src: string;
+  readonly under: string;
+  readonly may: boolean; // this viewer may remove it
+}
+export interface ListShown {
+  readonly rows: readonly GifRow[];
+  readonly removing: readonly string[]; // asked of the server
+  readonly note: string; // why it didn't
+  readonly adding: boolean; // the form is there
+}
+export interface GifList<G extends OwnGif> {
+  readonly store: Readable<ListShown>;
+  /** The list as it is now; with none, as it was: who may remove one can change on its own. */
+  draw: (now?: readonly G[]) => void;
+  remove: (id: string) => void;
+  adding: () => void;
+  /** The form is gone; gif: what it added. */
+  added: (gif: G | null) => void;
+}
+
+export function createList<G extends OwnGif>(set: GifSet<G>, sure: (text: string) => boolean): GifList<G> {
+  const store = createStore<ListShown>({ rows: [], removing: [], note: '', adding: false });
+  let gifs: readonly G[] = [];
+
+  function draw(now = gifs): void {
+    gifs = now;
+    const rows = gifs.map(g => ({ key: g.id, name: g.name, src: set.src(g), under: set.under(g), may: set.may(g) }));
+    store.set({ rows: keepRows(store.get().rows, rows) });
   }
-  const list = make('div', ''),
-    note = make('div', 'wp-set-note wp-set-warn'),
-    add = make('div', 'wp-set-item'),
-    say = make('span', 'wp-set-name', 'Add a GIF'),
-    open = make('button', 'wp-set-btn', 'Choose a file…'),
-    form = make('div', '');
-  let gifs: G[] = [],
-    drawn: Row[] = [];
-  say.appendChild(make('small', '', set.help));
-  add.append(say, open);
-  el(set.box).append(make('h4', '', set.head), list, note, add, form);
-  open.addEventListener('click', function () {
-    add.hidden = true;
-    gifForm(form, set, function (gif) {
-      form.textContent = '';
-      add.hidden = false;
-      open.focus();
-      if (gif) draw([...without(gif.id), gif]);
-    });
-  });
-  // (an answer is drawn at once: the socket, where there is one, says the same)
   const without = (id: string): G[] => gifs.filter(g => g.id !== id);
-  function mkRow(g: G): Row {
-    const row = make('div', 'wp-set-item wp-gif-row'),
-      img = document.createElement('img'),
-      name = make('span', 'wp-set-name', g.name),
-      under = set.under(g),
-      x = make('button', 'wp-set-btn', 'Remove');
-    img.alt = '';
-    img.loading = 'lazy';
-    img.src = set.src(g);
-    if (under) name.appendChild(make('small', '', under));
-    x.setAttribute('aria-label', 'Remove ' + g.name);
-    x.addEventListener('click', function () {
-      if (!window.confirm(set.sure(g))) return;
-      x.disabled = true;
-      note.textContent = '';
+  const settled = (id: string, note: string): void =>
+    store.set({ removing: store.get().removing.filter(x => x !== id), note });
+  return {
+    store,
+    draw,
+    remove(id) {
+      const g = gifs.find(x => x.id === id);
+      if (!g || store.get().removing.includes(id) || !sure(set.sure(g))) return;
+      store.set({ removing: [...store.get().removing, id], note: '' });
+      // (an answer is drawn at once: the socket, where there is one, says the same)
       set.remove(g).then(
-        () => draw(without(g.id)),
-        async e => {
-          const text = await whyNot(e);
-          x.disabled = false;
-          note.textContent = text;
-        }
+        () => {
+          settled(id, store.get().note);
+          draw(without(id));
+        },
+        async e => settled(id, await whyNot(e))
       );
-    });
-    row.append(img, name, x);
-    return { id: g.id, el: row, x };
-  }
-  function draw(now?: G[]): void {
-    if (now) gifs = now;
-    for (const d of drawn) if (!gifs.some(g => g.id === d.id)) d.el.remove();
-    drawn = gifs.map(function (g, i) {
-      const d = drawn.find(x => x.id === g.id) ?? mkRow(g),
-        at = list.children[i] ?? null;
-      if (at !== d.el) list.insertBefore(d.el, at);
-      d.x.hidden = !set.may(g);
-      return d;
-    });
-  }
-  return draw;
+    },
+    adding: () => store.set({ adding: true }),
+    added(gif) {
+      store.set({ adding: false });
+      if (gif) draw([...without(gif.id), gif]);
+    }
+  };
 }
