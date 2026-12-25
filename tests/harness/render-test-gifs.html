@@ -53,6 +53,9 @@
     var emotes = /emotes\.json/.test(String(url));
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve(emotes ? { rev: rev, emotes: MAP } : {}); } });
   };
+  // Chrome draws next to no frames under run-tests.sh's virtual time, and Base UI waits for one before a dialog goes
+  window.requestAnimationFrame = function (f) { return setTimeout(function () { f(performance.now()); }, 16); };
+  window.cancelAnimationFrame = clearTimeout;
   fakeSocket();
   window.__wpHost.gifForm = function (box, mine, done) { window.__wpRoomApp.gifForm(box, mine, done); };
   window.__wpHost.picture = function () { return document.getElementById('wp-stage'); };
@@ -118,7 +121,7 @@
   function answer(yes) {
     var said = one('#wp-ask').textContent;
     one('#wp-ask [data-wp="' + (yes ? 'askyes' : 'askno') + '"]').click();
-    return (function gone(n) { // (it is on the page for a few frames more, which virtual time has few of)
+    return (function gone(n) { // (it is on the page for a few frames more)
       return !one('#wp-ask') || !n ? said : wait(50).then(function () { return gone(n - 1); });
     })(60);
   }
