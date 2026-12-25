@@ -33,7 +33,7 @@ IMAGE=${WP_SPTEST_IMAGE:-jellyfin/jellyfin:12.4}
 PW=${WP_E2E_JF_PW:-wp-e2e-test}       # throwaway accounts on a loopback-only server
 MAX=${WP_SPTEST_MAX:-2}
 HERE=$(cd "$(dirname "$0")" && pwd)
-# whose it is, written as instance.ts writes it (tests/on-commit.js sets it: its worktree is only for the command)
+# whose it is, written as instance.ts writes it (tests/on-commit.ts sets it: its worktree is only for the command)
 CHECKOUT=${WP_SPTEST_CHECKOUT:-$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || echo "$HERE")}
 LABEL=wp-sptest.checkout
 AUTH='MediaBrowser Client="wp-e2e", Device="setup", DeviceId="wp-e2e-setup", Version="1.0"'

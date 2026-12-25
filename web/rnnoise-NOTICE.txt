@@ -14,7 +14,7 @@ Voice isolation (RNNoise) — vendored files in this directory:
   it through, and the processor posts "ready" once its wasm is loaded. 2026-10-13: the output
   read offset follows the gate's lookahead (default 1 frame, +10.7 ms; was 2). Patched file:
   f7fd7eb5d21ad2eccf9a419a8b0b07226fbf7bfaaa3a2aa11e554c993578796d  rnnoise-worklet.js
-  Measured by tests/e2e_call/voicegate_check.js.
+  Measured by tests/e2e_call/voicegate_check.ts.
 
 Components and licenses:
   - @sapphi-red/web-noise-suppressor — MIT (full text below).

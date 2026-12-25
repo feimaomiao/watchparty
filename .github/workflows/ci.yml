@@ -2,7 +2,7 @@
 # PRs run hooks only; server-only PRs run --no-browser; web/harness PRs run the full browser suite),
 # and a cached Docker build check when image inputs change, in jobs side by side; `test` passes when they do.
 # e2e.yml runs the end-to-end scripts: those that need no Jellyfin on every push, the others once the pull
-# request is no longer a draft. Not run by any workflow: voicegate_check.js (macOS's `say`), deploy_smoke.py
+# request is no longer a draft. Not run by any workflow: voicegate_check.ts (macOS's `say`), deploy_smoke.py
 # (a live server) and the deploy file list check in tests/server/test_manifest.py, which wants the host's list
 # (WP_DEPLOY_CONF).
 #

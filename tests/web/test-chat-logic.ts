@@ -426,7 +426,7 @@ test('what one frame changes is one batch, and one in another is part of it', ()
 test('pop-ups: 5 s each, four at most, a key takes the last one’s place, the tests’ record', () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    const hook: NonNullable<typeof window.__WATCHPARTY_TEST__> = {};
+    const hook: NonNullable<Window['__WATCHPARTY_TEST__']> = {};
     Object.assign(globalThis, { __WATCHPARTY_TEST__: hook });
     const all = () => notices.get().all.map(n => (n.out ? '(' + n.text + ')' : n.text));
     assert.strictEqual(notice(''), null);

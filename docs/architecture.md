@@ -394,7 +394,7 @@ can stub it cleanly:
   `default-base-is-moof` and an 8-byte `free` box).
 - **HLS timestamp shifts across encode restarts**: when Jellyfin restarts a transcode mid-stream,
   segment timestamps can diverge from playlist offsets. `trueTimeLoader()` in `web/src/room/true-time.ts` places
-  each fragment at its true media time (`tests/e2e_hls/stream_restart.js` verifies this).
+  each fragment at its true media time (`tests/e2e_hls/stream_restart.ts` verifies this).
 - **Hidden tabs in Chrome load no `<video>`**: a background tab that has never played cannot
   decode/verify a finished downloaded copy itself, and Playwright pages are always reported as
   visible. Cache-backed copies therefore rely on the server's integrity check, and hidden-tab

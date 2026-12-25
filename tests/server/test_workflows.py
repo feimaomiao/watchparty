@@ -88,10 +88,11 @@ def test_the_required_check_waits_for_every_job() -> None:
 
 
 # what a person runs, and why no job can
-MANUAL = {"tests/e2e_call/voicegate_check.js": "its speech comes from macOS's `say`"}
+MANUAL = {"tests/e2e_call/voicegate_check.ts": "its speech comes from macOS's `say`"}
 # what the scripts are made of
 PARTS = {
-    "tests/e2e_call/addresses.js",
+    "tests/e2e_call/addresses.ts",
+    "tests/e2e_call/calls.ts",
     "tests/e2e_call/e2e.css",
     "tests/e2e_call/servers.py",
     "tests/e2e_jellyfin/instance.ts",
@@ -144,11 +145,11 @@ def test_every_end_to_end_script_has_a_job() -> None:
 
 
 def test_every_part_of_the_call_script_has_a_job() -> None:
-    script = (ROOT / "tests/e2e_call/e2e_call.js").read_text(encoding="utf-8")
+    script = (ROOT / "tests/e2e_call/e2e_call.ts").read_text(encoding="utf-8")
     parts = re.search(r"^const PARTS = \[(.+)\];$", script, re.M)
     assert parts
     jobs = (ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8")
-    assert re.findall(r"e2e_call\.js --part=(\w+)", jobs) == re.findall(r"\w+", parts[1])
+    assert re.findall(r"e2e_call\.ts --part=(\w+)", jobs) == re.findall(r"\w+", parts[1])
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the step runs on Linux; bash here may be WSL's")

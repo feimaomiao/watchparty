@@ -115,9 +115,9 @@ def test_a_script_that_starts_the_server_takes_its_port_from_us() -> None:
     asks = re.compile(r"\bfreePort\(\)|\bfreePort\b.*\btoolchain\b|['\"]\./addresses(\.[jt]s)?['\"]")
     e2e = [f for f in scripts() if f.startswith("tests/e2e_") and not f.endswith(".sh")]
     start = [f for f in e2e if re.search(r"spawn\(\s*(?:\w+\.)?PY\b", read(f))]
-    assert "tests/e2e_sim/lib.ts" in start and "tests/e2e_call/admin_check.js" in start
+    assert "tests/e2e_sim/lib.ts" in start and "tests/e2e_call/admin_check.ts" in start
     bad = [f for f in start if not asks.search(read(f))]
-    assert not bad, "take the port from freePort() (tests/toolchain.ts) or tests/e2e_call/addresses.js in %s" % bad
+    assert not bad, "take the port from freePort() (tests/toolchain.ts) or tests/e2e_call/addresses.ts in %s" % bad
 
 
 def test_a_free_port_can_be_listened_on(tmp_path: Path) -> None:
