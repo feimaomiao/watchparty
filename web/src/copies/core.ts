@@ -7,7 +7,7 @@ import { brings, callOn, feed, paceRate } from './feed.ts';
 import { loadIndex } from './opening.ts';
 import { el, emit, onChange, toast } from './page.ts';
 import { getItem, getPlan } from './plans.ts';
-import { copyMeta, groupCopies, itemName, recState } from './record.ts';
+import { itemName } from './record.ts';
 import { copyEvent, storageReport } from './report.ts';
 import { budgetChanged, removeRoll, roomStreaming, savedHere } from './room-list.ts';
 import {
@@ -37,23 +37,20 @@ import { bookSlot, releaseSlot } from './slot.ts';
 import { BASE, err, resolved, share, st } from './state.ts';
 import { folderHandle, freeSpace, idbDo, revoke, rollDir, root, saveIndex, supports, withLockIfFree } from './store.ts';
 import { GRACE_MS, WATCHED_PCT, markWatched, onScreen, remove, removeMany } from './watched.ts';
-import { explain, fmtBytes, fmtRate } from './words.ts';
+import { explain, fmtBytes } from './words.ts';
 
 export const core = {
   SHARE,
   ahead,
   cleanOn,
-  copyMeta,
   el,
   emit,
   explain,
   fmtBytes,
-  fmtRate,
   folderHandle,
   freeSpace,
   getItem,
   GRACE_MS,
-  groupCopies,
   idbDo,
   loadIndex,
   markWatched,
@@ -63,7 +60,6 @@ export const core = {
   playCopies,
   pref,
   quality,
-  recState,
   remove,
   removeMany,
   revoke,

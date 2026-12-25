@@ -29,15 +29,20 @@ export type ButtonProps = Omit<BaseButton.Props, 'className'> & VariantProps<typ
 
 /**
  * `disabled` leaves the focus where it is (aria-disabled, and no click comes through): a button that is off while it
- * works is the one a keyboard has just pressed. Not type="submit" unless it says so.
+ * works is the one a keyboard has just pressed. Not type="submit" unless it says so. Enter held down clicks once: a
+ * browser clicks at every repeat, which is also the second click of a button that asks to be sure.
  */
-export function Button({ variant, size, className, ...props }: ButtonProps) {
+export function Button({ variant, size, className, onKeyDown, ...props }: ButtonProps) {
   return (
     <BaseButton
       type="button"
       data-slot="button"
       focusableWhenDisabled
       className={cn(button({ variant, size }), className)}
+      onKeyDown={e => {
+        if (e.repeat && e.key === 'Enter') e.preventDefault();
+        onKeyDown?.(e);
+      }}
       {...props}
     />
   );

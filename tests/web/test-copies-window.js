@@ -85,6 +85,7 @@ function engine(over = {}) {
     removeMany: note('removeMany'),
     removeRoll: note('removeRoll'),
     markWatched: note('markWatched'),
+    toast: note('toast'),
     ...over
   };
   return { LC, prefs, calls, heard };
@@ -249,8 +250,8 @@ test('a group is deleted at a second click, within four seconds', t => {
 
 test('the settings: what each says', () => {
   const { LC, prefs } = engine(),
-    { store, look } = createDownloads(LC),
-    s = () => (look(), store.get());
+    { store, show } = createDownloads(LC),
+    s = () => (show(true), store.get());
   assert.deepStrictEqual(
     s().quality.options.map(o => o.label),
     ['Auto: 5 Mbps', 'Original', '8 Mbps', '3 Mbps']
@@ -275,10 +276,6 @@ test('the settings: what each says', () => {
     ['2', '5', '10', '20', '25', '40', '80', '160']
   );
   assert.deepStrictEqual([s().limit.value, s().ahead.value, s().ahead.options.at(-1).value], ['25', '9', '9']);
-  // the same options are the same list, for a select that is open
-  const { limit, quality } = s();
-  assert.ok(s().limit === limit && s().quality === quality);
-
   assert.strictEqual(s().where, '');
   prefs.wp_lc_store = 'folder';
   LC.st.folderName = 'Films';
@@ -291,7 +288,8 @@ test('the free space: asked for every five seconds at most, and none for a folde
   t.mock.timers.enable({ apis: ['Date'], now: T0 });
   let asked = 0;
   const { LC, prefs } = engine({ freeSpace: () => (asked++, Promise.resolve(prefs.wp_lc_store ? null : 4e9)) }),
-    { store, look } = createDownloads(LC);
+    { store, show } = createDownloads(LC),
+    look = () => show(true);
   assert.strictEqual(store.get().used, '3.0 GB used.');
   await settled();
   assert.deepStrictEqual([store.get().used, asked], ['3.0 GB used, 4.0 GB free in this browser.', 1]);
@@ -304,6 +302,24 @@ test('the free space: asked for every five seconds at most, and none for a folde
   look();
   await settled();
   assert.strictEqual(store.get().used, '3.0 GB used.');
+});
+
+test('the settings follow the engine while they are up, and no longer', () => {
+  const { LC, prefs, heard } = engine(),
+    { store, show } = createDownloads(LC);
+  prefs.wp_lc_play = 'stream';
+  assert.deepStrictEqual([heard.size, store.get().play], [0, true]);
+  show(true);
+  show(true);
+  assert.deepStrictEqual([heard.size, store.get().play], [1, false]);
+  prefs.wp_lc_play = 'copy';
+  LC.emit();
+  assert.strictEqual(store.get().play, true);
+  show(false);
+  show(false);
+  prefs.wp_lc_play = 'stream';
+  LC.emit();
+  assert.deepStrictEqual([heard.size, store.get().play], [0, true]);
 });
 
 test('the settings: what each sets', () => {
@@ -379,5 +395,16 @@ test('where copies are kept: the folder picked before, else one that is asked fo
   picker = () => Promise.reject(new Error('AbortError'));
   downloads.pickFolder();
   await settled();
-  assert.deepStrictEqual([calls, prefs.wp_lc_store], [[['picker', 'readwrite']], 'folder']);
+  assert.deepStrictEqual([calls.splice(0), prefs.wp_lc_store], [[['picker', 'readwrite']], 'folder']);
+
+  // one was, and the browser can't keep it: that is said
+  picker = async () => ({ name: 'Other' });
+  LC.idbDo = () => Promise.reject(new Error('no database'));
+  downloads.pickFolder();
+  await settled();
+  assert.deepStrictEqual(calls, [
+    ['picker', 'readwrite'],
+    ['toast', "Can't keep copies in that folder: no database"]
+  ]);
+  assert.strictEqual(LC.st.folderName, 'Films');
 });

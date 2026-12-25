@@ -336,8 +336,8 @@ measure anything.
 - **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog` keeps those pressed in it.
   A new popup that takes the focus (a menu) does the same at its `Popup`: `stopPropagation()` for all three key events,
   Escape too, as Base UI hears it on the same element, and `keepLost` for those pressed with the focus nowhere. A button in a dialog
-  that goes away when it is pressed puts the focus on something that stays (Safari leaves it nowhere): `Card` in
-  `copies/window/list-view.tsx` does it for the rows of a list.
+  that goes away when it is pressed puts the focus on something that stays (Safari leaves it nowhere): `ui/row-list.tsx`
+  does it for the rows of a list.
 - **A closed popup is off the page.** Settings makes all that is in the body `inert` as it opens. A popup Base UI keeps there,
   hidden, while it is closed (its `Select` does) takes no click from then on: draw its `Portal` only while it is open.
 - **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,

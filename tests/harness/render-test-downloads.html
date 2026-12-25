@@ -154,20 +154,21 @@
         const [gone, next] = [button.closest('[data-copy]'), button.closest('[data-copy]').nextElementSibling];
         drop(gone.dataset.copy);
         await wait(50);
-        check('a copy deleted: the focus is on the next Delete', on() === next.querySelector('[data-lc="delete"]'));
+        // (the row, and no button of it: an Enter held down, or still on its way, would delete that one too)
+        check('a copy deleted: the focus is on the next row', on() === next, on().outerHTML);
         check('...and nothing moved', dialog.scrollTop === 200, dialog.scrollTop);
         const mark = next.querySelector('[data-lc="watched"]');
         mark.focus({ preventScroll: true });
         put(rec(14, { stale: true }));
         await wait(50);
         check(
-          'Mark watched gone, its row not: the focus is on its Delete',
-          !mark.isConnected && on() === next.querySelector('[data-lc="delete"]'),
+          'Mark watched gone, its row not: the focus is on the row',
+          !mark.isConnected && on() === next,
           on().outerHTML
         );
         const end = row(rec(31).itemId);
         end.querySelector('[data-lc="delete"]').focus({ preventScroll: true });
-        const before = end.previousElementSibling.querySelector('[data-lc="delete"]');
+        const before = end.previousElementSibling;
         drop(rec(31).itemId);
         await wait(50);
         check('the last one deleted: on the one before', on() === before, on().outerHTML);
@@ -178,6 +179,16 @@
           '...and it says why there are none',
           /^None yet\./.test(one('.wp-lc-dlg').textContent.split('Your copies')[1])
         );
+
+        // the last movie in parts goes, and its list with it
+        st.idx.rolls = { r: { itemId: 'r', name: 'R', parts: {} } };
+        LC.emit();
+        await wait(50);
+        one('[data-lc="delroll"]').focus({ preventScroll: true });
+        st.idx.rolls = {};
+        LC.emit();
+        await wait(50);
+        check('the last movie in parts: on Close', on() === one('[data-lc="close"]'), on().outerHTML);
 
         // a series: a second click deletes it
         const asked = [];
@@ -269,23 +280,36 @@
         click(folder);
         await until(() => asks);
         await wait(50);
-        check('settings: none picked, it is as it was', browser.checked && !folder.checked && !prefs.wp_lc_store, prefs);
+        check(
+          'settings: none picked, it is as it was',
+          browser.checked && !folder.checked && !prefs.wp_lc_store,
+          prefs
+        );
 
         click(tick);
         await wait(50);
         check('settings: a tick', prefs.wp_lc_play === 'stream' && !tick.checked && on() === tick && tick.isConnected);
-        slot.hidden = true;
+        const settings = (open, part) =>
+          window.dispatchEvent(new CustomEvent('wp-settings', { detail: { open, part } }));
+        settings(false, 'downloads');
         prefs.wp_lc_play = 'copy';
         LC.emit();
         await wait(50);
         check('settings: closed, they rest', !tick.checked);
-        slot.hidden = false;
+        settings(true, 'shows');
+        LC.emit();
+        await wait(50);
+        check('settings: ...and with another part of it up', !tick.checked);
         window.__wpLocalCopy.settingsInto(slot);
+        settings(true, 'downloads');
         await wait(50);
         check('settings: opened again, they are up to date', tick.checked && slot.children.length === 1);
         click(named('wp-lc-download'));
         await wait(50);
-        check('settings: Streaming only has no other', streamOnly && slot.querySelectorAll('input, select').length === 1);
+        check(
+          'settings: Streaming only has no other',
+          streamOnly && slot.querySelectorAll('input, select').length === 1
+        );
 
         check('no errors', !uncaught.length, uncaught);
         document.title = fails.length ? 'DOWNLOADS_FAIL: ' + fails.join('; ') : 'DOWNLOADS_OK';

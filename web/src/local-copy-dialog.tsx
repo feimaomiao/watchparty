@@ -28,17 +28,17 @@ function start(LC: CopiesApp): void {
     list.open();
   };
 
-  const boxes = new Map<HTMLElement, () => void>();
+  const downloads = createDownloads(LC);
+  let into: HTMLElement | null = null;
   LC.settingsInto = box => {
-    const look = boxes.get(box);
-    if (look) return look(); // (Settings opens again)
-    const downloads = createDownloads(LC);
-    boxes.set(box, downloads.look);
-    mount(box, <DownloadSettings downloads={downloads} help={help} />);
-    LC.onChange(() => {
-      if (box.offsetParent) downloads.look(); // (Settings is closed: it is asked for as that opens)
-    });
+    // (asked each time they come up, and the first time once Settings has said so)
+    if (into !== box) mount(box, <DownloadSettings downloads={downloads} help={help} />);
+    into = box;
+    downloads.show(true);
   };
+  window.addEventListener('wp-settings', ({ detail }) => {
+    if (into) downloads.show(detail.open && detail.part === 'downloads');
+  });
   (LC.parts = LC.parts ?? {}).dialog = true;
 }
 // (without local-copy.js there is nothing to be a part of)

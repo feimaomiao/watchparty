@@ -61,8 +61,8 @@ export interface DownloadsShown {
 
 export interface Downloads {
   readonly store: Readable<DownloadsShown>;
-  /** What is set and known now. */
-  readonly look: () => void;
+  /** Up, or out of sight: looked at now, and followed for as long as it is up. */
+  readonly show: (up: boolean) => void;
   readonly download: (on: boolean) => void;
   readonly quality: (level: string) => void;
   readonly play: (on: boolean) => void;
@@ -76,10 +76,10 @@ export interface Downloads {
 }
 
 /** A value that is none of the options (set in another version, or by hand) is one more. */
-const choice = (value: string, options: readonly Option[], was?: Choice): Choice => {
-  const all = options.some(o => o.value === value) ? options : [...options, { value: value, label: value }];
-  return was?.value === value && JSON.stringify(was.options) === JSON.stringify(all) ? was : { value, options: all };
-};
+const choice = (value: string, options: readonly Option[]): Choice => ({
+  value: value,
+  options: options.some(o => o.value === value) ? options : [...options, { value: value, label: value }]
+});
 
 export function createDownloads(LC: CopiesApp): Downloads {
   const { st } = LC;
@@ -117,7 +117,7 @@ export function createDownloads(LC: CopiesApp): Downloads {
     return (st.folderName ? `“${st.folderName}”. ` : '') + 'The browser may ask for access again after a restart.';
   }
 
-  function now(was?: DownloadsShown): DownloadsShown {
+  function now(): DownloadsShown {
     const pick = LC.levelPick(),
       fits = LC.link()?.fits ?? 0,
       over = pick !== 'auto' && fits > 0 && (pick === 0 || pick > fits),
@@ -126,45 +126,37 @@ export function createDownloads(LC: CopiesApp): Downloads {
     const limits = [...new Set([...LIMITS_GB, limit])].sort((a, b) => +a - +b);
     return {
       on: !LC.streamOnly(),
-      quality: choice(
-        String(pick),
-        [
-          { value: 'auto', label: 'Auto: ' + fmtRate(LC.autoLevel()) },
-          { value: '0', label: 'Original' },
-          ...LC.host()
-            .levels()
-            .map(bps => ({ value: String(bps), label: fmtRate(bps) }))
-        ],
-        was?.quality
-      ),
+      quality: choice(String(pick), [
+        { value: 'auto', label: 'Auto: ' + fmtRate(LC.autoLevel()) },
+        { value: '0', label: 'Original' },
+        ...LC.host()
+          .levels()
+          .map(bps => ({ value: String(bps), label: fmtRate(bps) }))
+      ]),
       link: linkText(pick, over),
       over: over,
       play: LC.playCopies(),
-      ahead: choice(String(LC.ahead()), AHEAD, was?.ahead),
+      ahead: choice(String(LC.ahead()), AHEAD),
       share: LC.shareOn(),
       limit: choice(
         limit,
-        limits.map(gb => ({ value: gb, label: gb + ' GB' })),
-        was?.limit
+        limits.map(gb => ({ value: gb, label: gb + ' GB' }))
       ),
       used: fmtBytes(LC.usedBytes()) + ' used' + (left ? ', ' + left : '') + '.',
       kind: LC.storeKind(),
       inBrowser: LC.supports('browser'),
       inFolder: LC.supports('folder'),
       where: whereText(),
-      episodes: choice(
-        LC.cleanOn() ? 'on' : 'off',
-        [
-          { value: 'on', label: `Delete after ${Math.round(LC.GRACE_MS / 60000)} minutes` },
-          { value: 'off', label: 'Keep' }
-        ],
-        was?.episodes
-      ),
-      movies: choice(LC.pref('wp_lc_movie_days', '0'), MOVIES, was?.movies)
+      episodes: choice(LC.cleanOn() ? 'on' : 'off', [
+        { value: 'on', label: `Delete after ${Math.round(LC.GRACE_MS / 60000)} minutes` },
+        { value: 'off', label: 'Keep' }
+      ]),
+      movies: choice(LC.pref('wp_lc_movie_days', '0'), MOVIES)
     };
   }
   const store = createStore(now());
-  const look = () => store.set(now(store.get()));
+  const look = () => store.set(now());
+  let stop: (() => void) | null = null; // following the engine
 
   /** `change`, told to the engine, and shown: what one is set to changes what the others say. */
   const set = (change: () => void) => {
@@ -185,17 +177,30 @@ export function createDownloads(LC: CopiesApp): Downloads {
     look();
   }
   async function pickFolder(): Promise<void> {
-    const folder = await window.showDirectoryPicker?.({ id: 'wp-copies', mode: 'readwrite' });
-    if (!folder) return;
-    await LC.idbDo('readwrite', s => s.put(folder, 'folder'));
+    const asked = window.showDirectoryPicker?.({ id: 'wp-copies', mode: 'readwrite' });
+    const folder = await asked?.catch(() => null);
+    if (!folder) return look(); // (none was picked)
+    try {
+      await LC.idbDo('readwrite', s => s.put(folder, 'folder'));
+    } catch (e) {
+      LC.toast("Can't keep copies in that folder: " + LC.explain(e));
+      return look();
+    }
     st.folderName = folder.name;
     moveTo('folder', true);
   }
-  const pick = () => void pickFolder().catch(look); // (none was picked)
+  const pick = () => void pickFolder();
 
   return {
     store: store,
-    look: look,
+    show(up) {
+      if (up) {
+        stop ??= LC.onChange(look);
+        return look();
+      }
+      stop?.();
+      stop = null;
+    },
     download: on =>
       set(() => {
         st.note = '';

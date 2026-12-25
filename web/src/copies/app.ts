@@ -167,8 +167,9 @@ export interface Parts {
 }
 
 /**
- * window.__wpLocalCopyApp, LC: local-copy.ts makes it, with what core.ts lists, and each part adds its own. A part may
- * be of another build than the core (a page that was open through an update), so a name on it is there to stay.
+ * window.__wpLocalCopyApp, LC: local-copy.ts makes it, with what core.ts lists, and each part adds its own. On a page
+ * that was open through an update a part is of a newer build than the core: it can't count on what core.ts lists since
+ * then, and what it gives the core itself (Parts) keeps its names.
  */
 export type CopiesApp = Parts & Core;
 

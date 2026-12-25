@@ -1,20 +1,22 @@
 // The window: every copy here, with its buttons.
 import { cn } from 'cn';
-import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { memo, useRef, type ReactNode, type RefObject } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Dialog, DialogClose } from '../../ui/dialog.tsx';
 import { Icon } from '../../ui/icon.tsx';
+import { RowList } from '../../ui/row-list.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import { HelpLink } from './help-link.tsx';
 import type { CopiesList } from './list.ts';
 import type { Opener } from './opener.ts';
 import type { CopyRow, GroupRow, RollRow } from './rows.ts';
 
+// (on a phone the name has a line of its own, over the rest)
 function Row({ inGroup, children, ...hooks }: RowProps) {
   return (
     <div
       className={cn(
-        'flex items-center gap-2.5 border-0 border-t border-solid border-line py-1.75 first:border-t-0',
+        'flex items-center gap-x-2.5 gap-y-1 border-0 border-t border-solid border-line py-1.75 first:border-t-0 max-[480px]:flex-wrap',
         inGroup && 'pl-3.5'
       )}
       {...hooks}
@@ -32,13 +34,13 @@ interface RowProps {
 
 function Name({ title, className, children }: { title?: string; className?: string; children: string }) {
   return (
-    <span title={title} className={cn('min-w-16 flex-1 truncate', className)}>
+    <span title={title} className={cn('min-w-16 flex-1 truncate max-[480px]:basis-full', className)}>
       {children}
     </span>
   );
 }
 const About = ({ children }: { children: string }) => (
-  <small className="min-w-0 truncate text-[11.67px] text-dim">{children}</small>
+  <small className="min-w-0 truncate text-[11.67px] text-dim max-[480px]:flex-1">{children}</small>
 );
 
 // (each is drawn again when what it says has changed: list.ts keeps the others as they are)
@@ -130,46 +132,19 @@ const Note = ({ className, children, ...hooks }: { className?: string; children:
   </div>
 );
 
-/**
- * Rows. A button with the focus can go, with its row or alone (Delete, Mark watched): then the row that comes to be in
- * its place has the focus, or else the window's first button.
- */
-function Card({ children }: { children: ReactNode }) {
-  const card = useRef<HTMLDivElement>(null),
-    had = useRef<{ button: Element; row: Element; at: number } | null>(null);
-  useLayoutEffect(() => {
-    if (!card.current || !had.current || had.current.button.isConnected) return;
-    const { row, at } = had.current,
-      rows = [...card.current.children].filter(r => r.querySelector('button')),
-      next = rows.find(r => r === row) ?? rows[Math.min(at, rows.length - 1)];
-    const buttons = (next ?? card.current.closest('[data-slot=dialog]'))?.querySelectorAll('button') ?? [];
-    had.current = null;
-    [...buttons].at(next ? -1 : 0)?.focus({ preventScroll: true });
-  });
-  return (
-    <div
-      ref={card}
-      className="rounded-[9px] bg-elev px-3.5 py-3"
-      onFocus={e => {
-        const row = e.target.closest('[data-slot=dialog] > div > *');
-        const at = row ? [...e.currentTarget.children].indexOf(row) : -1;
-        had.current = row && at >= 0 ? { button: e.target, row: row, at: at } : null;
-      }}
-      onBlur={() => {
-        had.current = null; // (React says nothing of one that goes as it draws)
-      }}
-    >
-      {children}
-    </div>
-  );
+const CARD = 'rounded-[9px] bg-elev px-3.5 py-3';
+interface ListProps {
+  list: CopiesList;
+  /** What has the focus once there is no row for it. */
+  none: RefObject<HTMLElement | null>;
 }
 
-function Copies({ list }: { list: CopiesList }) {
+function Copies({ list, none: close }: ListProps) {
   const rows = useStore(list.store, s => s.rows),
     none = useStore(list.store, s => s.none),
     total = useStore(list.store, s => s.total);
   return (
-    <Card>
+    <RowList none={close} className={CARD}>
       {none && <Note>{none}</Note>}
       {rows.map(row =>
         row.kind === 'copy' ? (
@@ -179,21 +154,21 @@ function Copies({ list }: { list: CopiesList }) {
         )
       )}
       {total && <Note data-lc-total="">{total}</Note>}
-    </Card>
+    </RowList>
   );
 }
 
-function Rolls({ list }: { list: CopiesList }) {
-  const rolls = useStore(list.store, s => s.rolls);
-  if (!rolls.length) return null;
+function Rolls({ list, none }: ListProps) {
+  const rolls = useStore(list.store, s => s.rolls),
+    some = rolls.length > 0;
   return (
     <>
-      <Section>Movies in parts</Section>
-      <Card>
+      {some && <Section>Movies in parts</Section>}
+      <RowList none={none} className={some ? CARD : undefined}>
         {rolls.map(row => (
           <Roll key={row.key} row={row} list={list} />
         ))}
-      </Card>
+      </RowList>
     </>
   );
 }
@@ -212,6 +187,7 @@ export function CopiesWindow({
   const open = useStore(list.store, s => s.open),
     note = useStore(list.store, s => s.note),
     locked = useStore(list.store, s => s.locked);
+  const close = useRef<HTMLButtonElement>(null);
   return (
     <Dialog
       open={open}
@@ -224,6 +200,7 @@ export function CopiesWindow({
       <div className="mb-1.5 flex items-center justify-between">
         <h2 className="m-0 font-serif text-lg/normal font-semibold">Party copies</h2>
         <DialogClose
+          ref={close}
           variant="ghost"
           data-lc="close"
           aria-label="Close"
@@ -263,8 +240,8 @@ export function CopiesWindow({
         </Note>
       )}
       <Section>Your copies</Section>
-      <Copies list={list} />
-      <Rolls list={list} />
+      <Copies list={list} none={close} />
+      <Rolls list={list} none={close} />
     </Dialog>
   );
 }

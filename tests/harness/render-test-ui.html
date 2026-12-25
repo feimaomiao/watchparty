@@ -193,6 +193,14 @@
           look(older).display === 'flex',
           look(older).display
         );
+
+        // ---- Enter held down: a browser clicks at every repeat, on whatever has the focus by then ----
+        const enter = repeat => {
+          const e = new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true });
+          save.dispatchEvent(e);
+          return !e.defaultPrevented;
+        };
+        ok('a button: Enter clicks once, however long it is held', enter(false) && !enter(true));
         ok('nothing threw', !thrown.length, thrown);
       })()
         .catch(e => bad.push('threw ' + e.stack))
