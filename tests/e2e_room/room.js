@@ -1408,7 +1408,7 @@ async function signIn(page, token, url) {
       const x = document.querySelector(sel);
       const o = [...x.options].find(y => /^E2 /.test(y.textContent));
       x.value = o.value;
-      x.dispatchEvent(new Event('change'));
+      x.dispatchEvent(new Event('change', { bubbles: true })); // (as a real one does)
       return o.value;
     }, epSel);
     await E.click('#wp-editor .wp-primary');
