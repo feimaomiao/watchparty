@@ -63,7 +63,7 @@ function wrong(sub, args) {
     return {
       always:
         '`git stash` takes every agent’s unfinished edits off the disk, and all worktrees share one stash. ' +
-        'To see how a test does on older code: node tests/on-commit.js <commit> [--with <new test>] -- <command>'
+        'To see how a test does on older code: node tests/on-commit.ts <commit> [--with <new test>] -- <command>'
     };
   if (
     /^(commit|merge|push|rebase|am|cherry-pick)$/.test(sub) &&

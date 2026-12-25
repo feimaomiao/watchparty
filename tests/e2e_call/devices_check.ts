@@ -5,12 +5,12 @@
 // speaker moves call audio (sinkId), also of a voice above 100% where only an element has a speaker, per-person volume/mute on this side, switching camera, and a
 // saved mic that no longer exists falls back to the default with a note.
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it. Usage (repo root):
-//   node tests/e2e_call/devices_check.js
+//   node tests/e2e_call/devices_check.ts
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
 const { PY, CHROME } = require('../toolchain.ts');
-const { SHELLS } = require('./addresses');
+const { SHELLS } = require('./addresses.ts');
 const SRV = path.join(__dirname, 'servers.py');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;

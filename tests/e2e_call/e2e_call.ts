@@ -2,7 +2,7 @@
 // call.js and UI together (every harness stubs one side). 2x Chrome + 1x WebKit (Safari stand-in),
 // fake camera/mic; clicks the real Call + camera buttons, then kills and restarts the server
 // mid-call. Not in run-tests.sh (about 4 min; e2e.yml runs it in parts).
-// Usage (repo root): node tests/e2e_call/e2e_call.js [screenshot-dir] [--part=<name>]
+// Usage (repo root): node tests/e2e_call/e2e_call.ts [screenshot-dir] [--part=<name>]
 //   --part: a call of its own for one part of the checks, as CI runs them side by side (e2e.yml):
 //     join     the call comes up; its telemetry, lip sync, the camera watchdog, the Floating layout
 //     restart  the server restarted mid-call, a pair rebuilt, a page reloaded, a page without https
@@ -23,7 +23,7 @@ const { chromium, webkit, firefox } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
 const { PY, CHROME, FIREFOX } = require('../toolchain.ts');
-const { BASE, SHELLS } = require('./addresses');
+const { BASE, SHELLS } = require('./addresses.ts');
 const SRV = [PY, [path.join(__dirname, 'servers.py')]];
 const [ONLY, OUT = require('os').tmpdir()] = [
   (process.argv.find(a => a.startsWith('--part=')) || '').slice(7),

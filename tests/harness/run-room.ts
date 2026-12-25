@@ -9,7 +9,7 @@
 //      a button that can do nothing there isn't shown (not in Firefox: Playwright's is no phone),
 //   7. New room: made once, however long its page takes to come,
 //   8. a tab that is closed while it plays tells Jellyfin Stopped.
-// Usage: node tests/harness/run-room.js [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
+// Usage: node tests/harness/run-room.ts [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let harness;
 try {

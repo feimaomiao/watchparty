@@ -5,14 +5,14 @@
 //      and no word before 2026-12-16), never that the camera was paused on purpose, then it clears
 //   2. a longer one: it says the connection is lost and when a fresh one is tried; the call comes back
 //   3. the server's log has how long the short one was
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~1 min; not on Windows). Usage: node tests/e2e_call/weak_link.js
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~1 min; not on Windows). Usage: node tests/e2e_call/weak_link.ts
 // (WP_SHOT=dir: a screenshot of the short one)
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { PY, CHROME } = require('../toolchain.ts');
-const { SHELLS } = require('./addresses');
+const { SHELLS } = require('./addresses.ts');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TEL = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'wp-weak-')), 'telemetry.jsonl');
 process.env.WP_E2E_TEL = TEL;
@@ -71,7 +71,7 @@ async function watch(p, ms, until) {
 const live = l => l.state === 'connected' && l.video && l.note === '' && l.still < 1500;
 (async () => {
   if (process.platform === 'win32') {
-    console.error('weak_link.js: Windows has no SIGSTOP to hang a Chrome with. Run it on Linux or macOS.');
+    console.error('weak_link.ts: Windows has no SIGSTOP to hang a Chrome with. Run it on Linux or macOS.');
     process.exit(2);
   }
   const srv = spawn(PY, [path.join(__dirname, 'servers.py')], { stdio: 'ignore' });

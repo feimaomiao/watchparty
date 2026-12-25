@@ -4,7 +4,7 @@
 // Worker's program against made-up sockets; this is the only check of the real Worker (made from
 // a Blob on the room page), the real WebSocket and the ticket together.
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it (about a minute).
-// Usage (repo root): node tests/e2e_call/relayprobe_check.js
+// Usage (repo root): node tests/e2e_call/relayprobe_check.ts
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const { PY, CHROME } = require('../toolchain.ts');
-const { BASE, SHELLS } = require('./addresses');
+const { BASE, SHELLS } = require('./addresses.ts');
 process.env.WP_E2E_PROBE = '1';
 process.env.WP_E2E_TEL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-probe-')), 'telemetry.jsonl');
 const sleep = ms => new Promise(r => setTimeout(r, ms));

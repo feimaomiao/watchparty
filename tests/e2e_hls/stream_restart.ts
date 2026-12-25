@@ -2,8 +2,8 @@
  * "back 10 s" in a row froze the room in a hole and left one viewer's picture ~8 s late).
  * Not part of run-tests.sh: needs ffmpeg and Playwright's Chrome.
  *
- *   node tests/e2e_hls/stream_restart.js          the fix: every check must pass (exit 1 if not)
- *   node tests/e2e_hls/stream_restart.js --old    hls.js on its own, plain seeks: shows the trouble
+ *   node tests/e2e_hls/stream_restart.ts          the fix: every check must pass (exit 1 if not)
+ *   node tests/e2e_hls/stream_restart.ts --old    hls.js on its own, plain seeks: shows the trouble
  *
  * The server stands in for Jellyfin: one encode at a time, started with its flags (-ss <piece>
  * -noaccurate_seek -copyts) on a request for a piece before the encode or over 8 ahead of it; pieces

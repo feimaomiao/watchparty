@@ -1,9 +1,9 @@
 // Runs a command on another commit's code, in a throwaway worktree: how a new test is shown to fail
 // before its fix. It replaces `git stash`, which takes every agent's unfinished edits off the disk
 // (.claude/hooks/git-guard.js refuses that).
-//   node tests/on-commit.js HEAD -- python -m pytest -q tests/server/test_call.py
-//   node tests/on-commit.js origin/main --with tests/server/test_new.py -- python -m pytest -q tests/server/test_new.py
-//   node tests/on-commit.js HEAD~1 --with tests/web/test-room-logic.js -- node tests/web/test-room-logic.js
+//   node tests/on-commit.ts HEAD -- python -m pytest -q tests/server/test_call.py
+//   node tests/on-commit.ts origin/main --with tests/server/test_new.py -- python -m pytest -q tests/server/test_new.py
+//   node tests/on-commit.ts HEAD~1 --with tests/web/test-room-logic.js -- node tests/web/test-room-logic.js
 // --with copies a file from this checkout over the old one; `python` is the .venv's. web/dist/ is built there
 // first, if that commit has a build. Its node_modules/ holds links to this checkout's packages. Exits as the
 // command does.
@@ -24,7 +24,7 @@ for (let i = 0; i < opts.length; i += 2) {
   else copies.push(opts[i + 1]);
 }
 if (!commit || !command.length) {
-  console.error('usage: node tests/on-commit.js <commit> [--with <file>]... -- <command> [args]');
+  console.error('usage: node tests/on-commit.ts <commit> [--with <file>]... -- <command> [args]');
   process.exit(2);
 }
 

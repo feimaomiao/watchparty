@@ -1,6 +1,6 @@
 // The render-test-*.html pages in the Mac's own Safari, through its safaridriver: in real time, in a window on the
 // screen that is Safari's for automation and has none of the viewer's own tabs, sign-ins or history in it.
-// Usage: node tests/harness/run-safari.js [files...]   (default: every render-test-*.html but those of NOT_HERE)
+// Usage: node tests/harness/run-safari.ts [files...]   (default: every render-test-*.html but those of NOT_HERE)
 // Exit 0 = all *_OK, 1 = a failure, 2 = it couldn't run, and says what to do about it.
 'use strict';
 const fs = require('fs'),

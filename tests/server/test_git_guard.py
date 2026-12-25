@@ -1,6 +1,6 @@
 """The git commands that took other agents' work with them (.claude/hooks/git-guard.js).
 
-And the way to do without: tests/on-commit.js. `git stash` was the habit for seeing a test fail on old code,
+And the way to do without: tests/on-commit.ts. `git stash` was the habit for seeing a test fail on old code,
 and files of another agent were swept into a commit, or put back to the last commit, more than once.
 """
 
@@ -132,7 +132,7 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> N
     """In a repository of its own: CI checks out the last commit alone, with no older one to go back to."""
     here = tmp_path / "repo"
     (here / "tests").mkdir(parents=True)
-    for f in ("on-commit.js", "toolchain.ts"):
+    for f in ("on-commit.ts", "toolchain.ts"):
         shutil.copy(os.path.join(ROOT, "tests", f), here / "tests")
     git(here, "init", "-q")
     git(here, "add", ".")
@@ -144,7 +144,7 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> N
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ, PY=sys.executable, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
-        return subprocess.run(["node", "tests/on-commit.js", *args], cwd=here, env=env, capture_output=True, text=True)
+        return subprocess.run(["node", "tests/on-commit.ts", *args], cwd=here, env=env, capture_output=True, text=True)
 
     probe = "import os, sys, aiohttp; print(os.getcwd()); sys.exit(3 if os.path.exists('tests/new.py') else 4)"
     for args, code in ((["HEAD"], 4), (["HEAD", "--with", "tests/new.py"], 3)):
@@ -161,7 +161,7 @@ def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp
     here = tmp_path / "repo"
     (here / "web" / "src").mkdir(parents=True)
     (here / "tests").mkdir()
-    for f in ("build-web.ts", "tsconfig.json", "package-lock.json", "tests/on-commit.js", "tests/toolchain.ts"):
+    for f in ("build-web.ts", "tsconfig.json", "package-lock.json", "tests/on-commit.ts", "tests/toolchain.ts"):
         shutil.copy(os.path.join(ROOT, f), here / f)
     (here / "web/src/page.ts").write_text("import five from 'tiny';\nconsole.log(five);\n", encoding="utf-8")
     (here / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
@@ -185,7 +185,7 @@ def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp
     ci = "for (const n of fs.readdirSync('node_modules')) fs.rmSync('node_modules/' + n, { recursive: true });"
     for js in ("", install, ci):
         got = subprocess.run(
-            ["node", "tests/on-commit.js", "HEAD", "--", "node", "-e", "require('./web/dist/page.js');" + js],
+            ["node", "tests/on-commit.ts", "HEAD", "--", "node", "-e", "require('./web/dist/page.js');" + js],
             cwd=here,
             env=dict(os.environ, PY=sys.executable),
             capture_output=True,

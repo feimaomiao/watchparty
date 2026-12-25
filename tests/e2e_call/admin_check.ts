@@ -4,11 +4,11 @@
 // tests/e2e_jellyfin/admin_login.py has the Jellyfin sign-in's requests. The pages alone, on answers made up for them:
 // tests/harness/render-test-admin.html.
 // Not in run-tests.sh; .github/workflows/e2e.yml runs it.
-// Usage (repo root): node tests/e2e_call/admin_check.js
+// Usage (repo root): node tests/e2e_call/admin_check.ts
 const { spawn } = require('child_process');
 const path = require('path');
 const { PY, CHROME, playwright } = require('../toolchain.ts');
-const { BASE } = require('./addresses');
+const { BASE } = require('./addresses.ts');
 let fails = 0;
 const ck = (name, ok, info) => {
   console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok || info === undefined ? '' : ' ' + JSON.stringify(info)));

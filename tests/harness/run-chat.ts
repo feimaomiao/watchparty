@@ -10,7 +10,7 @@
 //   5. a reaction by mouse: its message stays under the pointer, and the focus is in the box after it, but not
 //      in a floating chat, which wouldn't fade then,
 //   6. a sticker dragged out of the tray, and one whose GIF is taken away meanwhile.
-// Usage: node tests/harness/run-chat.js [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
+// Usage: node tests/harness/run-chat.ts [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let harness;
 try {

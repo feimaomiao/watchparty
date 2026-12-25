@@ -90,7 +90,7 @@ instead of naming a path themselves (`tests/server/test_toolchain.py` checks). A
 repository runs with `node tests/toolchain.ts run <script>`.
 
 Each worktree needs its own `npm ci`: `tsc` and Vite look for a package that the sources import beside them only.
-`tests/on-commit.js` links this checkout's packages into its throwaway worktree.
+`tests/on-commit.ts` links this checkout's packages into its throwaway worktree.
 
 The layers, individually:
 
@@ -131,17 +131,17 @@ The layers, individually:
   `--virtual-time-budget` is required, not cosmetic: harnesses replay seconds of timers and `<video>`
   events, and virtual time compresses them. For a look at the chat panel, screenshot one
   (`--screenshot=`), e.g. `render-test-reply.html`.
-- **With a real mouse and keyboard** (`tests/harness/run-dock-hover.js`, `run-chat.js`, `run-room.js`; Playwright, in real time) —
-  hover, Tab, the wheel, pictures the server holds back, a `ResizeObserver`. `node tests/harness/run-chat.js webkit`
-  (or `firefox`, and so for all three) is the same in that browser. `run-room.js` opens the served `room.html` and `help.html`
+- **With a real mouse and keyboard** (`tests/harness/run-dock-hover.ts`, `run-chat.ts`, `run-room.ts`; Playwright, in real time) —
+  hover, Tab, the wheel, pictures the server holds back, a `ResizeObserver`. `node tests/harness/run-chat.ts webkit`
+  (or `firefox`, and so for all three) is the same in that browser. `run-room.ts` opens the served `room.html` and `help.html`
   themselves and plays the server: what is there before the first paint, and what takes the whole page.
 - **In the other browsers** (`./run-tests.sh --browsers`) — the three scripts above in Playwright's Firefox and WebKit, a
-  downloaded movie in Firefox, then the `render-test-*.html` pages in the Mac's own Safari (`node tests/harness/run-safari.js [pages]`), one after another, in about five
+  downloaded movie in Firefox, then the `render-test-*.html` pages in the Mac's own Safari (`node tests/harness/run-safari.ts [pages]`), one after another, in about five
   minutes. Only you run it, not the plain `./run-tests.sh`, the commit hook or CI: Safari opens a window on your screen, one
   with none of your tabs or sign-ins in it. It needs `npx playwright install firefox webkit`, and Safari's Settings >
   Developer > Allow remote automation. What can't run is named in the last line as SKIPPED, with what to do about it, and the
   run then ends with 2. One Safari session is all a Mac has: a run waits three minutes for another worktree's to end.
-  Safari has no virtual time: a page that takes minutes without it is in `run-safari.js`'s `NOT_HERE`, with the reason.
+  Safari has no virtual time: a page that takes minutes without it is in `run-safari.ts`'s `NOT_HERE`, with the reason.
 
 - **Real-time harnesses** (`tests/harness/realtime-*.html`) — real `RTCPeerConnection`s never settle
   under virtual time, and `--dump-dom` dumps at the load event, so these run through
@@ -153,7 +153,7 @@ The layers, individually:
   `realtime-test-copies.html` plays a downloaded movie that lies in several files of the browser's real storage: its
   length, and a jump.
 
-Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]` (`--part=join`,
+Before merging a call change, run `node tests/e2e_call/e2e_call.ts [screenshot-dir]` (`--part=join`,
 `restart`, `big` or `photos` for a part of it, on a call of its own). It's
 the only check that runs the **real** server, overlay, `call.js` and UI together (every
 harness stubs one side):
@@ -174,16 +174,16 @@ browser opens. The scripts need nothing of their own for it. They click with `pa
 to be clickable and fail when it is hidden or covered; `tests/server/test_real_clicks.py` refuses `element.click()` in
 the page unless the line says why (`// clicked by script: ...`).
 
-More end-to-end scripts, for what no harness can fake. [CI](#ci) runs all of them but `voicegate_check.js`
+More end-to-end scripts, for what no harness can fake. [CI](#ci) runs all of them but `voicegate_check.ts`
 for a pull request that touches the browser code, the server or the scripts, once it is ready for review. By hand, start
 the throwaway Jellyfin anew (`up`) before each script that uses it: an episode one script played is an episode the next
 one finds watched. One at a time: they sign in as the same two people.
 
-- `node tests/e2e_call/relayprobe_check.js`: the relay probe in a real call. The real server with
+- `node tests/e2e_call/relayprobe_check.ts`: the relay probe in a real call. The real server with
   the probe on, two Chromes in a call: each caller's `call-stats` rows carry the probe's numbers
   beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
   a half.
-- `node tests/e2e_call/admin_check.js`: `/admin` and its sign-in page in a real browser, entered with the admin
+- `node tests/e2e_call/admin_check.ts`: `/admin` and its sign-in page in a real browser, entered with the admin
   password: the pages, a save, a value the server refuses, a secret, the calls table; the keyboard alone; the menu on a
   phone; a slow server and one that is gone, a session that ended, two admins at once. About 10 seconds.
 - `.venv/bin/python tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
@@ -220,7 +220,7 @@ one finds watched. One at a time: they sign in as the same two people.
   link; the cameras gliding between the column, the half screen and pure call, frame by frame
   (`camera_glide.js`). `WP_SIM_ROOT` points them at another checkout (run
   `npm ci` in it first), to see a failure on the commit before its fix.
-- `node tests/e2e_hls/stream_restart.js` (needs ffmpeg): a Jellyfin stream across restarts of its encode,
+- `node tests/e2e_hls/stream_restart.ts` (needs ffmpeg): a Jellyfin stream across restarts of its encode,
   with the real hls.js in Chrome: the picture stays on time, no hole is left, and a player paused in one
   gets out. `--old` shows what hls.js does on its own. Run it for any change to `trueTimeLoader`, `farSeek`
   or `atHole` in `room.js`, and for a new hls.js.
@@ -228,7 +228,7 @@ one finds watched. One at a time: they sign in as the same two people.
   header lists the steps); `show_switch.js` the room's shows from the main screen; `audio_tracks.js`
   the sound picked is the sound heard; `next_early.js` the next episode made ready before the change,
   timed with and without.
-- `node tests/e2e_call/devices_check.js`: call device settings in a real 2-person call with Chrome's
+- `node tests/e2e_call/devices_check.ts`: call device settings in a real 2-person call with Chrome's
   fake devices (mic, speaker and camera switching, echo cancellation, a saved mic that is gone).
 - `node tests/e2e_room/movie_pieces.js`: movies in pieces on the throwaway Jellyfin (its header): plays
   from parts within a small budget, played parts deleted, a seek out of the window, paced in a call,
@@ -236,7 +236,7 @@ one finds watched. One at a time: they sign in as the same two people.
 - `node tests/e2e_room/room_downloads.js`: a room created on the homepage downloads its movies, in parts
   or whole (a conversion and one that plays as is; played with the server's copies cut off), and two
   rooms' settings stay apart.
-- `node tests/e2e_call/voicegate_check.js`: voice isolation's gate, measured offline on speech
+- `node tests/e2e_call/voicegate_check.ts`: voice isolation's gate, measured offline on speech
   (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
   words survive.
 
@@ -373,7 +373,7 @@ Node runs a `.ts` file as it is, so nothing is compiled. The patterns: `tests/we
    `tsc -b tests` again after merging somebody else's.
 5. **Count again**, run it for real, and see a check of it fail.
 
-A script on a commit from before there was a `tests/toolchain.ts`: `node tests/on-commit.js <commit> --with
+A script on a commit from before there was a `tests/toolchain.ts`: `node tests/on-commit.ts <commit> --with
 tests/toolchain.ts --with <the script> -- node <the script>`.
 
 What a browser loads as it is (`room-host-stub.js`, `room-page.js`, `admin-page.js` of `tests/harness/`) stays `.js`.
@@ -447,7 +447,7 @@ Node read every `.js` as a module, `.claude/hooks/git-guard.js` too, and a hook 
 
 It is tested in three places. **Node** (`tests/web/test-admin-logic.js`) has what the `.ts` modules decide: what is sent, what
 an answer changes. `test-ui-logic.js` has the store of `web/src/ui/`. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
-are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.js`) has it with the
+are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.ts`) has it with the
 server, a mouse, a finger and the keyboard. `tests/harness/render-test-ui.html` is for `web/src/ui/` itself: the tokens, `room.css` beside
 the utilities, where a popup goes, a dialog's keys, `hidden`. In a harness:
 
@@ -513,7 +513,7 @@ too (`windows` job):
 `.github/workflows/e2e.yml` runs the end-to-end scripts for pull requests that touch `web/`, `watchparty/`, the
 build or the scripts:
 
-- `e2e`, on every push, drafts too: the ones that need no Jellyfin: `tests/e2e_hls/` and `tests/e2e_call/`, with `e2e_call.js` in
+- `e2e`, on every push, drafts too: the ones that need no Jellyfin: `tests/e2e_hls/` and `tests/e2e_call/`, with `e2e_call.ts` in
   four parts, a job each, and without its WebKit page. The short ones share a job.
 - `jellyfin`, when a pull request is marked ready for review and on every push after that, **not while it is a
   draft**: `tests/e2e_room/`, `tests/e2e_sim/` and `admin_login.py`, in 7 jobs side by side on the throwaway Jellyfin,
@@ -528,9 +528,9 @@ one there. `tests/server/test_workflows.py` fails when a file of `tests/e2e_*/`,
 
 What takes the time in these tests is waiting, not work, so before adding a runner look for a wait to end sooner
 or to share (`--durations=20` for pytest). When this was set up (2026-12-24) the longest were real time that
-can't be hurried: `stream_restart.js` plays 80 s of film, `realtime-test-call.html` a minute of call.
+can't be hurried: `stream_restart.ts` plays 80 s of film, `realtime-test-call.html` a minute of call.
 
-CI does not run `voicegate_check.js` (its speech comes from macOS's `say`), WebKit's part of `e2e_call.js`, what
+CI does not run `voicegate_check.ts` (its speech comes from macOS's `say`), WebKit's part of `e2e_call.ts`, what
 needs a live server, nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
 list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run found a race macOS
 never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).
@@ -714,7 +714,7 @@ web/                            # what the browser loads; nothing else lives her
 tests/
   server/                       # pytest: test_*.py, helpers.py (shared plumbing), conftest.py (no git hook variables)
   toolchain.ts                  # where Python, Chrome, Playwright and the packages are; builds web/dist/ first
-  on-commit.js                  # runs a command on another commit's code, in a throwaway worktree
+  on-commit.ts                  # runs a command on another commit's code, in a throwaway worktree
   tsconfig.json                 # types of what runs in Node; tsconfig.pages.json: web/src/'s, for it to see
   pages.d.ts                    # what the pages put on `window`, for scripts that run code in one
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
@@ -728,10 +728,10 @@ tests/
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
     realtime-test-copies.html   #   REAL-TIME: a downloaded movie of several files, from the browser's real storage
     run-realtime.ts             #   Playwright runner for realtime-*.html
-    pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse, its menu by keyboard
-    pw-chat.html, run-chat.js   #   the chat with a real keyboard and mouse, and pictures that come late
-    run-room.js                 #   the real room.html and help.html, with a server played to them
-    run-safari.js               #   the render-*.html in the Mac's own Safari, through safaridriver
+    pw-dock-hover.html, run-dock-hover.ts   # the auto-hidden dock under a real mouse, its menu by keyboard
+    pw-chat.html, run-chat.ts   #   the chat with a real keyboard and mouse, and pictures that come late
+    run-room.ts                 #   the real room.html and help.html, with a server played to them
+    run-safari.ts               #   the render-*.html in the Mac's own Safari, through safaridriver
     serve.ts                    #   the server of all of these, and the browser they ask for
   fixtures/                     # frag.mp4 (a real fMP4 fragment)
   e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)

@@ -11,7 +11,7 @@
 // And by a real keyboard and mouse: the Call menu (where it opens, what closes it, whose keys it hears, a press right
 // after the dock is back), where the focus is as the call starts, a key held down, and a photo's card. And by finger: the
 // tap that brings the dock back (not in Firefox: Playwright's is no phone).
-// Usage: node tests/harness/run-dock-hover.js [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
+// Usage: node tests/harness/run-dock-hover.ts [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let harness;
 try {

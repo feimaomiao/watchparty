@@ -1,4 +1,4 @@
-"""Servers for e2e_call.js: the REAL watchparty app on 127.0.0.1:$WP_E2E_PORT (fresh temp config).
+"""Servers for e2e_call.ts: the REAL watchparty app on 127.0.0.1:$WP_E2E_PORT (fresh temp config).
 
 Plus a stand-in party room page at its /e2e that loads the app's overlay (no player of their own); with the
 argument "shells", :$WP_E2E_SHELLS_PORT, the address the scripts open, which sends each browser on to that page.
@@ -26,7 +26,7 @@ from watchparty.call import calls
 # and wasm). WP_E2E_SHELLS_PORT, argv "shells", is its OWN process that only redirects there: a page already open
 # survives the app being killed (the overlay reconnects to the restarted app).
 HOST = "127.0.0.1"
-PORT, SHELLS_PORT = int(os.environ["WP_E2E_PORT"]), int(os.environ["WP_E2E_SHELLS_PORT"])  # addresses.js
+PORT, SHELLS_PORT = int(os.environ["WP_E2E_PORT"]), int(os.environ["WP_E2E_SHELLS_PORT"])  # addresses.ts
 SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title><link rel="stylesheet" href="/ui-base.css">
 <link rel="stylesheet" href="/e2e.css"></head><body>
 <video id="movie" muted></video>
@@ -101,7 +101,7 @@ async def main() -> None:
     # admin on (password WP_E2E_ADMIN, default "e2e") so the test can read /admin/calls.json; a
     # telemetry file that outlives a restart (WP_E2E_TEL) so the rebuilt history can be checked
     tel = os.environ.get("WP_E2E_TEL") or os.path.join(d, "telemetry.jsonl")
-    # WP_E2E_PROBE=1: the relay probe on (relayprobe.py; e2e_call.js then checks its numbers arrive)
+    # WP_E2E_PROBE=1: the relay probe on (relayprobe.py; e2e_call.ts then checks its numbers arrive)
     # WP_E2E_TURN=1: direct calls get STUN/TURN from the server (calls.Turn, shared secret). Default
     # URL = a closed local port: the call must still connect over its own addresses. Point
     # WP_E2E_TURN_URLS / WP_E2E_TURN_SECRET at a real coturn (use-auth-secret) to see it relay.
@@ -118,7 +118,7 @@ async def main() -> None:
             # no STUN: the test's browsers are on one machine, and it must not need the internet
             "callStun": [],
             "relayProbe": os.environ.get("WP_E2E_PROBE") == "1",
-            # WP_E2E_TURN_FORCE=1: "Always use the relay" (call-ok relay; e2e_call.js checks the pairs)
+            # WP_E2E_TURN_FORCE=1: "Always use the relay" (call-ok relay; e2e_call.ts checks the pairs)
             "turnForce": os.environ.get("WP_E2E_TURN_FORCE") == "1",
             "partyCopies": False,
         }
