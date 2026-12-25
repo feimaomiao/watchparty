@@ -610,6 +610,9 @@ async function newRoom() {
     [made[0][0], made[0][1].map(([k]) => k)],
     ['r9', ['wp_room_theme', 'wp_lc_whole:m1']]
   );
+  const { length } = s.asked;
+  void form.save();
+  eq('...and no second one while its page loads', [form.store.get().saving, s.asked.length], [true, length]);
   form.takeOff('s1');
   eq('taken off', rows(), ['m1']);
   room.close();

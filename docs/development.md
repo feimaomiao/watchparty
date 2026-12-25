@@ -417,7 +417,7 @@ The name served stays `<name>.js`, so `WEB_ASSETS`, the pages and the load order
    Commit the move and its types together, as the commit hook runs `tsc`.
 5. **What was copied**: import it from `web/src/shared/`, delete the copy and its comparison in the test.
 6. **The tests**: `require()` the modules; every assertion stays. A test that runs the whole script in `vm` reads the
-   built one (`WEB_DIST` of `tests/toolchain.js`). Take the script's count out of `test_browser_maps.py`.
+   built one (`WEB_DIST` of `tests/toolchain.js`).
 7. The scripts of AGENTS.md's verification guide, and any test that names the old file (`grep -rn "web/x.js"`).
 
 To read the move: `git diff -w <commit>^:web/x.js <commit>:web/src/x.ts`, and `git show --color-moved

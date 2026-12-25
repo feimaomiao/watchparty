@@ -129,7 +129,7 @@ def test_the_image_has_all_the_build_uses() -> None:
 
 
 def test_a_check_over_our_scripts_misses_none_that_is_served() -> None:
-    """Moved to web/src/ or not: the checks for Jellyfin's old headers and for plain maps ask own_scripts()."""
+    """Moved to web/src/ or not: the check for Jellyfin's old headers asks own_scripts()."""
     served = {n.removesuffix(".js") for n in assets.WEB_ASSETS if n.endswith(".js") and n not in vendored_scripts()}
     assert served <= {p.stem for p in own_scripts()}
 

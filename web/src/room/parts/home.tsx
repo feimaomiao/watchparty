@@ -144,6 +144,10 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
         <NewRoomDialog room={newRoom} from={from} />
       </>
     );
+    // (back from the room it made, with this page as it was left)
+    addEventListener('pageshow', e => {
+      if (e.persisted) newRoom.close();
+    });
     startSheets(false);
     lobby.start();
   }

@@ -1,5 +1,5 @@
 // "Play something…": the search in the room's header.
-import { useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Item } from '../../shared/jellyfin.ts';
 import { Button } from '../../ui/button.tsx';
 import { Input } from '../../ui/input.tsx';
@@ -71,7 +71,18 @@ export function Find() {
   const { search } = R,
     term = useStore(search.store, s => s.term),
     found = useStore(search.store, s => s.found);
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement>(null),
+    box = useRef<HTMLDivElement>(null),
+    up = !!found.length;
+  // a press beside them shuts the results, and is one
+  useEffect(() => {
+    if (!up) return;
+    const press = (e: PointerEvent) => {
+      if (e.target instanceof Node && !box.current?.contains(e.target)) search.clear();
+    };
+    document.addEventListener('pointerdown', press, true);
+    return () => document.removeEventListener('pointerdown', press, true);
+  }, [up, search]);
 
   function pick(e: MouseEvent, does: () => void) {
     search.clear();
@@ -79,14 +90,14 @@ export function Find() {
     does();
   }
   function keys(e: KeyboardEvent<HTMLElement>) {
-    if (e.key === 'Escape' && found.length && !isIme(e)) {
+    if (e.key === 'Escape' && up && !isIme(e)) {
       search.clear();
       field.current?.focus();
     } else walk(e, 'input, button');
     if (e.target !== field.current) e.stopPropagation(); // (Space presses the button, not the player's)
   }
   return (
-    <div onKeyDown={keys}>
+    <div ref={box} onKeyDown={keys}>
       <Input
         ref={field}
         id="wp-search"
@@ -99,7 +110,7 @@ export function Find() {
       />
       <div
         id="wp-results"
-        hidden={!found.length}
+        hidden={!up}
         className="absolute top-[110%] right-0 z-(--wp-z-pop) max-h-[60vh] w-85 overflow-auto rounded-lg border border-solid border-line bg-elev shadow-pop max-[700px]:w-[80vw]"
       >
         {found.map(item => (

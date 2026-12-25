@@ -2,7 +2,10 @@
 //   1. what a page has before its first paint, with nothing else loaded: light or dark, the room's colors, and what is
 //      asked for early; and that nothing is painted before both stylesheets are in,
 //   2. light or dark as it is picked in Settings, on this device and in another tab,
-//   3. who has the keyboard after a click on a slider of the player's bar.
+//   3. who has the keyboard after a click on a slider of the player's bar, and that the bar still goes in full screen,
+//   4. on a phone's window: the room's header fits, a long name and title in it,
+//   5. the header's search shuts at a press beside it, and the press does what it is for,
+//   6. New room: made once, however long its page takes to come.
 // Usage: node tests/harness/run-room.js   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let chromium;
@@ -57,6 +60,8 @@ const ROOM = 'k3x9q2m7pa',
       if (name === 'emotes.json') return json(route, { rev: 1, emotes: {} });
       if (name === 'rooms.json') return json(route, { rooms: [], admin: false });
       if (name === 'profile') return json(route, { user: 'alice', nick: 'Ali', color: '#7fd1c0' });
+      if (name === 'rooms' && route.request().method() === 'POST') return json(route, { id: ROOM });
+      if (search.includes('searchTerm=')) return json(route, { Items: [{ Id: 'm1', Type: 'Movie', Name: 'Harbor' }] });
       if (name === 'Me') return json(route, { Id: 'u1', Name: 'alice' });
       if (/^\/jf\/|\/telemetry$/.test(pathname)) return json(route, { Items: [] });
       return route.continue();
@@ -226,6 +231,82 @@ const ROOM = 'k3x9q2m7pa',
     await p.keyboard.press('ArrowUp');
     ok('a key after a click on the volume is the player’s', +(await loud()) === +before + 5, [before, await loud()]);
     await close();
+
+    const inRoom = async o => {
+      const page = await open('/room/' + ROOM, { kept: SIGNED_IN, ...o });
+      await page.p.waitForFunction(() => window.__wpRoomApp?.joined);
+      return page;
+    };
+    // -- a phone's window --
+    for (const name of ['Test room', 'The very long name of a room that somebody made for the holidays'])
+      for (const width of [320, 390, 430, 640, 700]) {
+        const room = await inRoom({ size: [width, 800], joined: { meta: { name, by: 'alice', created: 1 } } });
+        await room.p.evaluate(() => {
+          document.getElementById('wp-title').textContent = 'A Show With A Name: S1:E12 · The One That Goes On';
+        });
+        const wide = await room.p.evaluate(() => document.scrollingElement.scrollWidth);
+        ok(`the room fits ${width} px, with ${name.length} letters in its name`, wide <= width, wide);
+        const out = await room.p.evaluate(() =>
+          [...document.querySelectorAll('#wp-top button, #wp-top a, #wp-top input')]
+            .filter(b => b.getClientRects().length && b.getBoundingClientRect().right > innerWidth)
+            .map(b => b.id || b.className)
+        );
+        ok(`...and all of its header is in it (${width} px)`, !out.length, out);
+        await room.close();
+      }
+
+    // -- the search, and the bar in full screen --
+    const at = await inRoom();
+    await at.p.evaluate(() => {
+      const R = window.__wpRoomApp;
+      window.did = [];
+      for (const n of ['startItem', 'openSettings']) R[n] = (...a) => window.did.push([n, ...a]);
+    });
+    const did = () => at.p.evaluate(() => JSON.stringify(window.did.splice(0)));
+    const found = () => at.p.evaluate(() => !document.getElementById('wp-results').hidden);
+    await at.p.fill('#wp-search', 'harbor');
+    await at.p.waitForSelector('#wp-results .wp-res');
+    await at.p.click('#wp-search');
+    ok('search: a press on its field leaves the results', await found());
+    await at.p.click('#wp-showsbtn');
+    ok('search: a press beside the results shuts them', !(await found()));
+    const pressed = await did();
+    ok('search: ...and is one', /openSettings/.test(pressed), pressed);
+    await at.p.fill('#wp-search', 'harbor');
+    await at.p.waitForSelector('#wp-results .wp-res');
+    await at.p.click('#wp-results .wp-res button');
+    const picked = await did();
+    ok('search: a press on one plays it', picked === '[["startItem","m1",false]]' && !(await found()), picked);
+
+    await at.p.click('#wp-fs');
+    await at.p.waitForSelector('body.wp-fs');
+    await at.p.click('#wp-vol');
+    const gone = await at.p.waitForSelector('body.wp-idle', { timeout: 6000 }).catch(() => null);
+    ok('full screen: the bar goes after a click on the volume, as after any other', !!gone);
+    await at.close();
+
+    // -- New room --
+    const start = await open('/', { kept: SIGNED_IN }),
+      made = () => start.asked.filter(a => a === '/rooms').length;
+    // (an address that answers with nothing leaves the page as it is on its way there)
+    await start.p.context().route('**/room/' + ROOM, async route => {
+      start.asked.push('the room');
+      await route.fulfill({ status: 204 });
+    });
+    await start.p.click('#wp-newroom');
+    await start.p.fill('#wp-edit input', 'Friday');
+    const create = start.p.locator('#wp-edit .wp-ed-foot .wp-primary');
+    await create.click();
+    for (let i = 0; i < 100 && !start.asked.includes('the room'); i++) await start.p.waitForTimeout(20);
+    ok('New room: on its way there, its button stays off', (await create.getAttribute('aria-disabled')) === 'true');
+    await create.click({ force: true });
+    await start.p.waitForTimeout(50);
+    ok('New room: ...and makes no second one', made() === 1, made());
+    // (Back: the browser may still have this page as it was)
+    await start.p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await start.p.waitForSelector('#wp-edit', { state: 'detached', timeout: 3000 }).catch(() => {});
+    ok('New room: back on this page, the form is done with', (await start.p.locator('#wp-edit').count()) === 0);
+    await start.close();
   } catch (e) {
     fails.push('threw ' + e.stack);
   }

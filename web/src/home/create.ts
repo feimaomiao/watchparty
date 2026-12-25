@@ -32,7 +32,7 @@ export interface FormState {
   readonly name: string;
   readonly rows: readonly FormRow[];
   readonly watching: Watching;
-  /** On its way to the server. */
+  /** On its way to the server, and then until the room's own page is here. */
   readonly saving: boolean;
 }
 export interface Form {
@@ -130,8 +130,8 @@ export function createNewRoom({
         ]);
       } catch (e) {
         sorry("Couldn't save: " + (e instanceof Error ? e.message : String(e)));
+        its.set({ saving: false });
       }
-      its.set({ saving: false });
     }
     return {
       store: its,
