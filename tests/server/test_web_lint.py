@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -260,6 +261,18 @@ def test_what_runs_in_node_keeps_to_the_same_rules(tmp_path: Path) -> None:
     assert found.pop("good.ts") == found.pop("build-web.ts") == set()
     missed = {name: found.get(name) for name, (_, rule) in BAD_IN_NODE.items() if rule not in found.get(name, set())}
     assert not missed
+
+
+def test_no_script_is_left_unchecked() -> None:
+    """A commit that only moves a script to .ts has it on two lists, tsc's and eslint's, until it gets its types."""
+    tsc: list[str] = json.loads((ROOT / "tests/tsconfig.json").read_text(encoding="utf-8"))["exclude"]
+    config = (ROOT / "eslint.config.ts").read_text(encoding="utf-8")
+    lint = re.search(r"^const MOVED: string\[\] = \[(.*?)\];$", config, re.M | re.S)
+    assert lint
+    left = sorted("tests/" + name for name in tsc)
+    assert left == sorted(re.findall(r"'(.+?)'", lint[1])), "the two lists name the same files"
+    assert all((ROOT / name).is_file() for name in left), "a file that is gone is still on them"
+    assert not ("CI" in os.environ and left), "give them their types, and take them off the two lists"
 
 
 def test_what_a_stylesheet_exports_is_not_any(tmp_path: Path) -> None:

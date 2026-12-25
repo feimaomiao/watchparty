@@ -97,10 +97,14 @@ The layers, individually:
 - **The build** (`build-web.ts`) — `npm run build`, always first: the server's tests, the harnesses and the
   end-to-end scripts use `web/dist/`. Run by themselves, scripts build it when they take Chrome, Playwright,
   `WEB_DIST` or a port from `tests/toolchain.ts`, and `pytest` stops with the command to run when it is missing or old.
-- **tsc and eslint** (`tsconfig.json`, `eslint.config.ts`) — `web/src/`: strict types, no `any`, no casts, no plain
+- **tsc and eslint** (`tsconfig.json`, `tests/tsconfig.json`, `eslint.config.ts`) — `web/src/`, and what runs in Node
+  and is a `.ts` (`tests/`, `build-web.ts`, `eslint.config.ts`): strict types, no `any`, no casts, no plain
   object as a map; in a `.tsx` also React's rules, no written-out color, and no popup without its place.
   `tests/server/test_web_lint.py` shows each rule on a file that breaks it.
-  `node tests/toolchain.ts tsc -p .` and `node tests/toolchain.ts eslint web/src`. TypeScript stays on 6.0 until
+  `node tests/toolchain.ts tsc -b tests` checks both (`-p .` the pages alone), and
+  `node tests/toolchain.ts eslint web/src tests build-web.ts eslint.config.ts`. The two have a project each: with Node's
+  types, `setTimeout()` in a page would return no number. The tests see the pages through the types `tsc` writes to
+  `node_modules/.cache/`, so a type that something exported of `web/src/` uses is exported as well. TypeScript stays on 6.0 until
   typescript-eslint takes a newer one.
 - **The messages of `/ws`** (`web/src/shared/protocol.gen.ts`) are written from `watchparty/messages.py`:
   `node tests/toolchain.ts run tests/gen_protocol.py` after a change there. `tests/server/test_protocol.py` fails on an
@@ -308,6 +312,7 @@ measure anything.
 - **Browser logic (`tests/web/test-*-logic.js`)**: put pure functions in a module of a `web/src/` folder, export
   them and `require('../../web/src/<folder>/<file>.ts')`. Such a module may import neither a `.tsx` nor a stylesheet. Test them with plain
   Node `assert`.
+  A new suite is a `.ts` file, with `import` ([what else to know](#turning-a-script-into-typescript)).
 - **Browser DOM/layout harnesses (`tests/harness/render-*.html`)**: load `room-host-stub.js` first
   (provides stub `window.__wpHost`, `fakeSocket()`, and `callStub()`), then load the module(s) from
   `../../web/dist/`. One about the room page loads `room-page.js` and the real `room.js` instead of a stub of it: the page
@@ -316,12 +321,65 @@ measure anything.
   15 s of virtual time.
 - **A React view**: [Writing a React view](#writing-a-react-view).
 - **A check over all our browser code**: take the files from `own_scripts()` (`tests/server/helpers.py`), which has
-  them in `web/` and in `web/src/`, so none drops out by moving.
+  them in `web/` and in `web/src/`, so none drops out by moving. `node_scripts()` has the `.ts` files that run in Node.
 - **Manifest checks (`tests/server/test_manifest.py`)**: verifies that every file in `web/` or directly in
   `web/src/` is on `WEB_ASSETS` (or a `*-NOTICE.txt`), that no served file has two sources, that `web/dist/` is built, and that every Python folder under `watchparty/` has an
   `__init__.py`. If a host maintains a separate deploy file list (`FILES=(...)` / `VERIFY_PAIRS=(...)`),
   pointing `WP_DEPLOY_CONF` or `git config watchparty.deployConf` at it enables an extra parity
   check; it skips automatically when unset.
+
+### Turning a script into TypeScript
+
+Node runs a `.ts` file as it is, so nothing is compiled. The patterns: `tests/web/test-message-text.ts`,
+`tests/harness/run-realtime.ts`, `tests/e2e_sim/hidden_next.ts`, and `lib.ts` beside it for a helper.
+
+1. **Count its checks** before you touch it: the `ok` lines it prints, or for `node:assert`
+
+   ```js
+   // count.cjs, in a scratch folder: NODE_OPTIONS="--require <path>/count.cjs" node tests/web/<suite>
+   const assert = require('assert');
+   let n = 0;
+   for (const k of ['ok', 'equal', 'strictEqual', 'notStrictEqual', 'deepStrictEqual', 'match', 'throws', 'rejects']) {
+     const was = assert[k];
+     assert[k] = (...a) => (n++, was(...a));
+   }
+   require('module').syncBuiltinESMExports();
+   process.on('exit', code => process.stderr.write(n + ' checks, exit ' + code + '\n'));
+   ```
+
+   (Use it with Node 24 or newer: `match` of 22 looks at its own name and fails. A plain `assert(x)` isn't
+   counted, and 0 means that it counts nothing here: `node:test` says itself how many tests there were.)
+2. **Move it with `git mv` in a commit of its own**, with the code as it was: Node takes `require()` in a `.ts` too. With
+   the types in the same commit, git often sees a new file and `git blame` ends there (so such a pull request is merged, never squashed). In that commit, put the file in
+   `exclude` of `tests/tsconfig.json` and in `MOVED` of `eslint.config.ts`, or the commit hook fails on its missing
+   types; the next commit takes it off both (CI fails while one is there). What names the file follows as well: `git grep`
+   its name (`e2e.yml`, `run.sh`, `PARTS` and `MANUAL` in `test_workflows.py`, these docs, comments).
+3. **Then `import`, and types.** `import x = require()` can't be erased, and `require()` makes everything `any`:
+   - `import toolchain from '../toolchain.ts'; const { PY, freePort } = toolchain;`. Its `playwright`, `CHROME`,
+     `WEB_DIST` and `freePort()` build the pages when they are read, so read them where the script needs them. Types come
+     with `import type { Page } from 'playwright'`.
+   - `import.meta.dirname` for `__dirname`, `import.meta.main` for `require.main === module`; no `'use strict'`, and
+     `await` at the top in place of an `async` function around it all. Not in a file that a `.js` still requires: Node
+     refuses `require()` of one that waits.
+   - Imports run first, before any line of the file. What has to come before them goes in a file of its own, imported
+     first (`tests/e2e_sim/root.ts`).
+   - Helpers before the suites that use them: a `.ts` that imports a `.js` of ours fails `tsc` and `eslint`. A `.js`
+     requires a `.ts` by its whole name, `require('./lib.ts')`.
+4. **No cast, no `any`**, as in `web/src/`. JSON (Jellyfin, `fetch`, a page, Chrome) is `unknown` until a `shape()` of
+   `web/src/shared/shape.ts` has read it; `ask()` in `lib.ts` does both for Jellyfin. In a page, `instanceof HTMLVideoElement` and
+   `querySelector<HTMLInputElement>()`. The pages' hooks are in `tests/pages.d.ts`; what a script puts on `window`
+   itself it declares in its own file, under a name no other has:
+   `declare global { interface Window { __vids: HTMLVideoElement[] } }`. All scripts share one `Window`, so run
+   `tsc -b tests` again after merging somebody else's.
+5. **Count again**, run it for real, and see a check of it fail.
+
+A script on a commit from before there was a `tests/toolchain.ts`: `node tests/on-commit.js <commit> --with
+tests/toolchain.ts --with <the script> -- node <the script>`.
+
+What a browser loads as it is (`room-host-stub.js`, `room-page.js`, `admin-page.js` of `tests/harness/`) stays `.js`.
+When no other `.js` of ours is left, `package.json` gets `"type": "module"`, and what stands in for it goes: `QUIET` and
+the export named `'module.exports'` in `tests/toolchain.ts`, and `NODE_OPTIONS` in `run-tests.sh`. Not before: it makes
+Node read every `.js` as a module, `.claude/hooks/git-guard.js` too, and a hook that fails to start stops nothing.
 
 ## Writing a React view
 
@@ -655,6 +713,10 @@ web/                            # what the browser loads; nothing else lives her
   material-icons.woff2          # vendored icon font: the room page's and the overlay's (material-icons-NOTICE.txt)
 tests/
   server/                       # pytest: test_*.py, helpers.py (shared plumbing), conftest.py (no git hook variables)
+  toolchain.ts                  # where Python, Chrome, Playwright and the packages are; builds web/dist/ first
+  on-commit.js                  # runs a command on another commit's code, in a throwaway worktree
+  tsconfig.json                 # types of what runs in Node; tsconfig.pages.json: web/src/'s, for it to see
+  pages.d.ts                    # what the pages put on `window`, for scripts that run code in one
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
   harness/                      # browser harnesses, loaded from file:// against ../../web/dist
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
@@ -684,7 +746,7 @@ pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, we
 .python-version                 # 3.13, as in the Docker image
 build-web.ts                    # the build: web/ -> web/dist/ (Vite, Tailwind)
 package.json                    # dependencies: what the pages are built with; devDependencies: the tests' tools
-tsconfig.json, eslint.config.ts # type and lint rules for web/src/
+tsconfig.json, eslint.config.ts # type and lint rules: web/src/, and what runs in Node (with tests/tsconfig.json)
 .c8rc.json                      # c8: the Node tests' coverage of web/*.js and web/src/ (--coverage)
 ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .pre-commit-config.yaml         # the commit hooks: file hygiene, ruff, prettier, the fast tests

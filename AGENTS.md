@@ -40,7 +40,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 node tests/web/test-overlay-logic.js           # one Node helper suite
 node tests/harness/run-realtime.ts [file]      # real-time WebRTC harnesses (needs Playwright)
 node tests/toolchain.ts run tests/gen_protocol.py   # after a change to messages.py: web/src/shared/protocol.gen.ts
-node tests/toolchain.ts run <script> [args]    # any .js/.py, scratch ones too, with Playwright and the .venv
+node tests/toolchain.ts run <script> [args]    # any .ts/.js/.py, scratch ones too, with Playwright and the .venv
 
 .venv/bin/python watchparty_server.py --config <dir>/config.json   # run server locally
 ```
@@ -79,6 +79,8 @@ another process is editing.
 | Python, Chrome, Playwright, Vite, `tsc` and `eslint` come from `tests/toolchain.ts`, never from a path of your own. `build-web.ts` and `eslint.config.ts` name their packages, and are started through it | `test_toolchain.py` |
 | Tests in two worktrees never meet: a server's port comes from `freePort()`, never a number. It builds `web/dist/` first, as `CHROME`, `playwright` and `WEB_DIST` do, so no check runs on old pages; no script names that folder itself | `test_toolchain.py` |
 | The throwaway Jellyfin's address and container come from `tests/e2e_jellyfin/instance.ts`: each worktree has its own. `throwaway_jellyfin.sh down` when done, two is all there are | `test_throwaway_jellyfin.py`; you for the `down` |
+| A new script that runs in Node is a `.ts` file, an ES module as strict as `web/src/` (the rows on `any`, on what can be erased and on maps below), checked with `tests/tsconfig.json`. The `.js` ones left are being converted: [how](docs/development.md#turning-a-script-into-typescript) | `tsc` and `eslint` for a `.ts`, `test_web_lint.py` that they do; you that it isn't a `.js` |
+| A check over scripts takes `.ts` beside `.js`, and is seen failing on one of each | You |
 | `pytest` runs on a `web/dist/` built from `web/` as it is now | `conftest.py` stops it |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
@@ -113,7 +115,7 @@ another process is editing.
 | Code of ours is TypeScript in `web/src/`: a `.js` in `web/` is somebody else's | `test_manifest.py` |
 | `web/src/<name>.ts` or `.tsx` is an entry, built into the classic script `<name>.js`. What entries import goes in a folder of `web/src/`, as `.ts`, `.tsx` or `.css` | the build stops at any other file |
 | What a page has to have before its first paint is a script of `web/src/inline/`, which the build puts into the page (`<script data-inline="<name>.ts"></script>`): no script is written in the HTML | `test_ui_base.py`; `run-room.js` for what is there at the first paint |
-| No `any`, no cast (`as X`, `x!`, `let x!: T`, `declare x: T` in a class) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.ts`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
+| No `any`, no cast (`as X`, `x!`, `let x!: T`, `declare x: T` in a class) and no `@ts-` comment in `web/src/`, nor in a `.ts` that runs in Node: what comes from outside is checked where it enters | `eslint` (`eslint.config.ts`); `tsc` (`tsconfig.json`, `tests/tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
 | Only syntax that can be erased, and imports that name the file as it is (`./part/x.ts`, not `x.js`): Node runs the `.ts` files in the tests | `tsc`; `eslint` |
 | The served code is not minified and its functions keep their names (error reports carry stacks); `ui-base.js` alone is, as nothing in it is ours. File names carry no hash | `test_build_web.py` for the minifying; you for the rest |
 | A React view draws with the components of `web/src/ui/`: Base UI and `createRoot` are used there alone, and an npm package a page has once is a line of `web/src/ui-base.ts` ([how to write a view](docs/development.md#writing-a-react-view)). It imports what it uses of React by name, never `React`, and no package with `import()` | `eslint`; `tsc` that no view takes `window.__wpUiBase`; the build stops at a second copy, however it got there, and at an `import()` of one; `test_ui_base.py` that a page loads `ui-base.js` first and `ui-base.css` last |
