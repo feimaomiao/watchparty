@@ -9,7 +9,7 @@ import { isCopyUrl, playerVideo } from './page.ts';
 import { standsAside } from './play.ts';
 import { itemName } from './record.ts';
 import { shareReport } from './report.ts';
-import { SHARE, ahead, quality, shareOn, shareParams, smallBps } from './settings.ts';
+import { ahead, quality, shareOn, shareParams, smallBps } from './settings.ts';
 import { shareBudget, shareDepth, shareGate, sharePace } from './spare.ts';
 import { jobNow, resolved, room, share, st, untry } from './state.ts';
 import { kbps } from './words.ts';
@@ -121,7 +121,7 @@ export function shareTick(): void {
     a = bufferAhead(v.buffered, v.currentTime),
     dur = itemDuration(v);
   share.hist.push([now, a]);
-  share.hist = share.hist.filter(([at]) => now - at <= SHARE.fallWindowMs);
+  share.hist = share.hist.filter(([at]) => now - at <= P.fallWindowMs);
   const top = Math.max(a, ...share.hist.map(([, bank]) => bank));
   if (share.peakItem !== pid) {
     share.peakItem = pid;
@@ -129,7 +129,7 @@ export function shareTick(): void {
     share.peakAt = now;
     share.held = null;
   }
-  if (a > share.peakMark + SHARE.riseS) {
+  if (a > share.peakMark + P.riseS) {
     share.peakMark = a; // still growing
     share.peakAt = now;
   }

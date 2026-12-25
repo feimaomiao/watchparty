@@ -10,7 +10,7 @@ import { CAPTURE_AGAIN_MS, captureShort, captureTarget, holdForPhotos } from './
 import { linkFree, nextTier, pressureFromHealth } from './pressure.ts';
 import { sampleStats } from './report.ts';
 import { applyVols, boostCheck, soundAgain } from './sound.ts';
-import { S, cameraLines, log, memberOf, pairs, reportError, track, wsSend } from './state.ts';
+import { S, cameraLines, log, pairs, reportError, track, wsSend } from './state.ts';
 import {
   MAX,
   askLimit,
@@ -68,7 +68,7 @@ export function tick(): void {
   duckWake();
   const now = Date.now();
   S.myPressure = S.prio === 'cams' ? 0 : pressureFromHealth(window.__wpPlayHealth, now);
-  const free = linkFree(window.__wpPlayHealth, copyJob(), now);
+  const free = linkFree(window.__wpPlayHealth, copyComing(), now);
   if (free) S.freeAt = now;
   setFree(free || (S.free && now - S.freeAt < FREE_HOLD_MS));
   if (S.micGone && now >= S.micRetryAt) {
@@ -123,7 +123,7 @@ function notePureLink(peer: Peer, up: Tier, now: number): void {
     return;
   }
   const line = pureLine(
-    memberOf(peer.id)?.user || peer.user || '?',
+    peer.user || '?',
     sendLimit(up.v, peer.peerDown.v, peer.adapt.v),
     askLimit(capsIdx(S.caps).down.v, peer.displayV),
     S.cam ? cameraLines() : 0
@@ -217,12 +217,12 @@ function setFree(on: boolean): void {
   reCeil();
 }
 // what's downloading here (linkFree): a copy, or a movie's parts in a burst (job() shows only the former)
-function copyJob(): object | null {
+function copyComing(): boolean {
   try {
     const lc = window.__wpLocalCopy;
-    return lc?.job?.() || (lc?.rollBusy?.() ? { roll: true } : null);
+    return !!lc?.job?.() || !!lc?.rollBusy?.();
   } catch {
-    return null;
+    return false;
   }
 }
 

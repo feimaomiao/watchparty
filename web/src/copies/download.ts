@@ -1,7 +1,6 @@
 import { host } from '../room/host.ts';
 import { codeOf } from '../shared/errors.ts';
 import { netFailure, noRoom, retryWait } from './cuts.ts';
-import { readIndexAnswer } from './index-file.ts';
 import type { CopyRecord } from './index-file.ts';
 import { goOn } from './job.ts';
 import type { Job, Writing } from './job.ts';
@@ -11,7 +10,7 @@ import type { Plan } from './plans.ts';
 import { canResume, dirName, itemName, keepPartial } from './record.ts';
 import { copyEvent, copyReport, storageReport } from './report.ts';
 import { budget, pref, streamOnly, usedBytes } from './settings.ts';
-import { bookSlot, freeServerCopy, releaseSlot } from './slot.ts';
+import { askDone, bookSlot, freeServerCopy, releaseSlot } from './slot.ts';
 import { BASE, err, resolved, st } from './state.ts';
 import { freeSpace, holdJob, readIndex, revoke, root, saveIndex, useIndex } from './store.ts';
 import { freshDir, netWait, noteCut, transfer } from './transfer.ts';
@@ -275,12 +274,7 @@ function check(job: Writing): Promise<void> {
       releaseSlot(job, 'done');
       emit();
     },
-    ask: file
-      ? () =>
-          fetch(BASE + '/copies/index?t=' + encodeURIComponent(file) + '&from=999999999', { cache: 'no-store' })
-            .then(r => r.json())
-            .then((said: unknown) => readIndexAnswer(said))
-      : null,
+    ask: file ? () => askDone(file) : null,
     onServer() {
       job.serverCheck = true;
     }

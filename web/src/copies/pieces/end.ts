@@ -1,15 +1,14 @@
-import { readIndexAnswer } from '../index-file.ts';
 import type { RollRecord } from '../index-file.ts';
 import { cacheVouches } from '../check.ts';
 import { emit, toast } from '../page.ts';
 import { copyEvent } from '../report.ts';
 import { allHere, wholeRec } from '../roll-plan.ts';
 import { wantWhole } from '../settings.ts';
-import { releaseSlot } from '../slot.ts';
+import { askDone, releaseSlot } from '../slot.ts';
 import { st } from '../state.ts';
 import { root, saveIndex, savedHere, withLockIfFree } from '../store.ts';
 import { fmtBytes } from '../words.ts';
-import { openNow, pieces, rolls, ticketUrl } from './state.ts';
+import { openNow, partName, pieces, rollLock, rolls } from './state.ts';
 import type { Session } from './state.ts';
 
 // keep: the movie goes on as a stream here (the room went past what's converted), so the booking
@@ -27,19 +26,16 @@ export function close(s: Session | null, why?: string | number, keep?: boolean):
     s.ixP = null;
     lingering.set(s.itemId, s);
     s.linger = setInterval(() => {
-      fetch(ticketUrl(s, '/copies/index') + '&from=999999999', { cache: 'no-store' })
-        .then(r => r.json())
-        .then(
-          (said: unknown) => {
-            const j = readIndexAnswer(said);
-            if (j?.done || !j?.ok || Date.now() - t0 > 4 * 3600000) {
-              clearInterval(s.linger);
-              if (lingering.get(s.itemId) === s) lingering.delete(s.itemId);
-              releaseSlot(s.job, 'done');
-            }
-          },
-          () => {}
-        );
+      askDone(s.job.file ?? '').then(
+        j => {
+          if (j?.done || !j?.ok || Date.now() - t0 > 4 * 3600000) {
+            clearInterval(s.linger);
+            if (lingering.get(s.itemId) === s) lingering.delete(s.itemId);
+            releaseSlot(s.job, 'done');
+          }
+        },
+        () => {}
+      );
     }, 15000);
   } else releaseSlot(s.job, why ? 'stopped' : 'done');
   if (pieces.cur === s) pieces.cur = null;
@@ -66,14 +62,14 @@ export function settle(itemId: string): boolean {
   settling.set(
     id,
     withLockIfFree(
-      'wp-lc-roll:' + id,
+      rollLock(id),
       () =>
         root(false).then(dir =>
           dir.getDirectoryHandle(r.dir).then(d =>
             Promise.all(
               c.parts.map((n, i) =>
                 d
-                  .getFileHandle('p' + i)
+                  .getFileHandle(partName(i))
                   .then(h => h.getFile())
                   .then(
                     f => f.size === n,

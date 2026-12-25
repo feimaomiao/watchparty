@@ -1,7 +1,7 @@
 // What is heard of the others: each voice's element, the speaker, and each person's volume.
 import { clipCurve } from '../shared/clip-curve.ts';
 import { lsSet } from '../shared/storage.ts';
-import { CAN_SINK, S, log, memberOf, pairs, wsSend } from './state.ts';
+import { CAN_SINK, S, log, pairs, wsSend } from './state.ts';
 import type { Boost, Peer } from './types.ts';
 import { emit } from './view.ts';
 import { BOOST, DB_SILENT, DUCK, VOL_DEFAULT, VOL_MAX, boostVerdict, dbOf } from './voice.ts';
@@ -234,7 +234,7 @@ function boostRetry(): void {
 }
 /** 0 when muted (this viewer's own, by name). */
 export function peerVol(peer: Peer): number {
-  const pv = S.vol[peer.user || memberOf(peer.id)?.user || ''];
+  const pv = S.vol[peer.user ?? ''];
   if (pv?.m) return 0;
   return pv?.v !== undefined && isFinite(pv.v) ? Math.max(0, Math.min(VOL_MAX, pv.v)) : VOL_DEFAULT;
 }

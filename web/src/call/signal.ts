@@ -2,15 +2,11 @@
 // comes in. The other page may be an older or a newer one: what isn't known here is passed over, never an error.
 import { dict } from '../shared/dict.ts';
 import { parseJson } from '../shared/json.ts';
-import { number, shape, text } from '../shared/shape.ts';
+import { number, orNull, shape, text } from '../shared/shape.ts';
 import type { Reader } from '../shared/shape.ts';
 import { MAX } from './tiers.ts';
 import type { Tier } from './tiers.ts';
 
-const orNull =
-  <T>(read: Reader<T>): Reader<T | null> =>
-  x =>
-    x === null ? null : read(x);
 const fields = (x: unknown): Record<string, unknown> =>
   Object.assign(dict<unknown>(), typeof x === 'object' ? x : null);
 const sdpType: Reader<RTCSdpType> = x =>

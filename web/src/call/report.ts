@@ -88,7 +88,7 @@ function maybeReport(peer: Peer, c: Sample, now: number): void {
     return;
   }
   if (now - peer.rep.t < REPORT_MS) return;
-  const who = memberOf(peer.id)?.user || peer.user;
+  const who = peer.user;
   const data: Record<string, unknown> = { ...statsDelta(peer.rep.c, c, now - peer.rep.t) };
   peer.rep = { c, t: now };
   const skew = peer.avLast;

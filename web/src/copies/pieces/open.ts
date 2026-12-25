@@ -15,7 +15,7 @@ import { explain } from '../words.ts';
 import { close, handOver } from './end.ts';
 import { at, loop, plan, refreshIx } from './fetch.ts';
 import { loaders } from './read.ts';
-import { FAKE_URL, isLive, isPlaced, openNow, pieces, rolls } from './state.ts';
+import { FAKE_URL, isLive, isPlaced, openNow, pieces, rollLock, rolls } from './state.ts';
 import type { Placed, Session } from './state.ts';
 
 // Open itemId (a movie) in pieces, for the player (o.play) or to fill its window ahead (o.pos: where
@@ -107,7 +107,6 @@ function begin(s: Session): Promise<Session | null> {
     })
     .then(top => {
       if (!top || s.closed) return null;
-      s.root = top;
       return lockRoll(s).then(() => top);
     })
     .then(top => {
@@ -224,7 +223,7 @@ function lockRoll(s: Session): Promise<void> {
     return Promise.resolve();
   }
   return new Promise(got => {
-    void navigator.locks.request('wp-lc-roll:' + s.itemId, { ifAvailable: true }, lock => {
+    void navigator.locks.request(rollLock(s.itemId), { ifAvailable: true }, lock => {
       if (s.closed) {
         got();
         return null;

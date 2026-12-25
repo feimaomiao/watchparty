@@ -15,8 +15,8 @@ const BLIP_MS = 30000; // a squeeze shorter than this comes straight back after 
 // while plenty of it is here (piecesSafe). Anything else streams, or may: a stream, nothing
 // playing yet, a page without stall-telemetry.
 type Health = PlayHealth | null | undefined;
-export function linkFree(h: Health, job: unknown, now: number): boolean {
-  if (job) return false;
+export function linkFree(h: Health, downloading: boolean, now: number): boolean {
+  if (downloading) return false;
   return !!h && typeof h.t === 'number' && now - h.t <= STALE_MS && (h.srcKind === 'copy' || piecesSafe(h));
 }
 // A movie in pieces (a party room; copies/pieces/) with PIECES_SAFE_S on disk past the room: hls.js

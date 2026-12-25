@@ -2,6 +2,7 @@ import { host } from '../room/host.ts';
 import { CodedError } from '../shared/errors.ts';
 import { flag, shape, text } from '../shared/shape.ts';
 import type { Shaped } from '../shared/shape.ts';
+import { readIndexAnswer } from './index-file.ts';
 import type { CopyRecord } from './index-file.ts';
 import type { Booking } from './job.ts';
 import { freshSession, slotSrc } from './plan.ts';
@@ -125,6 +126,16 @@ export function releaseSlot(job: Booking, outcome: Outcome, why?: string): void 
       bytes: job.rec ? job.rec.bytes : null
     }).then(null, () => {});
 }
+/** Where each moment of the conversion is (fmp4.py), from fragment `from` on. file: the booking's ticket for it. */
+export function askIndex(file: string, from: number, signal?: AbortSignal): Promise<Response> {
+  return fetch(BASE + '/copies/index?t=' + encodeURIComponent(file) + '&from=' + from, { cache: 'no-store', signal });
+}
+const NO_FRAGMENTS = 999999999; // (from past the last one)
+/** Whether the server has all of it, and what it says of the whole. */
+export const askDone = (file: string) =>
+  askIndex(file, NO_FRAGMENTS)
+    .then((r): Promise<unknown> => r.json())
+    .then(readIndexAnswer);
 // A conversion is written whole into Jellyfin's transcode cache (ffmpeg runs ahead at ~80x) and
 // stays there after the download until the daily cleanup — measured 2026-10-13, 13 finished
 // copies still cached. Stopping the encoding by the download's own device + play session deletes

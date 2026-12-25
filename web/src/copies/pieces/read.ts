@@ -4,12 +4,12 @@ import { quietRead } from '../quiet-read.ts';
 import { playlist, rangeHere } from '../roll-plan.ts';
 import { err } from '../state.ts';
 import { refreshIx } from './fetch.ts';
-import { FAKE_URL, isLive, pieces, rangeUrl, rolls } from './state.ts';
+import { FAKE_URL, isLive, partName, pieces, rangeUrl, rolls } from './state.ts';
 import type { Live, Session } from './state.ts';
 
 // -- reading for the player --
 function partFile(s: Live, i: number | 'init'): Promise<File> {
-  const name = i === 'init' ? 'init' : 'p' + i;
+  const name = i === 'init' ? 'init' : partName(i);
   const have = s.files.get(i);
   if (have) return Promise.resolve(have);
   return s.dir
@@ -33,17 +33,10 @@ function readRange(s: Live, a: number, b: number, signal: AbortSignal): Promise<
       ps.map(j => partFile(s, j).then(f => f.slice(Math.max(0, a - j * P), Math.min(P, b - j * P))))
     ).then(sl => new Blob(sl).arrayBuffer());
   } else rd = Promise.reject(err('here'));
-  return rd.then(
-    buf => {
-      s.hits = (s.hits || 0) + 1;
-      return buf;
-    },
-    () => {
-      if (signal.aborted) throw err('stopped');
-      s.misses = (s.misses || 0) + 1;
-      return quietRead(rangeUrl(s, rec, a, b), signal);
-    }
-  );
+  return rd.catch(() => {
+    if (signal.aborted) throw err('stopped');
+    return quietRead(rangeUrl(s, rec, a, b), signal);
+  });
 }
 
 // what hls.js's loaders are given, and what it reads of them (its LoaderContext, LoaderStats, LoaderCallbacks)

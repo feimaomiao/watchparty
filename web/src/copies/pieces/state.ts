@@ -43,7 +43,6 @@ export interface Session {
   speed: number;
   item?: Item;
   plan?: ConversionPlan;
-  root?: FileSystemDirectoryHandle;
   dir?: FileSystemDirectoryHandle;
   rec?: RollRecord;
   ix: Index | null;
@@ -64,8 +63,6 @@ export interface Session {
   retryAt?: number;
   linkAt?: number;
   wholeAt?: number; // the bytes it might hold when all of it fitted
-  hits?: number;
-  misses?: number;
 }
 /** One with its folder, and as much of its index as there is. */
 export type Placed = Session & { dir: FileSystemDirectoryHandle; rec: RollRecord };
@@ -111,12 +108,15 @@ export function rolls(): Record<string, RollRecord> {
   const idx = st.idx;
   return idx ? (idx.rolls = idx.rolls ?? dict()) : dict();
 }
-export function ticketUrl(s: Session, path: string): string {
-  return BASE + path + '?t=' + encodeURIComponent(s.job.file ?? '');
-}
+/** A part's file, in the movie's folder. */
+export const partName = (i: number): string => 'p' + i;
+/** The lock of the tab that fetches and deletes a movie's parts. */
+export const rollLock = (itemId: string): string => 'wp-lc-roll:' + itemId;
 /** Bytes of the conversion, up to b (exclusive). */
 export function rangeUrl(s: Session, rec: RollRecord, a: number, b: number): string {
-  return ticketUrl(s, '/copies/file') + '&from=' + a + '&to=' + b + '&ver=' + encodeURIComponent(rec.ver ?? 'null');
+  const ticket = encodeURIComponent(s.job.file ?? ''),
+    ver = encodeURIComponent(rec.ver ?? 'null');
+  return `${BASE}/copies/file?t=${ticket}&from=${a}&to=${b}&ver=${ver}`;
 }
 // the bytes this movie may hold: what the other copies leave of the budget
 export function shareOf(rec: RollRecord): number {

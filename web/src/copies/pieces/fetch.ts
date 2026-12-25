@@ -6,13 +6,14 @@ import type { FeedOptions } from '../feed.ts';
 import { emit, roomStreaming, toast } from '../page.ts';
 import { storageReport } from '../report.ts';
 import { linkSample, wantWhole } from '../settings.ts';
+import { askIndex } from '../slot.ts';
 import { err } from '../state.ts';
 import { freeSpace, saveIndex } from '../store.ts';
 import { READ_QUIET_MS, quietRead } from '../quiet-read.ts';
 import { ROLL_BACK_S, rollGo, rollPace, rollPlan } from '../roll-plan.ts';
 import type { RollPlan } from '../roll-plan.ts';
 import { close } from './end.ts';
-import { isLive, pieces, rangeUrl, shareOf, ticketUrl } from './state.ts';
+import { isLive, partName, pieces, rangeUrl, shareOf } from './state.ts';
 import type { Live, PartFetch, Placed, Session } from './state.ts';
 
 // the server's index, what's new of it (one ask at a time: the playlist's reloads and the timer share it)
@@ -26,7 +27,7 @@ export function refreshIx(s: Placed): Promise<void> {
     clearTimeout(quietT);
     s.ixP = null;
   };
-  const p = (s.ixP = fetch(ticketUrl(s, '/copies/index') + '&from=' + n, { cache: 'no-store', signal: ctrl.signal })
+  const p = (s.ixP = askIndex(s.job.file ?? '', n, ctrl.signal)
     .then(r => {
       if (r.status === 403 || r.status === 404) throw err('gone');
       return r.json();
@@ -123,7 +124,7 @@ function held(s: Session): boolean {
 function dropPart(s: Live, i: number): void {
   delete s.rec.parts[i];
   s.files.delete(i);
-  s.dir.removeEntry('p' + i).catch(() => {});
+  s.dir.removeEntry(partName(i)).catch(() => {});
   void saveIndex();
   emit();
 }
@@ -200,7 +201,7 @@ function fetchPart(s: Live, i: number): void {
   void freeHere()
     .then(free => {
       if (free != null && free < 2 * PART) throw err('space');
-      return s.dir.getFileHandle('p' + i, { create: true });
+      return s.dir.getFileHandle(partName(i), { create: true });
     })
     .then(h => h.createWritable())
     .then(out => {
@@ -261,7 +262,7 @@ function fetchPart(s: Live, i: number): void {
       // (its file is there from the moment it is opened, empty until it is closed; a closed session's
       // folder may be another tab's by now)
       return (w ? w.abort() : Promise.resolve())
-        .then(() => (s.closed || s.rec.parts[i] ? undefined : s.dir.removeEntry('p' + i)))
+        .then(() => (s.closed || s.rec.parts[i] ? undefined : s.dir.removeEntry(partName(i))))
         .catch(() => {});
     })
     .then(() => {

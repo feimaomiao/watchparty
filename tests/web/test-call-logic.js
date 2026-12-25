@@ -605,22 +605,22 @@ eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000
 eq('receive ceiling: 720p unless pure call or a free link', [c.receiveCeil(false), c.receiveCeil(true)], [3, 4]);
 // a free link (10-31): the movie plays from a party copy (or enough pieces) and nothing is downloading
 [
-  ['playing a copy, nothing downloading', { srcKind: 'copy' }, null, true],
-  ['a paused copy counts too', { srcKind: 'copy', playing: false }, null, true],
-  ['not while a copy downloads (paced, unseen by pressure)', { srcKind: 'copy' }, { itemId: 'x' }, false],
-  ['not on hls', { srcKind: 'hls' }, null, false],
-  ['not on progressive', { srcKind: 'progressive' }, null, false],
-  ['not on an unknown source', {}, null, false],
-  ['no health (nothing playing)', null, null, false],
-  ['stale health', { srcKind: 'copy', t: NOW - 6000 }, null, false],
-  ['pieces with 120 s here', { srcKind: 'pieces', hereS: 120 }, null, true],
-  ['pieces with 120 s here, paused', { srcKind: 'pieces', hereS: 120, playing: false }, null, true],
-  ['not on pieces with 119 s here', { srcKind: 'pieces', hereS: 119 }, null, false],
-  ['not while a job downloads', { srcKind: 'pieces', hereS: 500 }, { itemId: 'x' }, false],
-  ['not while the roll bursts (pieces)', { srcKind: 'pieces', hereS: 500 }, { roll: true }, false],
-  ['not while the roll bursts (copy)', { srcKind: 'copy' }, { roll: true }, false],
-  ['stale pieces health', { srcKind: 'pieces', hereS: 500, t: NOW - 6000 }, null, false]
-].forEach(([name, h, job, want]) => eq(`free link: ${name}`, c.linkFree(h && H(h), job, NOW), want));
+  ['playing a copy, nothing downloading', { srcKind: 'copy' }, false, true],
+  ['a paused copy counts too', { srcKind: 'copy', playing: false }, false, true],
+  ['not while a copy downloads (paced, unseen by pressure)', { srcKind: 'copy' }, true, false],
+  ['not on hls', { srcKind: 'hls' }, false, false],
+  ['not on progressive', { srcKind: 'progressive' }, false, false],
+  ['not on an unknown source', {}, false, false],
+  ['no health (nothing playing)', null, false, false],
+  ['stale health', { srcKind: 'copy', t: NOW - 6000 }, false, false],
+  ['pieces with 120 s here', { srcKind: 'pieces', hereS: 120 }, false, true],
+  ['pieces with 120 s here, paused', { srcKind: 'pieces', hereS: 120, playing: false }, false, true],
+  ['not on pieces with 119 s here', { srcKind: 'pieces', hereS: 119 }, false, false],
+  ['not while a job downloads', { srcKind: 'pieces', hereS: 500 }, true, false],
+  ['not while the roll bursts (pieces)', { srcKind: 'pieces', hereS: 500 }, true, false],
+  ['not while the roll bursts (copy)', { srcKind: 'copy' }, true, false],
+  ['stale pieces health', { srcKind: 'pieces', hereS: 500, t: NOW - 6000 }, false, false]
+].forEach(([name, h, coming, want]) => eq(`free link: ${name}`, c.linkFree(h && H(h), coming, NOW), want));
 // per person: [the picture's height on screen, the ceiling, the tier]
 [
   [0, undefined, 0], // not on screen (0 / missing / junk): off

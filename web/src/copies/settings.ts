@@ -161,7 +161,7 @@ export function linkSample(bps: number, src: 'copy' | 'pieces'): void {
 // every SHARE_EVERY_MS; a stall, a seek out of the bank or a new stream stops it at once (the
 // committed parts stay: it resumes from them through the server's copy cache). A spell is
 // reported to /telemetry (copyshare) so a party shows whether it helped or hurt.
-export const SHARE = {
+const SHARE: ShareParams = {
   calmMs: 60000,
   tailS: 3,
   startS: 400,
@@ -177,21 +177,8 @@ export const SHARE = {
   maxBps: 1e7
 };
 export function shareParams(): ShareParams {
-  // (test-sized by tests/e2e_room/room.js)
-  const calmMs = prefNumber('wp_lc_share_calm_ms');
-  return {
-    calmMs: calmMs > 0 ? calmMs : SHARE.calmMs,
-    tailS: SHARE.tailS,
-    startS: SHARE.startS,
-    stopS: SHARE.stopS,
-    minStartS: SHARE.minStartS,
-    startFrac: SHARE.startFrac,
-    plateauMs: SHARE.plateauMs,
-    fallS: SHARE.fallS,
-    frac: SHARE.frac,
-    floorBps: SHARE.floorBps,
-    maxBps: SHARE.maxBps
-  };
+  const calmMs = prefNumber('wp_lc_share_calm_ms'); // (test-sized by tests/e2e_room/room.js)
+  return { ...SHARE, calmMs: calmMs > 0 ? calmMs : SHARE.calmMs };
 }
 export function cleanOn(): boolean {
   return pref('wp_lc_clean', 'on') !== 'off';

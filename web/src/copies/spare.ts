@@ -7,7 +7,9 @@ export interface ShareParams {
   minStartS: number;
   startFrac: number;
   plateauMs: number;
+  riseS: number;
   fallS: number;
+  fallWindowMs: number;
   frac: number;
   floorBps: number;
   maxBps: number;
