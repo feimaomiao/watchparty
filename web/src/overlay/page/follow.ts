@@ -9,12 +9,15 @@ const NEAR = 40; // px from the end that still count as there
 
 let box: HTMLElement | null = null,
   follows = true,
-  top = 0; // where it was scrolled to when it was last looked at
+  top = 0, // where it was scrolled to when it was last looked at
+  still = ''; // the sizes that open() left, for which nothing moves
 
 /** `list` scrolls, `rows` is all that is in it. Returns how to stop. */
 export function follow(list: HTMLElement, rows: HTMLElement): () => void {
   box = list;
-  const resized = new ResizeObserver(stay);
+  const resized = new ResizeObserver(() => {
+    if (still !== sizes(list)) stay();
+  });
   resized.observe(list);
   resized.observe(rows);
   list.addEventListener('scroll', scrolled);
@@ -24,6 +27,7 @@ export function follow(list: HTMLElement, rows: HTMLElement): () => void {
     box = null;
   };
 }
+const sizes = (list: HTMLElement): string => list.scrollHeight + ' ' + list.clientHeight;
 function scrolled(): void {
   measure();
   if (follows && chat.get().fresh) show({ fresh: 0 });
@@ -42,6 +46,7 @@ export function measure(): void {
 }
 /** The end again, if it is followed. */
 export function stay(): void {
+  still = '';
   if (!box || !follows) return;
   box.scrollTop = box.scrollHeight;
   top = box.scrollTop;
@@ -50,6 +55,15 @@ export function stay(): void {
 export function toEnd(): void {
   follows = true;
   stay();
+}
+/** `change` opens something in a row: the rows stay under the pointer, but for as far as it takes to have it in sight. */
+export function open(change: () => HTMLElement | null): void {
+  measure();
+  const end = change()?.getBoundingClientRect().bottom;
+  if (!box || end === undefined) return;
+  box.scrollTop = top + Math.max(0, Math.ceil(end - box.getBoundingClientRect().bottom));
+  top = box.scrollTop;
+  still = sizes(box);
 }
 /**
  * `change` measures something by making it another size for a moment. The list is another height for that moment, and

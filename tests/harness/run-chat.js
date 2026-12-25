@@ -6,7 +6,8 @@
 //   2. whoever scrolled up is left there, and told of what is new,
 //   3. what is in use stays: an open reaction picker, the focus and a selection, through messages, reactions and a new
 //      map; the call's cameras are never drawn again, nor when the chat breaks,
-//   4. all of it by keyboard, no key of which reaches the room's player.
+//   4. all of it by keyboard, no key of which reaches the room's player,
+//   5. a reaction by mouse: its message stays under the pointer, and the focus is in the box after it.
 // Usage: node tests/harness/run-chat.js [webkit]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let playwright;
@@ -287,6 +288,43 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
       (await p.evaluate(() => window.outside.join())) === '',
       await p.evaluate(() => window.outside)
     );
+
+    // ---- 5. a reaction by mouse ----
+    at = 'by mouse: ';
+    const one = 'h20',
+      react = `[data-wp-id="${one}"]`,
+      pickers = `${react} [data-wp="picker"]`,
+      from = id => p.evaluate(i => document.querySelector(`[data-wp-id="${i}"]`).getBoundingClientRect().top, id);
+    // (Playwright's own click scrolls to what it finds something over, for a frame: a mouse doesn't)
+    const press = async what => {
+      const { x, y, width, height } = await p.locator(what).boundingBox();
+      await p.mouse.move(x + width / 2, y + height / 2);
+      await p.mouse.down();
+      await p.mouse.up();
+    };
+    const rest = await from(one);
+    await press(react + ' .wp-react-add');
+    await drawn(p);
+    ok('its message stays where it was', Math.abs((await from(one)) - rest) <= 1, [rest, await from(one)]);
+    await press(pickers + ' button >> nth=0');
+    ok('picked', (await sent(p, 'react')).at(-1).id === one && !(await p.$(pickers)), await sent(p, 'react'));
+    ok('and the focus is in the box', (await focus(p)) === 'input', await focus(p));
+    await p.keyboard.press('Space');
+    ok('Space is typed', (await p.inputValue(wp('input'))) === ' ' && !(await p.evaluate(() => window.outside.length)));
+    await p.fill(wp('input'), '');
+    ok('at the end again', (await gap(p)) <= 1, await gap(p));
+    await press('.wp-msg:last-child .wp-react-add');
+    await drawn(p);
+    const under = await p.evaluate(() => {
+      const box = document.querySelector('[data-wp="msgs"]').getBoundingClientRect();
+      return (
+        box.bottom - document.querySelector('.wp-msg:last-child [data-wp="picker"]').getBoundingClientRect().bottom
+      );
+    });
+    ok("the last message's are in sight", under >= 0, under);
+    await p.evaluate(() => live('one more'));
+    ok('and the end is still followed', (await gap(p)) <= 1, await gap(p));
+    await p.click('.wp-msg:has([data-wp="picker"]) .wp-react-add'); // (shut)
 
     // ---- 3. again: the chat breaks as it is drawn, and "Try again" makes it anew ----
     at = 'broken: ';

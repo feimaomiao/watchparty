@@ -9,7 +9,7 @@ import { newMsgLabel } from '../words.ts';
 import { chat } from './chat.ts';
 import { BASE, state } from './core.ts';
 import { gifGone } from './draw.ts';
-import { follow, measure, stay, toEnd } from './follow.ts';
+import { follow, measure, open as openIn, stay, toEnd } from './follow.ts';
 import { focusBox } from './input.ts';
 import { clearNewbar } from './lines.ts';
 import { startReply } from './reply.ts';
@@ -61,12 +61,23 @@ function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
     first = useRef<HTMLButtonElement>(null);
   const { said } = row;
   function open(e: MouseEvent<HTMLElement>): void {
-    flushSync(() => setEmojis(emojis ? null : state.reactionSet));
+    if (emojis) return shut();
+    openIn(() => {
+      flushSync(() => setEmojis(state.reactionSet));
+      return first.current?.parentElement ?? null;
+    });
     if (byKeys(e)) first.current?.focus();
   }
-  function shut(focus: boolean): void {
-    if (focus) add.current?.focus();
+  /** at: what has the focus from here on. */
+  function shut(at?: HTMLElement | null): void {
+    at?.focus();
     flushSync(() => setEmojis(null));
+  }
+  function pick(e: MouseEvent<HTMLElement>, emoji: string): void {
+    if (row.id) sendReact(row.id, emoji);
+    const keys = byKeys(e);
+    shut(keys ? add.current : null);
+    if (!keys && matchMedia('(hover: hover)').matches) focusBox(); // (by touch, that would bring its keyboard up)
   }
   const react = (emoji: string): void => void (row.id && sendReact(row.id, emoji));
   return (
@@ -81,7 +92,7 @@ function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
       )}
       data-wp-id={row.id || undefined}
       onKeyDown={(e: KeyboardEvent) => {
-        if (e.key === 'Escape' && emojis) shut(true);
+        if (e.key === 'Escape' && emojis) shut(add.current);
       }}
     >
       {row.quote && <QuoteLine of={row.quote} />}
@@ -142,15 +153,7 @@ function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
       {emojis && (
         <div className="wp-react-picker" data-wp="picker">
           {emojis.map((emoji, i) => (
-            <button
-              key={emoji}
-              ref={i ? undefined : first}
-              type="button"
-              onClick={e => {
-                react(emoji);
-                shut(byKeys(e));
-              }}
-            >
+            <button key={emoji} ref={i ? undefined : first} type="button" onClick={e => pick(e, emoji)}>
               {emoji}
             </button>
           ))}
