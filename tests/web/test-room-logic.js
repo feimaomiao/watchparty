@@ -3347,6 +3347,18 @@ function playerPage() {
   const last = () => videos[videos.length - 1];
   return { R, $, page, win, document, videos, rows, failed, timers, sent: ws.sent, pi, settle, press, last };
 }
+// Its second is over: whether this browser lets a page set a volume (shared/volume-lock.ts)
+async function volumeAsked({ page, timers, settle }, lockedAfter = 0) {
+  for (let ms = 0; ms < 1000; ms += 50) {
+    if (lockedAfter && ms >= lockedAfter) page.locked = true;
+    for (const t of timers.filter(x => x.f && x.ms === 50)) {
+      const { f } = t;
+      t.f = null;
+      f();
+    }
+    await settle();
+  }
+}
 // local-copy.js, as much of it as the player asks (copies/app.ts)
 const hasCopy = extra => ({
   copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }),
@@ -3477,8 +3489,9 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   }
   // each <video> needs a tap of its own in Safari on an iPhone: the loads to come have one that got it with a tap before.
   // Any other browser makes none but what it plays, and its first click is the last one listened to
-  for (const [name, locked, spares] of [
+  for (const [name, locked, spares, after] of [
     ['an iPhone', true, true],
+    ['a busy iPhone, 400 ms late', false, true, 400],
     ['not known yet', null, true],
     ['any other browser', false, false]
   ]) {
@@ -3501,8 +3514,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     document.addEventListener = (type, ...a) => ((heard += type === 'click'), on(type, ...a));
     document.removeEventListener = (type, ...a) => ((heard -= type === 'click'), off(type, ...a));
     t.R.tick(); // (from its first tick on the page hears clicks)
-    if (locked !== null) for (const { f, ms } of t.timers.splice(0)) if (f && ms === 100) f();
-    await t.settle();
+    if (locked !== null) await volumeAsked(t, after);
     tap = true;
     await t.press('click');
     tap = false;
@@ -3529,8 +3541,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     };
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    for (const { f, ms } of t.timers.splice(0)) if (f && ms === 100) f();
-    await t.settle();
+    await volumeAsked(t);
     const now = () => [t.R.shown.bar.get().volume, !!t.R.P.v.muted, !!t.R.P.boost];
     eq("volume the device's alone: 100%, as it is heard, until it is moved", now(), [100, false, false]);
     t.R.toggleMute();
