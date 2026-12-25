@@ -1,20 +1,32 @@
 // The window of the party copies and the download settings (web/src/copies/window/) without a page: what the rows say,
 // and what the two stores do with the copies' engine, which is a made-up one here. What they look like, and the focus:
-// tests/harness/render-test-downloads.html. Run: node tests/web/test-copies-window.js
-'use strict';
-const assert = require('assert');
-const { test } = require('node:test');
-const src = '../../web/src/';
-const { copyRows, rollRows, totalText, watchedNote } = require(src + 'copies/window/rows.ts'),
-  { createList } = require(src + 'copies/window/list.ts'),
-  { createDownloads } = require(src + 'copies/window/settings.ts'),
-  { explain } = require(src + 'copies/words.ts');
+// tests/harness/render-test-downloads.html. Run: node tests/web/test-copies-window.ts
+import assert from 'node:assert';
+import { test } from 'node:test';
+import type { CopyRecord, RollRecord } from '../../web/src/copies/index-file.ts';
+import type { Engine } from '../../web/src/copies/window/engine.ts';
+import { createList } from '../../web/src/copies/window/list.ts';
+import { copyRows, rollRows, totalText, watchedNote } from '../../web/src/copies/window/rows.ts';
+import type { Now, Row } from '../../web/src/copies/window/rows.ts';
+import { createDownloads } from '../../web/src/copies/window/settings.ts';
+import { explain } from '../../web/src/copies/words.ts';
+import { dict } from '../../web/src/shared/dict.ts';
+import { there } from './typed.ts';
+
+// (asked for as the engine loads)
+Object.assign(globalThis, {
+  window: { __wpHost: { roomSetting: () => true, pref: (_: string, otherwise: string) => otherwise } }
+});
+const { engine: real } = await import('../../web/src/copies/window/engine.ts');
 
 const MIN = 60000,
   DAY = 86400000,
   T0 = 1e12;
-const movie = (id, more) => ({ itemId: id, type: 'Movie', name: id, bytes: 1e9, complete: true, ...more });
-const episode = (season, n, more) =>
+const movie = (id: string, more?: Partial<CopyRecord>): CopyRecord => ({
+  ...{ itemId: id, dir: id, parts: [], type: 'Movie', name: id, bytes: 1e9, complete: true },
+  ...more
+});
+const episode = (season: number, n: number, more?: Partial<CopyRecord>) =>
   movie(`s${season}e${n}`, {
     type: 'Episode',
     name: `Show — Part ${n}`,
@@ -25,7 +37,7 @@ const episode = (season, n, more) =>
     episode: n,
     ...more
   });
-const now = (more = {}) => ({
+const now = (more?: Partial<Now>): Now => ({
   at: T0,
   downloading: null,
   onScreen: () => false,
@@ -34,31 +46,46 @@ const now = (more = {}) => ({
   ...more
 });
 
-/** The engine, as much of it as the window asks, with what was called on it. */
-function engine(over = {}) {
-  const heard = new Set(),
-    prefs = {},
-    calls = [];
+interface Prefs {
+  streamOnly?: boolean;
+  wp_lc_ahead?: string;
+  wp_lc_budget_gb?: string;
+  wp_lc_clean?: string;
+  wp_lc_play?: string;
+  wp_lc_quality?: string;
+  wp_lc_store?: 'browser' | 'folder';
+  wp_lc_stream_share?: string;
+}
+/** The engine with all of it made up, and what was called on it. */
+function engine(over: Partial<Engine> = {}) {
+  const heard = new Set<() => void>(),
+    prefs: Prefs = {},
+    calls: unknown[][] = [];
   const note =
-    name =>
-    (...args) => {
-      calls.push([name, ...args]);
-      return Promise.resolve();
+      (name: string) =>
+      (...args: unknown[]) =>
+        void calls.push([name, ...args]),
+    noted = (name: string) => {
+      const call = note(name);
+      return (...args: unknown[]) => Promise.resolve(call(...args));
     };
-  const LC = {
-    st: { idx: { copies: {}, rolls: {}, done: {} }, idxErr: null, note: '', job: null, urls: {} },
-    share: { retryAt: 5 },
+  const made: Omit<Engine, 'host' | 'idbDo'> = {
+    st: { ...real.st, idx: { copies: dict(), rolls: dict(), done: dict() }, urls: dict() },
+    share: { ...real.share, retryAt: 5 },
     GRACE_MS: 10 * MIN,
-    onChange(f) {
+    onChange(f: () => void) {
       heard.add(f);
       return () => heard.delete(f);
     },
     emit: () => heard.forEach(f => f()),
     explain,
     streamOnly: () => prefs.streamOnly === true,
-    setStreamOnly: on => (prefs.streamOnly = on),
-    pref: (k, d) => prefs[k] ?? d,
-    setPref: (k, v) => (prefs[k] = v),
+    setStreamOnly: on => void (prefs.streamOnly = on),
+    pref(k, d) {
+      const v: unknown = Reflect.get(prefs, k);
+      return typeof v === 'string' ? v : d;
+    },
+    setPref: (k, v) => void Reflect.set(prefs, k, v),
     onScreen: () => false,
     cleanOn: () => prefs.wp_lc_clean !== 'off',
     movieMs: () => 0,
@@ -70,26 +97,34 @@ function engine(over = {}) {
     levelPick: () => (prefs.wp_lc_quality === undefined ? 'auto' : +prefs.wp_lc_quality),
     autoLevel: () => 5e6,
     link: () => null,
-    host: () => ({ levels: () => [8e6, 3e6] }),
     playCopies: () => prefs.wp_lc_play !== 'stream',
     ahead: () => +(prefs.wp_lc_ahead ?? 2),
     shareOn: () => prefs.wp_lc_stream_share !== 'off',
     storeKind: () => prefs.wp_lc_store ?? 'browser',
     supports: () => true,
     folderHandle: () => Promise.resolve(null),
-    idbDo: (_, put) => (put({ put: note('idb') }), Promise.resolve()),
-    loadIndex: note('loadIndex'),
+    loadIndex: noted('loadIndex'),
     stop: note('stop'),
     revoke: note('revoke'),
-    remove: note('remove'),
-    removeMany: note('removeMany'),
-    removeRoll: note('removeRoll'),
+    remove: noted('remove'),
+    removeMany: noted('removeMany'),
+    removeRoll: noted('removeRoll'),
     markWatched: note('markWatched'),
     toast: note('toast'),
     ...over
   };
+  const LC = Object.assign({ ...real }, made, {
+    host: () => ({ levels: () => [8e6, 3e6] }),
+    idbDo: (_: unknown, put: (s: { put: (...args: unknown[]) => void }) => void) =>
+      Promise.resolve(put({ put: note('idb') }))
+  });
   return { LC, prefs, calls, heard };
 }
+const copyRow = (row: Row | undefined) => {
+  if (row?.kind !== 'copy') throw new Error('no copy: ' + row?.key);
+  return row;
+};
+const idsOf = (row: Row | undefined) => (row?.kind === 'group' ? [row.ids, row.seriesId] : row);
 const settled = () => new Promise(r => setImmediate(r));
 
 test('the rows: movies, then a series with its seasons and episodes', () => {
@@ -107,9 +142,10 @@ test('the rows: movies, then a series with its seasons and episodes', () => {
       ['copy:s2e1', 'S02E01 · Part 1', '1.0 GB', true]
     ]
   );
-  assert.deepStrictEqual([rows[2].ids, rows[2].seriesId], [['s1e1', 's1e2', 's2e1'], 'show']);
-  assert.deepStrictEqual([rows[3].ids, rows[3].seriesId], [['s1e1', 's1e2'], null]);
-  assert.strictEqual(rows[4].title, 'Show — Part 1');
+  const [, , series, season] = rows;
+  assert.deepStrictEqual(idsOf(series), [['s1e1', 's1e2', 's2e1'], 'show']);
+  assert.deepStrictEqual(idsOf(season), [['s1e1', 's1e2'], null]);
+  assert.strictEqual(copyRow(rows[4]).title, 'Show — Part 1');
   // one season has no row of its own
   assert.deepStrictEqual(
     copyRows([episode(3, 4)], now()).map(r => [r.key, r.about]),
@@ -121,8 +157,8 @@ test('the rows: movies, then a series with its seasons and episodes', () => {
 });
 
 test('a copy says how it is, and has the button that fits', () => {
-  const say = (more, at) => {
-    const [row] = copyRows([movie('m', more)], now(at));
+  const say = (more: Partial<CopyRecord>, at?: Partial<Now>) => {
+    const row = copyRow(copyRows([movie('m', more)], now(at))[0]);
     return [row.about, row.mark];
   };
   assert.deepStrictEqual(say({}), ['1.0 GB', 'watched']);
@@ -133,8 +169,8 @@ test('a copy says how it is, and has the button that fits', () => {
 });
 
 test('a watched copy says when it goes', () => {
-  const left = (rec, more) => watchedNote(rec, now(more)).replace(' · watched', '');
-  const seen = ms => ({ watched: T0 - 2 * DAY, seen: T0 - ms });
+  const left = (rec: CopyRecord, more?: Partial<Now>) => watchedNote(rec, now(more)).replace(' · watched', '');
+  const seen = (ms: number) => ({ watched: T0 - 2 * DAY, seen: T0 - ms });
   assert.strictEqual(watchedNote(movie('m'), now()), '');
   assert.strictEqual(left(episode(1, 1, seen(0))), ', deleted in 10 min');
   assert.strictEqual(left(episode(1, 1, seen(9.8 * MIN))), ', deleted in 1 min');
@@ -146,9 +182,9 @@ test('a watched copy says when it goes', () => {
 });
 
 test('movies in pieces, and the last line', () => {
-  const rolls = [
-    { itemId: 'r', name: 'R', init: 1e6, parts: { 0: 3e7, 4: 3e7 } },
-    { itemId: 'q', parts: {} }
+  const rolls: RollRecord[] = [
+    { itemId: 'r', dir: 'r', name: 'R', init: 1e6, parts: { 0: 3e7, 4: 3e7 } },
+    { itemId: 'q', dir: 'q', parts: dict() }
   ];
   assert.deepStrictEqual(rollRows(rolls), [
     { key: 'roll:r', id: 'r', name: 'R', about: 'in pieces: 61 MB' },
@@ -166,25 +202,25 @@ test('the window follows the engine while it is open, and no longer', t => {
   const { LC, calls, heard } = engine(),
     list = createList(LC),
     shown = () => list.store.get();
-  LC.st.idx.copies.s1e1 = episode(1, 1, { watched: T0, seen: T0 });
-  LC.st.idx.copies.m = movie('m');
+  const film = movie('m');
+  Object.assign(there(LC.st.idx).copies, { s1e1: episode(1, 1, { watched: T0, seen: T0 }), m: film });
   assert.deepStrictEqual([shown().open, heard.size], [false, 0]);
   list.open();
   list.open();
   assert.deepStrictEqual([shown().open, heard.size, shown().rows.length, calls], [true, 1, 3, []]);
 
   // the engine changes its records in place: the row that changed is a new object, the others are the same
-  const [film, , part] = shown().rows,
-    rows = shown().rows;
+  const { rows } = shown(),
+    [first, , part] = rows;
   LC.emit();
   assert.strictEqual(shown().rows, rows);
-  LC.st.idx.copies.m.bytes = 2e9;
+  film.bytes = 2e9;
   LC.emit();
-  assert.ok(shown().rows[0] !== film && shown().rows[0].about === '2.0 GB' && shown().rows[2] === part);
+  assert.ok(shown().rows[0] !== first && shown().rows[0]?.about === '2.0 GB' && shown().rows[2] === part);
 
   // nothing says that time goes by
   t.mock.timers.tick(5 * MIN);
-  assert.match(shown().rows[2].about, /deleted in 5 min/);
+  assert.match(there(shown().rows[2]).about, /deleted in 5 min/);
 
   list.close();
   assert.deepStrictEqual([shown().open, heard.size], [false, 0]);
@@ -257,9 +293,9 @@ test('the settings: what each says', () => {
     ['Auto: 5 Mbps', 'Original', '8 Mbps', '3 Mbps']
   );
   assert.strictEqual(s().link, "Your connection hasn't been measured yet.");
-  LC.link = () => ({ usual: 6e6, now: 0, fits: 5e6 });
+  LC.link = () => ({ usual: 6e6, now: 0, fits: 5e6, n: 9, auto: 5e6 });
   assert.strictEqual(s().link, 'Your connection usually carries 6 Mbps.');
-  LC.link = () => ({ usual: 6e6, now: 4e6, fits: 5e6 });
+  LC.link = () => ({ usual: 6e6, now: 4e6, fits: 5e6, n: 9, auto: 5e6 });
   assert.deepStrictEqual([s().link, s().over], ['Your connection usually carries 6 Mbps (4 Mbps right now).', false]);
   prefs.wp_lc_quality = '8000000';
   assert.deepStrictEqual([/^More than .*\(5 Mbps fits\)/.test(s().link), s().over], [true, true]);
@@ -275,7 +311,7 @@ test('the settings: what each says', () => {
     s().limit.options.map(o => o.value),
     ['2', '5', '10', '20', '25', '40', '80', '160']
   );
-  assert.deepStrictEqual([s().limit.value, s().ahead.value, s().ahead.options.at(-1).value], ['25', '9', '9']);
+  assert.deepStrictEqual([s().limit.value, s().ahead.value, s().ahead.options.at(-1)?.value], ['25', '9', '9']);
   assert.strictEqual(s().where, '');
   prefs.wp_lc_store = 'folder';
   LC.st.folderName = 'Films';
@@ -360,12 +396,13 @@ test('the settings: what each sets', () => {
 test('where copies are kept: the folder picked before, else one that is asked for', async () => {
   const { LC, prefs, calls } = engine(),
     downloads = createDownloads(LC);
-  let picker = async () => ({ name: 'Films' });
-  globalThis.window = { showDirectoryPicker: how => (calls.push(['picker', how.mode]), picker()) };
+  let picker = () => Promise.resolve({ name: 'Films' });
+  const showDirectoryPicker = (how: { mode: string }) => (calls.push(['picker', how.mode]), picker());
+  Object.assign(globalThis, { window: { showDirectoryPicker } });
   downloads.keepIn('browser'); // (it is)
   assert.deepStrictEqual(calls, []);
 
-  Object.assign(LC.st, { job: {}, urls: { a: {}, b: {} } });
+  Object.assign(LC.st, { job: 'one', urls: { a: 'blob:a', b: 'blob:b' } });
   downloads.keepIn('folder');
   await settled();
   // the download under way stops, no copy plays from the old place, and the new one is read, asking for access
@@ -381,9 +418,9 @@ test('where copies are kept: the folder picked before, else one that is asked fo
   assert.match(downloads.store.get().where, /^“Films”/);
 
   LC.st.job = null;
-  LC.st.urls = {};
+  LC.st.urls = dict();
   downloads.keepIn('browser');
-  LC.folderHandle = () => Promise.resolve({ name: 'Films' });
+  Object.assign(LC, { folderHandle: () => Promise.resolve({ name: 'Films' }) });
   downloads.keepIn('folder');
   await settled();
   assert.deepStrictEqual(calls.splice(0), [
@@ -398,7 +435,7 @@ test('where copies are kept: the folder picked before, else one that is asked fo
   assert.deepStrictEqual([calls.splice(0), prefs.wp_lc_store], [[['picker', 'readwrite']], 'folder']);
 
   // one was, and the browser can't keep it: that is said
-  picker = async () => ({ name: 'Other' });
+  picker = () => Promise.resolve({ name: 'Other' });
   LC.idbDo = () => Promise.reject(new Error('no database'));
   downloads.pickFolder();
   await settled();

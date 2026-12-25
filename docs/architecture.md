@@ -365,7 +365,7 @@ can stub it cleanly:
 - **One emote map**: `chat-overlay.js` keeps the server's 7TV map (`state.emotes7`) and the room's GIFs
   (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a
   shared name. The viewer's own (`state.myGifs`) stay out of it.
-- **Pure helpers** are in modules that touch nothing of the page when they load: `tests/web/test-*-logic.js`
+- **Pure helpers** are in modules that touch nothing of the page when they load: `tests/web/test-*-logic.ts`
   `require()` the `.ts`.
 - **Shared helpers**: `web/src/shared/` has the small pure ones that several scripts use, one source for each, and no
   state. `replyExcerpt` is copied between JavaScript and Python.

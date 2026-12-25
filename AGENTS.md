@@ -37,7 +37,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 .venv/bin/ty check                             # type check every Python file, the tests too
 .venv/bin/pytest -q                            # all server tests (-n 4: side by side, as run-tests.sh does)
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
-node tests/web/test-overlay-logic.js           # one Node helper suite
+node tests/web/test-overlay-logic.ts           # one Node helper suite
 node tests/harness/run-realtime.ts [file]      # real-time WebRTC harnesses (needs Playwright)
 node tests/toolchain.ts run tests/gen_protocol.py   # after a change to messages.py: web/src/shared/protocol.gen.ts
 node tests/toolchain.ts run <script> [args]    # any .ts/.js/.py, scratch ones too, with Playwright and the .venv

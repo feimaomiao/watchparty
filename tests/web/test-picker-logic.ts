@@ -1,41 +1,63 @@
 // The picker of emotes and GIFs (web/src/picker/) without a page: its sections, what a search finds, what stays the same
 // object, and where an arrow key goes. What it looks like, and the focus: tests/harness/render-test-picker.html,
-// render-test-gifs.html and render-test-gif-search.html. Run: node tests/web/test-picker-logic.js
-'use strict';
-const assert = require('assert');
-const { test } = require('node:test');
-const src = '../../web/src/';
-const { fewCells, firstFound, gifCells, allCells, howMany } = require(src + 'picker/sections.ts'),
-  { createPicker } = require(src + 'picker/model.ts'),
-  { cellAt } = require(src + 'picker/walk-cells.ts'),
-  { createStore } = require(src + 'ui/store.ts');
+// render-test-gifs.html and render-test-gif-search.html. Run: node tests/web/test-picker-logic.ts
+import assert from 'node:assert';
+import { test, type TestContext } from 'node:test';
+import type { SearchShown } from '../../web/src/gif-search/search.ts';
+import type { Emote } from '../../web/src/overlay/app.ts';
+import { createPicker } from '../../web/src/picker/model.ts';
+import {
+  allCells,
+  fewCells,
+  firstFound,
+  gifCells,
+  howMany,
+  type Cell,
+  type ToPick,
+  type What
+} from '../../web/src/picker/sections.ts';
+import { cellAt } from '../../web/src/picker/walk-cells.ts';
+import { dict } from '../../web/src/shared/dict.ts';
+import type { Gif, MineAttached } from '../../web/src/shared/protocol.gen.ts';
+import { createStore } from '../../web/src/ui/store.ts';
+import { there } from './typed.ts';
 
-const gif = (n, name) => ({ id: String(n).repeat(32), name, ext: 'gif', w: 10, h: 10, size: 1, by: 'bob' });
-const emotes = (...names) => {
-  const map = Object.create(null);
+const gif = (n: number, name: string): Gif => ({
+  id: String(n).repeat(32),
+  name,
+  ext: 'gif',
+  w: 10,
+  h: 10,
+  size: 1,
+  by: 'bob'
+});
+const ofMine = (n: number, name: string): MineAttached => ({ ...gif(n, name), kind: 'mine' });
+const emotes = (...names: string[]) => {
+  const map = dict<Emote>();
   for (const n of names) map[n] = { url: 'https://e.test/' + n + '.webp' };
   return map;
 };
-const all = more => ({
+const all = (more?: Partial<ToPick>): ToPick => ({
   map: emotes('CatJAM', 'Kappa', 'catKiss'),
   gifs: [gif(1, 'party_cat'), gif(2, 'dog')],
-  mine: [gif(3, 'my_cat')],
+  mine: [ofMine(3, 'my_cat')],
   recent: [],
   reactions: [],
   base: '/wp',
   ...more
 });
-const titles = cells => cells.map(c => c.title);
+const titles = (cells: readonly Cell[]) => cells.map(c => c.title);
+/** The name of the GIF it is. */
+const gifOf = (what: What | null | undefined) => what && 'gif' in what && what.gif.name;
 
 test('a GIF of the room is a cell, one with no real id is none', () => {
   const [cat, ...more] = gifCells([gif(1, 'cat'), { ...gif(1, 'bad'), id: '../x' }], '/wp');
   assert.deepStrictEqual(more, []);
-  assert.deepStrictEqual([cat.src, cat.what.gif.name], ['/wp/gifs/' + '1'.repeat(32) + '.gif', 'cat']);
+  assert.deepStrictEqual([cat?.src, gifOf(cat?.what)], ['/wp/gifs/' + '1'.repeat(32) + '.gif', 'cat']);
 });
 
 test('all the emotes: none of the GIFs, which the map has too', () => {
-  const map = emotes('Kappa', 'dog');
-  map.dog.gif = true;
+  const map = { ...emotes('Kappa'), dog: { url: 'https://e.test/dog.webp', gif: true } };
   assert.deepStrictEqual(titles(allCells(map)), ['Kappa']);
   assert.strictEqual(howMany(allCells(emotes('CatJAM', 'Kappa', 'catKiss')), 'CAT'), 2);
 });
@@ -62,17 +84,27 @@ test('the tray has nothing twice, the chat has its emoticons whole', () => {
 test('Enter takes the first that shows, and no GIF unless one was searched for', () => {
   const from = all(),
     cells = { room: gifCells(from.gifs, ''), mine: gifCells(from.mine, ''), all: allCells(from.map) };
-  assert.strictEqual(firstFound(cells, 'CAT').gif.name, 'party_cat');
-  assert.strictEqual(firstFound(cells, 'my_').gif.name, 'my_cat');
-  assert.ok('emoticon' in firstFound(cells, ''));
+  assert.strictEqual(gifOf(firstFound(cells, 'CAT')), 'party_cat');
+  assert.strictEqual(gifOf(firstFound(cells, 'my_')), 'my_cat');
+  assert.ok('emoticon' in there(firstFound(cells, '')));
   assert.deepStrictEqual(firstFound(cells, 'kapp'), { emote: 'Kappa' });
   assert.strictEqual(firstFound(cells, 'zzzz'), null);
 });
 
 /** A picker over `from`, which a test changes, with a clock it moves by hand. */
-function made(t, from, gifs = {}) {
+function made(t: TestContext, from: ToPick, gifs?: Partial<SearchShown>) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const search = createStore({ on: true, q: '', ...gifs });
+  const search = createStore<SearchShown>({
+    on: true,
+    run: 0,
+    q: '',
+    filter: '',
+    page: 0,
+    items: [],
+    more: false,
+    say: '',
+    ...gifs
+  });
   return { p: createPicker(() => from, search, false), search };
 }
 
@@ -84,7 +116,7 @@ test('typing is shown at once and searched for when it pauses', t => {
   p.type('ca');
   t.mock.timers.tick(79);
   assert.deepStrictEqual([p.store.get().typed, p.store.get().q], ['ca', '']);
-  assert.strictEqual(p.first().gif.name, 'party_cat'); // (Enter doesn't wait for it)
+  assert.strictEqual(gifOf(p.first()), 'party_cat'); // (Enter doesn't wait for it)
   t.mock.timers.tick(1);
   assert.strictEqual(p.store.get().q, 'ca');
   p.type('dog');
@@ -106,7 +138,7 @@ test('a GIF added by somebody else changes its own section, and no other cell is
   const now = p.store.get();
   assert.deepStrictEqual(titles(now.room), ['party_cat', 'new', 'dog']);
   assert.ok(now.room[0] === was.room[0] && now.room[2] === was.room[1]);
-  for (const k of ['mine', 'recent', 'emoticons', 'all']) assert.strictEqual(now[k], was[k], k);
+  for (const k of ['mine', 'recent', 'emoticons', 'all'] as const) assert.strictEqual(now[k], was[k], k);
   p.open(); // what is recent moves at an opening, not under the pointer
   assert.deepStrictEqual(titles(p.store.get().recent), ['catKiss', 'Kappa']);
 });
@@ -147,7 +179,7 @@ test('the GIF search starts with what was typed, or was searched for last, and o
 // Two GIFs over a row of five emotes and one of two:   A   B
 //                                                     c d e f g
 //                                                     h i
-const cell = (left, top, width) => ({ left, top, width });
+const cell = (left: number, top: number, width: number) => ({ left, top, width });
 const PLACES = [
   cell(0, 0, 100),
   cell(104, 0, 100),
@@ -155,7 +187,7 @@ const PLACES = [
   ...[0, 44].map(x => cell(x, 124, 40))
 ];
 test('the arrow keys: along the list, and to the nearest in the next row', () => {
-  const go = (at, key) => cellAt(PLACES, at, 'Arrow' + key);
+  const go = (at: number, key: string) => cellAt(PLACES, at, 'Arrow' + key);
   assert.deepStrictEqual([go(0, 'Right'), go(1, 'Right'), go(8, 'Right')], [1, 2, -1]);
   assert.deepStrictEqual([go(2, 'Left'), go(0, 'Left')], [1, -1]);
   assert.deepStrictEqual([go(0, 'Down'), go(1, 'Down'), go(6, 'Down'), go(7, 'Down')], [3, 5, 8, -1]);

@@ -33,7 +33,7 @@ export function shareStop(why: string): void {
   stop('share:' + (share.why || why));
 }
 // the item on this page's player: the room's (room.js says). Its id alone: what nowItem() gives has a few names
-// and no Type, and st.items is for getItem's whole records (test-localcopy-first.js)
+// and no Type, and st.items is for getItem's whole records (test-localcopy-first.ts)
 function playingId(): string | null {
   let it = null;
   try {

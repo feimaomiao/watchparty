@@ -685,7 +685,7 @@ def test_reply_excerpt_collapses_caps_and_keeps_emoji_whole() -> None:
     assert reply_excerpt(None) == "" and reply_excerpt(12) == "12"
     # Truncation boundary landing on whitespace: the pre-ellipsis rstrip() can eat a space,
     # so the result comes out SHORTER than REPLY_EXCERPT_MAX once truncated (identical
-    # vector in tests/web/test-overlay-logic.js — the two implementations must agree).
+    # vector in tests/web/test-overlay-logic.ts — the two implementations must agree).
     ws_boundary = reply_excerpt("a" * 118 + " " + "b" * 10)
     assert ws_boundary == "a" * 118 + "…"
     assert len(ws_boundary) == 119

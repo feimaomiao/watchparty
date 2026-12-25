@@ -1,33 +1,33 @@
 // The Colors block, what the page is drawn in, and light or dark (web/src/colors/): what is shown, sent and kept. How the
-// colors are made readable is in test-room-logic.ts. Run: node tests/web/test-colors-logic.js
-'use strict';
-const assert = require('assert');
-const { mock } = require('node:test');
-const { createBlock, shownTheme } = require('../../web/src/colors/block.ts');
-const { themeColors, themeVars } = require('../../web/src/colors/math.ts');
-const { createMode } = require('../../web/src/colors/mode.ts');
-const { createPaint } = require('../../web/src/colors/paint.ts');
+// colors are made readable is in test-room-logic.ts. Run: node tests/web/test-colors-logic.ts
+import assert from 'node:assert';
+import { mock } from 'node:test';
+import { createBlock, shownTheme } from '../../web/src/colors/block.ts';
+import { themeColors, themeVars } from '../../web/src/colors/math.ts';
+import { createMode } from '../../web/src/colors/mode.ts';
+import { createPaint } from '../../web/src/colors/paint.ts';
+import type { Theme } from '../../web/src/shared/protocol.gen.ts';
 
 mock.timers.enable({ apis: ['setTimeout'] });
-const eq = (name, got, want) => assert.deepStrictEqual(got, want, name);
+const eq = (name: string, got: unknown, want: unknown) => assert.deepStrictEqual(got, want, name);
 const AMBER = '#ffb454',
   BLUE = '#93b5ff',
   ROSE = '#f7a1cf',
   NAVY = '#101c30';
 /** A block on a room: what it previewed, and what it sent. `down`: the room can't be reached. */
-function on(theme) {
-  const t = { previews: [], sent: [], down: false };
-  t.block = createBlock(
+function on(theme: Theme | null) {
+  const previews: (Theme | null | undefined)[] = [],
+    sent: (Theme | null)[] = [],
+    t = { previews, sent, down: false };
+  const block = createBlock(
     theme,
-    p => t.previews.push(p),
+    p => previews.push(p),
     p => {
-      if (!t.down) t.sent.push(p);
+      if (!t.down) sent.push(p);
       return !t.down;
     }
   );
-  t.now = () => shownTheme(t.block.store.get());
-  t.given = () => t.block.store.get().given;
-  return t;
+  return Object.assign(t, { block, now: () => shownTheme(block.store.get()), given: () => block.store.get().given });
 }
 
 // ---- a suggestion ----
@@ -106,10 +106,12 @@ function on(theme) {
 
 // ---- what the page is drawn in ----
 {
-  const vars = new Map();
+  const vars = new Map<string, string>();
   let said = 0;
-  const paint = createPaint({ style: { setProperty: (k, v) => vars.set(k, v) } }, () => said++);
-  const drawn = theme => eq('drawn in it', Object.fromEntries(vars), themeVars(theme));
+  const documentElement = { style: { setProperty: (k: string, v: string) => vars.set(k, v) } };
+  Object.assign(globalThis, { document: { documentElement } });
+  const paint = createPaint(document.documentElement, () => said++);
+  const drawn = (theme: Theme | null) => eq('drawn in it', vars, new Map(Object.entries(themeVars(theme))));
   paint.show({ accent: ROSE });
   drawn({ accent: ROSE });
   eq('for a dark page and for a light one', vars.get('--wp-light-base-rgb'), themeColors({ accent: ROSE }).light.base);
@@ -126,12 +128,17 @@ function on(theme) {
 
 // ---- light or dark ----
 {
-  const kept = new Map();
+  const kept = new Map<string, string>();
   let said = 0;
+  function pref(k: string, d: string): string;
+  function pref(k: string, d: null): string | null;
+  function pref(k: string, d: string | null) {
+    return kept.get(k) ?? d;
+  }
   const make = () =>
     createMode(
       {
-        pref: (k, d) => kept.get(k) ?? d,
+        pref,
         setPref: (k, v) => (v === null ? kept.delete(k) : kept.set(k, v))
       },
       () => said++
