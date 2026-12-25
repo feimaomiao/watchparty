@@ -2928,6 +2928,21 @@ const APART = quiet(
     ['another host gets no key', 'https://subs.example/x.vtt', 'https://subs.example/x.vtt'],
     ['a look-alike host gets no key', 'https://jf.example.evil/x.vtt', 'https://jf.example.evil/x.vtt']
   ].forEach(([name, u, want]) => eq('keyedUrl: ' + name, r.keyedUrl(u, JF, 'tok'), want));
+  eq(
+    'subtitlePath: the file Jellyfin has of a track, by how it is drawn',
+    ['text', 'ass', 'pgs'].map(kind => r.subtitlePath('i', 'm', 2, kind)),
+    ['vtt', 'ass', 'pgssub'].map(ext => '/Videos/i/m/Subtitles/2/0/Stream.' + ext)
+  );
+  const stream = '/videos/i/master.m3u8?DeviceId=d&AudioStreamIndex=1';
+  eq(
+    'withoutSubtitle: the one Jellyfin would draw into the picture is off its address, and nothing else',
+    [
+      stream + '&SubtitleStreamIndex=2&VideoBitrate=9&SubtitleMethod=Encode&Tag=t',
+      stream + '&SubtitleStreamIndex=2&SubtitleMethod=Encode',
+      stream
+    ].map(r.withoutSubtitle),
+    [stream + '&VideoBitrate=9&Tag=t', stream, stream]
+  );
 }
 
 // ---- a Jellyfin below the oldest that works ----

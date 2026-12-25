@@ -10,7 +10,9 @@ interface Renderer {
 export interface AssRenderer extends Renderer {
   setCurrentTime(t: number): void;
 }
-export type PgsRenderer = Renderer;
+export interface PgsRenderer extends Renderer {
+  readonly ready: Promise<void>; // its file is here; rejected if it doesn't come (libpgs says so nowhere else)
+}
 
 export interface AssOptions {
   video: HTMLVideoElement;
