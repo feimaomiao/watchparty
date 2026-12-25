@@ -1,7 +1,8 @@
 // The microphone in Settings: its level, and the test before a join.
-import { O, state } from './from-overlay.ts';
+import { state } from './from-overlay.ts';
 import { refreshDevices } from './devices.ts';
 import { callEl, callNotify, callPart } from './page.ts';
+import { renderSettings } from './settings.ts';
 import { V } from './state.ts';
 
 // Level meter on one mic track (the call's raw mic, or the pre-join test); restarted when
@@ -16,7 +17,7 @@ export function startMicMeter(t: MediaStreamTrack): void {
     ac.createMediaStreamSource(new MediaStream([t])).connect(an);
     const buf = new Float32Array(an.fftSize),
       bar = callPart('callmeter'),
-      meter = (O.meter = { ac, raf: 0, track: t });
+      meter = (V.meter = { ac, raf: 0, track: t });
     const step = function (): void {
       an.getFloatTimeDomainData(buf);
       let sum = 0;
@@ -28,14 +29,14 @@ export function startMicMeter(t: MediaStreamTrack): void {
     step();
     ac.resume().then(null, () => {});
   } catch {
-    O.meter = null;
+    V.meter = null;
   }
 }
 export function stopMicMeter(): void {
-  if (!O.meter) return;
-  cancelAnimationFrame(O.meter.raf);
-  O.meter.ac.close().then(null, () => {});
-  O.meter = null;
+  if (!V.meter) return;
+  cancelAnimationFrame(V.meter.raf);
+  V.meter.ac.close().then(null, () => {});
+  V.meter = null;
   const bar = callEl('callmeter');
   if (bar) bar.style.transform = 'scaleX(0)';
 }
@@ -60,7 +61,7 @@ export function startMicTest(): void {
         stopMicTest();
         state.micTest = st;
         refreshDevices(); // names appear now
-        O.renderSettings();
+        renderSettings();
       },
       () => callNotify("Couldn't open the microphone for a test (permission?).")
     );
@@ -71,5 +72,5 @@ export function stopMicTest(): void {
   if (!state.micTest) return;
   release(state.micTest);
   state.micTest = null;
-  if (O.meter && !state.callSnap?.inCall) stopMicMeter();
+  if (V.meter && !state.callSnap?.inCall) stopMicMeter();
 }

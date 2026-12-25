@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8">
-<link rel="stylesheet" href="../../web/dist/chat-overlay.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
 <script src="room-host-stub.js"></script>
 <script>
@@ -37,6 +38,7 @@
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
 </script>
+<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
 <script>
   setTimeout(function () {

@@ -4,7 +4,6 @@ import { placeDock, wireDockHide } from './dock-hide.ts';
 import { get, within } from './find.ts';
 import { NO_DRAG, contain, dragBox, savePos, wholeView } from './float.ts';
 import { prefSet, sidePref } from './prefs.ts';
-import { buildSettings, renderSettings } from './settings.ts';
 
 // ---- chat button: always on screen, draggable; where it sits picks the sidebar's side ----
 // ---- the pill: chat button + settings + call controls in one draggable dock ----
@@ -73,12 +72,10 @@ function buildDock(): HTMLElement {
   });
   document.body.appendChild(d);
   state.dock = d;
-  buildSettings();
-  O.refreshDevices(); // ready before Settings first opens (enumerateDevices can be slow)
+  O.mountSettings();
   O.wireDock();
   wireDockHide(d);
   O.renderDock(state.callSnap);
-  renderSettings(); // (a reload at #settings: the sheet is up already, so its parts are drawn now)
   placeDock();
   return d;
 }

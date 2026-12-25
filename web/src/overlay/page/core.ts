@@ -166,7 +166,6 @@ const missing = (): never => {
  * what it reaches (chat-overlay.ts __wpOverlay) does nothing yet.
  */
 const noParts: OverlayCall & OverlayStickers & OverlayGifSearch = {
-  meter: null,
   joinCall: () => Promise.resolve(false),
   toggleTray() {},
 
@@ -187,13 +186,8 @@ const noParts: OverlayCall & OverlayStickers & OverlayGifSearch = {
   wireDock: missing,
   renderDock: missing,
   toggleCallMenu: missing,
-  refreshDevices: missing,
-  renderDevices: missing,
-  renderCallQuality: missing,
-  renderPeople: missing,
-  startMicMeter: missing,
-  stopMicMeter: missing,
-  stopMicTest: missing,
+  mountSettings: missing,
+  renderSettings: missing,
 
   addSticker: missing,
   removeSticker: missing,

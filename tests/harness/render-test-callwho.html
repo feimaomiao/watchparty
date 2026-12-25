@@ -1,7 +1,8 @@
 <!doctype html><html><head>
 <meta name="virtual-time-budget" content="230000"><meta charset="utf-8">
 <title>CALLWHO_PENDING</title>
-<link rel="stylesheet" href="../../web/dist/chat-overlay.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
 <!-- Harness for the call's join / leave pop-ups (overlay-call.js noteRoster): the roster found on
      a page load or a reconnect says nothing; someone joining says so at once (the first one into an
@@ -15,6 +16,7 @@
   var SNAP = callStub({ roster: { seq: 0, live: false }, caps: { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } },
                        photos: { mine: false, allOn: false, off: [] }, roomPure: { on: false, by: '', paused: false, live: false } });
 </script>
+<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {

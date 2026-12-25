@@ -76,7 +76,9 @@ export interface CallView {
   shotUrls: string[];
   shotBox: HTMLElement | null;
   // Settings
+  setPart: string | undefined; // the part that is up; undefined: a page that doesn't say
   devices: DeviceList | null;
+  meter: { ac: AudioContext; raf: number; track: MediaStreamTrack } | null; // of the microphone's level, while it is seen
   micTestGen: number;
   menuOutside: boolean; // a click beside the Call menu closes it: listened for once a page
 }

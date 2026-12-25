@@ -133,8 +133,9 @@ def test_react_is_in_one_script() -> None:
     assert [p.name for p in DIST.glob("*.js") if REACT in p.read_bytes()] == ["ui-base.js"]
 
 
-# Entries another script loads when they are first needed, and the page that one is on: it has both from the start.
-LATER = {"local-copy-dialog.js": "room.html"}
+# Entries another script loads (when they are first needed, or beside itself), and the page that one is on: it has both
+# from the start.
+LATER = {"local-copy-dialog.js": "room.html", "overlay-call.js": "room.html"}
 
 
 def test_each_page_loads_it_before_the_scripts_that_take_it() -> None:

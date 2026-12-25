@@ -579,7 +579,7 @@ web/                            # what the browser loads; nothing else lives her
     stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
     css.d.ts                    # lets an entry import a stylesheet
     ui-base.ts                  # React and what else of npm a page has once (window.__wpUiBase), and ui-base.css
-    ui/                         # the components of every React view (button, field, dialog, select, icon, ...); base.css:
+    ui/                         # the components of every React view (button, field, dialog, menu, setting, icon, ...); base.css:
                                 #   the tokens; store.ts, use-store.ts; container.ts: where a popup goes; page.tsx:
                                 #   mount(), and what is there when a view breaks
     admin.tsx, admin-signin.tsx # /admin and its sign-in page (the HTML around them: watchparty/pages/)
@@ -612,10 +612,13 @@ web/                            # what the browser loads; nothing else lives her
                                 #   call photos: photo-channel.ts, still.ts. The probe's Worker: probe-worker.ts
     overlay-call.ts             # the chat overlay's call UI (loaded beside it, on window.__wpOverlayApp)
     callview/                   # its modules. render.ts draws a snapshot of the call: look.ts (which cameras), tiles.ts,
-                                #   homes.ts (where each tile lives), stage.ts, boxes.ts, video-tab.ts, glide.ts, dock.ts,
-                                #   people.ts, quality.ts. Besides: wire.ts (what the controls do), join.ts, said.ts (what
-                                #   it says as things change), watchdog.ts, photos.ts, mic.ts, devices.ts, bridge.ts (to
-                                #   call.js), state.ts (V, what they keep). Pure: words, chips, flight, spots, watch
+                                #   homes.ts (where each tile lives), stage.ts, boxes.ts, video-tab.ts, glide.ts, dock.ts.
+                                #   Settings' Chat, Call and Devices, in React: settings-shown.ts (what they show, as data),
+                                #   settings.ts (its store, what the controls do), settings-view.tsx; mount.tsx puts them on
+                                #   the page. Besides: wire.ts (the dock's controls), join.ts, said.ts (what it says as
+                                #   things change), watchdog.ts, photos.ts, mic.ts, devices.ts, bridge.ts (to call.js),
+                                #   state.ts (V, what they keep), draw.ts (only what is new, and at once). Pure: words,
+                                #   chips, flight, spots, watch
     copies/                     # the party copies': app.ts (what others ask them), core.ts (what it puts on the namespace),
                                 #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
                                 #   alone: its parts import only what keeps nothing), pieces/ (local-copy-roll.js's), window/
@@ -640,7 +643,7 @@ web/                            # what the browser loads; nothing else lives her
                                 #   message-text.tsx draws what a message says, for any of them.
                                 #   chat-overlay.js's own (page/): core.ts (its state, O), socket.ts, heard.ts (what each
                                 #   message does), rows.ts and draw.ts (the messages), compose.ts, picker.ts, grids.ts,
-                                #   layout.ts, dock.ts, settings.ts, notices.ts, ...
+                                #   layout.ts, dock.ts, notices.ts, ...
     overlay-stickers.ts         # a part of chat-overlay.js: what lies over the picture, and the tray (loaded beside it)
     stickers/                   # its modules: layer.ts (where the picture is), board.ts (the stickers on it), drag.ts,
                                 #   drop.ts, toasts.ts (messages over the picture), tray.ts, state.ts (K, what they

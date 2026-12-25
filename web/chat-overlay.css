@@ -753,7 +753,7 @@ body.wp-chat-float.wp-chat-idle .wp-panel .wp-msgs { text-shadow: 0 1px 2px rgba
 /* a person in the call: the name, the volume and its figure, mute, and whether their camera shows */
 .wp-person { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 8px 0; border-bottom: 1px solid var(--wp-line); }
 .wp-person-name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wp-person input { flex: 0 1 130px; min-width: 60px; accent-color: var(--wp-accent); }
+.wp-person input { flex: 0 1 150px; min-width: 80px; height: 26px; accent-color: var(--wp-accent); }
 .wp-person-pct { flex: 0 0 3.2em; font-size: 12px; color: var(--wp-dim); text-align: right; font-variant-numeric: tabular-nums; }
 .wp-person-mute[aria-pressed="true"] { border-color: rgba(var(--wp-alert-rgb), .5); background: rgba(var(--wp-alert-rgb), .15); }
 /* the sidebar changing sides jumps, it never slides across the screen */

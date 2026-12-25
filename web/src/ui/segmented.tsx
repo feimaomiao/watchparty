@@ -12,8 +12,8 @@ export function Segmented<T extends string>({
 }: {
   id?: string;
   label: string;
-  /** `off`: there, but not to be picked. */
-  choices: readonly (readonly [value: T, text: string, off?: boolean])[];
+  /** `off`: there, but not to be picked. `title`: more about it. */
+  choices: readonly (readonly [value: T, text: string, off?: boolean, title?: string])[];
   value: T;
   onPick: (value: T) => void;
   className?: string;
@@ -27,10 +27,11 @@ export function Segmented<T extends string>({
       className={cn('flex overflow-hidden rounded-[7px] border border-solid border-line', className)}
       {...props}
     >
-      {choices.map(([choice, text, off]) => (
+      {choices.map(([choice, text, off, title]) => (
         <label
           key={choice}
           data-slot="segment"
+          title={title}
           className={cn(
             'relative flex-1 bg-ink/3 px-3 py-1.5 text-center text-sm whitespace-nowrap text-dim not-first:border-0 ' +
               'not-first:border-l not-first:border-solid not-first:border-line hover:bg-ink/7 hover:text-text ' +

@@ -312,8 +312,9 @@ export interface OverlayCore {
   setCamPick(user: string, pick: string): void;
   camTurn(user: string): number;
   setCamTurn(user: string, deg: number): void;
-  renderSettings(): void;
-  openSettings(): void;
+  chatAlpha(): number;
+  /** ms after which the dock hides; 0: never. */
+  dockIdleMs(): number;
   // the layout and the dock
   applyLayout(): void;
   applyChatAlpha(): void;
@@ -420,8 +421,6 @@ export interface OverlayPure {
 
 /** What overlay-call.js puts on O. */
 export interface OverlayCall {
-  /** The meter of the microphone's level, while there is one. */
-  meter: { ac: AudioContext; raf: number; track: MediaStreamTrack } | null;
   /** The call (call.js), listened to from its first use here; null until it has loaded. */
   callBridge(): Call | null;
   /** A frame of the call's: kept until call.js has loaded. */
@@ -447,13 +446,9 @@ export interface OverlayCall {
   wireDock(): void;
   renderDock(snap: Snapshot | null): void;
   toggleCallMenu(open?: boolean): void;
-  refreshDevices(): void;
-  renderDevices(settings: HTMLElement, inCall: boolean): void;
-  renderCallQuality(): void;
-  renderPeople(settings: HTMLElement, inCall: boolean): void;
-  startMicMeter(track: MediaStreamTrack): void;
-  stopMicMeter(): void;
-  stopMicTest(): void;
+  mountSettings(): void;
+  /** Something they show may have changed. */
+  renderSettings(): void;
 }
 
 /** What overlay-stickers.js puts on O. */

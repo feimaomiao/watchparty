@@ -27,10 +27,12 @@ from watchparty.call import calls
 # survives the app being killed (the overlay reconnects to the restarted app).
 HOST = "127.0.0.1"
 PORT, SHELLS_PORT = int(os.environ["WP_E2E_PORT"]), int(os.environ["WP_E2E_SHELLS_PORT"])  # addresses.js
-SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title><link rel="stylesheet" href="/e2e.css"></head><body>
+SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title><link rel="stylesheet" href="/ui-base.css">
+<link rel="stylesheet" href="/e2e.css"></head><body>
 <video id="movie" muted></video>
 <aside id="wp-settings" hidden>
 <button id="wp-settings-close" type="button">Close</button><div id="wp-set-overlay"></div></aside>
+<script src="/ui-base.js"></script>
 <script>
   window.__WATCHPARTY_BASE = location.origin;   // the app serves this page
   var U = %(uj)s, movie = document.getElementById('movie');

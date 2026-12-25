@@ -6,7 +6,6 @@ import { camPlace, flyFrom, flyTo, noteBoxes } from './glide.ts';
 import { placeTiles } from './homes.ts';
 import { maybeRejoin } from './join.ts';
 import { camsOn, renderTiles } from './look.ts';
-import { stopMicMeter } from './mic.ts';
 import { callPart } from './page.ts';
 import { noteMicGone, notePureSwitch, noteRoster, noteSoundFallback } from './said.ts';
 import { slotEl } from './stage.ts';
@@ -64,7 +63,6 @@ export function renderCall(snap: Snapshot): void {
   noteBoxes();
   renderMoreChips(snap);
   O.renderBadge();
-  O.renderSettings();
   O.reportDisplaySize();
 }
 function clearCall(snap: Snapshot, area: HTMLElement): void {
@@ -77,5 +75,4 @@ function clearCall(snap: Snapshot, area: HTMLElement): void {
   V.camMoreOpen = false;
   renderMoreChips(snap);
   area.classList.remove('wp-has-video');
-  stopMicMeter();
 }

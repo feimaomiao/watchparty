@@ -2,6 +2,9 @@
 import { dict } from '../shared/dict.ts';
 import type { Cam, CamPrefs, CamRotation, CamState, LinkLook, TileLook, TileNote } from './app.ts';
 
+/** How many the rotation shows, at most; 0: all. */
+export const CAM_MAX: readonly number[] = [1, 2, 3, 4, 6, 0];
+
 // What's wrong with a camera tile that should be showing a live picture (all plain numbers,
 // see checkTiles): [] when fine. 'stuck' needs two samples of the frame counter.
 export function tileTrouble(i: TileLook): string[] {

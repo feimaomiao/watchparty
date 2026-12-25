@@ -67,19 +67,12 @@ const mics = [
   { id: 'a', label: 'Desk mic' },
   { id: 'b', label: '' }
 ];
-assert.deepStrictEqual(words.deviceOptions('mic', mics, 'b').options, [
+assert.deepStrictEqual(words.deviceOptions('mic', mics, 'b'), [
   ['', 'System default'],
   ['a', 'Desk mic'],
   ['b', 'Microphone 2']
 ]);
-assert.deepStrictEqual(words.deviceOptions('mic', mics, 'gone').options.at(-1), [
-  'gone',
-  '(chosen device — not connected)'
-]);
-const sig = (...a) => words.deviceOptions(...a).sig;
-assert.strictEqual(sig('mic', mics, 'a'), sig('mic', mics.slice(), 'a'), 'the same list is not filled in again');
-assert.notStrictEqual(sig('mic', mics, 'a'), sig('mic', mics, 'b'));
-assert.notStrictEqual(sig('mic', mics, 'a'), sig('mic', mics.slice(0, 2), 'a'));
+assert.deepStrictEqual(words.deviceOptions('mic', mics, 'gone').at(-1), ['gone', '(chosen device — not connected)']);
 
 // ---- "+N", and the cameras it lists ----
 const peers = { c1: { ...bob, level: 0.2 }, c2: { name: '', user: 'constructor', level: 0 } };

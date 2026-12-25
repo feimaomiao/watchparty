@@ -1,58 +1,22 @@
-// The download settings in the page's Settings. The rows are the sheet's own (room.css .wp-set-item: a name with at most
-// a short line about it, and its control at the right), as those beside them are.
-import type { ReactNode } from 'react';
+// The download settings in the page's Settings.
 import { Button } from '../../ui/button.tsx';
-import { Checkbox } from '../../ui/checkbox.tsx';
 import { Segmented } from '../../ui/segmented.tsx';
-import { Select } from '../../ui/select.tsx';
+import { Choose, Setting, SettingTick } from '../../ui/setting.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import { HelpLink } from './help-link.tsx';
 import type { Choice, Downloads, DownloadsShown } from './settings.ts';
 
-const Name = ({ label, note, warn }: { label: string; note?: ReactNode; warn?: boolean }) => (
-  <span className="wp-set-name">
-    {label}
-    {note && <small className={warn ? 'wp-set-warn' : undefined}>{note}</small>}
-  </span>
-);
-
-/** One that is on or off: all of the row is its label. */
-function Tick({ name, label, note, on, disabled, onTick }: TickProps) {
-  return (
-    <label className="wp-set-item">
-      <Name label={label} note={note} />
-      <Checkbox name={name} checked={on} disabled={disabled} onChange={e => onTick(e.currentTarget.checked)} />
-    </label>
-  );
-}
-interface TickProps {
-  name: string;
-  label: string;
-  note: string;
-  on: boolean;
-  disabled?: boolean;
-  onTick: (on: boolean) => void;
-}
-
 /** One of a list. */
 function Pick({ name, label, note, warn, choice, onPick }: PickProps) {
   return (
-    <div className="wp-set-item">
-      <Name label={label} note={note} warn={warn} />
-      <Select
+    <Setting label={label} note={note} warn={warn}>
+      <Choose
         name={name}
         aria-label={label}
-        value={choice.value}
-        onChange={e => onPick(e.currentTarget.value)}
-        className="wp-set-sel"
-      >
-        {choice.options.map(option => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </Select>
-    </div>
+        choice={{ value: choice.value, options: choice.options.map(o => [o.value, o.label]) }}
+        onPick={onPick}
+      />
+    </Setting>
   );
 }
 interface PickProps {
@@ -96,7 +60,7 @@ export function DownloadSettings({ downloads, help }: { downloads: Downloads; he
   return (
     <div>
       <h4>For you, in this room</h4>
-      <Tick
+      <SettingTick
         name="wp-lc-download"
         label="Download party copies"
         note={
@@ -117,7 +81,7 @@ export function DownloadSettings({ downloads, help }: { downloads: Downloads; he
             choice={s.quality}
             onPick={downloads.quality}
           />
-          <Tick
+          <SettingTick
             name="wp-lc-play"
             label="Play from my copy"
             note="Off: stream from the server even when you have one."
@@ -125,7 +89,7 @@ export function DownloadSettings({ downloads, help }: { downloads: Downloads; he
             onTick={downloads.play}
           />
           <Pick name="wp-lc-ahead" label="Episodes to keep ahead" choice={s.ahead} onPick={downloads.ahead} />
-          <Tick
+          <SettingTick
             name="wp-lc-stream-share"
             label="Download ahead while I stream"
             note="Only when the stream can spare the connection."

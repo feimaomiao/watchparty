@@ -1,7 +1,8 @@
 <!doctype html><html><head>
 <meta name="virtual-time-budget" content="20000"><meta charset="utf-8">
 <title>CALLUI_PENDING</title>
-<link rel="stylesheet" href="../../web/dist/chat-overlay.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
 <!-- Harness for the call UI: the control dock (Join / 📹 states, in-call controls, voice-only
      chips, tap-to-enable audio), the settings panel (layouts, self view, call quality) reachable
@@ -42,6 +43,7 @@
   var fakePip = null;
   Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
 </script>
+<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {
@@ -153,9 +155,9 @@
       ck('7 self video muted + mirrored', $('[data-wp="callself"]').muted && /matrix\(-1/.test(getComputedStyle($('[data-wp="callself"]')).transform));
       openSettings(true);
       var selfBox = $('[data-wp="layself"]');
-      selfBox.checked = false; selfBox.dispatchEvent(new Event('change', { bubbles: true }));
+      selfBox.click();
       ck('7 "Show my camera" off -> no self section', !$('.wp-tile--self') && $$('.wp-tile', grid).length === 1);
-      selfBox.checked = true; selfBox.dispatchEvent(new Event('change', { bubbles: true }));
+      selfBox.click();
       ck('7 ...and back', !!$('.wp-tile--self', grid));
       openSettings(false);
 
@@ -246,7 +248,7 @@
       var last = calls.setCaps[calls.setCaps.length - 1];
       ck('13 changing a select -> setCaps', !!last && last.up.v === 'low' && last.down.v === 'high' && last.up.a === 64000);
       var ec = $('[data-wp="procec"]');
-      ec.checked = false; ec.dispatchEvent(new Event('change', { bubbles: true }));
+      ec.click();
       ck('13 echo cancellation off -> setMicProcessing({ec:false})', JSON.stringify(calls.proc[calls.proc.length - 1]) === '{"ec":false}', JSON.stringify(calls.proc));
       ck('13 noise suppression + auto volume toggles present', !!$('[data-wp="procns"]') && !!$('[data-wp="procagc"]'));
       ck('13 Devices: the microphone, in the same sheet as the call quality', vis($('[data-wp="devmic"]')) && vis(qp));

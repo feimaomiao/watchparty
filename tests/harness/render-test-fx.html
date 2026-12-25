@@ -1,6 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8">
 <meta name="virtual-time-budget" content="20000">
 <link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css">
 <link rel="stylesheet" href="render-test-fx.css">
 </head>
 <body>
@@ -23,6 +24,7 @@
   try { localStorage.clear(); } catch (e) {}
   fakeSocket();
 </script>
+<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
 <script>
   var fails = [], res = {};

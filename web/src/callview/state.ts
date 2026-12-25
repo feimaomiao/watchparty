@@ -25,7 +25,9 @@ export const V: CallView = {
   micGone: false,
   shotUrls: [],
   shotBox: null,
+  setPart: undefined,
   devices: null,
+  meter: null,
   micTestGen: 0,
   menuOutside: false
 };

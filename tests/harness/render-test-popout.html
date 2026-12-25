@@ -2,6 +2,7 @@
 <meta name="virtual-time-budget" content="15000"><meta charset="utf-8">
 <title>POPOUT_PENDING</title>
 <link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css">
 <link rel="stylesheet" href="no-motion.css"></head>
 <body>
 <!-- Harness for the call's video in its own tab (the dock's ↗, overlay-call.js popOut): the tiles
@@ -38,6 +39,7 @@
   });
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
 </script>
+<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {

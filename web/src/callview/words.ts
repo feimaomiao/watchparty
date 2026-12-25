@@ -95,12 +95,12 @@ export function deviceOptions(
   kind: DeviceKind,
   list: { id: string; label: string }[],
   cur: string
-): { sig: string; options: [value: string, text: string][] } {
+): [value: string, text: string][] {
   const there = list.filter(d => d.id !== 'default' && d.id !== 'communications');
   const options: [string, string][] = [
     ['', 'System default'],
     ...there.map((d, i): [string, string] => [d.id, d.label || DEV_NAMES[kind] + ' ' + (i + 1)])
   ];
   if (cur && !there.some(d => d.id === cur)) options.push([cur, '(chosen device — not connected)']);
-  return { sig: kind + '|' + cur + '|' + there.map(d => d.id + ':' + d.label).join(','), options };
+  return options;
 }

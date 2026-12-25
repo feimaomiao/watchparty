@@ -8,16 +8,14 @@
 import type { CallFrame, OverlayCall } from './overlay/app.ts';
 import { callBridge, toCall } from './callview/bridge.ts';
 import { chatButtonClick, toggle } from './callview/chat.ts';
-import { refreshDevices, renderDevices } from './callview/devices.ts';
 import { renderDock, toggleCallMenu } from './callview/dock.ts';
 import { O } from './callview/from-overlay.ts';
 import { joinCall } from './callview/join.ts';
-import { startMicMeter, stopMicMeter, stopMicTest } from './callview/mic.ts';
+import { mountSettings } from './callview/mount.tsx';
 import { callReattach } from './callview/page.ts';
-import { renderPeople } from './callview/people.ts';
 import { setPureCall } from './callview/pure-call.ts';
-import { renderCallQuality } from './callview/quality.ts';
 import { relayout } from './callview/render.ts';
+import { renderSettings } from './callview/settings.ts';
 import { ensureCamCol, ensureStage, placeStage, slotEl } from './callview/stage.ts';
 import { reportDisplaySize } from './callview/tiles.ts';
 import { closePop, popTheme } from './callview/video-tab.ts';
@@ -27,7 +25,6 @@ import { wireDock } from './callview/wire.ts';
 window.addEventListener('pagehide', closePop);
 
 const call: OverlayCall = {
-  meter: null,
   callBridge,
   toCall,
   joinCall,
@@ -46,13 +43,8 @@ const call: OverlayCall = {
   wireDock,
   renderDock,
   toggleCallMenu,
-  refreshDevices,
-  renderDevices,
-  renderCallQuality,
-  renderPeople,
-  startMicMeter,
-  stopMicMeter,
-  stopMicTest
+  mountSettings,
+  renderSettings
 };
 // What only a chat-overlay.js from before the TypeScript one reads here: the frames it hands to toCall. A browser may
 // still have one of those when this file is new; it goes at the deploy after the one that brings theirs.

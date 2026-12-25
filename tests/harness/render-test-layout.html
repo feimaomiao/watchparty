@@ -18,6 +18,7 @@
   var SNAP = callStub();
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
 </script>
+<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {
@@ -231,6 +232,7 @@
           emit({});
           ck('9 device options not rebuilt while the dropdown has focus', dm.options[0] === opt0 && dm.options.length === 2, dm.options.length);
           dm.blur();
+          __wpUiBase['react-dom'].flushSync(function () {}); // (React draws it a moment later)
           ck('9 the new device list applies once it closes', dm.options.length === 3 && dm.options[2].textContent === 'Mic Two', dm.options.length);
           T.state.call.devices = T0;
           settings(false);

@@ -46,8 +46,10 @@ import {
   applyChatAlpha,
   camPicks,
   camTurn,
+  chatAlpha,
   chatVisible,
   currentLayout,
+  dockIdleMs,
   layoutPrefs,
   prefGet,
   prefSet,
@@ -56,7 +58,6 @@ import {
 } from './overlay/page/prefs.ts';
 import { loadRecent, noteRecent, plainEmote } from './overlay/page/recent.ts';
 import { addMessage, gifGone } from './overlay/page/rows.ts';
-import { openSettings, renderSettings } from './overlay/page/settings.ts';
 import { connect } from './overlay/page/socket.ts';
 import { watchErrors } from './overlay/page/telemetry.ts';
 import { FLOAT_MARGIN, floatFrac, floatPlace, floatWidth } from './overlay/places.ts';
@@ -136,12 +137,14 @@ const core: OverlayCore = {
   attachedTokens,
   camPicks,
   camTurn,
+  chatAlpha,
   chatVisible,
   clearDivider,
   clearNewbar,
   contain,
   currentLayout,
   debounced,
+  dockIdleMs,
   dragBox,
   facePic,
   filterAll,
@@ -158,7 +161,6 @@ const core: OverlayCore = {
   NO_DRAG,
   noteRecent,
   notice,
-  openSettings,
   pickedName,
   picUrl,
   placeDock,
@@ -168,7 +170,6 @@ const core: OverlayCore = {
   ready,
   renderBadge,
   renderDockLook,
-  renderSettings,
   savedPos,
   savePos,
   SEARCH_DEBOUNCE_MS,

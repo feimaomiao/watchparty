@@ -4,6 +4,7 @@ import { number, text } from '../../shared/shape.ts';
 import type { Reader } from '../../shared/shape.ts';
 import { lsGet, lsSet } from '../../shared/storage.ts';
 import type { Layout, LayoutPrefs } from '../app.ts';
+import { CAM_MAX } from '../cams.ts';
 import { effectiveLayout } from '../places.ts';
 import { O, state } from './core.ts';
 
@@ -40,8 +41,7 @@ function perPerson<T>(key: string, one: Reader<T>): Record<string, T> {
     }
   return all;
 }
-// How many cameras the rotation shows (0 = all) and per-person Pin / Hide, by user name.
-export const CAM_MAX: readonly number[] = [1, 2, 3, 4, 6, 0];
+// Pin / Hide, by user name.
 export const camPicks = (): Record<string, string> => perPerson('wp_cam_pick', text);
 export function setCamPick(user: string, v: string): void {
   const o = camPicks();

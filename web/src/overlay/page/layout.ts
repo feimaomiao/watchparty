@@ -6,7 +6,6 @@ import { placeDock } from './dock-hide.ts';
 import { get } from './find.ts';
 import { columnWidth } from './float.ts';
 import { applyChatAlpha, chatVisible, currentLayout, sidePref } from './prefs.ts';
-import { renderSettings } from './settings.ts';
 
 // Runs on every call.js snapshot (~1/s while anyone talks): nothing here may restart timers
 // or re-place boxes unless something actually changed.
@@ -79,7 +78,7 @@ export function applyLayout(): void {
   }
   applyChatAlpha();
   armChatIdle();
-  renderSettings();
+  O.renderSettings();
   renderBadge();
   if (chatVisible()) O.dropToasts(); // (the chat has them now)
 }

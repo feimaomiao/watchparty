@@ -2,6 +2,7 @@
 <meta name="virtual-time-budget" content="25000"><meta charset="utf-8">
 <title>PURE_PENDING</title>
 <link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css">
 <link rel="stylesheet" href="no-motion.css"></head>
 <body>
 <!-- Harness for pure call + call photos (spec 2026-10-10): the dock ⛶ button and the Settings
@@ -45,6 +46,7 @@
   Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
   Document.prototype.exitPictureInPicture = function () { fakePip = null; return Promise.resolve(); };
 </script>
+<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {
@@ -208,13 +210,13 @@
                 settings(true);
                 var box = $('[data-wp="setphotos"]');
                 ck('9 photos off by default', !box.checked);
-                box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));
+                box.click();
                 ck('9 switch goes to call.js', calls.setPhotos.join() === 'true', calls.setPhotos.join());
                 ck('9 who the room is waiting for', /Waiting for: Bob, Cara\./.test($('[data-wp="photonote"]').textContent), $('[data-wp="photonote"]').textContent);
                 ck('9 shutter hidden while not everyone allows', remoteTiles(stage).every(function (t) { return $('[data-wp="shot"]', t).hidden; }));
                 // ---- 10 pure call off (Settings): back to the sidebar, nothing resumed ----
                 var pc = $('[data-wp="setpure"]');
-                pc.checked = false; pc.dispatchEvent(new Event('change', { bubbles: true }));
+                pc.click();
                 settings(false);
                 ck('10 stage gone', !vis(stage) && !has('wp-pure') && JSON.stringify(calls.setRoomPure[calls.setRoomPure.length - 1]) === '[false,false]');
                 ck('10 notice: ended', /\[crop_free\] Alice ended pure call/.test(sysText()), sysText());
