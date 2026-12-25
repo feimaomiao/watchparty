@@ -74,7 +74,6 @@ const r = {
   ...upNext,
   ...words
 };
-const { PIECES_SAFE_S } = r;
 let failures = 0;
 function eq(name: string, got: unknown, want: unknown) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -1426,7 +1425,6 @@ eq('pieces: rounded down a second short still counts', r.piecesHere(here(29, tru
 eq('pieces: still converting, the end of what is here is no end', r.piecesHere(here(30, false), 7170, 7200), 30);
 eq('pieces: unknown end', r.piecesHere(here(30, true), 7170, 0), 30);
 eq('pieces: no info yet', r.piecesHere(null, 0, 7200), 0);
-eq('pieces: the line is the one every script has', r.PIECES_SAFE_S, PIECES_SAFE_S);
 
 // ---- subtitles: who draws what ----
 eq(
