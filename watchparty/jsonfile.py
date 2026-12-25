@@ -35,7 +35,8 @@ def write_json(
         with open(tmp, "w", encoding="utf-8", errors=errors) as f:
             if private:
                 os.chmod(tmp, 0o600)
-            json.dump(data, f, indent=indent, ensure_ascii=ensure_ascii)
+            # dumps, not dump: only dumps has the encoder in C. Every room's chat is written on the event loop
+            f.write(json.dumps(data, indent=indent, ensure_ascii=ensure_ascii))
         os.replace(tmp, path)
     except (OSError, ValueError):
         try:
