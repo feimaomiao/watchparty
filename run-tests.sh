@@ -53,7 +53,7 @@ if [ -n "$fast" ]; then
   done
   if [ -n "$coverage" ]; then
     unset NODE_V8_COVERAGE
-    echo "Node helper tests' coverage of web/*.js and web/src/ (lines only; the browser harnesses are not measured):"
+    echo "Node helper tests' coverage of web/src/ (lines only; the browser harnesses are not measured):"
     "$C8" report || fail=1
   fi
 fi

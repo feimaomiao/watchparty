@@ -45,14 +45,8 @@ def vendored_scripts() -> set[str]:
 
 
 def own_scripts() -> list[Path]:
-    """The browser code that is ours, as it is written: what is still in web/, and what has moved to web/src/.
-
-    A check over all of it asks here, so that a file doesn't drop out of the check by moving.
-    """
-    web = Path(settings.ROOT, "web")
-    moved = [p for p in (web / "src").rglob("*") if p.suffix in (".ts", ".tsx")]
-    vendored = vendored_scripts()
-    return [p for p in web.glob("*.js") if p.name not in vendored] + moved
+    """The browser code that is ours, as it is written."""
+    return [p for p in Path(settings.ROOT, "web/src").rglob("*") if p.suffix in (".ts", ".tsx")]
 
 
 def admin_page(html: str) -> AdminPage:

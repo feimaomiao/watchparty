@@ -241,7 +241,7 @@ def test_a_view_finds_no_react_on_window(tmp_path: Path) -> None:
 
 
 def test_no_comment_turns_a_rule_off_for_more_than_a_line() -> None:
-    wide = [p.name for p in own_scripts() if p.suffix != ".js" and WIDE.search(p.read_text(encoding="utf-8"))]
+    wide = [p.name for p in own_scripts() if WIDE.search(p.read_text(encoding="utf-8"))]
     assert not wide, "name the rule and one line: // eslint-disable-next-line <rule> -- <reason>, in %s" % wide
 
 

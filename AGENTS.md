@@ -109,7 +109,7 @@ another process is editing.
 
 | Rule | Enforced by |
 | --- | --- |
-| New code is TypeScript in `web/src/`; a `.js` still in `web/` is a plain ES5-style IIFE, copied as it is | You |
+| Code of ours is TypeScript in `web/src/`: a `.js` in `web/` is somebody else's | `test_manifest.py` |
 | `web/src/<name>.ts` or `.tsx` is an entry, built into the classic script `<name>.js`. What entries import goes in a folder of `web/src/`, as `.ts`, `.tsx` or `.css` | the build stops at any other file |
 | What a page has to have before its first paint is a script of `web/src/inline/`, which the build puts into the page (`<script data-inline="<name>.ts"></script>`): no script is written in the HTML | `test_ui_base.py`; `run-room.js` for what is there at the first paint |
 | No `any`, no cast (`as X`, `x!`, `let x!: T`, `declare x: T` in a class) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
@@ -130,7 +130,7 @@ another process is editing.
 | Maps are a `Map`, never `{}`, above all when people choose the keys (usernames, call ids, emote and show names) | `eslint` |
 | `room.css` and `chat-overlay.css` take colors from the palette's variables, never written out, so light mode works. What lies over the picture is in a `.wp-dark` area (see [docs/architecture.md](docs/architecture.md#light-and-dark)) | `test-room-logic.js`; `render-test-layout.html` for which areas are dark |
 | Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html`, `render-test-room-home.html` and `render-test-room-info.html` for what they cover; you for the rest |
-| A helper several scripts use has one source, in `web/src/shared/`. A script still in `web/` keeps its copy (`connKind`, `bufferAhead`, `fallbackProfile`, `directSound`, ...), and JavaScript and Python each have `replyExcerpt`: copies change together | the Node tests |
+| A helper several scripts use has one source, in `web/src/shared/`. JavaScript and Python each have `replyExcerpt`: the two change together | the Node tests |
 | JSON from outside (a server, another browser, `localStorage`) is `unknown` until a reader of `web/src/shared/` has looked at it | `eslint` (nothing is `any`, no cast) |
 | `web/src/shared/protocol.gen.ts` is written by `tests/gen_protocol.py`, never by hand; a `switch` over a message's `type`, or any other union, has a `case` for every member | `test_protocol.py` for the file; `eslint` for the `switch` |
 | Every served file is listed in `WEB_ASSETS` (`watchparty/assets.py`) and has one source, `web/<name>` or `web/src/<name>.ts(x)`. `web/` holds nothing else but `*-NOTICE.txt`, `src/` and `dist/` | `test_manifest.py` |

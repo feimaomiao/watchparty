@@ -114,10 +114,8 @@ The layers, individually:
   `.venv/bin/pytest -q`, with `-n 4 --dist loadfile` side by side (pytest-xdist), as `./run-tests.sh` runs them:
   the tests mostly wait, and share nothing between files. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
-- **Node** (`tests/web/test-*-logic.js`) — the pure helpers each browser module exports under
-  `module.exports`, or as a module of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
+- **Node** (`tests/web/test-*-logic.js`) — the pure helpers of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
   downloads). Node runs the `.ts` files themselves, types stripped. It runs no `.tsx`, and no `.ts` that imports one or a stylesheet.
-  A script still in `web/` has copies of the helpers in `web/src/shared/`; its test also asserts that they agree.
   `node tests/web/test-overlay-logic.js` etc. `test-room-page.js` runs the served `room.js` whole, on a page made
   for it (`fake-room.js`: its elements, clock, storage and socket): for what only shows once the parts work together.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
@@ -297,8 +295,8 @@ measure anything.
   nothing touches disk). `tests/server/helpers.py` starts the app on port 0 (`serve(app)`) and
   provides `http()`, `join()`, `call_join()`, `recv_type()`, and `until_mark()`.
 - **Browser logic (`tests/web/test-*-logic.js`)**: put pure functions in a module of a `web/src/` folder, export
-  them and `require('../../web/src/<folder>/<file>.ts')`. Such a module may import neither a `.tsx` nor a stylesheet. In a script still in `web/`, export them at its bottom under `if (typeof module !== 'undefined') module.exports = ...` and test them with plain
-  Node `assert`. If a helper is intentionally duplicated across modules, assert both copies agree.
+  them and `require('../../web/src/<folder>/<file>.ts')`. Such a module may import neither a `.tsx` nor a stylesheet. Test them with plain
+  Node `assert`.
 - **Browser DOM/layout harnesses (`tests/harness/render-*.html`)**: load `room-host-stub.js` first
   (provides stub `window.__wpHost`, `fakeSocket()`, and `callStub()`), then load the module(s) from
   `../../web/dist/`. One about the room page loads `room-page.js` and the real `room.js` instead of a stub of it: the page
@@ -389,42 +387,7 @@ the utilities, where a popup goes, a dialog's keys, `hidden`. In a harness:
 - Its window is 800 px wide: a page that asks `matchMedia` is a narrow one there.
 - A field's value is set as `put()` there does it. React doesn't hear `field.value = ...`.
 
-## Moving a file to TypeScript
-
-The name served stays `<name>.js`, so `WEB_ASSETS`, the pages and the load order don't change. The mechanical part is
-`tests/port-to-ts.js` (it goes when `web/` has no script of ours left). `P` below is
-`node tests/toolchain.js run tests/port-to-ts.js`.
-
-1. **`P vars web/x.js`**: `var` becomes `const` and `let`, in place. It prints what it can't decide (a name declared
-   twice, used outside its block or its `case`, made outside the wrapper, or read before its line by something that runs
-   by then) and what to look at once. It follows calls by name, through `C.log = log` and callbacks too. It doesn't see
-   a call by a computed key (`C[k]()`), one that code of others makes (`Object.values(C).forEach(...)`), or a handler
-   given to `addEventListener` or a timer that runs at once after all.
-   The file is still a classic script, so everything that tests it still does. Run the full `./run-tests.sh` and commit
-   this alone: the next step then changes no line it doesn't have to.
-2. **`P look web/x.js`**: each statement with its lines and `pure`, or what makes it no pure helper (the page, a clock,
-   the script's state). An object counts as state when something is put into it by its own name, not when a function
-   it was passed to does that. Choose the modules from it, in runs of statements that already stand together, and write them down:
-   `{"copies/words.ts": ["fmtBytes", "fmtRate"], ...}`. Pure ones go in modules the Node tests read. The entry keeps
-   the rest, or as much of it as reads well in one file.
-3. **`P move web/x.js plan.json`**: writes `web/src/x.ts` and the modules, with their imports and exports, one level less
-   indented, the comments with what they are about, and without the part that was for Node. It prints what is left to
-   decide: a module that needs something of the entry, a `let` set from another file (an import can't be set: put it in an
-   object, with what sets it), an early `return` (a module has none), modules that import each other, and a statement that
-   runs at load and reads the page, a clock or something the script changes: in a module it runs before all of the entry.
-   It stops, and writes nothing, at code outside the wrapper and at a wrapper with arguments.
-4. **The types.** The state first (`S`, `st`, `R`): about half the errors are lines that read it. Then the parameters.
-   Commit the move and its types together, as the commit hook runs `tsc`.
-5. **What was copied**: import it from `web/src/shared/`, delete the copy and its comparison in the test.
-6. **The tests**: `require()` the modules; every assertion stays. A test that runs the whole script in `vm` reads the
-   built one (`WEB_DIST` of `tests/toolchain.js`).
-7. The scripts of AGENTS.md's verification guide, and any test that names the old file (`grep -rn "web/x.js"`).
-
-To read the move: `git diff -w <commit>^:web/x.js <commit>:web/src/x.ts`, and `git show --color-moved
---color-moved-ws=allow-indentation-change <commit>`. To blame through it: `git blame -w -C -C`. `git diff -M` sees no
-rename, since every line lost its indentation.
-
-What to know while typing:
+## Writing a module of `web/src/`
 
 - **Two entries that import a module each hold a copy of it.** An entry's own modules, bound to its state, get a
   folder: `overlay/page/`, `callview/` and `stickers/` are `chat-overlay.ts`'s, `call/` is `call.ts`'s (but for
@@ -455,7 +418,7 @@ What to know while typing:
 - **An object somebody sends as JSON stays an object**: a `Map` is written as `{}`.
 - **`instanceof` fails on what a `vm` test made**: ask for the field instead (`'code' in e`, `codeOf(e)`).
 
-A stylesheet an entry imports comes out as `<name>.css`. When one moves into a folder of `web/src/`, its `url()`s get
+A stylesheet an entry imports comes out as `<name>.css`. In a folder of `web/src/`, its `url()`s have
 the path to `web/` in front: `url("../../material-icons.woff2")`.
 
 ## CI
@@ -702,7 +665,6 @@ tests/
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh, instance.js) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
-  port-to-ts.js                 # the mechanical part of moving a script to web/src/ (see above)
   gen_protocol.py               # writes web/src/shared/protocol.gen.ts from watchparty/messages.py
 run-tests.sh                    # every automated check (see above); --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config

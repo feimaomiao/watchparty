@@ -215,7 +215,7 @@ Vite) makes it out of `web/`:
 
 - **`web/src/<name>.ts` or `.tsx`**, an entry, is bundled with what it imports from the folders of `web/src/` into
   `<name>.js`: one classic script (an IIFE), so load order, lazy loading and `file://` pages work as they do for a
-  file that hasn't moved. It isn't minified, because error reports carry stacks (`ui-base.js` is: nothing in it is ours). Its name has no hash:
+  plain script. It isn't minified, because error reports carry stacks (`ui-base.js` is: nothing in it is ours). Its name has no hash:
   `web_build()` tells old tabs to reload. Two entries that import one module each hold a copy of it.
   A stylesheet it imports becomes `<name>.css`. A `url()` in one names a file of `web/` by its path from the
   stylesheet (`../../material-icons.woff2`): that file is served, not a copy, and is found beside the built stylesheet.
@@ -227,8 +227,7 @@ Vite) makes it out of `web/`:
 - **`web/src/inline/<name>.ts`** goes into a page: where `web/<page>.html` has
   `<script data-inline="<name>.ts"></script>`, the built one has the script itself, bundled as an entry is. For what has to run
   before the first paint, without a request of its own.
-- **Every other file of `web/`** is copied byte for byte: the vendored libraries, styles, pages, and the scripts
-  not ported yet, which are plain ES5-style IIFEs.
+- **Every other file of `web/`** is copied byte for byte: the vendored libraries, styles and pages.
 
 The server's `ETag` is made of a file's time and size. The first build gives a file in `web/dist/` the time of the
 newest of our files it is made from; `package-lock.json` counts, the packages' own files don't, and for a built
@@ -359,20 +358,17 @@ can stub it cleanly:
 | `duckOn()`, `duck(depth)` | Audio ducking control while a call participant speaks |
 | `link()`, `linkSample(bps, src)`, `levels()` | Shared measured link speed (`wp_link`) and quality tier list |
 
-### Shared patterns and duplicated helpers
+### Shared patterns and helpers
 - **Prototype-free maps**: dictionaries keyed by usernames, call IDs, or emote names use
   `Object.create(null)` (`dict()`/`own()`) so keys like `hasOwnProperty` or `__proto__` never
   collide.
 - **One emote map**: `chat-overlay.js` keeps the server's 7TV map (`state.emotes7`) and the room's GIFs
   (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a
   shared name. The viewer's own (`state.myGifs`) stay out of it.
-- **Node exports**: each core browser module in plain JavaScript ends with a `if (typeof module !== 'undefined')` block
-  exporting pure helpers for `tests/web/test-*-logic.js`. One in `web/src/` exports them, from a file that touches
-  nothing of the page when it loads, and the tests `require()` the `.ts`.
+- **Pure helpers** are in modules that touch nothing of the page when they load: `tests/web/test-*-logic.js`
+  `require()` the `.ts`.
 - **Shared helpers**: `web/src/shared/` has the small pure ones that several scripts use, one source for each, and no
-  state. A script still in `web/` can't import them and has copies (`connKind`, `bufferAhead`,
-  `fallbackProfile`, `directSound`, names and colors); its Node test asserts that they agree with `shared/`.
-  `replyExcerpt` is copied between JavaScript and Python.
+  state. `replyExcerpt` is copied between JavaScript and Python.
 - **What comes in**: in `web/src/`, JSON from the server, Jellyfin, another browser or `localStorage` is `unknown` until a
   reader in `shared/` has looked at it (`message.ts`, `jellyfin.ts`, `config.ts`; `shape.ts` makes one). A field that is
   `null` or of another kind reads as missing.

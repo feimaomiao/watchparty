@@ -3,7 +3,7 @@
 //   web/src/<folder>/            what entries import; nothing of its own comes out
 //   web/src/ui-base.ts           an entry too: React and what else of npm a page has once (`onePage`), and ui-base.css
 //   the packages in all of them  packages-NOTICE.txt, their licenses
-//   web/<file>                   copied byte for byte: what hasn't moved to web/src/ yet, and vendored files
+//   web/<file>                   copied byte for byte: styles, pages and vendored files
 //   web/<page>.html              copied too, but for <script data-inline="<name>.ts"></script>: that is
 //                                web/src/inline/<name>.ts, bundled as an entry is, in the page itself (it runs before
 //                                the first paint, and nothing has to be loaded for it)
