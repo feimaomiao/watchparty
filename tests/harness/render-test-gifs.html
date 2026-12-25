@@ -341,12 +341,13 @@
     // one whose picture doesn't load says so itself
     window.lost = say('lost', { gif: attached(own('lost', 'e', 50, 50)) });
     frame({ type: 'sticker', id: 's9', user: 'bob', nick: 'Bob', e: 'lost', gif: attached(own('lost', 'f', 50, 50)), x: 0.8, y: 0.5, s: 1, ttl_ms: 60000 });
+    window.lost.asked = 0; // (Firefox says it after half a second)
     window.lostStuck = function () { return stuck('s9'); };
     O.toggleTray(false);
     // a search finds both sets
     wp('emotebtn').click();
     typeIn(wp('emotesearch'), 'snai');
-    return wait(300);
+    return wait(300).then(function gone() { return one('.wp-text img', window.lost) && ++window.lost.asked < 50 ? wait(100).then(gone) : null; });
   }).then(function () {
     ok('no picture: its name, not a broken one', one('.wp-text', window.lost).textContent === 'lost' && !one('.wp-text img', window.lost) && window.lostStuck() === 'lost');
     ok('the search leaves only yours', heads('.wp-emote-scroll').join() === 'Your GIFs', heads('.wp-emote-scroll'));
