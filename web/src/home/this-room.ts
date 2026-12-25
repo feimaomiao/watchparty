@@ -4,6 +4,7 @@ import { dropPauseOn, duckSetting, gifFilter, type Meta } from '../room/settings
 import type { Duck, RoomMetaIn } from '../shared/protocol.gen.ts';
 import type { Ask } from '../ui/ask.ts';
 import { createStore, type Readable } from '../ui/store.ts';
+import { whyNot } from './api.ts';
 import type { Guests } from './guests.ts';
 
 /** What a room does while its people watch. */
@@ -110,7 +111,7 @@ export function createThisRoom({
       try {
         await remove();
       } catch (e) {
-        store.set({ deleting: false, note: "Couldn't delete it: " + (e instanceof Error ? e.message : String(e)) });
+        store.set({ deleting: false, note: "Couldn't delete it. " + (await whyNot(e)) });
       }
     }
   };

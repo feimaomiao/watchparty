@@ -3,7 +3,8 @@ import type { OwnGif } from '../shared/protocol.gen.ts';
 import type { Ask } from '../ui/ask.ts';
 import { createStore, keepRows, type Readable } from '../ui/store.ts';
 import { createForm, type Form } from './form.ts';
-import { whyNot, type GifSet } from './sets.ts';
+import { whyNot } from '../home/api.ts';
+import type { GifSet } from './sets.ts';
 
 export interface GifRow {
   readonly key: string; // its id

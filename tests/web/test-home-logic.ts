@@ -370,7 +370,7 @@ async function rooms() {
   eq('...and asked no more while it goes', questions.length, 2);
   there<{ no: (e: Error) => void } | null>(deleted).no(offline());
   await settled();
-  eq('...or it says why not', doomed(), [false, "Couldn't delete it: Failed to fetch"]);
+  eq('...or it says why not', doomed(), [false, "Couldn't delete it. Can't reach the server. Try again in a moment."]);
   void its.remove();
   await settled();
   eq('...until the next try', doomed(), [true, '']);
@@ -645,7 +645,7 @@ async function newRoom() {
   eq(
     'not made: said, and to be sent again',
     [form.store.get().note, made, form.store.get().saving],
-    ["Couldn't save: Failed to fetch", [], false]
+    ["Couldn't create the room. Can't reach the server. Try again in a moment.", [], false]
   );
   void form.save();
   eq('...with nothing said of the last try', form.store.get().note, '');

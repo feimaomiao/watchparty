@@ -2,7 +2,8 @@
 import type { OwnGif } from '../shared/protocol.gen.ts';
 import { createStore, type Readable } from '../ui/store.ts';
 import { GIF_MAX, gifName } from './names.ts';
-import { whyNot, type GifSet } from './sets.ts';
+import { whyNot } from '../home/api.ts';
+import type { GifSet } from './sets.ts';
 
 export interface FormShown {
   readonly file: File | null; // the one to send

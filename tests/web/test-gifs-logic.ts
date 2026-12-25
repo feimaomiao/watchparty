@@ -4,15 +4,14 @@ import assert from 'node:assert';
 import { test } from 'node:test';
 import { canSave, createForm } from '../../web/src/gifs/form.ts';
 import { createList } from '../../web/src/gifs/list.ts';
-import { mine, theRooms, whyNot } from '../../web/src/gifs/sets.ts';
+import { mine, theRooms } from '../../web/src/gifs/sets.ts';
+import { HttpError, whyNot } from '../../web/src/home/api.ts';
 import type { Gif, OwnGif, RoomMeta } from '../../web/src/shared/protocol.gen.ts';
 import { there } from './typed.ts';
 
 const settle = () => new Promise(done => setImmediate(done));
-const says = (status: number, text: string, type = 'text/plain; charset=utf-8') => ({
-  code: 'http',
-  res: new Response(text, { status, headers: { 'Content-Type': type } })
-});
+const says = (status: number, text: string, type = 'text/plain; charset=utf-8') =>
+  new HttpError('/gifs', new Response(text, { status, headers: { 'Content-Type': type } }));
 const file = (name: string, size = 9) => new File([new Uint8Array(size)], name);
 
 /** A form whose server answers when the test says so. */
@@ -84,6 +83,12 @@ test('saving: asked once, and it can be sent again when the server says no', asy
 test('why the server did not: its own words, and never the page of a proxy', async () => {
   assert.strictEqual(await whyNot(says(413, 'Too big.')), 'Too big.');
   assert.strictEqual(await whyNot(says(413, '<html>', 'text/html')), "The server couldn't do that (413).");
+  // (what aiohttp says by itself is for a log)
+  assert.strictEqual(await whyNot(says(404, '404: Not Found')), "The server couldn't do that (404).");
+  assert.strictEqual(
+    await whyNot(says(500, '500 Internal Server Error')),
+    'The server had a problem (500). Try again in a moment.'
+  );
   assert.strictEqual(await whyNot({ code: 'auth' }), 'You are signed out. Reload the page to sign in again.');
   assert.strictEqual(await whyNot(new TypeError('x')), "Can't reach the server. Try again in a moment.");
 });

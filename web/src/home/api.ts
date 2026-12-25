@@ -1,9 +1,9 @@
 // What the homepage and Settings ask of this server over HTTP, with the page's Jellyfin sign-in, and what it answers.
-import { CodedError } from '../shared/errors.ts';
+import { CodedError, codeOf } from '../shared/errors.ts';
 import { flag, listOf, number, shape, text, type Shaped } from '../shared/shape.ts';
 import type { SignIn } from '../shared/sign-in.ts';
 
-/** `res`: some answers say why (gifs/sets.ts whyNot). */
+/** `res`: some answers say why (whyNot). */
 export class HttpError extends CodedError {
   readonly res: Response;
   constructor(path: string, res: Response) {
@@ -28,6 +28,19 @@ export function apiOf(R: { readonly BASE: string; readonly A: SignIn | null }): 
     const answer: unknown = res.status === 204 ? null : await res.json();
     return answer;
   };
+}
+
+/** Why the server didn't do it, as a sentence: its own, if it said one. */
+export async function whyNot(e: unknown): Promise<string> {
+  if (codeOf(e) === 'auth') return 'You are signed out. Reload the page to sign in again.';
+  // (by what it holds: another script has an HttpError of its own)
+  const res = typeof e === 'object' && e !== null && 'res' in e ? e.res : null;
+  if (!(res instanceof Response)) return "Can't reach the server. Try again in a moment.";
+  const { status, headers } = res;
+  if (status >= 500) return `The server had a problem (${status}). Try again in a moment.`;
+  // (a proxy in between answers a big file with a page of its own; aiohttp's own text is "404: Not Found")
+  const text = /^text\/plain/.test(headers.get('Content-Type') ?? '') ? (await res.text()).trim() : '';
+  return text && !/^\d{3}\b/.test(text) ? text : `The server couldn't do that (${status}).`;
 }
 
 const readShow = shape({}, { series: text, next: text, movie: text });

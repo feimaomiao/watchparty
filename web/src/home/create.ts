@@ -8,7 +8,7 @@ import type { Library } from '../shows/library.ts';
 import { createSearch, type Search } from '../shows/search.ts';
 import { wholeText } from '../shows/words.ts';
 import { createStore, type Readable } from '../ui/store.ts';
-import { makeRoom, type Api } from './api.ts';
+import { makeRoom, whyNot, type Api } from './api.ts';
 import type { Guests } from './guests.ts';
 import { watchingOf, type Watching } from './this-room.ts';
 
@@ -129,7 +129,7 @@ export function createNewRoom({
           ...rows.flatMap(r => (r.kind === 'movie' && r.whole ? [['wp_lc_whole:' + r.id, 'on'] as const] : []))
         ]);
       } catch (e) {
-        its.set({ saving: false, note: "Couldn't save: " + (e instanceof Error ? e.message : String(e)) });
+        its.set({ saving: false, note: "Couldn't create the room. " + (await whyNot(e)) });
       }
     }
     return {
