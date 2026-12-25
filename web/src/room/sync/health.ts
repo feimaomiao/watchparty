@@ -4,6 +4,7 @@ import type { Player, Timeline } from '../app.ts';
 import { RATE_WINDOW_MS, fillRate, playerState, stateDue, stateOf } from '../player-health.ts';
 import type { Health, Piece, TheirHealth } from '../player-health.ts';
 import { statusLine, troubleLine } from '../status-line.ts';
+import { gated } from '../timeline.ts';
 import { R } from '../page/core.ts';
 import { status } from '../page/stage.ts';
 import { itemEnd, wantAhead } from './player.ts';
@@ -43,7 +44,7 @@ function healthNow(p: Player, tl: Timeline): Health {
     if (last && to < last.end - 1) seen = []; // (a jump back, out of it: another stretch of the stream)
     seen = [...seen, { t: now, end: to }].filter(x => now - x.t <= RATE_WINDOW_MS);
   }
-  const gate = tl.phase === 'loading' || tl.phase === 'starting',
+  const gate = gated(tl),
     stream = p.kind !== 'file' && !p.roll,
     left = end && p.v ? end - p.v.currentTime : 0;
   return playerState({

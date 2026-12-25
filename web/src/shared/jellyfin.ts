@@ -117,6 +117,21 @@ export interface Can {
   av1?: boolean;
   mkv?: boolean;
 }
+export function probeCan(v: Pick<HTMLVideoElement, 'canPlayType'>): Required<Can> {
+  const c = (type: string): boolean => {
+    try {
+      return !!v.canPlayType(type).replace(/no/, '');
+    } catch {
+      return false;
+    }
+  };
+  return {
+    hevc: c('video/mp4; codecs="hvc1.1.6.L120.90"'),
+    vp9: c('video/webm; codecs="vp9"'),
+    av1: c('video/mp4; codecs="av01.0.08M.08"'),
+    mkv: c('video/x-matroska') || c('video/mkv')
+  };
+}
 
 interface Condition {
   Condition: string;

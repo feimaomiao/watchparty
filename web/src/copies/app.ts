@@ -75,6 +75,18 @@ export interface CopyStatus {
   pct: number | null;
 }
 
+/** Whether Download now can do something, and what is in its way or under way. */
+export interface NowState {
+  readonly can: boolean;
+  readonly why:
+    | ''
+    | 'off'
+    | 'downloading'
+    | 'waiting' // for the server's slot
+    | 'none' // all of the list is here, or there is no list
+    | 'streamonly'; // on: Download now turns it off
+}
+
 /** window.__wpLocalCopy: what the room's scripts ask. */
 export interface LocalCopy {
   enabled(): boolean;
@@ -102,7 +114,7 @@ export interface LocalCopy {
   /** Whether all of a movie is wanted, or what fits. */
   whole(itemId: string): boolean;
   setWhole(itemId: string, on: boolean): void;
-  nowState(): { can: boolean; why: string };
+  nowState(): NowState;
   downloadNow(): Promise<string | number | null | undefined>;
   /** A movie in pieces, for the room's player; null: not a movie, copies off, can't here. pos: where it starts. */
   roll(itemId: string, o?: { pos?: number }): Promise<RollSession | null>;

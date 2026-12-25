@@ -1,5 +1,6 @@
 // Settings, Shows as it is drawn. It is looked at again every 2 s while it is up (what is here grows), and rests while
 // it is out of sight. A row that says the same is the same object.
+import type { NowState } from '../../copies/app.ts';
 import { createEpisodePicker, type EpisodePicker } from '../../shows/episode-picker.ts';
 import { libraryOf, type Library } from '../../shows/library.ts';
 import { createSearch, type Search } from '../../shows/search.ts';
@@ -10,7 +11,7 @@ import { epWhere, keyOf, movieLine } from '../shows.ts';
 import { episodesOf, infoOf, nameOf } from './ahead.ts';
 import { R } from '../page/core.ts';
 import { rowKeys, type ShowList } from './list.ts';
-import { badgeOf, holdersLine, nowSays, type Badge, type NowState } from './words.ts';
+import { badgeOf, holdersLine, nowSays, type Badge } from './words.ts';
 
 export interface MovieSays {
   readonly whole: boolean;

@@ -6,7 +6,7 @@ import { forgetSaid } from '../said.ts';
 import { leftShow } from '../shows.ts';
 import { say } from '../shown.ts';
 import { timelineNote } from '../status-line.ts';
-import { dropHeld, targetPos } from '../timeline.ts';
+import { dropHeld, hostPauses, targetPos } from '../timeline.ts';
 import { itemTitle } from '../words.ts';
 import { forgetStates, healthTick, heardStates, renderLine, sayHealth, statusText } from '../sync/health.ts';
 import { R } from '../page/core.ts';
@@ -167,7 +167,7 @@ function togglePlay(from?: string | Event): void {
     send({ type: 'tl-cmd', op: 'play', via });
     return;
   } // Keep watching
-  if (tl.phase === 'playing' || tl.phase === 'starting' || tl.phase === 'waiting') {
+  if (hostPauses(tl)) {
     send({ type: 'tl-cmd', op: 'pause', via });
     return;
   }
@@ -183,7 +183,7 @@ function togglePlay(from?: string | Event): void {
 }
 // A media key, a headset or the system's own controls: they say which, so play never pauses the room
 function mediaKey(op: string): void {
-  const going = !!R.TL && !dropHeld(R.TL) && /^(playing|starting|waiting)$/.test(R.TL.phase);
+  const going = hostPauses(R.TL) && !dropHeld(R.TL);
   if (going === (op === 'pause')) togglePlay('media');
 }
 // the title card's Play again on a finished item: from the top, even with something queued

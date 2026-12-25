@@ -4,7 +4,6 @@
 import type { CopyAnswer, RollSession } from '../copies/app.ts';
 import type { keptColors, themeColors } from '../colors/math.ts';
 import type { Api } from '../home/api.ts';
-import type { CodedError } from '../shared/errors.ts';
 import type { DeviceProfile, Item, ItemSource } from '../shared/jellyfin.ts';
 import type { SignIn } from '../shared/sign-in.ts';
 import type { Search } from '../shows/search.ts';
@@ -185,17 +184,7 @@ export interface RoomCore {
   sNow: () => number; // the server's clock, ms
   jf: (path: string, ask?: JellyfinAsk) => Promise<unknown>;
   item: (id: string) => Promise<Item>;
-  abs: (path: string) => string;
-  withKey: (path: string) => string;
-  authHeader: () => string;
-  deviceId: () => string;
   signOut: () => void;
-  err: (code: string, text?: string) => CodedError;
-  /** What the page has to say on the stage; '' takes it away. */
-  msg: (text: string, action?: MsgAction) => void;
-  status: (text: string) => void;
-  playerFailed: (text: string) => void;
-  playerBack: () => void;
   pref: Host['pref'];
   setPref: Host['setPref'];
   setPrefOf: (room: string, key: string, value: string | null) => void;
@@ -208,7 +197,6 @@ export interface RoomCore {
   qualityMenu: () => void;
   pickQuality: (level: string) => void;
   tel: (op: string, trigger?: string) => void;
-  loadScriptOnce: (file: string) => Promise<unknown>;
 }
 
 /** What parts/sync puts on R. */

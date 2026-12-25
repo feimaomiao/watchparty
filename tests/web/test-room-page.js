@@ -238,7 +238,7 @@ async function playerBack() {
     ws.open();
     ws.say({ type: 'joined', you: 'alice', now: page.now, shows: [], timeline: on('i1', 3) });
     assert.deepStrictEqual(done.splice(0), ['load i1']);
-    page.R.playerFailed('No.');
+    page.window.__wpRoom._debug.fail('No.');
     assert.match(page.R.shown.stage.get().said.text, /^No\./);
     ws.sent.length = 0;
     go(page);

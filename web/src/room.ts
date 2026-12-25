@@ -22,7 +22,7 @@ import { wireUi } from './room/page/controls.ts';
 import { BASE, R, setRoom, state } from './room/page/core.ts';
 import { helpers } from './room/helpers.ts';
 import { newRoomId, roomIdFrom } from './room/home.ts';
-import { abs, authHeader, deviceId, err, item, jf, withKey } from './room/page/jellyfin.ts';
+import { err, item, jf } from './room/page/jellyfin.ts';
 import { pageHost, roomDebug, stream } from './room/page/page-host.ts';
 import { freshRoom, link, linkSample, pref, setPref, setPrefOf, standIn } from './room/page/prefs.ts';
 import { pickQuality, qualityMenu } from './room/page/quality.ts';
@@ -31,7 +31,7 @@ import { search } from './room/page/search.ts';
 import { dropAdminMark, forgetAuth, loadAuth, signIn, signOut } from './room/page/signin.ts';
 import { slowTick } from './room/page/slow-night.ts';
 import { connect, keepAlive, watchSocket } from './room/page/socket.ts';
-import { msg, playerBack, playerFailed, status } from './room/page/stage.ts';
+import { msg } from './room/page/stage.ts';
 import { sNow, send, sendChange } from './room/page/wire.ts';
 import { drawBar } from './room/parts/bar.tsx';
 import { createColors } from './room/parts/colors.tsx';
@@ -153,16 +153,7 @@ const own: RoomCore = {
   sNow,
   jf,
   item,
-  abs,
-  withKey,
-  authHeader,
-  deviceId,
   signOut,
-  err,
-  msg,
-  status,
-  playerFailed,
-  playerBack,
   pref,
   setPref,
   setPrefOf,
@@ -174,8 +165,7 @@ const own: RoomCore = {
   search,
   qualityMenu,
   pickQuality,
-  tel,
-  loadScriptOnce
+  tel
 };
 
 // 1. R. The parts that make something first are given it as far as it goes by then; what they call later asks R.

@@ -203,7 +203,7 @@ const seekTo = (p, s) => R(p, t => window.__wpRoomApp.seekRoom(t), s);
     // (these two browsers only: one closed mid-episode stays in Jellyfin's list a few minutes)
     const sees = async () => {
       const mine = [];
-      for (const p of [A, B]) mine.push(await R(p, () => window.__wpRoomApp.deviceId()));
+      for (const p of [A, B]) mine.push(await R(p, () => window.__wpHost.deviceId()));
       return (await jf('/Sessions', ta))
         .filter(s => mine.includes(s.DeviceId) && s.NowPlayingItem)
         .map(s => s.NowPlayingItem.Id);

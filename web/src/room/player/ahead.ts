@@ -51,7 +51,7 @@ export function dropAhead(): void {
 const isFor = (a: Ahead, id: string, { audio, sub }: Pick<LoadOptions, 'audio' | 'sub'>): boolean =>
   a.id === id && a.audio === (audio ?? null) && a.sub === (sub ?? null) && Date.now() - a.at <= MAX_MS;
 
-// every tick (sync/player.ts), while an item plays
+// every tick (parts/sync.ts), while an item plays
 export function aheadTick(): void {
   const tl = R.TL,
     p = R.P,

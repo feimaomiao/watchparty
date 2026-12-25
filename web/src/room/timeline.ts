@@ -56,6 +56,10 @@ export function endsAt(was: number, now: number, pos: number, end: number): numb
 export function dropHeld(tl: Pick<Timeline, 'phase' | 'why'> | null | undefined): boolean {
   return !!tl && tl.phase === 'waiting' && tl.why === 'dropped';
 }
+// At the start gate: the room waits for its viewers to be ready.
+export function gated(tl: Pick<Timeline, 'phase'>): boolean {
+  return tl.phase === 'loading' || tl.phase === 'starting';
+}
 // Whether the server would take a pause now (timeline.py command): a pure call's pause while the room
 // buffers must land too, or the room resumes behind it.
 export function hostPauses(tl: Pick<Timeline, 'phase'> | null | undefined): boolean {

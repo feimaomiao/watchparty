@@ -21,7 +21,7 @@ export function parseCommand(text: string | null | undefined): Command | null {
 }
 
 // Curated CSS color names -> readable-on-dark hex. Lives only on the client; only hex
-// crosses the wire. Keep in sync with nothing — the server validates hex independently.
+// crosses the wire, and the server checks it. room/home.ts offers these too: test-room-logic.js compares them.
 const COLOR_NAMES: ReadonlyMap<string, string> = new Map(
   Object.entries({
     red: '#ff4d4d',

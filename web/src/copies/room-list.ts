@@ -1,5 +1,5 @@
 import { codeOf } from '../shared/errors.ts';
-import type { CopyStatus, ListItem } from './app.ts';
+import type { CopyStatus, ListItem, NowState } from './app.ts';
 import { autoFetch, autoWanted } from './ahead.ts';
 import { download, stop } from './download.ts';
 import type { Stopped } from './download.ts';
@@ -127,8 +127,7 @@ function liftRoomMarks(): Promise<void> {
   const lifted = room.list.filter(x => liftMark(String(x.Id).toLowerCase())).length;
   return lifted ? saveIndex() : resolved();
 }
-// -> {can, why: '' | off | downloading | waiting (for the slot) | none (all saved, or no list) | streamonly (on: Download now turns it off)}
-export function nowState(): { can: boolean; why: string } {
+export function nowState(): NowState {
   if (!st.enabled || !st.idx) return { can: false, why: 'off' };
   if (st.job) return { can: !!st.job.auto, why: 'downloading' };
   if (room.waitT !== undefined) return { can: false, why: 'waiting' };

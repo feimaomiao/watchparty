@@ -1,5 +1,5 @@
 // The room's shows and movies: where each stands, and what of them this browser downloads.
-import type { CopyJob, RollStatus } from '../copies/app.ts';
+import type { CopyJob, CopyStatus, RollStatus } from '../copies/app.ts';
 import type { Item } from '../shared/jellyfin.ts';
 import type { ShowWire } from '../shared/protocol.gen.ts';
 import { sizeText } from '../shows/words.ts';
@@ -126,11 +126,6 @@ export function copyFeed<T extends { Id: string }>(
     }
   });
   return out;
-}
-/** What this browser has of a whole copy (local-copy.js status). */
-export interface CopyStatus {
-  state: string;
-  pct?: number | null;
 }
 
 // A listed movie's line in Settings, Shows. o: {want (all of it), how (local-copy.js movieHow), roll

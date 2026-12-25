@@ -1,3 +1,4 @@
+import { fmtRate } from '../shared/connection.ts';
 import { listOf, number, shape, text } from '../shared/shape.ts';
 import type { Link } from './host.ts';
 import { median } from './numbers.ts';
@@ -68,9 +69,6 @@ export function linkStandIn(list: Sample[], now: number): number {
   if (mid === null || recent.length < LINK_TRUST_N) return 0;
   return Math.round(Math.min(mid, sum.usual || Infinity));
 }
-export function fmtMbps(bps: number): string {
-  return bps >= 1e6 ? +(bps / 1e6).toFixed(1) + ' Mbps' : Math.round(bps / 1e3) + ' kbps';
-}
 // A slow night (2026-11-20: a viewer's pieces came at a quarter of real time, then the stream
 // stalled): SLOW_STALLS stalls the connection caused (stall-telemetry.js 'network-starved', not a
 // start or a seek) within SLOW_WINDOW_MS of one item -> a pop-up, once per item, pointing at a lower
@@ -87,11 +85,11 @@ export function slowText({ kind, now, need }: { kind: 'stream' | 'copy'; now: nu
   const fits = known ? levelFor(now) : 0;
   return (
     'Slow connection to the server right now' +
-    (known ? ' (about ' + fmtMbps(now) + '; this plays at ' + fmtMbps(need) + ')' : '') +
+    (known ? ' (about ' + fmtRate(now) + '; this plays at ' + fmtRate(need) + ')' : '') +
     '. ' +
     (kind === 'stream'
-      ? 'A lower Quality on the room bar keeps it going' + (fits ? ': ' + fmtMbps(fits) + ' fits now.' : '.')
+      ? 'A lower Quality on the room bar keeps it going' + (fits ? ': ' + fmtRate(fits) + ' fits now.' : '.')
       : 'A lower Quality for copies (Settings → Downloads) helps from the next one' +
-        (fits ? ': ' + fmtMbps(fits) + ' fits now.' : '.'))
+        (fits ? ': ' + fmtRate(fits) + ' fits now.' : '.'))
   );
 }

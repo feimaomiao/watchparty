@@ -1,9 +1,10 @@
 // The download settings, in the page's Settings (home/ makes the box they are in): what each is set to and what
 // it says of itself. Some are this viewer's for this room (every room keeps its own, and everyone in it picks their
 // own), the rest this browser's.
+import { fmtRate } from '../../shared/connection.ts';
 import { createStore, type Readable } from '../../ui/store.ts';
 import type { StoreKind } from '../settings.ts';
-import { fmtBytes, fmtRate } from '../words.ts';
+import { fmtBytes } from '../words.ts';
 import type { Engine } from './engine.ts';
 
 declare global {

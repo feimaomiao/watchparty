@@ -1,6 +1,6 @@
 import { host } from '../room/host.ts';
-import { fallbackProfile, readPlaybackInfo } from '../shared/jellyfin.ts';
-import type { Can, Item, ItemSource } from '../shared/jellyfin.ts';
+import { fallbackProfile, probeCan, readPlaybackInfo } from '../shared/jellyfin.ts';
+import type { Item, ItemSource } from '../shared/jellyfin.ts';
 import { emit } from './page.ts';
 import { noCache } from './pieces/state.ts';
 import { audioTracks, byIndex, pickAudio, planDownload } from './plan.ts';
@@ -27,23 +27,6 @@ export type Plan = HowTo & Asked;
 /** One the server's slot can be booked for. */
 export type ConversionPlan = Conversion & Asked;
 
-// what this browser decodes (fallbackProfile's can)
-function probeCan(): Can {
-  const v = document.createElement('video'),
-    c = (t: string) => {
-      try {
-        return !!v.canPlayType(t).replace(/no/, '');
-      } catch {
-        return false;
-      }
-    };
-  return {
-    hevc: c('video/mp4; codecs="hvc1.1.6.L120.90"'),
-    vp9: c('video/webm; codecs="vp9"'),
-    av1: c('video/mp4; codecs="av01.0.08M.08"'),
-    mkv: c('video/x-matroska') || c('video/mkv')
-  };
-}
 export function getItem(itemId: string): Promise<Item> {
   const have = st.items[itemId];
   if (have) return resolved(have);
@@ -86,7 +69,7 @@ export function getPlan(itemId: string, wanted?: number | null): Promise<Plan> {
         EnableDirectStream: false,
         SubtitleStreamIndex: -1,
         MediaSourceId: ms0?.Id,
-        DeviceProfile: downloadProfile(fallbackProfile(probeCan()), cap),
+        DeviceProfile: downloadProfile(fallbackProfile(probeCan(document.createElement('video'))), cap),
         ...(want != null && { AudioStreamIndex: want }),
         ...(!direct && { EnableDirectPlay: false })
       };

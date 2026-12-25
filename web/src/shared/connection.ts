@@ -27,3 +27,8 @@ declare global {
     connection?: NetworkGuess;
   }
 }
+
+/** A speed, in bits/s. */
+export function fmtRate(bps: number): string {
+  return bps >= 1e6 ? +(bps / 1e6).toFixed(1) + ' Mbps' : Math.round(bps / 1e3) + ' kbps';
+}

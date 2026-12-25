@@ -154,7 +154,6 @@ const ok = (name, c, info) => eq(name + (info !== undefined && !c ? ' ' + JSON.s
     ['resuming a stopped original: as is (a capped plan would lose its parts)', ['small', 70e6, 5e6, true], null]
   ])
     eq('capFor: ' + why, h.capFor(...args), want);
-  eq('fmtRate', [h.fmtRate(5e6), h.fmtRate(4.6e6), h.fmtRate(300000)], ['5 Mbps', '4.6 Mbps', '300 kbps']);
 }
 // ---- quality levels (2026-12-11): the picture's width per level, and the stored setting ----
 {

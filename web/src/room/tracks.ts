@@ -34,23 +34,7 @@ export function subtitleKind(codec: string | null | undefined): SubtitleKind | n
     return 'text';
   return null;
 }
-// What this browser can decode, per canPlayType (local-copy.js's, with the <video> passed in).
-export function probeCan(v: Pick<HTMLVideoElement, 'canPlayType'>): Required<Can> {
-  const c = function (t: string) {
-    try {
-      return !!v.canPlayType(t).replace(/no/, '');
-    } catch {
-      return false;
-    }
-  };
-  return {
-    hevc: c('video/mp4; codecs="hvc1.1.6.L120.90"'),
-    vp9: c('video/webm; codecs="vp9"'),
-    av1: c('video/mp4; codecs="av01.0.08M.08"'),
-    mkv: c('video/x-matroska') || c('video/mkv')
-  };
-}
-// The room's profile: subtitles the way this page draws them (§6.4), and H.264 only in HLS after
+// The room's profile: subtitles the way this page draws them, and H.264 only in HLS after
 // the browser refused an HEVC stream (bufferAppendError).
 export function roomProfile(can: Can, h264Only?: boolean, bps?: number): DeviceProfile {
   const p = fallbackProfile(can);

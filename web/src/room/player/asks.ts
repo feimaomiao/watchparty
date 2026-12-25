@@ -1,9 +1,9 @@
 // What a load asks Jellyfin, for the item the room is on and for the one after it.
 import { CodedError } from '../../shared/errors.ts';
-import { directSound, readPlaybackInfo } from '../../shared/jellyfin.ts';
+import { directSound, probeCan, readPlaybackInfo } from '../../shared/jellyfin.ts';
 import type { DeviceProfile, Item, ItemSource } from '../../shared/jellyfin.ts';
 import type { LoadOptions } from '../app.ts';
-import { directSoundOk, probeCan, roomProfile, roomSoundPick, roomSubPick } from '../tracks.ts';
+import { directSoundOk, roomProfile, roomSoundPick, roomSubPick } from '../tracks.ts';
 import { R } from '../page/core.ts';
 import { deviceId, jf } from '../page/jellyfin.ts';
 import { pref } from '../page/prefs.ts';

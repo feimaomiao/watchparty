@@ -44,7 +44,7 @@ export function wireVideo(me: Player, v: HTMLVideoElement): void {
     if (!v.seeking) dropFrame();
   });
   v.addEventListener('progress', () => R.checkReady());
-  // a stall that lasts: the room waits for us (no cap; spec §10 Q4)
+  // a stall that lasts: the room waits for us (for however long: nobody is left behind)
   v.addEventListener('waiting', () => {
     clearTimeout(waitTimer);
     waitTimer = setTimeout(() => R.sayStalled(v), STALL_MS);

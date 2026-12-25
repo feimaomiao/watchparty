@@ -13,7 +13,7 @@ import {
   startAhead,
   visibleMs
 } from '../loading.ts';
-import { driftAction, reachable, resumeDue, seekStuck, targetPos } from '../timeline.ts';
+import { driftAction, gated, reachable, resumeDue, seekStuck, targetPos } from '../timeline.ts';
 import type { Player, Timeline } from '../app.ts';
 import { R } from '../page/core.ts';
 import { msg } from '../page/stage.ts';
@@ -108,7 +108,6 @@ export function apply(): void {
   R.renderBar();
 }
 
-const gated = (tl: Timeline): boolean => tl.phase === 'loading' || tl.phase === 'starting';
 // tl-ready once per rev, when this player can play from the start position
 export function checkReady(): void {
   soundCheck();
@@ -166,7 +165,7 @@ export function sendEnded(): void {
   if (!R.TL || (R.TL.phase !== 'playing' && R.TL.phase !== 'waiting') || R.sentEndedRev === R.TL.rev) return;
   if (send({ type: 'tl-ended', rev: R.TL.rev })) R.sentEndedRev = R.TL.rev;
 }
-// a stall that lasts: the room waits for us (no cap; spec §10 Q4)
+// a stall that lasts: the room waits for us (for however long: nobody is left behind)
 export function sayStalled(v: HTMLVideoElement): void {
   if (R.P?.v !== v || R.TL?.phase !== 'playing' || sNow() < R.TL.at || v.readyState >= 3 || R.waitOn) return;
   if (nearEnd()) {

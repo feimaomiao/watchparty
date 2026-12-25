@@ -9,9 +9,6 @@ export function fmtBytes(n: number | null | undefined): string {
   if (n >= 1e6) return Math.round(n / 1e6) + ' MB';
   return Math.max(0, Math.round(n / 1e3)) + ' KB';
 }
-export function fmtRate(bps: number): string {
-  return bps >= 1e6 ? +(bps / 1e6).toFixed(1) + ' Mbps' : Math.round(bps / 1e3) + ' kbps';
-}
 export function fmtEta(s: number): string {
   if (!(s > 0) || !isFinite(s)) return '';
   if (s < 90) return Math.round(s) + ' s';

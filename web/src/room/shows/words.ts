@@ -1,5 +1,5 @@
 // What Settings, Shows says.
-import type { CopyStatus } from '../../copies/app.ts';
+import type { CopyStatus, NowState } from '../../copies/app.ts';
 import type { Item } from '../../shared/jellyfin.ts';
 import type { CopyUser } from '../../shared/protocol.gen.ts';
 import { sizeText } from '../../shows/words.ts';
@@ -18,7 +18,7 @@ const SAYS: ReadonlyMap<string, string> = new Map([
   ['downloading', 'downloading'],
   ['partial', 'partly downloaded']
 ]);
-export const badgeOf = (ep: Item, status: Pick<CopyStatus, 'state' | 'pct'>): Badge => ({
+export const badgeOf = (ep: Item, status: CopyStatus): Badge => ({
   id: ep.Id,
   text: `E${ep.IndexNumber || '?'} ${copyBadge(status)}`,
   title: `${epLabel(ep)}: ${SAYS.get(status.state) ?? 'not downloaded yet'}`,
@@ -38,11 +38,6 @@ export function holdersLine(all: readonly CopyUser[], item: string | null | unde
   return on.length ? 'Now playing — ' + on.map(holder).join(' · ') : '';
 }
 
-/** What Download now can do (local-copy.js nowState). */
-export interface NowState {
-  readonly can: boolean;
-  readonly why: string;
-}
 /** `sure`: it was clicked with Streaming only on, which it turns off: the next click goes ahead. */
 export function nowSays({ can, why }: NowState, sure: boolean): { text: string; title: string } {
   const text = why === 'streamonly' && sure ? 'Turn off Streaming only and download?' : 'Download now';
@@ -63,7 +58,8 @@ export function nowSays({ can, why }: NowState, sure: boolean): { text: string; 
       };
     case 'off':
       return { text, title: "Party copies aren't ready here" };
-    default:
+    case '':
+    default: // (local-copy.js can be of another build)
       return { text, title: "Download the next episode (or movie) of the room's list now, even while you stream" };
   }
 }

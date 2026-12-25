@@ -5,7 +5,7 @@ import { say } from '../shown.ts';
 import { targetPos } from '../timeline.ts';
 import { sNow, send } from './wire.ts';
 
-// `action` is the panel's button.
+// '' takes it away. `action` is the panel's button.
 export function msg(text: string, action?: MsgAction): void {
   say(R.shown.stage, { said: text ? { text, action: action ?? null } : null });
 }

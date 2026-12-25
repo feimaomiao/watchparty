@@ -9,7 +9,7 @@ const from = (dir, names) =>
   Object.assign({}, ...names.split(' ').map(name => require(`../../web/src/${dir}/${name}.ts`)));
 // the room's pure modules
 const r = {
-  ...from('shared', 'buffer clip-curve jellyfin person room-settings wheel'),
+  ...from('shared', 'buffer clip-curve connection jellyfin person room-settings wheel'),
   ...from(
     'room',
     'bar-view home info jellyfin-address kept link loading numbers play-row player-health settings shows'
@@ -3615,7 +3615,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     for (const index of [3, 4, 5]) {
-      t.R.msg('');
+      t.R.shown.stage.set({ said: null });
       t.page.msgs.length = 0;
       t.R.setSub(index);
       t.R.setSub(-1);
@@ -4804,7 +4804,13 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     { t: t - day + 600000, bps: 3.2e6, src: 'test' }
   ]);
   eq("linkStandIn: the usual is another network's: the recent, lower", r.linkStandIn(away, t), 3.2e6);
-  eq('fmtMbps', [r.fmtMbps(5e6), r.fmtMbps(2.4e6), r.fmtMbps(800e3)], ['5 Mbps', '2.4 Mbps', '800 kbps']);
+  eq('fmtRate', [5e6, 4.6e6, 2.4e6, 800e3, 300e3].map(r.fmtRate), [
+    '5 Mbps',
+    '4.6 Mbps',
+    '2.4 Mbps',
+    '800 kbps',
+    '300 kbps'
+  ]);
   // the slow-night pop-up: 2026-11-20's two play stalls 17 s apart, within 3 minutes
   eq('slowDue: two stalls within 3 min', r.slowDue([t, t + 17000], t + 20000), true);
   eq(

@@ -12,7 +12,7 @@ export interface Library {
   readonly seasonOf: (episode: string) => Promise<string | undefined>;
 }
 
-/** What of the room's own (window.__wpRoomApp) it asks with. */
+/** What of the room's own it asks with: R, or a few of its members. */
 export interface Asks {
   readonly A: { readonly user?: string } | null;
   readonly jf: (path: string) => Promise<unknown>;

@@ -3,6 +3,7 @@ import { bufferAhead } from '../shared/buffer.ts';
 import type { Phase } from '../shared/protocol.gen.ts';
 import type { LoadOptions, Seen } from './app.ts';
 import { clamp } from './numbers.ts';
+import { gated } from './timeline.ts';
 
 /**
  * For another track or quality, a viewer's pick or the subtitle an item starts with: what failed in the load before is
@@ -107,15 +108,7 @@ export function readyStuck(s: {
   failed: boolean;
   ms: number;
 }): boolean {
-  return (
-    (s.phase === 'loading' || s.phase === 'starting') &&
-    !s.sent &&
-    !!s.stuck &&
-    !!s.stream &&
-    !s.needGesture &&
-    !s.failed &&
-    s.ms >= READY_STUCK_MS
-  );
+  return gated(s) && !s.sent && !!s.stuck && !!s.stream && !s.needGesture && !s.failed && s.ms >= READY_STUCK_MS;
 }
 // hls.js's fatal errors over one load: what to do about this one. st: {net, media, pos} (the
 // recoveries so far, and where the player was at the last error); kind: 'net' | 'media' | other;
