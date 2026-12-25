@@ -109,6 +109,9 @@ export function apply(): void {
   R.renderBar();
 }
 
+// It has what plays next. (At the very end there is nothing: 2 in Firefox, 4 in Chrome)
+const canPlayOn = (v: HTMLVideoElement): boolean => v.readyState >= 3 || v.ended;
+
 // tl-ready once per rev, when this player can play from the start position
 export function checkReady(): void {
   soundCheck();
@@ -118,7 +121,7 @@ export function checkReady(): void {
   if (!p?.meta || !v || !tl || !gated(tl) || R.sentReadyRev === tl.rev) return;
   const end = itemEnd(),
     at = reachable(tl.pos, end);
-  if (R.seeking || v.readyState < 3 || Math.abs(v.currentTime - at) > 0.5) return;
+  if (R.seeking || !canPlayOn(v) || Math.abs(v.currentTime - at) > 0.5) return;
   const ahead = startAhead(v.buffered, v.currentTime, true);
   if (!readyEnough(ahead, p.kind === 'file', end ? end - at : 0, wantAhead(READY_AHEAD_S))) return;
   if (tl.phase === 'starting' && !soundReady(checkReady)) return;
@@ -134,7 +137,7 @@ function stuckCheck(p: Player, v: HTMLVideoElement, tl: Timeline): void {
     stuck =
       gated(tl) &&
       !sent &&
-      (R.seeking || v.readyState < 3 || Math.abs(v.currentTime - reachable(tl.pos, itemEnd())) > 0.5);
+      (R.seeking || !canPlayOn(v) || Math.abs(v.currentTime - reachable(tl.pos, itemEnd())) > 0.5);
   if (!stuck) {
     p.stuckFor = null;
     return;

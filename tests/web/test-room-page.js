@@ -347,6 +347,24 @@ async function loadedAgain() {
   );
 }
 
+/** A player at the very end of its film counts for the room's start, though Firefox has nothing after it: readyState 2. */
+async function readyAtTheEnd() {
+  const page = roomPage({});
+  await page.start({ ...NO_PARTS, soundCheck() {} });
+  const [ws] = page.sockets,
+    { R } = page;
+  ws.open();
+  const told = () => ws.sent.filter(m => m.type === 'tl-ready').length;
+  R.TL = { item: 'i1', phase: 'loading', pos: 300, at: 0, rev: 4, waitingFor: [] }; // (longer, as Jellyfin has it)
+  const v = { duration: 120, currentTime: 120, readyState: 2, ended: false, buffered: { length: 0 } };
+  R.P = { item: 'i1', kind: 'file', meta: true, v };
+  R.checkReady();
+  assert.strictEqual(told(), 0, 'not while it still loads');
+  v.ended = true;
+  R.checkReady();
+  assert.strictEqual(told(), 1);
+}
+
 (async () => {
   await quality();
   await keysAndBars();
@@ -356,6 +374,7 @@ async function loadedAgain() {
   await signedOut();
   await signedOutConnecting();
   await playerBack();
+  await readyAtTheEnd();
 })().then(
   () => console.log('all room page tests passed'),
   e => {
