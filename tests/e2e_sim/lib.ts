@@ -18,9 +18,11 @@
 // sees to it): two runs converting the same episode for the same account stop each other's conversion in Jellyfin.
 // Another checkout has a Jellyfin of its own.
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { MAIN, ROOT } from './root.ts'; // (first: it stops here when there are no packages)
 import { JF, NAME } from '../e2e_jellyfin/instance.ts';
 import toolchain from '../toolchain.ts';
@@ -120,31 +122,35 @@ async function startServer(port: number, jfPublic?: string, cfg?: object) {
     })
   );
   if (root !== MAIN) buildWeb(root);
-  const proc = spawn(
-    PY,
-    [path.join(root, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(port)],
-    {
-      cwd: root,
-      stdio: ['ignore', 'pipe', 'pipe']
-    }
-  );
-  process.on('exit', () => proc.kill()); // a script that dies leaves no server to answer the next one
-  const lines: string[] = [];
-  const take = (d: Buffer) =>
-    String(d)
-      .split('\n')
-      .forEach(l => {
+  const lines: string[] = [],
+    url = 'http://127.0.0.1:' + port;
+  const run = async () => {
+    const proc = spawn(
+      PY,
+      [path.join(root, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(port)],
+      { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    process.on('exit', () => proc.kill()); // a script that dies leaves no server to answer the next one
+    for (const input of [proc.stderr, proc.stdout])
+      createInterface({ input }).on('line', l => {
         if (l.trim()) lines.push(((Date.now() - t0) / 1000).toFixed(1) + 's ' + l);
       });
-  proc.stderr.on('data', take);
-  proc.stdout.on('data', take);
-  const url = 'http://127.0.0.1:' + port;
-  const up = await until(() => fetch(url + '/healthz').then(r => r.ok), 15000);
-  if (!up) throw new Error('server did not start: ' + lines.slice(-5).join(' | '));
+    const up = await until(() => fetch(url + '/healthz').then(r => r.ok), 15000);
+    if (!up) throw new Error('server did not start: ' + lines.slice(-5).join(' | '));
+    return proc;
+  };
+  let proc = await run();
   return {
     url,
     dir,
     lines,
+    // killed without a warning, and started again on what it had written
+    restart: async () => {
+      const gone = once(proc, 'exit');
+      proc.kill('SIGKILL');
+      await gone;
+      proc = await run();
+    },
     grep: (re: RegExp) => lines.filter(l => re.test(l) && !/"GET |"POST /.test(l)),
     stop: () => {
       try {
@@ -174,6 +180,9 @@ const setting = (tab: Tab, k: string, v: string) =>
     k,
     v
   );
+/** The id of the room a tab is in, once the page has it in its address. */
+const roomId = (tab: Tab) =>
+  until(() => tab.eval(() => (/\/room\/([a-z0-9]+)/.exec(location.pathname) || [])[1]), 8000);
 // the room page in `tab`, signed in by Quick Connect when it asks (a profile signed in once stays so)
 async function openRoom(tab: Tab, token: string, url: string): Promise<void> {
   await tab.goto(url);
@@ -222,6 +231,36 @@ const state = (tab: Tab) =>
       sent: sent
     };
   });
+/** Finds a show in the room's search, adds it, and says which episode is next. */
+async function addShow(tab: Tab, name: string): Promise<string | null> {
+  await tab.eval(q => {
+    const i = document.getElementById('wp-search'),
+      // (as typing does it: React hears no value a script sets)
+      value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    if (!i || !value?.set) throw new Error('nowhere to search');
+    value.set.call(i, q);
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+  }, name);
+  await tab.click(
+    q =>
+      [...document.querySelectorAll('#wp-results .wp-res')]
+        .find(x => x.textContent.includes(q) && /\(show\)/.test(x.textContent))
+        ?.querySelector('.wp-add'),
+    name
+  );
+  return until(
+    () =>
+      tab.eval(() => {
+        const sh = window.__wpRoom._debug.shows();
+        return (sh.length === 1 && sh[0]?.next) || null;
+      }),
+    10000
+  );
+}
+type State = Awaited<ReturnType<typeof state>>;
+/** How far apart two players are, s: Infinity while one of them has no place to compare. */
+const apart = (a: Pick<State, 't'>, b: Pick<State, 't'>) =>
+  a.t === null || b.t === null ? Infinity : Math.abs(a.t - b.t);
 function summary(name: string): number {
   const bad = results.filter(r => !r[1]).map(r => r[0]);
   console.log(
@@ -237,6 +276,7 @@ export {
   ROOT,
   JF,
   NAME,
+  PW,
   freePort,
   Browser,
   sleep,
@@ -252,8 +292,12 @@ export {
   clearPlayed,
   startServer,
   openRoom,
+  roomId,
+  addShow,
   setting,
   state,
+  type State,
+  apart,
   summary,
   results
 };

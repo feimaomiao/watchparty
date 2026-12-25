@@ -13,81 +13,21 @@
 // It adds "WP Tones" (Season 01) to the throwaway's /tv with the container's own ffmpeg, and takes it
 // out again when done, so the other e2e tests find the throwaway's library as they left it. HEADED=1
 // shows the browser.
-const { chromium } = require('../toolchain.ts').playwright;
-const { spawn, execFileSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import { execFileSync } from 'node:child_process';
+import type { Page } from 'playwright';
+import type { Item } from '../../web/src/shared/jellyfin.ts';
+import { readItems } from '../../web/src/shared/jellyfin.ts';
+import * as L from './lib.ts';
 
-const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, freePort } = require('../toolchain.ts');
-const { JF, NAME } = require('../e2e_jellyfin/instance.ts');
-const PORT = freePort(),
-  WP = 'http://127.0.0.1:' + PORT;
-const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';
-const AUTH = 'MediaBrowser Client="wp-e2e", Device="approver", DeviceId="wp-e2e-approver", Version="1.0"';
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const t0 = Date.now();
-const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's', ...a);
-const fails = [];
-const ck = (n, c, info) => {
-  log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
-  if (!c) fails.push(n);
-};
-async function until(fn, ms, step) {
-  const end = Date.now() + ms;
-  for (;;) {
-    let v;
-    try {
-      v = await fn();
-    } catch (e) {
-      v = null;
-    }
-    if (v) return v;
-    if (Date.now() > end) return v;
-    await sleep(step || 250);
+declare global {
+  interface Window {
+    /** What each <video> that was listened to goes through. */
+    __tones?: { ctx: AudioContext; seen: WeakMap<HTMLVideoElement, AnalyserNode> };
   }
-}
-async function jf(pathq, token, opt) {
-  const r = await fetch(
-    JF + pathq,
-    Object.assign(
-      {
-        headers: { Authorization: AUTH + (token ? ', Token="' + token + '"' : ''), 'Content-Type': 'application/json' }
-      },
-      opt || {}
-    )
-  );
-  if (!r.ok) throw new Error(pathq + ' ' + r.status);
-  return r.status === 204 ? null : r.json();
-}
-const login = u =>
-  jf('/Users/AuthenticateByName', null, { method: 'POST', body: JSON.stringify({ Username: u, Pw: PW }) }).then(
-    r => r.AccessToken
-  );
-async function signIn(page, token, url) {
-  await page.goto(url);
-  // downloads alongside a stream are on by default (2026-11-14): off unless a step turns them on
-  await page.evaluate(() => {
-    localStorage.setItem('wp_room_sets_at', '9e15');
-    /* (a room's settings seed from these) */ if (localStorage.getItem('wp_lc_stream_share') === null)
-      localStorage.setItem('wp_lc_stream_share', 'off');
-  });
-  const code = await until(
-    () =>
-      page.evaluate(() => {
-        const c = document.getElementById('wp-code').textContent;
-        return /^\d{6}$/.test(c) ? c : null;
-      }),
-    20000
-  );
-  if (!code) throw new Error('no Quick Connect code');
-  await jf('/QuickConnect/Authorize?code=' + code, token, { method: 'POST' });
-  await page.waitForFunction(() => document.getElementById('wp-signin').hidden, null, { timeout: 15000 });
 }
 // the two-tone episode, made for the run and taken out after it (unfixture: the folder and a library scan)
 const SHOW = '/tv/WP Tones';
-const inJellyfin = (...cmd) => execFileSync('docker', ['exec', NAME, ...cmd]);
+const inJellyfin = (...cmd: string[]) => execFileSync('docker', ['exec', L.NAME, ...cmd]);
 function unfixture() {
   inJellyfin('rm', '-rf', SHOW);
 }
@@ -111,9 +51,9 @@ function fixture() {
 }
 
 // the room's current <video>, through an analyser: which tone is louder (440 = track 1, 1760 = track 2)
-const tone = p =>
+const tone = (p: Page) =>
   p.evaluate(async () => {
-    const v = document.querySelector('#wp-video video');
+    const v = document.querySelector<HTMLVideoElement>('#wp-video video');
     if (!v || v.paused || v.readyState < 3) return null;
     const T = (window.__tones = window.__tones || { ctx: new AudioContext(), seen: new WeakMap() });
     await T.ctx.resume();
@@ -129,139 +69,111 @@ const tone = p =>
     }
     const d = new Float32Array(an.frequencyBinCount);
     an.getFloatFrequencyData(d);
-    const at = f => d[Math.round(f / (T.ctx.sampleRate / an.fftSize))];
+    const at = (f: number) => d[Math.round((f * an.fftSize) / T.ctx.sampleRate)] ?? NaN;
     const lo = at(440),
       hi = at(1760);
     return lo > hi + 20 ? 1 : hi > lo + 20 ? 2 : 'unclear ' + lo.toFixed(0) + '/' + hi.toFixed(0);
   });
-const shown = p =>
+const shown = (p: Page) => p.$eval('#wp-audio', (s: HTMLSelectElement) => (s.selectedOptions[0] ? +s.value : null));
+const how = (p: Page) =>
   p.evaluate(() => {
-    const s = document.getElementById('wp-audio');
-    return s && s.selectedOptions[0] ? +s.value : null;
-  });
-const how = p =>
-  p.evaluate(() => {
-    const v = document.querySelector('#wp-video video');
+    const v = document.querySelector<HTMLVideoElement>('#wp-video video');
     return v ? (v.currentSrc || '').slice(0, 5) : '';
   });
 
-(async () => {
-  fixture();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-tones-'));
-  fs.writeFileSync(
-    path.join(dir, 'config.json'),
-    JSON.stringify({ jellyfinPublicUrl: JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 })
+fixture();
+const tracks = (e: Item | null) => (e?.MediaSources?.[0]?.MediaStreams || []).filter(s => s.Type === 'Audio');
+
+const srv = await L.serve();
+const browser = await L.launch(L.AUTOPLAY);
+try {
+  const ta = await L.login('wp-alice');
+  await L.jf('/Library/Refresh', ta, { method: 'POST' });
+  const ep = await L.until(
+    async () => {
+      const all = '/Items?Recursive=true&IncludeItemTypes=Episode&Fields=MediaSources&searchTerm=Tones',
+        e = (await L.ask(readItems, all, ta)).Items?.[0];
+      return e && tracks(e).length === 2 ? e : null;
+    },
+    90000,
+    1000
   );
-  const srv = spawn(
-    PY,
-    [path.join(ROOT, 'watchparty_server.py'), '--config', path.join(dir, 'config.json'), '--port', String(PORT)],
-    {
-      stdio: ['ignore', 'pipe', 'pipe']
-    }
+  L.ck(
+    'fixture: the two-tone episode, Japanese first, English flagged',
+    !!ep &&
+      tracks(ep)
+        .map(s => s.Language + (s.IsDefault ? '*' : ''))
+        .join(',') === 'jpn,eng*',
+    tracks(ep).map(s => [s.Index, s.Language, !!s.IsDefault])
   );
-  const srvLog = [];
-  srv.stderr.on('data', d => srvLog.push(String(d)));
-  const browser = await chromium.launch({
-    executablePath: CHROME,
-    headless: !process.env.HEADED,
-    args: ['--autoplay-policy=no-user-gesture-required']
-  });
-  try {
-    await until(() => fetch(WP + '/healthz').then(r => r.ok), 15000);
-    const ta = await login('wp-alice');
-    await jf('/Library/Refresh', ta, { method: 'POST' });
-    const ep = await until(
+  if (!ep) throw new Error('no fixture');
+  const [jpn, eng] = tracks(ep).map(s => s.Index);
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } });
+  const A = await ctx.newPage();
+  await L.signIn(A, ta, srv.url + '/room?item=' + ep.Id, L.NO_SHARE);
+  await L.until(
+    () =>
+      A.evaluate(() => {
+        const v = document.querySelector<HTMLVideoElement>('#wp-video video');
+        return v && v.readyState >= 3;
+      }),
+    30000
+  );
+  await A.click('#wp-pp');
+  const heard = async () =>
+    L.until(
       async () => {
-        const r = await jf(
-          '/Items?Recursive=true&IncludeItemTypes=Episode&Fields=MediaStreams&searchTerm=' +
-            encodeURIComponent('Tones'),
-          ta
-        );
-        const e = r.Items[0];
-        return e && (e.MediaStreams || []).filter(s => s.Type === 'Audio').length === 2 ? e : null;
+        const t = await tone(A);
+        return t === 1 ? { track: jpn } : t === 2 ? { track: eng } : null;
       },
-      90000,
-      1000
+      30000,
+      500
     );
-    ck(
-      'fixture: the two-tone episode, Japanese first, English flagged',
-      !!ep &&
-        ep.MediaStreams.filter(s => s.Type === 'Audio')
-          .map(s => s.Language + (s.IsDefault ? '*' : ''))
-          .join(',') === 'jpn,eng*',
-      ep && ep.MediaStreams.filter(s => s.Type === 'Audio').map(s => [s.Index, s.Language, !!s.IsDefault])
-    );
-    if (!ep) throw new Error('no fixture');
-    const audio = ep.MediaStreams.filter(s => s.Type === 'Audio').map(s => s.Index); // [jpn, eng]
-    const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } });
-    const A = await ctx.newPage();
-    await signIn(A, ta, WP + '/room?item=' + ep.Id);
-    await until(
+  // none picked: whatever Jellyfin's default is for the account, the menu shows what plays
+  const t0n = await heard(),
+    m0 = await shown(A);
+  L.ck('no pick: the menu shows the track heard', t0n?.track !== undefined && t0n.track === m0, {
+    heard: t0n?.track,
+    menu: m0,
+    via: await how(A)
+  });
+  for (const pick of [jpn, eng, jpn]) {
+    if (await A.isHidden('#wp-avpop')) await A.click('#wp-avbtn');
+    await A.selectOption('#wp-audio', String(pick));
+    await L.sleep(1500);
+    await L.until(
       () =>
         A.evaluate(() => {
-          const v = document.querySelector('#wp-video video');
-          return v && v.readyState >= 3;
+          const v = document.querySelector<HTMLVideoElement>('#wp-video video');
+          return v && !v.paused && v.readyState >= 3;
         }),
       30000
     );
-    await A.click('#wp-pp');
-    const heard = async () =>
-      until(
-        async () => {
-          const t = await tone(A);
-          return typeof t === 'number' ? t : null;
-        },
-        30000,
-        500
-      );
-    // none picked: whatever Jellyfin's default is for the account, the menu shows what plays
-    const t0n = await heard(),
-      m0 = await shown(A);
-    ck('no pick: the menu shows the track heard', t0n != null && audio[t0n - 1] === m0, {
-      heard: t0n && audio[t0n - 1],
-      menu: m0,
-      via: await how(A)
-    });
-    for (const pick of [audio[0], audio[1], audio[0]]) {
-      if (await A.evaluate(() => document.getElementById('wp-avpop').hidden)) await A.click('#wp-avbtn');
-      await A.selectOption('#wp-audio', String(pick));
-      await sleep(1500);
-      await until(
-        () =>
-          A.evaluate(() => {
-            const v = document.querySelector('#wp-video video');
-            return v && !v.paused && v.readyState >= 3;
-          }),
-        30000
-      );
-      const t = await heard(),
-        m = await shown(A);
-      ck(
-        'pick ' + pick + ' (' + (pick === audio[0] ? 'Japanese' : 'English') + '): heard and shown',
-        t != null && audio[t - 1] === pick && m === pick,
-        { heard: t && audio[t - 1], menu: m, via: await how(A) }
-      );
-    }
-  } catch (e) {
-    ck('no exception', false, String((e && e.stack) || e).slice(0, 400));
-  } finally {
-    await browser.close();
-    srv.kill();
-    unfixture();
-    try {
-      const ta = await login('wp-alice');
-      await jf('/Library/Refresh', ta, { method: 'POST' });
-      const gone = await until(
-        async () => (await jf('/Items?Recursive=true&IncludeItemTypes=Series&searchTerm=Tones', ta)).Items.length === 0,
-        60000,
-        1000
-      );
-      ck('the fixture is out of the throwaway again', !!gone);
-    } catch (e) {
-      ck('the fixture is out of the throwaway again', false, String(e));
-    }
-    if (fails.length) log('server log tail:\n' + srvLog.join('').slice(-1500));
-    log(fails.length ? 'FAILED: ' + fails.join('; ') : 'PASSED');
-    process.exit(fails.length ? 1 : 0);
+    const t = await heard(),
+      m = await shown(A);
+    L.ck(
+      'pick ' + pick + ' (' + (pick === jpn ? 'Japanese' : 'English') + '): heard and shown',
+      t?.track !== undefined && t.track === pick && m === pick,
+      { heard: t?.track, menu: m, via: await how(A) }
+    );
   }
-})();
+} catch (e) {
+  L.crashed(e);
+} finally {
+  await browser.close();
+  srv.stop();
+  unfixture();
+  try {
+    const ta = await L.login('wp-alice');
+    await L.jf('/Library/Refresh', ta, { method: 'POST' });
+    const gone = await L.until(
+      async () => !(await L.itemIds('Recursive=true&IncludeItemTypes=Series&searchTerm=Tones', ta)).length,
+      60000,
+      1000
+    );
+    L.ck('the fixture is out of the throwaway again', !!gone);
+  } catch (e) {
+    L.ck('the fixture is out of the throwaway again', false, String(e));
+  }
+}
+L.finish('audio_tracks', srv);

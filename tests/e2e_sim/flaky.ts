@@ -4,72 +4,93 @@
 //   cut    the link goes down for a while: downloads in flight are reset, new ones can't connect
 //   hang   the download in flight goes silent for good (a half-open connection); the link is fine
 //   stall  nothing flows for a while, then the same connections carry on
-const http = require('http'),
-  net = require('net');
-function flaky(target, opt) {
-  opt = opt || {};
+import http from 'node:http';
+import net from 'node:net';
+import type { Duplex } from 'node:stream';
+
+/** A download on its way through. dead: cut, or silent for good. */
+interface Conn {
+  res: http.ServerResponse;
+  ur: http.IncomingMessage;
+  dead: boolean;
+  range: string;
+}
+/** A WebSocket's two ends. */
+interface Tunnel {
+  sock: Duplex;
+  us: net.Socket;
+  held: [to: Duplex, data: Buffer][]; // while the link is down
+  zombie: boolean;
+  closeLater: boolean; // the server hung up meanwhile
+  dead: boolean; // and the browser learns of it when it next sends
+}
+export interface FlakyOptions {
+  rate?: number; // of the downloads, bytes/s; 0: as fast as it goes
+  scope?: 'dl' | 'all'; // what goes down with the link
+  lateClose?: boolean;
+  isDl?: (url: string) => boolean;
+}
+export async function flaky(target: string, opt: FlakyOptions = {}) {
   const T = new URL(target),
-    isDl = opt.isDl || (u => /\/Items\/[0-9a-f]+\/Download|\/copies\/file/.test(u));
-  const link = {
-    lateClose: !!opt.lateClose,
-    up: true,
-    rate: opt.rate || 0,
-    scope: opt.scope || 'dl',
-    dlBytes: 0,
-    dlRequests: [],
-    active: new Set(),
-    tunnels: new Set(),
-    events: []
-  };
+    isDl = opt.isDl || ((u: string) => /\/Items\/[0-9a-f]+\/Download|\/copies\/file/.test(u)),
+    lateClose = !!opt.lateClose,
+    rate = opt.rate || 0,
+    scope = opt.scope || 'dl',
+    active = new Set<Conn>(),
+    tunnels = new Set<Tunnel>(),
+    link = { dlBytes: 0, dlRequests: new Array<Conn>() };
+  let up = true;
   const server = http.createServer((req, res) => {
-    const dl = isDl(req.url);
-    if (!link.up && (dl || link.scope === 'all')) {
+    const dl = isDl(req.url ?? '');
+    if (!up && (dl || scope === 'all')) {
       req.socket.destroy();
       return;
     }
-    const up = http.request(
+    const ask = http.request(
       { host: T.hostname, port: T.port, path: req.url, method: req.method, headers: req.headers },
       ur => {
-        res.writeHead(ur.statusCode, ur.rawHeaders);
+        res.writeHead(ur.statusCode ?? 502, ur.rawHeaders);
         if (!dl) {
           ur.pipe(res);
           return;
         }
-        const conn = { res, ur, dead: false, bytes: 0, range: req.headers.range || '', status: ur.statusCode };
-        link.active.add(conn);
+        const conn: Conn = { res, ur, dead: false, range: req.headers.range || '' };
+        active.add(conn);
         link.dlRequests.push(conn);
-        ur.on('data', chunk => {
+        ur.on('data', (chunk: Buffer) => {
           ur.pause();
           const send = () => {
             if (conn.dead || res.destroyed) return;
-            if (!link.up) return setTimeout(send, 100);
+            if (!up) {
+              setTimeout(send, 100);
+              return;
+            }
             res.write(chunk);
-            conn.bytes += chunk.length;
             link.dlBytes += chunk.length;
             setTimeout(
               () => {
                 if (!conn.dead) ur.resume();
               },
-              link.rate ? (chunk.length / link.rate) * 1000 : 0
+              rate ? (chunk.length / rate) * 1000 : 0
             );
           };
           send();
         });
         ur.on('end', () => {
           if (!conn.dead) res.end();
-          link.active.delete(conn);
+          active.delete(conn);
         });
         ur.on('error', () => {
-          link.active.delete(conn);
+          active.delete(conn);
           res.destroy();
         });
       }
     );
-    up.on('error', () => res.destroy());
+    ask.on('error', () => res.destroy());
     res.on('close', () => {
-      up.destroy();
+      ask.destroy();
     });
-    req.pipe(up);
+    req.pipe(ask);
   });
   server.on('upgrade', (req, sock, head) => {
     const us = net.connect(+T.port, T.hostname, () => {
@@ -83,77 +104,72 @@ function flaky(target, opt) {
       );
       if (head && head.length) us.write(head);
     });
-    const tun = { sock, us, held: [], zombie: false, closeLater: false };
-    link.tunnels.add(tun);
+    const tun: Tunnel = { sock, us, held: [], zombie: false, closeLater: false, dead: false };
+    tunnels.add(tun);
     // while the link is down (scope all) frames wait in both directions, as packets lost and resent would;
     // a zombie carries nothing any more, in either direction, and neither end is told (half-open)
-    const relay = (from, to) =>
-      from.on('data', d => {
+    const relay = (from: Duplex, to: Duplex) =>
+      from.on('data', (d: Buffer) => {
         if (tun.dead) {
           if (from === sock) end();
           return;
         }
         if (tun.zombie) return;
-        if (!link.up && link.scope === 'all') tun.held.push([to, d]);
+        if (!up && scope === 'all') tun.held.push([to, d]);
         else to.write(d);
       });
     relay(sock, us);
     relay(us, sock);
     const end = () => {
-      link.tunnels.delete(tun);
+      tunnels.delete(tun);
       sock.destroy();
       us.destroy();
     };
     // the server hanging up on a link that is down (or dead) doesn't reach the browser until it is back (or ever)
     us.on('close', () => {
       if (tun.zombie) return;
-      if (!link.up && link.scope === 'all') tun.closeLater = true;
+      if (!up && scope === 'all') tun.closeLater = true;
       else end();
     });
     sock.on('close', end);
     sock.on('error', end);
     us.on('error', () => {});
   });
-  const api = {
+  const cutNow = () => {
+    active.forEach(c => {
+      c.dead = true;
+      c.ur.destroy();
+      c.res.socket?.destroy();
+    });
+    active.clear();
+  };
+  await new Promise<void>(res => server.listen(0, '127.0.0.1', res));
+  const at = server.address();
+  if (!at || typeof at === 'string') throw new Error('the bad link listens on no port');
+  return {
+    url: 'http://127.0.0.1:' + at.port,
     link,
-    cutNow() {
-      link.active.forEach(c => {
-        c.dead = true;
-        c.ur.destroy();
-        c.res.socket && c.res.socket.destroy();
-      });
-      link.active.clear();
-    },
     hang() {
-      link.events.push('hang');
-      link.active.forEach(c => {
+      active.forEach(c => {
         c.dead = true;
         c.ur.destroy();
       });
-      link.active.clear();
+      active.clear();
     },
-    // down for ms; how: 'cut' resets what is in flight, 'stall' holds it and carries on after
-    down(ms, how) {
-      link.events.push((how || 'cut') + ' ' + ms);
-      link.up = false;
-      if (how !== 'stall') {
-        api.cutNow();
-        if (link.scope === 'all' && how === 'cutws')
-          link.tunnels.forEach(t => {
-            t.sock.destroy();
-            t.us.destroy();
-          });
-      }
+    // down for ms: 'cut' resets what is in flight, 'stall' holds it and carries on after
+    down(ms: number, how: 'cut' | 'stall'): Promise<void> {
+      up = false;
+      if (how === 'cut') cutNow();
       return new Promise(r =>
         setTimeout(() => {
-          link.up = true;
-          link.tunnels.forEach(t => {
+          up = true;
+          tunnels.forEach(t => {
             if (t.closeLater) {
-              if (link.lateClose) {
+              if (lateClose) {
                 t.dead = true;
                 return;
               }
-              link.tunnels.delete(t);
+              tunnels.delete(t);
               t.sock.destroy();
               t.us.destroy();
               return;
@@ -161,7 +177,7 @@ function flaky(target, opt) {
             t.held.splice(0).forEach(([to, d]) => {
               try {
                 to.write(d);
-              } catch (e) {}
+              } catch {}
             });
           });
           r();
@@ -169,25 +185,17 @@ function flaky(target, opt) {
       );
     },
     zombie() {
-      link.events.push('zombie');
-      link.tunnels.forEach(t => {
+      tunnels.forEach(t => {
         t.zombie = true;
       });
     },
     close() {
       server.close();
-      link.tunnels.forEach(t => {
+      tunnels.forEach(t => {
         t.sock.destroy();
         t.us.destroy();
       });
-      api.cutNow();
+      cutNow();
     }
   };
-  return new Promise(res =>
-    server.listen(0, '127.0.0.1', () => {
-      api.url = 'http://127.0.0.1:' + server.address().port;
-      res(api);
-    })
-  );
 }
-module.exports = { flaky };

@@ -96,6 +96,7 @@ PARTS = {
     "tests/e2e_call/servers.py",
     "tests/e2e_jellyfin/instance.ts",
     "tests/e2e_jellyfin/throwaway_jellyfin.sh",
+    "tests/e2e_room/lib.ts",
     "tests/e2e_sim/cdp.ts",
     "tests/e2e_sim/flaky.ts",
     "tests/e2e_sim/lib.ts",

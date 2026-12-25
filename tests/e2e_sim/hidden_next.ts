@@ -30,7 +30,7 @@ try {
   const A = await brA.newTab('about:blank'),
     B = await brB.newTab('about:blank');
   await L.openRoom(A, ta, srv.url + '/room?item=' + eps[0]);
-  const room = await L.until(() => A.eval(() => (/\/room\/([a-z0-9]+)/.exec(location.pathname) || [])[1]), 8000);
+  const room = await L.roomId(A);
   await L.openRoom(B, tb, srv.url + '/room/' + room);
   for (const t of [A, B]) {
     await L.until(async () => ((await L.state(t)).rs ?? 0) >= 3, 30000);
