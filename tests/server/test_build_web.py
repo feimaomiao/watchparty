@@ -42,6 +42,8 @@ def site(tmp_path: Path) -> Path:
     (tmp_path / "web/src/part/look.css").write_text("p { color: red }\n", encoding="utf-8")
     (tmp_path / "web/src/page.ts").write_text(PAGE, encoding="utf-8")
     (tmp_path / "web/old.js").write_text("var OLD = 1;\n", encoding="utf-8")
+    (tmp_path / "node_modules").mkdir()
+    link_folder(tmp_path / "node_modules/vite", ROOT / "node_modules/vite")
     got = build(tmp_path)
     assert got.returncode == 0, got.stderr
     return tmp_path
@@ -406,8 +408,13 @@ def test_a_file_the_build_would_leave_out_stops_it(site: Path, name: str) -> Non
     assert got.returncode != 0 and "web/src/" + name in got.stderr
 
 
-def test_an_older_node_is_told_which_one_it_takes(site: Path) -> None:
-    got = build(site, NODE_OPTIONS="--no-experimental-strip-types")  # what Node before 22.18 is without
+@pytest.mark.parametrize("script", ["build", "watch"])
+def test_an_older_node_is_told_which_one_it_takes(script: str) -> None:
+    """By package.json, before the .ts that builds: Node says only that it doesn't know the extension."""
+    npm = shutil.which("npm")
+    assert npm
+    env = {**os.environ, "NODE_OPTIONS": "--no-experimental-strip-types"}  # what Node before 22.18 is without
+    got = subprocess.run([npm, "run", "-s", script], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
     assert got.returncode != 0
     assert "22.18" in got.stderr and len(got.stderr.strip().split("\n")) == 1, got.stderr
 

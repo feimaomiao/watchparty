@@ -49,6 +49,12 @@ def own_scripts() -> list[Path]:
     return [p for p in Path(settings.ROOT, "web/src").rglob("*") if p.suffix in (".ts", ".tsx")]
 
 
+def node_scripts() -> list[Path]:
+    """What runs in Node and is TypeScript by now: the tests, the build and the lint's own settings."""
+    root = Path(settings.ROOT)
+    return [root / "build-web.ts", root / "eslint.config.ts", *(root / "tests").rglob("*.ts")]
+
+
 def admin_page(html: str) -> AdminPage:
     """What /admin's page is drawn from, out of its HTML (admin.render_admin)."""
     page: AdminPage = json.loads(html.split('id="adminData">')[1].split("</script>")[0])

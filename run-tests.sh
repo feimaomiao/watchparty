@@ -29,14 +29,17 @@ for arg in "$@"; do
 done
 fail=0
 skipped=
+npm run -s prebuild || exit 1 # a Node that runs .ts files
+# (Node's word that package.json has no "type": it can't say "module" while there are .js files that require())
+export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"
 # the uv environment (uv sync); a worktree has no .venv of its own: use the main checkout's
 PY=$(node tests/toolchain.ts python) && [ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
 export NODE_PATH=${NODE_PATH:-$(node tests/toolchain.ts modules)}
 # web/dist/, which the server, its tests and the harnesses use
 node tests/toolchain.ts build || exit 1
 if [ -n "$fast" ]; then
-  node tests/toolchain.ts tsc -p . || { echo "FAIL tsc"; fail=1; }
-  node tests/toolchain.ts eslint web/src || { echo "FAIL eslint"; fail=1; }
+  node tests/toolchain.ts tsc -b tests || { echo "FAIL tsc"; fail=1; } # web/src/ too: tests/tsconfig.pages.json
+  node tests/toolchain.ts eslint web/src tests build-web.ts eslint.config.ts || { echo "FAIL eslint"; fail=1; }
   "$PY" -m ty check --no-progress --python "$PY" || { echo "FAIL ty check"; fail=1; }
   # most of a server test is waiting: four at a time. (A .venv from before pytest-xdist runs them in turn)
   workers=()

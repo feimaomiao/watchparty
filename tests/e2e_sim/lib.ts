@@ -17,38 +17,37 @@
 // are built with its own packages): how a failure is shown to exist before its fix. One at a time (instance.ts
 // sees to it): two runs converting the same episode for the same account stop each other's conversion in Jellyfin.
 // Another checkout has a Jellyfin of its own.
-const { spawn } = require('child_process');
-const fs = require('fs'),
-  os = require('os'),
-  path = require('path');
-const MAIN = path.join(__dirname, '..', '..');
-const ROOT = process.env.WP_SIM_ROOT || MAIN; // whose server and web files run
-// (a commit from before there was a build needs no packages)
-if (require('../toolchain.ts').buildScript(ROOT) && !fs.existsSync(path.join(ROOT, 'node_modules'))) {
-  console.error('no packages to build the pages with: run npm ci in ' + ROOT);
-  process.exit(1);
-}
-const { Browser, sleep } = require('./cdp.ts');
-const { PY, freePort, buildWeb } = require('../toolchain.ts');
-const { JF, NAME } = require('../e2e_jellyfin/instance.ts');
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { MAIN, ROOT } from './root.ts'; // (first: it stops here when there are no packages)
+import { JF, NAME } from '../e2e_jellyfin/instance.ts';
+import toolchain from '../toolchain.ts';
+import { Browser, sleep, type Tab } from './cdp.ts';
+import { parseJson } from '../../web/src/shared/json.ts';
+import { listOf, shape, text, type Reader } from '../../web/src/shared/shape.ts';
+
+const { PY, freePort, buildWeb } = toolchain;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const AUTH = 'MediaBrowser Client="wp-sim", Device="approver", DeviceId="wp-sim-' + process.pid + '", Version="1.0"'; // (a device id has ONE token per user)
 const t0 = Date.now();
-const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's', ...a);
-const results = [];
-const ck = (n, c, info) => {
+const log = (...a: unknown[]) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's', ...a);
+const results: [name: string, ok: boolean][] = [];
+const ck = (n: string, c: unknown, info?: unknown) => {
   log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
   results.push([n, !!c]);
   return !!c;
 };
-const note = (n, info) => log('note ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
-async function until(fn, ms, step) {
+const note = (n: string, info?: unknown) => log('note ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
+/** What fn says once it says something, or its last word when the time is up. An error counts as nothing yet. */
+async function until<T>(fn: () => T | Promise<T>, ms: number, step?: number): Promise<T | null> {
   const end = Date.now() + ms;
   for (;;) {
-    let v;
+    let v: T | null;
     try {
       v = await fn();
-    } catch (e) {
+    } catch {
       v = null;
     }
     if (v) return v;
@@ -56,41 +55,48 @@ async function until(fn, ms, step) {
     await sleep(step || 300);
   }
 }
-async function jf(pathq, token, opt) {
-  const r = await fetch(
-    JF + pathq,
-    Object.assign(
-      {
-        headers: { Authorization: AUTH + (token ? ', Token="' + token + '"' : ''), 'Content-Type': 'application/json' }
-      },
-      opt || {}
-    )
-  );
+async function jf(pathq: string, token?: string | null, opt?: RequestInit): Promise<unknown> {
+  const r = await fetch(JF + pathq, {
+    headers: { Authorization: AUTH + (token ? ', Token="' + token + '"' : ''), 'Content-Type': 'application/json' },
+    ...opt
+  });
   if (!r.ok) throw new Error(pathq + ' ' + r.status);
   return r.status === 204 ? null : r.json();
 }
-const login = u =>
-  jf('/Users/AuthenticateByName', null, { method: 'POST', body: JSON.stringify({ Username: u, Pw: PW }) }).then(
-    r => r.AccessToken
-  );
-async function itemId(token, term, type) {
-  const r = await jf(
-    '/Items?Recursive=true&IncludeItemTypes=' + type + '&searchTerm=' + encodeURIComponent(term),
+/** jf(), for an answer that has to be a T. */
+async function ask<T>(read: Reader<T>, pathq: string, token?: string | null, opt?: RequestInit): Promise<T> {
+  const got = read(await jf(pathq, token, opt));
+  if (got === undefined) throw new Error('Jellyfin answered something else: ' + pathq);
+  return got;
+}
+const readSignedIn = shape({ AccessToken: text }, {}),
+  readMe = shape({ Id: text }, {}),
+  readItems = shape({ Items: listOf(shape({ Id: text }, {})) }, {});
+/** The ids of what /Items finds. */
+const itemIds = async (query: string, token: string) =>
+  (await ask(readItems, '/Items?' + query, token)).Items.map(e => e.Id);
+const login = (u: string) =>
+  ask(readSignedIn, '/Users/AuthenticateByName', null, {
+    method: 'POST',
+    body: JSON.stringify({ Username: u, Pw: PW })
+  }).then(r => r.AccessToken);
+async function itemId(token: string, term: string, type: string): Promise<string | undefined> {
+  const [first] = await itemIds(
+    'Recursive=true&IncludeItemTypes=' + type + '&searchTerm=' + encodeURIComponent(term),
     token
   );
-  return r.Items[0] && r.Items[0].Id;
+  return first;
 }
 // episodes back to unwatched for both accounts, so "next episode" is E01 every run
-async function clearPlayed(tokens) {
+async function clearPlayed(tokens: string[]): Promise<void> {
   for (const t of tokens) {
-    const me = await jf('/Users/Me', t);
-    const eps = (await jf('/Items?Recursive=true&IncludeItemTypes=Episode,Movie&userId=' + me.Id, t)).Items;
-    for (const e of eps) {
-      await fetch(JF + '/UserPlayedItems/' + e.Id + '?userId=' + me.Id, {
+    const me = await ask(readMe, '/Users/Me', t);
+    for (const id of await itemIds('Recursive=true&IncludeItemTypes=Episode,Movie&userId=' + me.Id, t)) {
+      await fetch(JF + '/UserPlayedItems/' + id + '?userId=' + me.Id, {
         method: 'DELETE',
         headers: { Authorization: AUTH + ', Token="' + t + '"' }
       }).catch(() => {});
-      await fetch(JF + '/UserItems/' + e.Id + '/UserData?userId=' + me.Id, {
+      await fetch(JF + '/UserItems/' + id + '/UserData?userId=' + me.Id, {
         method: 'POST',
         headers: { Authorization: AUTH + ', Token="' + t + '"', 'Content-Type': 'application/json' },
         body: JSON.stringify({ PlaybackPositionTicks: 0, Played: false })
@@ -100,17 +106,18 @@ async function clearPlayed(tokens) {
 }
 // the real server out of ROOT, on `port`; jfPublic = the address browsers use for Jellyfin; cfg = more
 // settings for its config.json (e.g. { copyCacheGb: 0 })
-async function startServer(port, jfPublic, cfg) {
+async function startServer(port: number, jfPublic?: string, cfg?: object) {
   const root = ROOT;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-sim-'));
   fs.writeFileSync(
     path.join(dir, 'config.json'),
-    JSON.stringify(
-      Object.assign(
-        { jellyfinPublicUrl: jfPublic || JF, jellyfinServerUrl: JF, ffmpeg: '', emotePollMin: 1440 },
-        cfg || {}
-      )
-    )
+    JSON.stringify({
+      jellyfinPublicUrl: jfPublic || JF,
+      jellyfinServerUrl: JF,
+      ffmpeg: '',
+      emotePollMin: 1440,
+      ...cfg
+    })
   );
   if (root !== MAIN) buildWeb(root);
   const proc = spawn(
@@ -122,8 +129,8 @@ async function startServer(port, jfPublic, cfg) {
     }
   );
   process.on('exit', () => proc.kill()); // a script that dies leaves no server to answer the next one
-  const lines = [];
-  const take = d =>
+  const lines: string[] = [];
+  const take = (d: Buffer) =>
     String(d)
       .split('\n')
       .forEach(l => {
@@ -138,30 +145,26 @@ async function startServer(port, jfPublic, cfg) {
     url,
     dir,
     lines,
-    grep: re => lines.filter(l => re.test(l) && !/"GET |"POST /.test(l)),
+    grep: (re: RegExp) => lines.filter(l => re.test(l) && !/"GET |"POST /.test(l)),
     stop: () => {
       try {
         proc.kill();
-      } catch (e) {}
+      } catch {}
       try {
         fs.rmSync(dir, { recursive: true, force: true });
-      } catch (e) {}
+      } catch {}
     },
-    telemetry: () => {
+    telemetry: (): unknown[] => {
       try {
-        return fs
-          .readFileSync(path.join(dir, 'telemetry.jsonl'), 'utf8')
-          .split('\n')
-          .filter(Boolean)
-          .map(l => JSON.parse(l));
-      } catch (e) {
+        return fs.readFileSync(path.join(dir, 'telemetry.jsonl'), 'utf8').split('\n').filter(Boolean).map(parseJson);
+      } catch {
         return [];
       }
     }
   };
 }
 // a room's setting, on its open page (before 2026-11-24 they were the browser's: WP_SIM_ROOT on an old commit)
-const setting = (tab, k, v) =>
+const setting = (tab: Tab, k: string, v: string) =>
   tab.eval(
     (a, b) => {
       const h = window.__wpHost;
@@ -172,7 +175,7 @@ const setting = (tab, k, v) =>
     v
   );
 // the room page in `tab`, signed in by Quick Connect when it asks (a profile signed in once stays so)
-async function openRoom(tab, token, url) {
+async function openRoom(tab: Tab, token: string, url: string): Promise<void> {
   await tab.goto(url);
   // downloads alongside a stream are on by default (2026-11-14): off unless a sim turns them on
   // (a room's settings are its own: with wp_room_sets_at this far off, each seeds from the browser-wide ones)
@@ -195,17 +198,15 @@ async function openRoom(tab, token, url) {
   if (!got) throw new Error('room page did not come up: ' + url);
   if (got.code) {
     await jf('/QuickConnect/Authorize?code=' + got.code, token, { method: 'POST' });
-    if (!(await until(() => tab.eval(() => document.getElementById('wp-signin').hidden), 20000)))
+    if (!(await until(() => tab.eval(() => document.getElementById('wp-signin')?.hidden), 20000)))
       throw new Error('sign-in did not finish');
   }
 }
-const state = tab =>
+const state = (tab: Tab) =>
   tab.eval(() => {
-    const v = document.querySelector('#wp-video video'),
-      g = id => {
-        const e = document.getElementById(id);
-        return e ? e.textContent : '';
-      };
+    const found = document.querySelector('#wp-video video'),
+      v = found instanceof HTMLVideoElement ? found : null,
+      g = (id: string) => document.getElementById(id)?.textContent ?? '';
     const d = window.__wpRoom && window.__wpRoom._debug,
       tl = d && d.tl(),
       sent = d && d.sent ? d.sent() : null;
@@ -217,11 +218,11 @@ const state = tab =>
       status: g('wp-status'),
       msg: g('wp-msg'),
       src: v ? (v.currentSrc || '').slice(0, 5) : '',
-      tl: tl ? { state: tl.state || tl.s, rev: tl.rev, waitingFor: tl.waitingFor } : null,
+      tl: tl ? { rev: tl.rev, waitingFor: tl.waitingFor } : null,
       sent: sent
     };
   });
-function summary(name) {
+function summary(name: string): number {
   const bad = results.filter(r => !r[1]).map(r => r[0]);
   console.log(
     '\n== ' +
@@ -231,7 +232,7 @@ function summary(name) {
   );
   return bad.length;
 }
-module.exports = {
+export {
   MAIN,
   ROOT,
   JF,
@@ -244,6 +245,8 @@ module.exports = {
   note,
   until,
   jf,
+  ask,
+  itemIds,
   login,
   itemId,
   clearPlayed,

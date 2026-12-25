@@ -20,12 +20,15 @@ import pytest
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 OWNER = "tests/toolchain.ts"
 HARD_CODED = re.compile(
-    r"\.venv[/\\]+(bin|Scripts)\b|Google Chrome\.app|chrome\.exe|channel: *['\"]chrome|require\(['\"]playwright"
-    r"|node_modules/|(from|import) *['\"](playwright|vite|eslint|typescript)"
+    r"\.venv[/\\]+(bin|Scripts)\b|Google Chrome\.app|chrome\.exe|channel: *['\"]chrome|node_modules/"
+    r"|\brequire\(\s*['\"]playwright|(\bfrom|\bimport) *\(?\s*['\"](playwright|vite|eslint)\b"
     r"|web['\"/\\, ]+dist\b"
 )
-# the build itself, and what a harness page loads, which only a browser of toolchain.ts opens
-OWN_DIST = ("build-web.ts", "tests/harness/room-host-stub.js")
+# the build and the lint themselves, and what a harness page loads, which only a browser of toolchain.ts opens
+OWN_LOOKUP = ("build-web.ts", "eslint.config.ts", "tests/harness/room-host-stub.js")
+
+# a type is gone before anything runs (and `import ts from 'typescript'` is this checkout's, whoever asks)
+TYPE_IMPORT = re.compile(r"^import type\b[^;]*;", re.M)
 
 MADE = re.compile(r"mkdtempSync\(.*['\"](wp-[\w-]+-)['\"]\)")
 
@@ -45,20 +48,45 @@ def scripts() -> list[str]:
     return [f for f in got.stdout.split() if f != OWNER and not f.startswith((".claude/skills/", ".agents/"))]
 
 
+def looked_up(code: str, comment: str = r"(^|\s)//.*") -> list[int]:
+    """The lines that find one of these themselves."""
+    code = TYPE_IMPORT.sub(lambda m: "\n" * m[0].count("\n"), code)
+    return [n for n, line in enumerate(code.splitlines(), 1) if HARD_CODED.search(re.sub(comment, "", line))]
+
+
 def test_no_script_finds_its_own_python_chrome_playwright_or_pages() -> None:
-    assert "run-tests.sh" in scripts()
+    assert {"run-tests.sh", "tests/harness/serve.ts", "tests/e2e_sim/cdp.ts"} <= set(scripts())
     bad = []
-    for f in (f for f in scripts() if f not in OWN_DIST):
-        with open(os.path.join(ROOT, f), encoding="utf-8", errors="replace") as fh:
-            for n, line in enumerate(fh, 1):
-                code = line.split("#")[0] if f.endswith(".sh") else re.sub(r"(^|\s)//.*", "", line)
-                if HARD_CODED.search(code):
-                    bad.append("%s:%d" % (f, n))
+    for f in (f for f in scripts() if f not in OWN_LOOKUP):
+        code = (Path(ROOT) / f).read_text(encoding="utf-8", errors="replace")
+        lines = looked_up(code, "#.*") if f.endswith(".sh") else looked_up(code)
+        bad += ["%s:%d" % (f, n) for n in lines]
     assert not bad, (
         "found on one system or in the main checkout only, or web/dist/ as it was left: use `const { PY, CHROME, "
-        "playwright, WEB_DIST } = require('../toolchain.ts')`, or `node tests/toolchain.ts python` in a shell script, "
+        "playwright, WEB_DIST } = toolchain` (`import toolchain from '../toolchain.ts'`), or `node tests/toolchain.ts python` in a shell script, "
         "at %s" % bad
     )
+
+
+def test_what_counts_as_a_lookup() -> None:
+    for code in (
+        "const { chromium } = require('playwright');",
+        "import { chromium } from 'playwright';",
+        "import playwright, {\n  type Page\n} from 'playwright';",
+        "import 'playwright';",
+        "const { chromium } = await import('playwright');",
+        "import { build } from 'vite';",
+        "const dist = path.join(ROOT, 'web', 'dist');",
+        "spawn('.venv/bin/python', []);",
+    ):
+        assert looked_up(code), code
+    for code in (
+        "import type { Page } from 'playwright';\nimport ts from 'typescript';",
+        "import type {\n  Browser,\n  Page\n} from 'playwright';",
+        "import toolchain from '../toolchain.ts';",
+        "// import { chromium } from 'playwright';",
+    ):
+        assert not looked_up(code), code
 
 
 def test_no_script_picks_a_port_itself() -> None:
@@ -86,7 +114,7 @@ def test_a_script_that_starts_the_server_takes_its_port_from_us() -> None:
     """freePort() builds web/dist/ first: a server started on another port could answer with old pages."""
     asks = re.compile(r"\bfreePort\(\)|\bfreePort\b.*\btoolchain\b|['\"]\./addresses(\.[jt]s)?['\"]")
     e2e = [f for f in scripts() if f.startswith("tests/e2e_") and not f.endswith(".sh")]
-    start = [f for f in e2e if re.search(r"spawn\(\s*PY\b", read(f))]
+    start = [f for f in e2e if re.search(r"spawn\(\s*(?:\w+\.)?PY\b", read(f))]
     assert "tests/e2e_sim/lib.ts" in start and "tests/e2e_call/admin_check.js" in start
     bad = [f for f in start if not asks.search(read(f))]
     assert not bad, "take the port from freePort() (tests/toolchain.ts) or tests/e2e_call/addresses.js in %s" % bad
@@ -132,7 +160,7 @@ def checkout(tmp_path: Path, build: str = "") -> Path:
     """tests/toolchain.ts alone in a folder, with a build that leaves a mark and packages that do nothing."""
     for name in ("vite", "playwright", "typescript/bin"):
         (tmp_path / "repo/node_modules" / name).mkdir(parents=True)
-    (tmp_path / "repo/node_modules/playwright/index.js").write_text("", encoding="utf-8")
+    (tmp_path / "repo/node_modules/playwright/index.js").write_text("exports.chromium = null;", encoding="utf-8")
     (tmp_path / "repo/node_modules/typescript/bin/tsc").write_text("console.log('tsc');", encoding="utf-8")
     (tmp_path / "repo/tests").mkdir(parents=True)
     shutil.copy(os.path.join(ROOT, OWNER), tmp_path / "repo/tests")
@@ -220,7 +248,8 @@ def test_the_python_it_finds_runs_the_server() -> None:
 def test_a_simulation_on_another_checkout_asks_for_its_packages(tmp_path: Path) -> None:
     """In one line, before anything is built or Chrome is looked for: Vite named the first import it couldn't find."""
     (tmp_path / "build-web.ts").write_text("", encoding="utf-8")
-    env = dict(os.environ, WP_SIM_ROOT=str(tmp_path))
+    # (as run-tests.sh does: a word of Node's own about package.json)
+    env = dict(os.environ, WP_SIM_ROOT=str(tmp_path), NODE_OPTIONS="--disable-warning=MODULE_TYPELESS_PACKAGE_JSON")
     script = os.path.join(ROOT, "tests", "e2e_sim", "lib.ts")
     got = subprocess.run(["node", script], env=env, capture_output=True, text=True)
     assert got.returncode == 1 and got.stderr.endswith(f"run npm ci in {tmp_path}\n") and got.stderr.count("\n") == 1

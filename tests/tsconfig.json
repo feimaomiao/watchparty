@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": ["node"],
+    "tsBuildInfoFile": "../node_modules/.cache/tests.tsbuildinfo"
+  },
+  "include": [".", "../build-web.ts", "../eslint.config.ts"],
+  "references": [{ "path": "tsconfig.pages.json" }]
+}

@@ -1,4 +1,4 @@
-"""What tsc, eslint and the check below refuse in web/src/, shown on files that break each rule (AGENTS.md)."""
+"""What tsc, eslint and the check below refuse in web/src/ and in the tests, shown on files that break each rule (AGENTS.md)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from helpers import link_folder, own_scripts
+from helpers import link_folder, node_scripts, own_scripts
 
 ROOT = Path(__file__).resolve().parents[2]
 # An exception is for one line and names its rules. A wider one would also turn off the rule that should refuse it,
@@ -208,6 +208,60 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     assert not missed
 
 
+# for what runs in Node: the same, without what only a page has to keep to
+BAD_IN_NODE = {
+    "any.ts": ("export const x = JSON.parse('1');", "@typescript-eslint/no-unsafe-assignment"),
+    "any_written.ts": ("export const f = (x: any): void => void x;", "@typescript-eslint/no-explicit-any"),
+    "floating.ts": ("export const f = (): void => {\n  fetch('x');\n};", "@typescript-eslint/no-floating-promises"),
+    "require.ts": ("import fs = require('node:fs');\nfs.rmSync('x');", "@typescript-eslint/no-require-imports"),
+    **{
+        name: BAD[name]
+        for name in ("no_ending.ts", "up_js.ts", "definite.ts", "declared_field.ts", "cast.ts", "not_null.ts")
+        + ("nocheck.ts", "let.ts", "new_message.ts")
+    },
+}
+GOOD_IN_NODE = """import path from 'node:path';
+import { test } from 'node:test';
+import type { Page } from 'playwright';
+import { ok } from '../../web/src/ok.ts';
+test('a', () => {});
+export const f = async (p: Page) => {
+  await p.evaluate(() => (document.body.innerHTML = String(path.sep) + String(ok)));
+  return import('vite');
+};
+"""
+
+
+def test_what_runs_in_node_keeps_to_the_same_rules(tmp_path: Path) -> None:
+    here = tmp_path.resolve()
+    for folder in ("tests/web", "web/src"):
+        (here / folder).mkdir(parents=True)
+    for name in (
+        "eslint.config.ts",
+        "build-web.ts",
+        "tsconfig.json",
+        "tests/tsconfig.json",
+        "tests/tsconfig.pages.json",
+    ):
+        shutil.copy(ROOT / name, here / name)
+    (here / "web/src/ok.ts").write_text("export const ok: number = 1;\n", encoding="utf-8")
+    (here / "tests/web/good.ts").write_text(GOOD_IN_NODE, encoding="utf-8")
+    for name, (code, _) in BAD_IN_NODE.items():
+        (here / "tests/web" / name).write_text(code + "\n", encoding="utf-8")
+    link_folder(here / "node_modules", ROOT / "node_modules")
+    got = subprocess.run(
+        ["node", str(ROOT / "tests/toolchain.ts"), "eslint", "--format", "json", "tests", "build-web.ts"],
+        cwd=here,
+        capture_output=True,
+        text=True,
+    )
+    assert got.stdout, got.stderr
+    found = {Path(f["filePath"]).name: {m["ruleId"] for m in f["messages"]} for f in json.loads(got.stdout)}
+    assert found.pop("good.ts") == found.pop("build-web.ts") == set()
+    missed = {name: found.get(name) for name, (_, rule) in BAD_IN_NODE.items() if rule not in found.get(name, set())}
+    assert not missed
+
+
 def test_what_a_stylesheet_exports_is_not_any(tmp_path: Path) -> None:
     """`declare module '*.css';` would make it one, and a class name read from it is undefined."""
     (tmp_path / "web/src").mkdir(parents=True)
@@ -241,7 +295,9 @@ def test_a_view_finds_no_react_on_window(tmp_path: Path) -> None:
 
 
 def test_no_comment_turns_a_rule_off_for_more_than_a_line() -> None:
-    wide = [p.name for p in own_scripts() if WIDE.search(p.read_text(encoding="utf-8"))]
+    scripts = [*own_scripts(), *node_scripts()]
+    assert {"room.ts", "build-web.ts", "toolchain.ts", "lib.ts"} <= {p.name for p in scripts}
+    wide = [p.name for p in scripts if WIDE.search(p.read_text(encoding="utf-8"))]
     assert not wide, "name the rule and one line: // eslint-disable-next-line <rule> -- <reason>, in %s" % wide
 
 

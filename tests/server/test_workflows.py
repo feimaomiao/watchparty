@@ -99,6 +99,7 @@ PARTS = {
     "tests/e2e_sim/cdp.ts",
     "tests/e2e_sim/flaky.js",
     "tests/e2e_sim/lib.ts",
+    "tests/e2e_sim/root.ts",
     "tests/e2e_sim/run.sh",
 }
 

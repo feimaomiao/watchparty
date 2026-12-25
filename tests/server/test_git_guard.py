@@ -174,9 +174,10 @@ def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp
         (packages / name / "index.js").write_text(script, encoding="utf-8")
         (packages / name / "package.json").write_text('{"name": "tiny", "version": "1.0.0"}', encoding="utf-8")
         (packages / name / "LICENSE").write_text("Do as you like.", encoding="utf-8")
-    vite = json.dumps(os.path.join(ROOT, "node_modules/vite/dist/node/index.js"))
+    vite = json.dumps(Path(ROOT, "node_modules/vite/dist/node/index.js").resolve().as_uri())
     (packages / "vite").mkdir()
-    (packages / "vite/index.js").write_text(f"module.exports = require({vite});\n", encoding="utf-8")
+    (packages / "vite/package.json").write_text('{"type": "module", "exports": "./index.js"}', encoding="utf-8")
+    (packages / "vite/index.js").write_text(f"export * from {vite};\n", encoding="utf-8")
     before = {p: p.read_bytes() for p in packages.rglob("*") if p.is_file()}
 
     # what a page prints, and then what npm does: `install` replaces single packages, `ci` empties node_modules/

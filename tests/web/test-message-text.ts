@@ -1,38 +1,43 @@
 // What a message's text is drawn as (web/src/overlay/message-text.tsx), as HTML: no page. Run:
 // node tests/web/test-message-text.ts
-'use strict';
-const assert = require('assert'),
-  fs = require('fs'),
-  { createRequire } = require('module'),
-  path = require('path');
-const { createElement } = require('react'),
-  { renderToStaticMarkup } = require('react-dom/server'),
-  ts = require('typescript');
-const { tokenizeEmotes } = require('../../web/src/overlay/emotes.ts');
-const { gifTokens } = require('../../web/src/overlay/gifs.ts');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import { registerHooks } from 'node:module';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+import type { EmoteMap } from '../../web/src/overlay/app.ts';
+import { tokenizeEmotes } from '../../web/src/overlay/emotes.ts';
+import { gifTokens } from '../../web/src/overlay/gifs.ts';
+import type { Attached } from '../../web/src/shared/protocol.gen.ts';
 
 // (Node takes the types out of a .ts, and not of a .tsx)
-const file = path.join(__dirname, '../../web/src/overlay/message-text.tsx');
-const { outputText } = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
+registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith('.tsx')) return next(url, context);
+    const { outputText } = ts.transpileModule(fs.readFileSync(new URL(url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
+    });
+    return { format: 'module', source: outputText, shortCircuit: true };
+  }
 });
-const made = { exports: {} };
-new Function('require', 'module', 'exports', outputText)(createRequire(file), made, made.exports);
-const { MessageText } = made.exports;
+const { MessageText } = await import('../../web/src/overlay/message-text.tsx');
+type Props = Parameters<typeof MessageText>[0];
 
-const complaints = [];
-console.error = (...what) => complaints.push(what.join(' ')); // (React's: a key that is missing, a wrong attribute)
+const complaints: string[] = [];
+console.error = (...what: unknown[]) => complaints.push(what.join(' ')); // (React's: a key that is missing, a wrong attribute)
 // (a server's React names the pictures first, to have them fetched early)
-const html = props => renderToStaticMarkup(createElement(MessageText, props)).replace(/<link rel="preload"[^>]*>/g, '');
+const html = (props: Props) =>
+  renderToStaticMarkup(createElement(MessageText, props)).replace(/<link rel="preload"[^>]*>/g, '');
 
-const EMOTES = {
+const EMOTES: EmoteMap = {
   KEKW: { url: 'k.webp', srcset: 'k.webp 1x, k2.webp 2x', zw: false },
   Rain: { url: 'r.webp', zw: true },
   cat: { url: '/gifs/c.gif', gif: true, w: 320, h: 240 }
 };
-const said = (text, more) => html({ tokens: tokenizeEmotes(text, EMOTES), ...more });
+const said = (text: string, more?: Omit<Props, 'tokens'>) => html({ tokens: tokenizeEmotes(text, EMOTES), ...more });
 const KEKW = '<img class="wp-emote" alt=":KEKW:" title="KEKW" srcSet="k.webp 1x, k2.webp 2x" src="k.webp"/>';
-const cat = more =>
+const cat = (more: string) =>
   `<img class="wp-emote wp-gif" alt=":cat:" title="cat" src="/gifs/c.gif" width="320" height="240"${more}/>`;
 
 assert.strictEqual(said('two  words'), 'two  words');
@@ -62,7 +67,14 @@ assert.strictEqual(said('cat', { large: true }), cat(' style="width:213px"'));
 assert.strictEqual(said('cat'), cat(''));
 assert.strictEqual(said('a cat', { large: true }), 'a ' + cat(''));
 // an attached one: KLIPY is told no page, before it is asked; one that is gone, or is from elsewhere, is its name
-const klipy = { kind: 'klipy', id: 'x', url: 'https://static.klipy.com/ii/x.webp', w: 498, h: 280, name: '<i>x</i>' };
+const klipy: Attached = {
+  kind: 'klipy',
+  id: 'x',
+  url: 'https://static.klipy.com/ii/x.webp',
+  w: 498,
+  h: 280,
+  name: '<i>x</i>'
+};
 assert.match(
   html({ tokens: gifTokens(klipy, ''), large: true }),
   /^<img class="wp-emote wp-gif" alt=":&lt;i&gt;x&lt;\/i&gt;:" title="[^"]*" referrerPolicy="no-referrer" src="https:\/\/static\.klipy\.com\/ii\/x\.webp" width="498" height="280" style="width:285px"\/>$/
