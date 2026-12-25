@@ -615,11 +615,11 @@ web/                            # what the browser loads; nothing else lives her
                                 #   call photos: photo-channel.ts, still.ts. The probe's Worker: probe-worker.ts
     overlay-call.ts             # the chat overlay's call UI (loaded beside it, on window.__wpOverlayApp)
     callview/                   # its modules. render.ts draws a snapshot of the call: look.ts (which cameras), tiles.ts,
-                                #   homes.ts (where each tile lives), stage.ts, boxes.ts, video-tab.ts, glide.ts, dock.ts.
-                                #   Settings' Chat, Call and Devices, in React: settings-shown.ts (what they show, as data),
-                                #   settings.ts (its store, what the controls do), settings-view.tsx; mount.tsx puts them on
-                                #   the page. Besides: wire.ts (the dock's controls), join.ts, said.ts (what it says as
-                                #   things change), watchdog.ts, photos.ts, mic.ts, devices.ts, bridge.ts (to call.js),
+                                #   homes.ts (where each tile lives), stage.ts, boxes.ts, video-tab.ts, glide.ts.
+                                #   In React: the dock, Settings' Chat, Call and Devices, the photos' cards. Of each what it
+                                #   shows, as data (dock-shown.ts, settings-shown.ts), its store and what the controls do
+                                #   (dock.ts, settings.ts, shots.ts) and its view (*-view.tsx); mount.tsx puts them on the
+                                #   page. Besides: join.ts, said.ts (what it says as things change), watchdog.ts, photos.ts, mic.ts, devices.ts, bridge.ts (to call.js),
                                 #   state.ts (V, what they keep), draw.ts (only what is new, and at once). Pure: words,
                                 #   chips, flight, spots, watch
     copies/                     # the party copies': app.ts (what others ask them), core.ts (what it puts on the namespace),
@@ -683,7 +683,7 @@ tests/
     realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.js)
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
     run-realtime.js             #   Playwright runner for realtime-*.html
-    pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse
+    pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse, its menu by keyboard
     pw-chat.html, run-chat.js   #   the chat with a real keyboard and mouse, and pictures that come late
     serve.js                    #   the server of these two
   fixtures/                     # frag.mp4 (a real fMP4 fragment)

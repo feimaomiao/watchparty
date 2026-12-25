@@ -254,6 +254,7 @@ export interface OverlayState {
   stickers: Record<string, BoardSticker>;
   stkDrag: StickerDrag | null;
   // the dock's hiding
+  menuOpen: boolean; // the Call menu, which keeps it
   dockShownAt: number; // when it came back last, 0: not yet
   dockWokeAt: number;
   dockW: number; // how wide it was when it was placed
@@ -403,7 +404,9 @@ export interface OverlayCall {
   popTheme(): void;
   reportDisplaySize(): void;
   // the dock and Settings
-  wireDock(): void;
+  mountDock(dock: HTMLElement): void;
+  /** The dock's: whether the chat is on screen, and what is unread, '' for none. */
+  chatButton(open: boolean, unread: string): void;
   renderDock(snap: Snapshot | null): void;
   toggleCallMenu(open?: boolean): void;
   mountSettings(): void;

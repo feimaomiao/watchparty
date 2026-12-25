@@ -1,6 +1,6 @@
 import { host } from '../../room/host.ts';
 import { state } from './core.ts';
-import { find, within } from './find.ts';
+import { within } from './find.ts';
 import { floatView, savedPos } from './float.ts';
 import { dockIdleMs, sidePref } from './prefs.ts';
 import { floatPlace } from '../places.ts';
@@ -27,8 +27,7 @@ function dockHideMs(): number {
 }
 function dockBusy(): boolean {
   const d = state.dock,
-    t = state.tray,
-    menu = find(d, 'callmenu');
+    t = state.tray;
   if (state.stkDrag || (t && t.style.display !== 'none')) return true;
   // keyboard focus only: a clicked button keeps focus too, and must not pin the dock open
   const at = document.activeElement;
@@ -41,7 +40,7 @@ function dockBusy(): boolean {
     (d.classList.contains('wp-box--drag') ||
       focused ||
       state.setOpen ||
-      (!!menu && !menu.hidden) ||
+      state.menuOpen ||
       !!state.callSnap?.audioBlocked)
   );
 }
@@ -86,18 +85,16 @@ export function wireDockHide(d: HTMLElement): void {
   d.addEventListener('focusout', function () {
     setTimeout(renderDockLook, 0);
   });
-  d.addEventListener(
-    'click',
-    function (e) {
-      // just reappeared (renderDockLook): anything but the chat button waits until it can be seen
-      // (mouse clicks only: detail 0 = keyboard or script, which aim at a control they can see)
-      if (e.detail > 0 && Date.now() - state.dockShownAt < DOCK_SHOW_GUARD_MS && !within(e, '.wp-btn')) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    },
-    true
-  );
+  // just reappeared (renderDockLook): anything but the chat button waits until it can be seen
+  // (mouse clicks only: detail 0 = keyboard or script, which aim at a control they can see)
+  const tooSoon = function (e: MouseEvent): void {
+    if (e.detail > 0 && Date.now() - state.dockShownAt < DOCK_SHOW_GUARD_MS && !within(e, '.wp-btn')) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  d.addEventListener('mousedown', tooSoon, true); // (the Call menu opens at this one)
+  d.addEventListener('click', tooSoon, true);
   if (!state.dockWakeWired) {
     // once per page: the dock may be rebuilt
     state.dockWakeWired = true;

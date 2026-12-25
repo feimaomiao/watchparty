@@ -24,11 +24,9 @@ export const V: CallView = {
   soundFallback: '',
   micGone: false,
   shotUrls: [],
-  shotBox: null,
   setPart: undefined,
   devices: null,
   meter: null,
-  micTestGen: 0,
-  menuOutside: false
+  micTestGen: 0
 };
 O.state.call = V;

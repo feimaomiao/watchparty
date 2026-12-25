@@ -54,10 +54,10 @@ const ck = (n, c, info) => {
   });
   const B = await open('Bob');
   await A.click('.wp-dock [data-wp="callbtn"]');
-  await A.click('.wp-dock [data-wp="callbtncam"]'); // Call -> Video
+  await A.click('[data-wp="callbtncam"]'); // Call -> Video
   await sleep(800);
   await B.click('.wp-dock [data-wp="callbtn"]');
-  await B.click('.wp-dock [data-wp="callbtnvoice"]');
+  await B.click('[data-wp="callbtnvoice"]');
   await A.waitForFunction(() => Object.values(__wpCall.snapshot().peers).some(p => p.state === 'connected'), null, {
     timeout: 20000
   });

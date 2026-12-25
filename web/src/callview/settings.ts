@@ -4,11 +4,10 @@
 import type { DeviceKind } from '../call/types.ts';
 import { createStore, keepRows } from '../ui/store.ts';
 import { refreshDevices } from './devices.ts';
-import { toggleCallMenu } from './dock.ts';
+import { drawDock, toggleCallMenu } from './dock.ts';
 import { draw, same } from './draw.ts';
 import { O, state } from './from-overlay.ts';
 import { startMicMeter, startMicTest, stopMicMeter, stopMicTest } from './mic.ts';
-import { callEl } from './page.ts';
 import { setPureCall } from './pure-call.ts';
 import { createAsked, settingsShown, type SettingsFrom, type SettingsShown, type Ticked } from './settings-shown.ts';
 import { V } from './state.ts';
@@ -28,7 +27,7 @@ export const settingsStore = createStore<SettingsShown>(settingsShown(from()));
 
 /** Runs at each thing the call says, and at each change of a setting. Nothing is made for parts no one sees. */
 export function renderSettings(): void {
-  callEl('settings')?.classList.toggle('wp-cb--on', state.setOpen);
+  drawDock({ settings: state.setOpen });
   hearMic();
   if (!state.setOpen) return;
   const was = settingsStore.get(),

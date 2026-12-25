@@ -91,6 +91,15 @@ assert.deepStrictEqual(
     ['u:constructor', 'constructor', 'constructor', 'push_pin', false]
   ]
 );
+// (somebody can be in the call twice, and a pick is for both)
+const twice = { a: peers.c1, b: peers.c1 };
+assert.deepStrictEqual(
+  moreChips(['a', 'b'], true, twice, none).map(c => [c.key, c.text]),
+  [
+    ['+', '+2'],
+    ['u:bob', 'Bobby']
+  ]
+);
 
 // ---- a camera's glide: it takes its time, waits for the picture, and never stays ----
 const fly = (every, readyAt) => {

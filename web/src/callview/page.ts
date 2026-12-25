@@ -10,14 +10,6 @@ function found<T>(name: string, el: T | null): T {
 /** The control of that name in `root`. One that isn't there is a mistake of ours: it throws. */
 export const at = (root: ParentNode, name: string): HTMLElement =>
   found(name, root.querySelector<HTMLElement>(named(name)));
-export function inputAt(root: ParentNode, name: string): HTMLInputElement {
-  const e = at(root, name);
-  return found(name, e instanceof HTMLInputElement ? e : null);
-}
-export function selectAt(root: ParentNode, name: string): HTMLSelectElement {
-  const e = at(root, name);
-  return found(name, e instanceof HTMLSelectElement ? e : null);
-}
 
 // Call controls may be in the panel, the call area (wherever it sits), the dock or settings.
 export function callEl(name: string): HTMLElement | null {
@@ -31,18 +23,12 @@ export function callEl(name: string): HTMLElement | null {
   return null;
 }
 export const callPart = (name: string): HTMLElement => found(name, callEl(name));
-export function callSelect(name: string): HTMLSelectElement {
-  const e = callEl(name);
-  return found(name, e instanceof HTMLSelectElement ? e : null);
-}
 
 const isElement = (x: unknown): x is Element =>
   typeof x === 'object' && x !== null && 'closest' in x && typeof x.closest === 'function';
 /** What an event is on, or the nearest around it, that matches. */
 export const hit = (e: Event, sel: string): HTMLElement | null =>
   isElement(e.target) ? e.target.closest<HTMLElement>(sel) : null;
-export const isOn = (e: Event, within: Element | null): boolean =>
-  !!within && e.target instanceof Node && within.contains(e.target);
 
 export const byId = (root: ParentNode, attr: string, id: string): HTMLElement | null =>
   root.querySelector<HTMLElement>('[' + attr + '="' + CSS.escape(id) + '"]');

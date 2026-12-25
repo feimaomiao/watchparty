@@ -1,7 +1,9 @@
 // ---- call photos: the shutter on a tile, the saved file, the pop-ups ----
 import type { PhotoOfMe } from '../call/types.ts';
 import { O } from './from-overlay.ts';
+import { mountShots } from './mount.tsx';
 import { callNotify } from './page.ts';
+import { addShot } from './shots.ts';
 import { V } from './state.ts';
 import type { Tile } from './types.ts';
 import { noPhoto } from './words.ts';
@@ -51,37 +53,7 @@ function savePhoto(blob: Blob, filename: string): string {
   a.remove();
   return url;
 }
-function shotBox(): HTMLElement {
-  if (V.shotBox) return V.shotBox;
-  const box = (V.shotBox = document.createElement('div'));
-  box.className = 'wp-shots wp-dark';
-  box.setAttribute('aria-live', 'polite');
-  return document.body.appendChild(box);
-}
-function photoCard(url: string, text: string, sub: string): void {
-  const box = shotBox(),
-    card = document.createElement('div'),
-    img = document.createElement('img'),
-    txt = document.createElement('div');
-  card.className = 'wp-shot';
-  img.src = url;
-  img.alt = text;
-  img.title = 'Open the photo';
-  img.addEventListener('click', () => window.open(url, '_blank'));
-  txt.className = 'wp-shot-text';
-  txt.textContent = text;
-  const s2 = document.createElement('div');
-  s2.className = 'wp-shot-sub';
-  s2.textContent = sub;
-  txt.appendChild(s2);
-  const x = document.createElement('button');
-  x.type = 'button';
-  x.className = 'wp-shot-x';
-  x.setAttribute('data-wp-icon', 'close');
-  x.setAttribute('aria-label', 'Dismiss');
-  x.addEventListener('click', () => card.remove());
-  card.append(img, txt, x);
-  box.appendChild(card);
-  while (box.children.length > 3) box.firstChild?.remove();
-  setTimeout(() => card.remove(), 8000);
+function photoCard(url: string, text: string, size: string): void {
+  mountShots();
+  addShot(url, text, size);
 }

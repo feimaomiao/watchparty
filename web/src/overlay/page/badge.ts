@@ -1,20 +1,13 @@
 import type { OverlayView } from '../app.ts';
 import { callButtonView } from '../call.ts';
 import { unreadBadge } from '../messages.ts';
-import { state } from './core.ts';
+import { O, state } from './core.ts';
 import { chatVisible } from './prefs.ts';
 
 export function renderBadge(): void {
-  const btn = state.btn,
-    b = btn?.querySelector<HTMLElement>('.wp-badge');
-  if (!btn || !b) return;
-  const seen = chatVisible(),
-    n = seen ? '' : unreadBadge(state.unread);
-  btn.classList.toggle('wp-btn--open', seen);
-  btn.setAttribute('aria-pressed', seen ? 'true' : 'false');
-  btn.classList.toggle('wp-btn--alert', !!n);
-  if (n) b.textContent = n;
-  b.style.display = n ? '' : 'none';
+  if (!state.btn) return;
+  const seen = chatVisible();
+  O.chatButton(seen, seen ? '' : unreadBadge(state.unread));
   announce();
 }
 // 'wp-overlay' on window says the view changed (from renderBadge, which every

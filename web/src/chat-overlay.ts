@@ -15,7 +15,7 @@ import { movieVideo } from './shared/movie-video.ts';
 import { colorForUser, displayName, validColor } from './shared/person.ts';
 import type { OverlayCore, OverlayPure } from './overlay/app.ts';
 import { placeDock, renderDockLook, wakeDock } from './overlay/page/dock-hide.ts';
-import { buildButton } from './overlay/page/dock.ts';
+import { buildDock } from './overlay/page/dock.ts';
 import { attachedTokens, mkPic, myNames, picUrl } from './overlay/page/draw.ts';
 import { loadEmotes } from './overlay/page/emote-map.ts';
 import { NO_DRAG, contain, dragBox, floatView, savePos, savedPos, wheelRange } from './overlay/page/float.ts';
@@ -236,7 +236,7 @@ function startRest(): void {
   }); // its info view came or went
   state.groupId = host().group(); // the page's one room, for its life
   buildPanel();
-  buildButton();
+  buildDock();
   tick();
   connect();
 }

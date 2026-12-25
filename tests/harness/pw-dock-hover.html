@@ -6,7 +6,8 @@
 <link rel="stylesheet" href="no-motion.css"></head>
 <body>
 <!-- Stub page for tests/harness/run-dock-hover.js (real Playwright mouse; not a title harness): an
-     in-call dock, its saved spot from ?pos=fx,fy, window.__left counts leave() calls. -->
+     in-call dock (?idle: a call of two to join), its saved spot from ?pos=fx,fy, window.__left counts leave()
+     calls, __joined and __mic say what was asked of the call, __keys which keys the page's own player hears; __photo(...) is a photo of me. -->
 <script src="room-host-stub.js"></script>
 <script>
   try {
@@ -14,8 +15,14 @@
     localStorage.setItem('wp_chat_mode', 'float'); localStorage.setItem('wp_video_mode', 'float');
   } catch (e) {}
 
-  callStub({ inCall: true, id: 'me', members: [{ id: 'me', user: 'Alice', cam: false, mic: true }, { id: 'b', user: 'Bob', cam: false, mic: true }] },
-           { leave: function () { window.__left = (window.__left || 0) + 1; } });
+  var idle = /[?&]idle/.test(location.search), others = [{ id: 'b', user: 'Bob', cam: false, mic: true }, { id: 'c', user: 'Carol', cam: false, mic: true }];
+  window.__joined = []; window.__mic = []; window.__keys = [];
+  window.addEventListener('keydown', function (e) { window.__keys.push(e.key); });
+  callStub({ inCall: !idle, id: 'me', members: idle ? others : [{ id: 'me', user: 'Alice', cam: false, mic: true }, others[0]] },
+           { leave: function () { window.__left = (window.__left || 0) + 1; },
+             setMic: function (on) { window.__mic.push(on); },
+             join: function (how) { window.__joined.push(how.cam); emit({ inCall: true }); return Promise.resolve(); },
+             onPhoto: function (heard) { window.__photo = heard; } });
 </script>
 <script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script></body></html>

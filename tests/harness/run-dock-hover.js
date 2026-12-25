@@ -8,6 +8,8 @@
 //   3. a click in the first moments after it reappears under the mouse never reaches Leave (the
 //      click was aimed at the room page under the hidden dock),
 //   4. Leave still works when clicked on purpose.
+// And by a real keyboard and mouse: the Call menu (where it opens, what closes it, whose keys it hears, a press right
+// after the dock is back), where the focus is as the call starts, a key held down, and a photo's card.
 // Usage: node tests/harness/run-dock-hover.js   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let chromium;
@@ -156,6 +158,100 @@ const { CHROME } = require('../toolchain'),
       if (r.l < 0 || r.r > vw) fails.push(tag + 'off screen ' + JSON.stringify(r));
       await p.close();
     });
+    // ---- the Call menu, by keyboard ----
+    const ok = (what, is, got) => is || fails.push(what + ' ' + JSON.stringify(got ?? ''));
+    const page = async query => {
+      const p = await browser.newPage({ viewport: { width: W, height: H } });
+      await p.goto(base + query);
+      await p.waitForSelector('.wp-dock');
+      return p;
+    };
+    const at = p =>
+      p.evaluate(() => document.activeElement.dataset.wp || document.activeElement.className || 'nowhere');
+    const box = (p, sel) =>
+      p.evaluate(s => {
+        const r = document.querySelector(s).getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+      }, sel);
+    const MENU = '[data-wp=callmenu]';
+    let p = await page('?idle&pos=0.5,0.2');
+    await p.keyboard.press('Tab');
+    ok('Tab goes to the chat button first', (await at(p)) === 'wp-btn', await at(p));
+    await p.keyboard.press('Tab');
+    ok('...then to Join', (await at(p)) === 'callbtn', await at(p));
+    await p.keyboard.press('Enter');
+    await p.waitForSelector(MENU);
+    await p.waitForFunction(() => document.activeElement.dataset.wp === 'callbtnvoice');
+    let menu = await box(p, MENU),
+      dock = await box(p, '.wp-dock');
+    ok('menu: under a dock in the upper half', menu.top >= dock.bottom && menu.top < dock.bottom + 12, [menu, dock]);
+    await p.evaluate(() => (window.__keys = []));
+    await p.keyboard.press('ArrowDown');
+    ok('menu: the arrows go along it', (await at(p)) === 'callbtncam', await at(p));
+    for (const key of ['k', 'f', 'Shift', 'F8']) await p.keyboard.press(key);
+    await p.keyboard.press('Escape');
+    await p.waitForSelector(MENU, { state: 'detached' });
+    ok('menu: Escape goes back to its button', (await at(p)) === 'callbtn', await at(p));
+    ok('menu: its keys are not the player’s', !(await p.evaluate(() => window.__keys)).length);
+    // Enter held down opens it, and goes no further
+    await p.keyboard.down('Enter');
+    for (let i = 0; i < 4; i++) {
+      await p.waitForTimeout(40);
+      await p.keyboard.down('Enter');
+    }
+    await p.keyboard.up('Enter');
+    ok('menu: Enter held down picks nothing', !(await p.evaluate(() => window.__joined)).length);
+    ok('menu: ...and leaves it open', await p.isVisible(MENU));
+    await p.keyboard.press('Enter');
+    await p.waitForSelector('[data-wp=callmic]');
+    ok('menu: Enter on Voice only joins', (await p.evaluate(() => window.__joined)).join() === 'false');
+    await p.waitForSelector(MENU, { state: 'detached' });
+    ok('joined: the focus is on the call’s buttons', (await at(p)) === 'callmic', await at(p));
+    await p.keyboard.down('Enter');
+    for (let i = 0; i < 3; i++) await p.keyboard.down('Enter');
+    await p.keyboard.up('Enter');
+    ok('Mute, held down, is pressed once', (await p.evaluate(() => window.__mic)).length === 1);
+    await p.close();
+
+    // ---- ...and by mouse ----
+    p = await page('?idle&pos=1,0.7');
+    await p.click('[data-wp=callbtn]');
+    await p.waitForSelector(MENU);
+    menu = await box(p, MENU);
+    dock = await box(p, '.wp-dock');
+    // (with room for it on both sides)
+    ok('menu: over a dock in the lower half', menu.bottom <= dock.top && menu.right <= W, [menu, dock]);
+    await p.mouse.move(W / 2, H / 2);
+    await p.waitForTimeout(3600);
+    ok('menu: the dock doesn’t hide under it', await p.isVisible('.wp-dock'));
+    await p.mouse.click(W / 2, H / 2);
+    await p.waitForSelector(MENU, { state: 'detached' });
+    const join = await box(p, '[data-wp=callbtn]');
+    await p.waitForSelector('.wp-dock--gone', { state: 'attached' });
+    await p.mouse.move((join.left + join.right) / 2, (join.top + join.bottom) / 2, { steps: 4 });
+    await p.mouse.down();
+    await p.mouse.up();
+    await p.waitForTimeout(100);
+    ok('a press right after the dock is back opens no menu', !(await p.$(MENU)));
+
+    // ---- a photo's card ----
+    await p.evaluate(() => {
+      window.open = url => (window.__opened = url);
+      for (const by of ['Bob', 'Carol']) window.__photo({ kind: 'of-me', by, blob: new Blob([by]), w: 1920, h: 1080 });
+    });
+    const cards = () => p.evaluate(() => [...document.querySelectorAll('.wp-shot-text')].map(el => el.textContent));
+    ok(
+      'photos: a card each',
+      (await cards()).join('|') === 'Bob took a photo of you1920×1080|Carol took a photo of you1920×1080',
+      await cards()
+    );
+    await p.focus('.wp-shot button');
+    await p.keyboard.press('Enter');
+    ok('photo: Enter opens it', /^blob:/.test(await p.evaluate(() => window.__opened)));
+    await p.keyboard.press('Tab');
+    await p.keyboard.press('Enter');
+    ok('photo: ...and dismisses it', (await cards()).length === 1, await cards());
+    await p.close();
   } catch (e) {
     fails.push('RUNNER_ERROR: ' + e.message);
   }

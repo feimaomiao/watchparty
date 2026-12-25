@@ -715,20 +715,7 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
 .wp-dock .wp-callbtn[aria-expanded="true"] { border-color: rgba(var(--wp-accent-rgb), .6); }
 .wp-dk-set { width: 30px; height: 30px; border-radius: 50%; padding: 0; font-size: 14px; }
 .wp-dk-set:empty::before { margin: 0 auto; }
-.wp-callbtn::before, .wp-callmenu button::before, .wp-call-audio::before { font-size: 16px; }
-/* the voice/video menu under (or over) the Call button */
-.wp-callmenu {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: 1; display: grid; gap: 3px; min-width: 176px;
-  padding: 5px; border-radius: 10px; background: linear-gradient(180deg, var(--wp-raised), var(--wp-bg-2));
-  border: 1px solid var(--wp-line); box-shadow: 0 10px 28px rgba(0, 0, 0, .6);
-}
-.wp-callmenu[hidden] { display: none; }
-.wp-callmenu--up { top: auto; bottom: calc(100% + 6px); }
-.wp-callmenu button {
-  font: inherit; font-size: 13px; text-align: left; padding: 7px 10px; border-radius: 7px; cursor: pointer;
-  color: var(--wp-text); background: transparent; border: 0; white-space: nowrap;
-}
-.wp-callmenu button:hover, .wp-callmenu button:focus-visible { background: rgba(var(--wp-ink-rgb), .08); outline: none; }
+.wp-callbtn::before, .wp-callmenu [data-wp-icon]::before, .wp-call-audio::before { font-size: 16px; }
 
 /* ---- over the movie: stickers + message pop-ups (chat-overlay.js "over the movie") ----
    One layer fitted to the picture, under every box of ours, above the player. */
@@ -916,13 +903,14 @@ body.wp-callpop .wp-stage { display: none; }
   box-shadow: 0 10px 30px rgba(0, 0, 0, .55); color: var(--wp-text);
   font-family: var(--wp-sans); font-size: 12.5px; line-height: 1.35; animation: wp-shot-in .2s ease-out;
 }
-.wp-shot img { flex: 0 0 auto; width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: #000; cursor: zoom-in; }
+.wp-shot-open { flex: 0 0 auto; display: grid; padding: 0; border: 0; border-radius: 6px; background: #000; overflow: hidden; cursor: zoom-in; }
+.wp-shot img { width: 96px; height: 54px; object-fit: cover; }
 .wp-shot-text { flex: 1 1 auto; min-width: 0; }
 .wp-shot-sub { color: var(--wp-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
 .wp-shot-x { flex: 0 0 auto; border: 0; background: none; color: var(--wp-dim); font-size: 16px; line-height: 1; padding: 2px 5px; cursor: pointer; }
 .wp-shot-x:hover { color: var(--wp-text); }
 .wp-shot-x::before { font-size: 18px; }
-.wp-shot-x:focus-visible, .wp-tile-shot:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 1px; }
+.wp-shot-open:focus-visible, .wp-shot-x:focus-visible, .wp-tile-shot:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 1px; }
 @keyframes wp-shot-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .wp-tile--flash::after { animation-duration: .01s; }

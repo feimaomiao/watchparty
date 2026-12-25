@@ -8,10 +8,10 @@
 import type { CallFrame, OverlayCall } from './overlay/app.ts';
 import { callBridge, toCall } from './callview/bridge.ts';
 import { chatButtonClick, toggle } from './callview/chat.ts';
-import { renderDock, toggleCallMenu } from './callview/dock.ts';
+import { chatButton, renderDock, toggleCallMenu } from './callview/dock.ts';
 import { O } from './callview/from-overlay.ts';
 import { joinCall } from './callview/join.ts';
-import { mountSettings } from './callview/mount.tsx';
+import { mountDock, mountSettings } from './callview/mount.tsx';
 import { callReattach } from './callview/page.ts';
 import { setPureCall } from './callview/pure-call.ts';
 import { relayout } from './callview/render.ts';
@@ -20,7 +20,6 @@ import { ensureCamCol, ensureStage, placeStage, slotEl } from './callview/stage.
 import { reportDisplaySize } from './callview/tiles.ts';
 import { closePop, popTheme } from './callview/video-tab.ts';
 import { checkTiles } from './callview/watchdog.ts';
-import { wireDock } from './callview/wire.ts';
 
 window.addEventListener('pagehide', closePop);
 
@@ -40,7 +39,8 @@ const call: OverlayCall = {
   slotEl,
   popTheme,
   reportDisplaySize,
-  wireDock,
+  mountDock,
+  chatButton,
   renderDock,
   toggleCallMenu,
   mountSettings,
