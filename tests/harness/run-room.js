@@ -7,7 +7,8 @@
 //   5. the header's search shuts at a press beside it, and the press does what it is for,
 //   6. on a phone, by finger: nothing runs out of the window, a field is large enough for Safari not to zoom in on it, and
 //      a button that can do nothing there isn't shown (not in Firefox: Playwright's is no phone),
-//   7. New room: made once, however long its page takes to come.
+//   7. New room: made once, however long its page takes to come,
+//   8. a tab that is closed while it plays tells Jellyfin Stopped.
 // Usage: node tests/harness/run-room.js [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let harness;
@@ -29,7 +30,9 @@ const ROOM = 'k3x9q2m7pa',
   WITH_COLORS = { [`wp_room_set:${ROOM}`]: JSON.stringify({ at: 1, v: { wp_room_theme: keptColors(THEME) } }) };
 
 (async () => {
-  const srv = await serve(),
+  const heard = [], // what the server itself is asked for
+    pages = {}; // and has besides, for a page without open()'s routes
+  const srv = await serve(at => (heard.push(at), 0), { pages }),
     browser = await launch(),
     fails = [];
   const ok = (what, good, got) => {
@@ -355,6 +358,19 @@ const ROOM = 'k3x9q2m7pa',
     await start.p.waitForSelector('#wp-edit', { state: 'detached', timeout: 3000 }).catch(() => {});
     ok('New room: back on this page, the form is done with', (await start.p.locator('#wp-edit').count()) === 0);
     await start.close();
+
+    // -- the tab is closed (what it asks for then gets past no route: it is gone) --
+    pages[ROOM] = fs.readFileSync(path.join(WEB_DIST, 'room.html'));
+    pages['config.json'] = JSON.stringify({ jellyfinPublicUrl: srv.url + '/jf' });
+    const last = await (await browser.newContext()).newPage();
+    await last.goto(srv.url + '/room/' + ROOM);
+    await last.evaluate(() => {
+      window.__wpRoomApp.P = { reported: true, item: 'm1', ms: { Id: 'm1' }, v: document.createElement('video') };
+    });
+    await last.close();
+    const stopped = () => heard.includes('/jf/Sessions/Playing/Stopped');
+    for (let i = 0; i < 100 && !stopped(); i++) await new Promise(r => setTimeout(r, 20));
+    ok('a tab closed while it plays: Jellyfin hears Stopped', stopped(), heard.slice(-3));
   } catch (e) {
     fails.push('threw ' + e.stack);
   }
