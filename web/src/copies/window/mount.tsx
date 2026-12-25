@@ -33,7 +33,7 @@ function makeSettings() {
     if (into) downloads.show(detail.open && detail.part === 'downloads');
   });
   return (box: HTMLElement) => {
-    // (asked each time they come up, and the first time once Settings has said so)
+    // (asked each time they come up)
     if (into !== box) mount(box, <DownloadSettings downloads={downloads} help={HELP} />);
     into = box;
     downloads.show(true);
@@ -51,7 +51,12 @@ export function open(): void {
     list.open();
   });
 }
-/** Drawn into the page's Settings (web/src/home/side.tsx), and kept up to date from then on. */
+/**
+ * Drawn into the page's Settings (web/src/home/side.tsx) and up to date for as long as their part is up. Settings asks
+ * whenever it opens, at whatever part, and once more when it is this one (home/sheets.ts): out of sight they rest.
+ */
 export function settingsInto(box: HTMLElement): void {
-  queueMicrotask(() => (draw ??= makeSettings())(box));
+  queueMicrotask(() => {
+    if (box.offsetParent !== null) (draw ??= makeSettings())(box);
+  });
 }

@@ -294,7 +294,8 @@
         if (!copies.job()) throw new Error('the episode did not start');
         var LC = window.__WP_LC_TEST__;
         await wait(1);
-        if (LC.brings.now > 1.2 * link.bps) fails.push('one chunk was taken for the link: ' + LC.brings.now + ' bytes/s');
+        if (LC.brings.now > 1.2 * link.bps)
+          fails.push('one chunk was taken for the link: ' + LC.brings.now + ' bytes/s');
         await story('an episode ahead');
         // each /Download is a row in Jellyfin's activity log: not one for every small request
         if (link.downloads > 5) fails.push('asked Jellyfin for /Download ' + link.downloads + ' times');

@@ -263,6 +263,11 @@
         const slot = document.getElementById('settings'),
           named = name => slot.querySelector(`[name="${name}"]`),
           said = name => named(name).closest('.wp-set-item').querySelector('small').textContent;
+        slot.hidden = true;
+        window.__wpLocalCopy.settingsInto(slot); // (Settings comes up at another part: home/sheets.ts look())
+        await wait(50);
+        check('settings: at another part, nothing is drawn', !slot.firstChild, slot.innerHTML);
+        slot.hidden = false;
         window.__wpLocalCopy.settingsInto(slot);
         await until(() => named('wp-lc-budget'));
         const pick = named('wp-lc-ahead'),
@@ -311,9 +316,12 @@
         await wait(50);
         check('settings: closed, they rest', !tick.checked);
         settings(true, 'shows');
+        slot.hidden = true;
+        window.__wpLocalCopy.settingsInto(slot);
         LC.emit();
         await wait(50);
         check('settings: ...and with another part of it up', !tick.checked);
+        slot.hidden = false;
         window.__wpLocalCopy.settingsInto(slot);
         settings(true, 'downloads');
         await wait(50);
