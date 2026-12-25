@@ -3475,28 +3475,45 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.press('pointerup');
     eq("boost: a finger's first tap brings it back", audio.state, 'running');
   }
-  // each <video> needs a tap of its own in Safari on an iPhone: the loads to come have one that got it with a tap before
-  {
+  // each <video> needs a tap of its own in Safari on an iPhone: the loads to come have one that got it with a tap before.
+  // Any other browser makes none but what it plays, and its first click is the last one listened to
+  for (const [name, locked, spares] of [
+    ['an iPhone', true, true],
+    ['not known yet', null, true],
+    ['any other browser', false, false]
+  ]) {
     const t = playerPage(),
       { document } = t;
-    let tap = false;
+    t.page.locked = locked;
+    let tap = false,
+      made = 0;
     const make = document.createElement;
     document.createElement = tag => {
       const el = make(tag);
-      if (tag === 'video') el.load = () => (el.tapped ||= tap);
+      if (tag === 'video') {
+        made++;
+        el.load = () => (el.tapped ||= tap);
+      }
       return el;
     };
+    let heard = 0;
+    const [on, off] = [document.addEventListener, document.removeEventListener];
+    document.addEventListener = (type, ...a) => ((heard += type === 'click'), on(type, ...a));
+    document.removeEventListener = (type, ...a) => ((heard -= type === 'click'), off(type, ...a));
     t.R.tick(); // (from its first tick on the page hears clicks)
+    if (locked !== null) for (const { f, ms } of t.timers.splice(0)) if (f && ms === 100) f();
+    await t.settle();
     tap = true;
     await t.press('click');
     tap = false;
+    eq(`a tap, ${name}: <video>s kept ready, and more taps heard`, [made > 0, heard], [spares, spares ? 1 : 0]);
     const got = [];
     for (let i = 0; i < 3; i++) {
       t.R.loadItem('i1', { trigger: 'item' });
       await t.settle();
       got.push(!!t.R.P.v.tapped);
     }
-    eq('a tap is enough for the loads after it', got, [true, true, true]);
+    eq(`a tap, ${name}: enough for the loads after it`, got, [spares, spares, spares]);
   }
   // Safari on an iPhone gives an element's volume back to the device: mute has to be one, a level goes through the graph
   {

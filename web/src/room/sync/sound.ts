@@ -7,7 +7,7 @@
 // but a refusal, counts as yes (player.ts playSafe still catches a start that is refused after all).
 import { R } from '../page/core.ts';
 import { msg } from '../page/stage.ts';
-import { tapped } from '../player/elements.ts';
+import { askTaps, tapped, tapsCount } from '../player/elements.ts';
 import { gated } from '../timeline.ts';
 
 const SOUND_ASK_MS = 3000;
@@ -64,10 +64,17 @@ export function askSound(answered: () => void): void {
   if (sound.asked) return;
   sound.asked = true;
   sound.since = Date.now();
+  askTaps();
   const onGesture = (e: Event): void => {
+    const waited = sound.held || sound.state !== 'ok';
     // (the press that lets this page in is never also a room command: ▶ would pause everyone)
     if (sound.held) e.stopPropagation();
     tapped(sound.state === 'need');
+    if (!tapsCount()) {
+      document.removeEventListener('click', onGesture, true);
+      document.removeEventListener('keydown', onGesture, true);
+    }
+    if (!waited) return;
     release();
     answer('ok');
     answered();
