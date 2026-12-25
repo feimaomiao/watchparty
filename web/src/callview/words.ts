@@ -1,4 +1,5 @@
 // What the call's view says, and the names it goes by. Pure.
+import type { JoinFailure } from '../call/errors.ts';
 import type { DeviceKind } from '../call/types.ts';
 import type { Cap } from '../call/tiers.ts';
 import type { PeerView, Snapshot } from '../call/view.ts';
@@ -47,9 +48,9 @@ const PHOTO_REASONS: ReadonlyMap<string, string> = new Map([
 export const noPhoto = (who: string, reason: string): string =>
   "Couldn't take a photo of " + who + ' — ' + (PHOTO_REASONS.get(reason) ?? (reason || 'it failed')) + '.';
 
-/** Why a join failed, by its error's name. page: this one's address. */
-export function noJoin(name: string, page: Pick<Location, 'protocol' | 'host'>): string {
-  if (name === 'InsecureContextError')
+/** Why a join failed. page: this one's address. */
+export function noJoin(why: JoinFailure, page: Pick<Location, 'protocol' | 'host'>): string {
+  if (why === 'insecure')
     return (
       'Calls need a secure page — open this page at its https:// address (browsers block the microphone on ' +
       page.protocol +
@@ -57,21 +58,10 @@ export function noJoin(name: string, page: Pick<Location, 'protocol' | 'host'>):
       page.host +
       ').'
     );
-  return name === 'NotSupportedError'
+  return why === 'unsupported'
     ? "Couldn't join the call — this browser has no microphone access."
     : "Couldn't join the call — the microphone permission is needed.";
 }
-// A camera that is denied or busy (FaceTime, Zoom) fails getUserMedia for the whole join: these are then
-// tried again with voice only.
-const MEDIA_ERRORS: ReadonlySet<string> = new Set([
-  'NotAllowedError',
-  'NotReadableError',
-  'NotFoundError',
-  'OverconstrainedError',
-  'AbortError',
-  'SecurityError'
-]);
-export const isMediaError = (name: string): boolean => MEDIA_ERRORS.has(name);
 
 /** Who switched pure call, for everyone in the room; null for what isn't said: no switch, or one found on arrival. */
 export function pureNote(was: boolean | undefined, rp: Snapshot['roomPure']): string | null {

@@ -1,21 +1,24 @@
 // Into the call and out of it, and what the server says of it (onFrame).
 import { dict } from '../shared/dict.ts';
 import { parseJson } from '../shared/json.ts';
-import { isServerMessage, neverHeard } from '../shared/message.ts';
+import { neverHeard } from '../shared/message.ts';
 import type { CallView, MemberView } from '../shared/protocol.gen.ts';
 import { lsSet } from '../shared/storage.ts';
-import type { ProbeOffer } from './app.ts';
+import type { CallFrame, ProbeOffer } from './app.ts';
+import { ctlSend } from './ctl.ts';
 import { getMedia, watchEnded } from './devices.ts';
+import { joinCancelled } from './errors.ts';
 import { tick, unpaired } from './links.ts';
 import { newCallId, readMark, rejoinPlan } from './pairing.ts';
 import type { RejoinMark } from './pairing.ts';
-import { closePeer, ctlSend, ensurePeer, incoming, noteIce } from './pairs.ts';
+import { closePeer, ensurePeer, incoming, noteIce, noteMember } from './pairs.ts';
 import { C, part } from './parts.ts';
 import { readRtc } from './signal.ts';
-import { VOL_DEFAULT, boostContext, restBoost, wakeBoost } from './sound.ts';
+import { boostContext, restBoost, wakeBoost } from './sound.ts';
 import { S, joinFrame, log, mediaFrame, pairs, wsSend } from './state.ts';
 import { emit } from './view.ts';
 import { startVoiceIso, stopVoiceIso, viContext, viOnGesture } from './voice-iso.ts';
+import { VOL_DEFAULT } from './voice.ts';
 
 const TICK_MS = 1000;
 // the rejoin mark is per TAB (sessionStorage): a reload keeps it, another tab never sees it
@@ -49,6 +52,7 @@ export function setPhotos(on: boolean): void {
 // (re)connect); none = the same roster gone over again
 function onRoster(members: MemberView[] | undefined, from?: 'state' | 'joined'): void {
   S.members = members || [];
+  for (const peer of pairs()) noteMember(peer);
   if (from) S.roster = { seq: S.roster.seq + 1, live: from === 'state' };
   if (!S.inCall || !S.admitted) {
     emit();
@@ -72,8 +76,7 @@ function stopLocal(): void {
 }
 
 // ---- public API ----
-export function onFrame(f: unknown): void {
-  if (!isServerMessage(f)) return;
+export function onFrame(f: CallFrame): void {
   switch (f.type) {
     case 'joined':
       if (typeof f.room === 'string') S.lastRoom = f.room;
@@ -135,32 +138,6 @@ export function onFrame(f: unknown): void {
         function () {}
       );
       return;
-    // the overlay's and the room's
-    case 'error':
-    case 'msg':
-    case 'react':
-    case 'profile':
-    case 'present':
-    case 'typing':
-    case 'emotes':
-    case 'sticker':
-    case 'unsticker':
-    case 'sticker-no':
-    case 'gifs':
-    case 'my-gifs':
-    case 'gif-gone':
-    case 'gif-search':
-    case 'suboffset':
-    case 'subfile':
-    case 'clock':
-    case 'room-meta':
-    case 'room-deleted':
-    case 'shows':
-    case 'copy-pref':
-    case 'copy-states':
-    case 'timeline':
-    case 'tl-waiting':
-      return;
     default:
       neverHeard(f);
   }
@@ -203,9 +180,7 @@ export function join(opts?: { cam?: boolean }): Promise<void> {
           t.stop();
         });
         if (viAc) viAc.close().then(null, function () {});
-        const gone = new Error('join cancelled');
-        gone.name = 'JoinCancelled';
-        throw gone;
+        throw joinCancelled();
       }
       S.local = stream;
       S.cam = wantCam;

@@ -178,6 +178,9 @@ export function joinFrame(resume = false): CallJoinIn {
   }
   return f;
 }
+/** Whether this browser can play on a chosen speaker. */
+export const CAN_SINK = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+
 export function memberOf(id: string): MemberView | null {
   return S.members.find(m => m.id === id) ?? null;
 }

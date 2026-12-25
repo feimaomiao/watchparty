@@ -1,8 +1,17 @@
 // What call.ts and its parts share on the page, window.__wpCallApp: call.ts makes it, and each part adds its own.
-import type { PhotoEndOut, PhotoNoOut, PhotoPartOut, PhotoReqOut } from '../shared/protocol.gen.ts';
+import type {
+  CallErrorOut,
+  CallOkOut,
+  CallStateOut,
+  JoinedOut,
+  PhotoEndOut,
+  PhotoNoOut,
+  PhotoPartOut,
+  PhotoReqOut,
+  RtcOut
+} from '../shared/protocol.gen.ts';
 import type { Call } from './api.ts';
-import type { sizeConstraints } from './devices.ts';
-import type { reapplyVideo } from './links.ts';
+import type { reapplyVideo, sizeConstraints } from './devices.ts';
 import type { log, memberOf, reportError, track, wsSend } from './state.ts';
 import type { Peer, Photo, State } from './types.ts';
 import type { emit } from './view.ts';
@@ -14,6 +23,9 @@ export interface ProbeOffer {
 }
 
 export type PhotoFrame = PhotoReqOut | PhotoPartOut | PhotoEndOut | PhotoNoOut;
+/** The messages that are the call's. Of `joined` it gets what concerns it. */
+export type CallFrame =
+  Pick<JoinedOut, 'type' | 'room' | 'call'> | CallStateOut | CallOkOut | CallErrorOut | RtcOut | PhotoFrame;
 
 /** What the parts use of the call's state, and of what stands on it: S is there once, in call.js, so a part imports
  * types of that and the pure modules, nothing else (test_web_lint.py). */

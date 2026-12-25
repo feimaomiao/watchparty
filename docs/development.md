@@ -607,21 +607,22 @@ web/                            # what the browser loads; nothing else lives her
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
                                 #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
     call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's
-                                #   messages), pairs.ts (one connection each), links.ts (what a link carries, once a
-                                #   second), report.ts (its stats), devices.ts, voice-iso.ts, sound.ts, duck.ts, view.ts
+                                #   messages), pairs.ts (one connection each), ctl.ts (what they say on it), links.ts
+                                #   (what a link carries, once a second), report.ts (its stats), devices.ts, voice-iso.ts, sound.ts, duck.ts, view.ts
                                 #   (the snapshot), api.ts (window.__wpCall), parts.ts (loads the parts), app.ts (what
                                 #   they share: their entries import only types of these). Pure: tiers.ts, pressure.ts,
-                                #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send). Of
-                                #   call photos: photo-channel.ts, still.ts. The probe's Worker: probe-worker.ts
+                                #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send),
+                                #   errors.ts (how a join or a photo fails, for the overlay to read). Of call photos: photo-channel.ts,
+                                #   still.ts. The probe's Worker: probe-worker.ts
     overlay-call.ts             # the chat overlay's call UI (loaded beside it, on window.__wpOverlayApp)
     callview/                   # its modules. render.ts draws a snapshot of the call: look.ts (which cameras), tiles.ts,
                                 #   homes.ts (where each tile lives), stage.ts, boxes.ts, video-tab.ts, glide.ts.
                                 #   In React: the dock, Settings' Chat, Call and Devices, the photos' cards. Of each what it
                                 #   shows, as data (dock-shown.ts, settings-shown.ts), its store and what the controls do
                                 #   (dock.ts, settings.ts, shots.ts) and its view (*-view.tsx); mount.tsx puts them on the
-                                #   page. Besides: join.ts, said.ts (what it says as things change), watchdog.ts, photos.ts, mic.ts, devices.ts, bridge.ts (to call.js),
-                                #   state.ts (V, what they keep), draw.ts (only what is new, and at once). Pure: words,
-                                #   chips, flight, spots, watch
+                                #   page. Besides: join.ts, said.ts (what it says as things change), watchdog.ts, photos.ts,
+                                #   mic.ts, devices.ts, bridge.ts (to call.js), state.ts (V, what they keep), draw.ts (only
+                                #   what is new, and at once). Pure: words, chips, flight, spots, watch
     copies/                     # the party copies': app.ts (what others ask them), core.ts (what it puts on the namespace),
                                 #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
                                 #   alone: its parts import only what keeps nothing), pieces/ (local-copy-roll.js's), window/

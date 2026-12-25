@@ -1,8 +1,7 @@
 // The microphone in Settings: its level, and the test before a join.
-import { state } from './from-overlay.ts';
+import { O, state } from './from-overlay.ts';
 import { refreshDevices } from './devices.ts';
 import { callEl, callNotify, callPart } from './page.ts';
-import { renderSettings } from './settings.ts';
 import { V } from './state.ts';
 
 // Level meter on one mic track (the call's raw mic, or the pre-join test); restarted when
@@ -61,7 +60,7 @@ export function startMicTest(): void {
         stopMicTest();
         state.micTest = st;
         refreshDevices(); // names appear now
-        renderSettings();
+        O.renderSettings();
       },
       () => callNotify("Couldn't open the microphone for a test (permission?).")
     );

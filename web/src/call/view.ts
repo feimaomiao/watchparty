@@ -3,10 +3,10 @@ import type { MemberView } from '../shared/protocol.gen.ts';
 import { dict } from '../shared/dict.ts';
 import { C } from './parts.ts';
 import { photosAllOn } from './picture.ts';
-import { CAN_SINK, VOL_DEFAULT, applyVol } from './sound.ts';
-import { S, log, memberOf, pairs, reportError } from './state.ts';
+import { CAN_SINK, S, log, pairs, reportError } from './state.ts';
 import type { Caps, Tier } from './tiers.ts';
 import type { Peer, State } from './types.ts';
+import { VOL_DEFAULT } from './voice.ts';
 
 export const GRACE_MS = 15000; // ICE failed/disconnected this long -> the peer is gone
 const EMIT_COALESCE_MS = 40; // the peers' getStats answers of one tick land within this
@@ -62,24 +62,14 @@ export interface Snapshot {
   /** off: the OTHER people who haven't turned photos on (I can see my own setting) */
   photos: { mine: boolean; allOn: boolean; off: string[] };
 }
+/** It only reads: what the roster says of a peer is put on them as it comes (pairs.ts noteMember). */
 export function snapshot(): Snapshot {
   const peers = dict<PeerView>(),
     now = Date.now();
   for (const p of pairs()) {
-    const id = p.id,
-      m = memberOf(id);
-    if (m) {
-      p.user = m.user;
-      p.nick = m.nick;
-      p.remoteCam = !!m.cam;
-      p.remoteMic = !!m.mic;
-      p.grace = !!m.grace;
-      p.photos = m.photos === true;
-    }
-    if (p.audioEl) applyVol(p); // the name (the volume's key) may be new
     const vt = p.remote.getVideoTracks()[0],
       vol = S.vol[p.user ?? ''];
-    peers[id] = {
+    peers[p.id] = {
       stream: p.remote,
       state: p.pc.connectionState,
       name: p.nick || p.user || '',
@@ -102,7 +92,7 @@ export function snapshot(): Snapshot {
       vol: vol?.v ?? VOL_DEFAULT,
       localMute: !!vol?.m,
       photos: !!p.photos,
-      shooting: C.photoPending?.(id) ?? false
+      shooting: C.photoPending?.(p.id) ?? false
     };
   }
   const off = S.members.filter(m => m.photos !== true && m.id !== S.id).map(m => m.nick || m.user || 'guest');

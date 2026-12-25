@@ -1,11 +1,10 @@
 // What is heard of the others: each voice's element, the speaker, and each person's volume.
 import { clipCurve } from '../shared/clip-curve.ts';
 import { lsSet } from '../shared/storage.ts';
-import { peerDb } from './duck.ts';
-import { S, log, memberOf, pairs, wsSend } from './state.ts';
+import { CAN_SINK, S, log, memberOf, pairs, wsSend } from './state.ts';
 import type { Peer } from './types.ts';
 import { emit } from './view.ts';
-import { BOOST, boostVerdict } from './voice.ts';
+import { BOOST, DB_SILENT, DUCK, VOL_DEFAULT, VOL_MAX, boostVerdict, dbOf } from './voice.ts';
 
 // Remote voice plays from the TAB's document, never from the panel: moving the panel to the
 // popout (or collapsing the video area) can't interrupt anyone's audio.
@@ -49,7 +48,6 @@ export function resumeAudio(): void {
   }
 }
 // ---- speaker + per-person volume (remote voices play from per-peer <audio> elements) ----
-export const CAN_SINK = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
 export function applySink(peer: Peer): void {
   if (boostCtx?.setSinkId && boostCtx.sinkId !== S.dev.spk) boostCtx.setSinkId(S.dev.spk).then(null, function () {});
   const el = peer.audioEl;
@@ -74,10 +72,6 @@ export function applySink(peer: Peer): void {
 // playback AudioContext on the chosen speaker; the element stays playing but muted, because
 // Chrome feeds Web Audio a remote WebRTC stream only while an element plays it. Until that
 // context runs (it needs a click after a reload), a boosted voice plays at 100%.
-const VOL_MAX = 2;
-// each voice's volume until this viewer moves it: boosted, as a voice at 100% was lost under the
-// movie; the room's movie starts lower too
-export const VOL_DEFAULT = 1.5;
 let boostCtx: AudioContext | null = null,
   curve: Float32Array<ArrayBuffer> | null = null;
 // the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
@@ -103,7 +97,8 @@ export function wakeBoost(): void {
 export function restBoost(): void {
   if (boostCtx?.state === 'running') boostCtx.suspend().then(null, function () {});
 }
-function applyVols(): void {
+/** All of them: once a second too, for a context that waits for a gesture. */
+export function applyVols(): void {
   for (const peer of pairs()) applyVol(peer);
 }
 // A boosted voice after a reload: the call rejoins with no click, so the context can't start
@@ -141,6 +136,20 @@ export function soundAgain(): void {
       boostOff(peer);
       applyVol(peer);
     }
+}
+// The voice's level: the RTP audio level of its transceiver's receiver. A level that isn't there
+// reads as silent, and so does a frozen one (DUCK says why).
+export function peerDb(peer: Peer, now: number): number {
+  let s: RTCRtpSynchronizationSource | undefined;
+  try {
+    s = peer.tx.audio?.receiver.getSynchronizationSources()[0];
+  } catch {}
+  if (!s) return DB_SILENT;
+  if (s.rtpTimestamp !== peer.duckRtp) {
+    peer.duckRtp = s.rtpTimestamp;
+    peer.duckRtpAt = now;
+  }
+  return now - (peer.duckRtpAt ?? now) > DUCK.frozenMs ? DB_SILENT : dbOf(s.audioLevel ?? 0);
 }
 // The boost check, each tick (boostVerdict). A failure plays that voice from its element at
 // 100% (peer.boostFail keeps applyVol off the boost) and the next click tries the boost again.

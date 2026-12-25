@@ -43,6 +43,7 @@ const O = {
   notice() {},
   setCamPick: (user, pick) => void kept.set('pick ' + user, pick),
   renderDockLook: () => void times.dockLook++,
+  renderSettings: () => settings.renderSettings(),
   relayout() {
     times.relayout++;
     settings.renderSettings();

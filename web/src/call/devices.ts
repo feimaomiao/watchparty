@@ -1,7 +1,7 @@
 // The microphone and the camera: opened, chosen, gone and back.
 import { thrown } from '../shared/errors.ts';
 import { lsSet } from '../shared/storage.ts';
-import { reapplyVideo } from './links.ts';
+import { noMedia } from './errors.ts';
 import { applySink } from './sound.ts';
 import { S, log, mediaFrame, pairs, reportError, setAudioSend, track, wsSend } from './state.ts';
 import type { DeviceKind } from './types.ts';
@@ -25,6 +25,10 @@ export function sizeConstraints(h: number): MediaTrackConstraints {
   const c = h >= 1080 ? CAM_FULL : CAM;
   return { width: c.width, height: c.height, frameRate: c.frameRate };
 }
+// Every link's video encoding again: its scale-down depends on the camera's current height.
+export function reapplyVideo(): void {
+  for (const peer of pairs()) peer.applied.v = -1;
+}
 function videoConstraints(exact: boolean): MediaTrackConstraints {
   const v = sizeConstraints(S.capH);
   if (exact && S.dev.cam) v.deviceId = { exact: S.dev.cam };
@@ -40,9 +44,7 @@ export function getMedia(audio: boolean, video: boolean): Promise<MediaStream> {
   // Calling through it threw out of join() before any promise, so the Join button did nothing
   // and reported nothing on a plain-http address.
   if (!canAsk('getUserMedia')) {
-    const ie = new Error(window.isSecureContext === false ? 'insecure page' : 'no media devices');
-    ie.name = window.isSecureContext === false ? 'InsecureContextError' : 'NotSupportedError';
-    return Promise.reject(ie);
+    return Promise.reject(noMedia(window.isSecureContext !== false));
   }
   const want = { audio: audio ? audioConstraints(true) : false, video: video ? videoConstraints(true) : false };
   return navigator.mediaDevices.getUserMedia(want).then(

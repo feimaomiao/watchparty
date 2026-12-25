@@ -99,3 +99,8 @@ export function boostVerdict(st: BoostState, s: BoostLook, B: typeof BOOST): Boo
   const fail = stall >= B.stallMs ? 'stalled' : quiet >= B.starvedMs ? 'starved' : null;
   return { st: { stallMs: stall, quietMs: quiet }, fail };
 }
+
+/** Each voice's volume is 0..VOL_MAX, 1 as it comes. */
+export const VOL_MAX = 2;
+/** ... until this viewer moves it: boosted, as a voice at 100% was lost under the movie; the room's movie starts lower too. */
+export const VOL_DEFAULT = 1.5;

@@ -1000,6 +1000,52 @@ eq(
   );
 }
 
+// ---- the roster and the snapshot, on a page as bare as they need ----
+{
+  global.document = { currentScript: null };
+  global.window = {};
+  const { S } = require('../../web/src/call/state.ts'),
+    { onFrame } = require('../../web/src/call/session.ts'),
+    { snapshot } = require('../../web/src/call/view.ts');
+  const heard = [];
+  const peer = id => ({
+    id,
+    pc: { connectionState: 'connected' },
+    remote: { getVideoTracks: () => [] },
+    applied: { v: 1, a: 1 },
+    badSince: null,
+    level: 0
+  });
+  const member = more => ({ id: 'b', user: 'bob', nick: 'Bobby', cam: true, mic: false, grace: false, ...more });
+  S.inCall = S.admitted = true;
+  S.id = 'me';
+  S.peers.b = peer('b');
+  S.listeners.push(snap => heard.push(snap.peers.b));
+  const say = members => onFrame({ type: 'call-state', members, pure: false, pureBy: '', purePaused: false });
+  const seen = p => [p.name, p.user, p.remoteCam, p.remoteMic, p.photos];
+  say([member({ photos: true })]);
+  eq('roster: who they are, as it comes', seen(heard.at(-1)), ['Bobby', 'bob', true, false, true]);
+  say([member({ nick: '', cam: false, mic: true })]);
+  eq('roster: ...and what changes', seen(heard.at(-1)), ['bob', 'bob', false, true, false]);
+  say([]);
+  eq('roster: gone from it (a server just back), as they last were', seen(heard.at(-1)).slice(0, 2), ['bob', 'bob']);
+  global.MediaStream = class {
+    getVideoTracks = () => [];
+  };
+  global.RTCPeerConnection = class {
+    connectionState = 'new';
+    createDataChannel = () => ({ readyState: 'connecting' });
+    addTransceiver = () => ({});
+  };
+  say([member({ id: 'c', user: 'carol', nick: 'Carol' })]);
+  eq('roster: somebody new has their name at once', seen(snapshot().peers.c), ['Carol', 'carol', true, false, false]);
+  // what is on the roster and not yet on the peers is no business of a snapshot
+  S.members = [member({ nick: 'Rob' })];
+  const was = JSON.stringify(S.peers.b);
+  snapshot();
+  eq('snapshot: it only reads', JSON.stringify(S.peers.b) === was, true);
+}
+
 if (failures) {
   console.error(`${failures} FAILED`);
   process.exit(1);

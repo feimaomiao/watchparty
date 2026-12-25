@@ -13,8 +13,7 @@
  * (what a link carries, once a second), devices.ts, sound.ts, and what each of them needs. */
 import { offerCall } from './call/api.ts';
 import type { CallCore } from './call/app.ts';
-import { sizeConstraints } from './call/devices.ts';
-import { reapplyVideo } from './call/links.ts';
+import { reapplyVideo, sizeConstraints } from './call/devices.ts';
 import { newCallId } from './call/pairing.ts';
 import { C } from './call/parts.ts';
 import { STILL, photoSize, photosAllOn, stillPick } from './call/picture.ts';

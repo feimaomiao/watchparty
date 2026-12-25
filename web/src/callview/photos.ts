@@ -1,4 +1,5 @@
 // ---- call photos: the shutter on a tile, the saved file, the pop-ups ----
+import { photoFailure } from '../call/errors.ts';
 import type { PhotoOfMe } from '../call/types.ts';
 import { O } from './from-overlay.ts';
 import { mountShots } from './mount.tsx';
@@ -7,10 +8,6 @@ import { addShot } from './shots.ts';
 import { V } from './state.ts';
 import type { Tile } from './types.ts';
 import { noPhoto } from './words.ts';
-
-/** Why a photo didn't come, from takePhoto's rejection (call-photos.ts PhotoError); '' when it doesn't say. */
-const reasonOf = (e: unknown): string =>
-  typeof e === 'object' && e !== null && 'reason' in e && typeof e.reason === 'string' ? e.reason : '';
 
 export function shootTile(t: Tile, shutter: HTMLButtonElement): void {
   const c = window.__wpCall;
@@ -27,7 +24,7 @@ export function shootTile(t: Tile, shutter: HTMLButtonElement): void {
       photoCard(url, 'Photo of ' + name + ' saved', shot.w + '×' + shot.h);
       callNotify('Photo of ' + name + ' saved (' + shot.w + '×' + shot.h + ')', 'photo_camera');
     },
-    (e: unknown) => callNotify(noPhoto(who, reasonOf(e)), 'photo_camera')
+    (e: unknown) => callNotify(noPhoto(who, photoFailure(e)), 'photo_camera')
   );
 }
 // Someone took a photo of me: I see what they got (the subject always knows).

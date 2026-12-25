@@ -1,13 +1,13 @@
 // The pairs of the mesh: one connection to each person, from the first offer to its end.
 import type { IceServer } from '../shared/protocol.gen.ts';
-import { sendDownCaps } from './links.ts';
+import { ctlSend, sendDownCaps } from './ctl.ts';
 import { dtxDesc, isOfferer, isPolite, newCallId, preferCodec, rtcConfig, sigRoute } from './pairing.ts';
 import { C, part } from './parts.ts';
 import { initialAdapt, initialPeerDown } from './pressure.ts';
 import { readCandidate, readCtl, readDescription } from './signal.ts';
 import type { CtlMessage } from './signal.ts';
-import { boostOff, playAudio } from './sound.ts';
-import { S, log, pairs, sendTrack, track, wsSend } from './state.ts';
+import { applyVol, boostOff, playAudio } from './sound.ts';
+import { S, log, memberOf, pairs, sendTrack, track, wsSend } from './state.ts';
 import { MOVIE_V } from './tiers.ts';
 import type { Peer } from './types.ts';
 import { emit } from './view.ts';
@@ -32,13 +32,6 @@ function sig(peer: Peer, kind: 'offer' | 'answer' | 'ice' | 'restart', data: unk
     } catch {}
   }
   wsSend({ type: 'rtc', to: peer.id, kind, data: { g: peer.gen, d: data } });
-}
-export function ctlSend(peer: Peer, m: CtlMessage): void {
-  if (peer.ctl?.readyState === 'open') {
-    try {
-      peer.ctl.send(JSON.stringify(m));
-    } catch {}
-  }
 }
 
 /** A signal of somebody's: from the server's `rtc`, or their `ctl`. `kind`, `g` and `data` are as they sent them. */
@@ -210,6 +203,7 @@ export function ensurePeer(id: string, announce: boolean): Peer {
     everConnected: false
   };
   S.peers[id] = peer;
+  noteMember(peer);
   photoCh.onmessage = function (e) {
     const d: unknown = e.data;
     part('photos').then(
@@ -290,6 +284,19 @@ export function ensurePeer(id: string, announce: boolean): Peer {
   }
   emit();
   return peer;
+}
+
+/** What the roster says of them. Somebody who isn't on it (a server that has just started) is as they last were. */
+export function noteMember(peer: Peer): void {
+  const m = memberOf(peer.id);
+  if (!m) return;
+  peer.user = m.user;
+  peer.nick = m.nick;
+  peer.remoteCam = !!m.cam;
+  peer.remoteMic = !!m.mic;
+  peer.grace = !!m.grace;
+  peer.photos = m.photos === true;
+  applyVol(peer); // (the name, by which their volume is kept, may be new)
 }
 
 export function closePeer(id: string, why: string): void {

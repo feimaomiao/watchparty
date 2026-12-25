@@ -1,10 +1,11 @@
 // Into the call: by its button, or again after a reload.
+import { joinFailure } from '../call/errors.ts';
 import type { Snapshot } from '../call/view.ts';
 import { thrown } from '../shared/errors.ts';
 import { O, state } from './from-overlay.ts';
 import { stopMicTest } from './mic.ts';
 import { callNotify } from './page.ts';
-import { isMediaError, noJoin } from './words.ts';
+import { noJoin } from './words.ts';
 
 /** What telemetry says of an error. */
 export function errText(e: unknown): string {
@@ -24,10 +25,10 @@ export function joinCall(cam: boolean): Promise<boolean> {
     c.reportEvent?.({ ev, method, err: e ? errText(e) : undefined });
   };
   const fail = function (e: unknown): boolean {
-    const { name } = thrown(e);
-    if (name === 'JoinCancelled') return false; // left while the browser asked: nothing to say
+    const why = joinFailure(e);
+    if (why === 'cancelled') return false; // left while the browser asked: nothing to say
     tell('join-fail', e);
-    callNotify(noJoin(name, location));
+    callNotify(noJoin(why, location));
     return false;
   };
   // join() runs synchronously inside the click (call.js creates its AudioContext there); a
@@ -44,7 +45,8 @@ export function joinCall(cam: boolean): Promise<boolean> {
       return true;
     },
     function (e: unknown) {
-      if (!cam || !isMediaError(thrown(e).name)) return fail(e);
+      // a camera that is denied or busy fails the whole join: again with voice only
+      if (!cam || joinFailure(e) !== 'device') return fail(e);
       return c.join({ cam: false }).then(function () {
         tell('join-fallback', e);
         callNotify('Camera unavailable — joined with voice only.');

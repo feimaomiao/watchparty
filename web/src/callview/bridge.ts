@@ -2,7 +2,7 @@
 // call.js owns every RTC object; the chat socket is only its signaling pipe to the server.
 // Frames that arrive before call.js has loaded wait here (bounded), then flush in order.
 import type { Call } from '../call/api.ts';
-import type { CallFrame } from '../overlay/app.ts';
+import type { CallFrame } from '../call/app.ts';
 import type { PageMessage } from '../shared/protocol.gen.ts';
 import { O, state } from './from-overlay.ts';
 import { onPhotoEvent } from './photos.ts';

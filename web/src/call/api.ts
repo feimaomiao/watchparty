@@ -96,8 +96,8 @@ const api = {
   }
 };
 
-/** The call (window.__wpCall), as the overlay uses it. */
-export type Call = typeof api;
+/** The call (window.__wpCall), as the page uses it: `_debug` is the tests'. */
+export type Call = Omit<typeof api, '_debug'>;
 
 /** The overlay may use it from here on, and hands over the frames it kept. */
 export function offerCall(): void {

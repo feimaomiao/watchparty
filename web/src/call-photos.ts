@@ -2,6 +2,7 @@
  * A part of call.js (its header says what a call is), loaded by it at the first photo; it shares
  * window.__wpCallApp (C) with it: what call.js keeps comes from there, never from an import (call/app.ts). */
 import type { CallApp, PhotoFrame } from './call/app.ts';
+import { PhotoError } from './call/errors.ts';
 import { newCallId } from './call/pairing.ts';
 import { P2P_MAX, blobBase64, readPhotoNote, sendPhotoP2P } from './call/photo-channel.ts';
 import { photoSize, photosAllOn } from './call/picture.ts';
@@ -14,15 +15,6 @@ import type { PhotoEndIn, PhotoReqIn, PhotoReqOut } from './shared/protocol.gen.
 const PHOTO_MAX: Readonly<Size> = { w: 3840, h: 2160 };
 const PHOTO_PART = 192 * 1024; // base64 chars per call-photo-part frame (server cap 256 KB)
 const PHOTO_WAIT_MS = 20000; // a photo that hasn't arrived by then has failed
-
-/** Why there is no photo, as the overlay reads it. */
-class PhotoError extends Error {
-  readonly reason: string;
-  constructor(reason: string) {
-    super(reason);
-    this.reason = reason;
-  }
-}
 
 // ---- call photos (spec 2026-10-10 §3): like FaceTime's, taken by the SUBJECT's browser ----
 // Everyone in the call must have photos on. I ask (call-photo-req); the server checks the room

@@ -2,6 +2,7 @@
 // tests/web/test-callview-logic.js. How it looks and what it does on a page: tests/harness/render-test-call*.html.
 'use strict';
 const assert = require('assert');
+const { PhotoError, joinCancelled, joinFailure, noMedia, photoFailure } = require('../../web/src/call/errors.ts');
 const words = require('../../web/src/callview/words.ts');
 const { moreChips } = require('../../web/src/callview/chips.ts');
 const { FLY_MS, onScreen, setOff, step } = require('../../web/src/callview/flight.ts');
@@ -29,15 +30,24 @@ assert.strictEqual(photo('new-reason'), "Couldn't take a photo of Bob — new-re
 assert.strictEqual(photo(''), "Couldn't take a photo of Bob — it failed.");
 // the reason is another browser's word: never something of JavaScript's own
 assert.strictEqual(photo('constructor'), "Couldn't take a photo of Bob — constructor.");
-const page = { protocol: 'http:', host: 'example.test:8770' };
-assert.match(
-  words.noJoin('InsecureContextError', page),
-  /browsers block the microphone on http:\/\/example\.test:8770\)/
-);
-assert.match(words.noJoin('NotSupportedError', page), /no microphone access/);
-assert.match(words.noJoin('NotAllowedError', page), /microphone permission is needed/);
-assert.ok(words.isMediaError('NotReadableError'));
-assert.ok(!words.isMediaError('JoinCancelled') && !words.isMediaError('constructor'));
+const page = { protocol: 'http:', host: 'example.test:8770' },
+  noJoin = name => words.noJoin(joinFailure({ name }), page);
+assert.match(noJoin('InsecureContextError'), /browsers block the microphone on http:\/\/example\.test:8770\)/);
+assert.match(noJoin('NotSupportedError'), /no microphone access/);
+assert.match(noJoin('NotAllowedError'), /microphone permission is needed/);
+assert.strictEqual(joinFailure({ name: 'NotReadableError' }), 'device');
+assert.deepStrictEqual([joinCancelled(), { name: 'constructor' }, null].map(joinFailure), [
+  'cancelled',
+  'other',
+  'other'
+]);
+assert.deepStrictEqual([noMedia(true), noMedia(false)].map(joinFailure), ['unsupported', 'insecure']);
+assert.deepStrictEqual([new PhotoError('busy'), { reason: 'off' }, new Error('x'), null].map(photoFailure), [
+  'busy',
+  'off',
+  '',
+  ''
+]);
 
 // ---- pure call: who switched it, said once and only as it happens ----
 const pure = { on: true, by: 'Bob', paused: true, live: true };

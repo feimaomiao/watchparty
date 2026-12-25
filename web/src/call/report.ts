@@ -1,5 +1,6 @@
 // Every pair's getStats(), once a second: the tile's words, the lip-sync watch, and a call-stats row every 30 s.
-import { closePeer, ctlSend } from './pairs.ts';
+import { ctlSend } from './ctl.ts';
+import { closePeer } from './pairs.ts';
 import { C } from './parts.ts';
 import { S, cameraLines, log, memberOf, wsSend } from './state.ts';
 import { AV, FLOW, avWatch, collectStats, flowStep, statsDelta } from './stats.ts';

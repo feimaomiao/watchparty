@@ -2,13 +2,14 @@
 import type { MemberView } from '../shared/protocol.gen.ts';
 import { dict } from '../shared/dict.ts';
 import { lsSet } from '../shared/storage.ts';
-import { MIC_RETRY_MS, reacquireMic, sizeConstraints } from './devices.ts';
+import { ctlSend, sendDownCaps } from './ctl.ts';
+import { MIC_RETRY_MS, reacquireMic, reapplyVideo, sizeConstraints } from './devices.ts';
 import { duckWake } from './duck.ts';
-import { closePeer, ctlSend, ensurePeer } from './pairs.ts';
+import { closePeer, ensurePeer } from './pairs.ts';
 import { CAPTURE_AGAIN_MS, captureShort, captureTarget, holdForPhotos } from './picture.ts';
 import { linkFree, nextTier, pressureFromHealth } from './pressure.ts';
 import { sampleStats } from './report.ts';
-import { boostCheck, soundAgain } from './sound.ts';
+import { applyVols, boostCheck, soundAgain } from './sound.ts';
 import { S, cameraLines, log, memberOf, pairs, reportError, track, wsSend } from './state.ts';
 import {
   MAX,
@@ -74,6 +75,7 @@ export function tick(): void {
     S.micRetryAt = now + MIC_RETRY_MS;
     reacquireMic().then(null, function () {});
   }
+  applyVols();
   boostCheck(now);
   if (!S.admitted) return;
   // Soft state: re-send pressure and receive caps every REFRESH_MS, so one lost or
@@ -175,11 +177,6 @@ function askAgain(vt: MediaStreamTrack | null, now: number): boolean {
     return false;
   }
 }
-// Every link's video encoding again: its scale-down depends on the camera's current height.
-export function reapplyVideo(): void {
-  for (const peer of pairs()) peer.applied.v = -1;
-}
-
 // Every non-grace roster member we have no pair with gets one: rebuilds a pair after ICE loss,
 // a connect timeout or a lost first offer, with nobody clicking anything.
 function reconcile(now: number): void {
@@ -192,22 +189,6 @@ export function unpaired(m: MemberView): boolean {
   return m.id !== S.id && !m.grace && !S.peers[m.id];
 }
 
-// What I ask a peer to send me: my receive setting, lowered to what the screen shows of THEM.
-function downCaps(peer: Peer): Tier {
-  const d = capsIdx(S.caps).down;
-  return { v: Math.min(d.v, peer.displayV, receiveCeil(S.pure || S.free)), a: d.a };
-}
-// One peer, or all of them; only a change is sent (a new ctl channel resets sentDown).
-export function sendDownCaps(only?: Peer): void {
-  for (const peer of pairs()) {
-    if (only && peer !== only) continue;
-    const down = downCaps(peer),
-      key = down.v + '/' + down.a;
-    if (peer.sentDown === key || peer.ctl?.readyState !== 'open') continue;
-    peer.sentDown = key;
-    ctlSend(peer, { t: 'caps', down });
-  }
-}
 // Per person: { callId: device px of THEIR picture } (see displayTier). People missing from the
 // map aren't on this screen. New peers start at MOVIE_V until the next report.
 export function setDisplayHeights(map: Record<string, number | undefined> | null | undefined): void {

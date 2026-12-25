@@ -1,9 +1,9 @@
 // The movie's duck: a 25 ms poll of who's talking (the envelope itself is in voice.ts).
 import type { Host } from '../room/host.ts';
-import { peerVol } from './sound.ts';
+import { peerDb, peerVol } from './sound.ts';
 import { S, log, pairs } from './state.ts';
 import type { Peer } from './types.ts';
-import { DB_SILENT, DUCK, dbOf, duckStep } from './voice.ts';
+import { DB_SILENT, DUCK, duckStep } from './voice.ts';
 
 // The page (window.__wpHost's duckOn / duck) is read at call time. tick() starts it. It runs while
 // the room wants it, we're in a call and someone can be heard; once none of that holds it reads
@@ -22,20 +22,6 @@ function duckWanted(h: Ducker | null): boolean {
   } catch {
     return false;
   }
-}
-// The voice's level: the RTP audio level of its transceiver's receiver. A level that isn't there
-// reads as silent, and so does a frozen one (DUCK says why).
-export function peerDb(peer: Peer, now: number): number {
-  let s: RTCRtpSynchronizationSource | undefined;
-  try {
-    s = peer.tx.audio?.receiver.getSynchronizationSources()[0];
-  } catch {}
-  if (!s) return DB_SILENT;
-  if (s.rtpTimestamp !== peer.duckRtp) {
-    peer.duckRtp = s.rtpTimestamp;
-    peer.duckRtpAt = now;
-  }
-  return now - (peer.duckRtpAt ?? now) > DUCK.frozenMs ? DB_SILENT : dbOf(s.audioLevel ?? 0);
 }
 function duckBeat(): void {
   const d = S.duck,

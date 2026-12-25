@@ -5,7 +5,8 @@
  *
  * The modules are in callview/. render.ts draws a snapshot of the call, from the modules around it; a module those
  * stand on asks for that through O (O.relayout). Pure: words.ts, chips.ts, flight.ts, spots.ts, watch.ts. */
-import type { CallFrame, OverlayCall } from './overlay/app.ts';
+import type { CallFrame } from './call/app.ts';
+import type { OverlayCall } from './overlay/app.ts';
 import { callBridge, toCall } from './callview/bridge.ts';
 import { chatButtonClick, toggle } from './callview/chat.ts';
 import { chatButton, renderDock, toggleCallMenu } from './callview/dock.ts';

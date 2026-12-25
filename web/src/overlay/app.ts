@@ -6,23 +6,15 @@
 // A part in TypeScript imports what is pure instead of taking it from O. What only it keeps is an object of its own
 // type, which it puts at state.call or state.stk for the tests.
 import type { Call } from '../call/api.ts';
+import type { CallFrame } from '../call/app.ts';
 import type { PeerView, Snapshot } from '../call/view.ts';
 import type { Channel, Host } from '../room/host.ts';
 import type {
   Attached,
-  CallErrorOut,
-  CallOkOut,
-  CallStateOut,
   Gif,
-  JoinedOut,
   MemberView,
   MineAttached,
   MsgOut,
-  PhotoEndOut,
-  PhotoNoOut,
-  PhotoPartOut,
-  PhotoReqOut,
-  RtcOut,
   StickerNoOut,
   StickerWire
 } from '../shared/protocol.gen.ts';
@@ -185,18 +177,6 @@ export interface CamRotation {
   large: string | null;
   st: CamState;
 }
-/** The frames that are the call's, for toCall. Of `joined` it gets what concerns it. */
-export type CallFrame =
-  | Pick<JoinedOut, 'type' | 'room' | 'call'>
-  | CallStateOut
-  | CallOkOut
-  | CallErrorOut
-  | RtcOut
-  | PhotoReqOut
-  | PhotoPartOut
-  | PhotoEndOut
-  | PhotoNoOut;
-
 // ---- the state ----
 
 /** A sticker on the board. No `el`: not drawn here, and counted all the same. */
