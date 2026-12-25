@@ -17,7 +17,9 @@ function answer(name) {
   const file = [__dirname, WEB_DIST].map(dir => path.join(dir, name)).find(f => fs.existsSync(f));
   return file ? [TYPES[path.extname(file)] || 'application/octet-stream', fs.readFileSync(file)] : null;
 }
-exports.BROWSER = ['webkit', 'firefox'].includes(process.argv[2]) ? process.argv[2] : 'chrome';
+exports.BROWSER = process.argv[2] || 'chrome';
+/** The key that goes from button to button. */
+exports.TAB = exports.BROWSER === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Safari's own: Tab goes to fields alone)
 // Chrome's fake camera and microphone are arguments, Firefox's are settings
 const FIREFOX = {
   'media.navigator.streams.fake': true,
@@ -25,10 +27,14 @@ const FIREFOX = {
   'media.autoplay.default': 0,
   'media.volume_scale': '0.0'
 };
-exports.launch = (args = []) =>
-  exports.BROWSER === 'chrome'
+exports.launch = (args = []) => {
+  const { BROWSER } = exports;
+  if (!['chrome', 'webkit', 'firefox'].includes(BROWSER))
+    throw new Error(`no browser "${BROWSER}" here: webkit, firefox, or none for Chrome`);
+  return BROWSER === 'chrome'
     ? playwright.chromium.launch({ executablePath: toolchain.CHROME, args })
-    : playwright[exports.BROWSER].launch(exports.BROWSER === 'firefox' ? { firefoxUserPrefs: FIREFOX } : {});
+    : playwright[BROWSER].launch(BROWSER === 'firefox' ? { firefoxUserPrefs: FIREFOX } : {});
+};
 
 exports.serve = (slow = () => 0) =>
   new Promise(done => {

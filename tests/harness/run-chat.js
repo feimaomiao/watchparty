@@ -19,8 +19,7 @@ try {
   console.log('SKIP chat: playwright not installed (npm install)');
   process.exit(2);
 }
-const { serve, launch, BROWSER } = harness;
-const TAB = BROWSER === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Safari's own: Tab goes to fields alone)
+const { serve, launch, BROWSER, TAB } = harness;
 
 (async () => {
   let hold = 0; // ms, for a picture
