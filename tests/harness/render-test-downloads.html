@@ -121,7 +121,7 @@
           shows = document.getElementById('wp-showsbtn');
         opener.focus();
         window.__wpLocalCopy.open();
-        await until(() => box()?.contains(on()));
+        await until(() => box()?.contains(on()) && on() !== box()); // (it has the focus itself for a frame)
         check('opened: the focus is on Close', on() === one('[data-lc="close"]'), on().outerHTML);
         check('it lists the copies', all('[data-copy]').length === 30);
 

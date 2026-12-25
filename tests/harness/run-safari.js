@@ -31,6 +31,8 @@ const HEAR = `<script>(function () {
   try { while (top.opener || top.parent !== top) top = top.opener || top.parent; } catch (e) {}
   var all = (top.__uncaught = top.__uncaught || []);
   function hear(e, what) { setTimeout(function () { if (!e.defaultPrevented) all.push(what); }, 0); }
+  // (Safari makes these anew once nothing holds them, without what a page has put in place of a method of theirs)
+  window.__kept = [navigator.storage, navigator.mediaDevices];
   addEventListener('error', function (e) { if (e.message) hear(e, e.message + ' (' + e.filename + ':' + e.lineno + ')'); });
   addEventListener('unhandledrejection', function (e) { hear(e, 'rejected: ' + ((e.reason && e.reason.stack) || e.reason)); });
 })();</script>`;

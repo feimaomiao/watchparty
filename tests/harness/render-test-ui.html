@@ -122,6 +122,8 @@
 
         // ---- a dialog's keys (ui/dialog.tsx), with the drawer: on the page, Escape leaves the party ----
         const dialog = () => document.querySelector('[data-slot=dialog]');
+        // (the dialog itself has the focus for a frame, then the first thing in it)
+        const settled = () => dialog()?.contains(document.activeElement) && document.activeElement !== dialog();
         const press = key => {
           const about = { key, charCode: key.charCodeAt(0), bubbles: true, cancelable: true };
           // (a keypress is a character's alone)
@@ -132,7 +134,7 @@
         el('menu').focus();
         ok('keys: heard on the page', press('k').length === 3);
         el('menu').click();
-        await until(() => dialog() && dialog().contains(document.activeElement));
+        await until(settled);
         ok('keys: not from a dialog', !press('k').concat(press(' '), press('ArrowLeft')).length);
         // (in a popup, outside of the element the view is in)
         const inDialog = document.createElement('p');
@@ -155,7 +157,7 @@
         await drawn;
         await wait(0);
         ok('keys: a dialog has them as soon as it is drawn', dialog().contains(document.activeElement));
-        await until(() => dialog().contains(document.activeElement) && document.activeElement !== dialog());
+        await until(settled);
 
         // ---- over what ----
         const height = (id, name) => {
