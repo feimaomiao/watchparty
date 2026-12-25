@@ -790,9 +790,10 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
 // ---- boostVerdict: a boosted voice that stalls or goes silent while voice arrives ----
 {
   const B = c.BOOST,
-    z = { stallMs: 0, quietMs: 0 };
+    z = { stallMs: 0, quietMs: 0, db: -127 };
+  // (n checks after the first, which only notes the level)
   const run = (n, s) => {
-    let st = z,
+    let st = { ...z, db: s.db },
       r = null;
     for (let i = 0; i < n; i++) {
       r = c.boostVerdict(st, s, B);
@@ -823,7 +824,7 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
   );
   let st = c.boostVerdict(
     c.boostVerdict(
-      c.boostVerdict(z, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 }, B).st,
+      c.boostVerdict({ ...z, db: -20 }, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 }, B).st,
       { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 },
       B
     ).st,
@@ -837,7 +838,7 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
   );
   eq(
     'boost: a pause between words keeps the count (neither in nor out)',
-    c.boostVerdict(st, { dtMs: 1000, clockMs: 1000, db: -127, peak: 0 }, B).st.quietMs,
+    c.boostVerdict({ ...st, db: -127 }, { dtMs: 1000, clockMs: 1000, db: -127, peak: 0 }, B).st.quietMs,
     3000
   );
   eq('boost: clock stopped 3 s: stalled', run(3, { dtMs: 1000, clockMs: 0, db: -127, peak: 0 }).fail, 'stalled');
@@ -854,9 +855,31 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
   );
   eq(
     'boost: a throttled tick (4 s late, voice in, nothing out) adds nothing',
-    c.boostVerdict({ stallMs: 0, quietMs: 3000 }, { dtMs: 4000, clockMs: 4000, db: -20, peak: 0 }, B),
-    { st: { stallMs: 0, quietMs: 3000 }, fail: null }
+    c.boostVerdict({ stallMs: 0, quietMs: 3000, db: -20 }, { dtMs: 4000, clockMs: 4000, db: -20, peak: 0 }, B),
+    { st: { stallMs: 0, quietMs: 3000, db: -20 }, fail: null }
   );
+  // A voice that comes and goes on a beat (Chrome's fake microphone beeps), looked at at every moment
+  // of the beat. What comes out is 30 ms behind the level. The number of checks until it fails, 0: never.
+  const beat = (every, phase, dt, plays) => {
+    const loud = t => ((t % every) + every) % every < 120,
+      level = t => (loud(t) ? -20 : -127);
+    let st = { ...z, db: level(phase) };
+    for (let i = 1; i <= 60; i++) {
+      const t = phase + i * dt;
+      let peak = 0;
+      for (let u = t - B.lookMs; plays && u <= t && !peak; u++) if (loud(u - 30)) peak = 0.3;
+      const r = c.boostVerdict(st, { dtMs: dt, clockMs: dt, db: level(t), peak }, B);
+      if (r.fail) return i;
+      st = r.st;
+    }
+    return 0;
+  };
+  const failing = [];
+  for (const every of [400, 500, 1000, 1500, 2000, 5000])
+    for (const dt of [1000, 1010, 1250])
+      for (let ph = 0; ph < every; ph += 10) if (beat(every, ph, dt, true)) failing.push([every, dt, ph]);
+  eq('boost: a voice that plays never fails, whatever moment of it the checks meet', failing, []);
+  eq('boost: the same voice with nothing coming out is starved after 4 checks', beat(500, 10, 1000, false), 4);
 }
 
 // ---- pure-call logging: what holds each direction, and when a line is due ----

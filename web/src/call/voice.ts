@@ -71,33 +71,37 @@ export function duckStep(st: Duck, db: number, dtMs: number, D: typeof DUCK): Du
 // the sender's RTP level says voice (BOOST.voiceDb, past the jitter buffer by ~24 ms: see DUCK)
 // what the boost path puts out should not be digital silence. Either failing for long enough
 // (stalled / starved) gives the voice back to its element at 100% until the next click.
+// The voice heard at one check is looked for in all that came out by the next one (lookMs, longer
+// than a tick). The output comes a little after the level: comparing the two at one moment took a
+// word that began right at a tick for a silent path, and four of those in a row for a lost voice.
 // gapMs: a check that comes later than this (a wake from sleep, a background tab's throttled
 // timers) says nothing, either way: one late tick must never fail a voice by itself.
-export const BOOST = { stallMs: 2500, starvedMs: 3500, voiceDb: -40, silentPeak: 1e-5, gapMs: 2000 };
+export const BOOST = { stallMs: 2500, starvedMs: 3500, voiceDb: -40, silentPeak: 1e-5, gapMs: 2000, lookMs: 1300 };
 export interface BoostState {
   stallMs: number;
   quietMs: number;
+  db: number; // the sender's level at the last check
 }
 export interface BoostLook {
   dtMs: number; // wall time since the last check
   clockMs: number; // how far the context's clock moved
   db: number; // the sender's level now
-  peak: number; // the boost output's peak now
+  peak: number; // the loudest the boost put out in the last lookMs
 }
 export interface BoostVerdict {
   st: BoostState;
   fail: 'stalled' | 'starved' | null;
 }
 export function boostVerdict(st: BoostState, s: BoostLook, B: typeof BOOST): BoostVerdict {
-  if (!(s.dtMs > 0) || s.dtMs > B.gapMs) return { st, fail: null };
+  if (!(s.dtMs > 0) || s.dtMs > B.gapMs) return { st: { ...st, db: s.db }, fail: null };
   const dt = s.dtMs;
   const stall = dt >= 300 && s.clockMs < dt * 0.5 ? st.stallMs + dt : 0;
   let quiet = st.quietMs;
   if (s.peak > B.silentPeak)
     quiet = 0; // it plays: nothing wrong
-  else if (s.db >= B.voiceDb) quiet += dt; // voice coming in, nothing coming out
+  else if (st.db >= B.voiceDb && dt <= B.lookMs) quiet += dt; // voice came in, and nothing came out since
   const fail = stall >= B.stallMs ? 'stalled' : quiet >= B.starvedMs ? 'starved' : null;
-  return { st: { stallMs: stall, quietMs: quiet }, fail };
+  return { st: { stallMs: stall, quietMs: quiet, db: s.db }, fail };
 }
 
 /** Each voice's volume is 0..VOL_MAX, 1 as it comes. */

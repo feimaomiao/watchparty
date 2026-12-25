@@ -13,8 +13,7 @@ export interface Boost {
   src: MediaStreamAudioSourceNode;
   gain: GainNode;
   lim: WaveShaperNode;
-  mon: AnalyserNode; // what comes out of it, for the check
-  monBuf?: Float32Array<ArrayBuffer>;
+  mon: { an: AnalyserNode; late: DelayNode }[]; // what comes out of it, for the check: one stretch after the other
   chk?: { at: number; clock: number; st: BoostState };
   track: MediaStreamTrack;
   v: number;

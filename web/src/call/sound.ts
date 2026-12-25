@@ -2,7 +2,7 @@
 import { clipCurve } from '../shared/clip-curve.ts';
 import { lsSet } from '../shared/storage.ts';
 import { CAN_SINK, S, log, memberOf, pairs, wsSend } from './state.ts';
-import type { Peer } from './types.ts';
+import type { Boost, Peer } from './types.ts';
 import { emit } from './view.ts';
 import { BOOST, DB_SILENT, DUCK, VOL_DEFAULT, VOL_MAX, boostVerdict, dbOf } from './voice.ts';
 
@@ -117,6 +117,32 @@ function boostOnClick(): void {
     { once: true, capture: true }
   );
 }
+// What a path puts out, kept for boostCheck: BOOST.lookMs of it. One analyser holds 0.7 s at most
+// (at 48 kHz), so each further one hears it later by what those before it hold. An analyser is
+// pulled without an output.
+const HOLDS = 32768; // samples, the most an analyser may
+function listen(ctx: AudioContext, out: AudioNode): Boost['mon'] {
+  const each = HOLDS / ctx.sampleRate,
+    n = Math.ceil(BOOST.lookMs / 1000 / each);
+  return Array.from({ length: n }, (_, i) => {
+    const late = ctx.createDelay(n * each),
+      an = ctx.createAnalyser();
+    late.delayTime.value = i * each;
+    an.fftSize = HOLDS;
+    out.connect(late);
+    late.connect(an);
+    return { an, late };
+  });
+}
+function loudest(mon: Boost['mon']): number {
+  const buf = new Float32Array(HOLDS);
+  let peak = 0;
+  for (const { an } of mon) {
+    an.getFloatTimeDomainData(buf);
+    for (const x of buf) peak = Math.max(peak, Math.abs(x));
+  }
+  return peak;
+}
 export function boostOff(peer: Peer): void {
   const b = peer.boost;
   if (!b) return;
@@ -125,7 +151,7 @@ export function boostOff(peer: Peer): void {
     b.src.disconnect();
     b.gain.disconnect();
     b.lim.disconnect();
-    b.mon.disconnect();
+    for (const m of b.mon) m.late.disconnect();
   } catch {}
 }
 // A fresh boost path for every boosted voice (the same context): after the video tab closes and
@@ -158,21 +184,15 @@ export function boostCheck(now: number): void {
     const b = peer.boost;
     if (!b) continue;
     const ctx = b.lim.context,
-      clock = ctx.currentTime * 1000;
+      clock = ctx.currentTime * 1000,
+      db = peerDb(peer, now);
     if (!b.chk) {
-      b.chk = { at: now, clock, st: { stallMs: 0, quietMs: 0 } };
+      b.chk = { at: now, clock, st: { stallMs: 0, quietMs: 0, db } };
       continue;
-    }
-    const buf = (b.monBuf ??= new Float32Array(b.mon.fftSize));
-    let peak = 0;
-    b.mon.getFloatTimeDomainData(buf);
-    for (const x of buf) {
-      const a = x < 0 ? -x : x;
-      if (a > peak) peak = a;
     }
     const r = boostVerdict(
       b.chk.st,
-      { dtMs: now - b.chk.at, clockMs: clock - b.chk.clock, db: peerDb(peer, now), peak },
+      { dtMs: now - b.chk.at, clockMs: clock - b.chk.clock, db, peak: loudest(b.mon) },
       BOOST
     );
     b.chk = { at: now, clock, st: r.st };
@@ -249,14 +269,10 @@ export function applyVol(peer: Peer): void {
       gain = ctx.createGain(),
       lim = ctx.createWaveShaper();
     lim.curve = softClip();
-    // mon: what this path puts out, for boostCheck (an analyser is pulled without an output)
-    const mon = ctx.createAnalyser();
-    mon.fftSize = 2048;
     src.connect(gain);
     gain.connect(lim);
     lim.connect(ctx.destination);
-    lim.connect(mon);
-    b = peer.boost = { src, gain, lim, mon, track: tr, v: 0 };
+    b = peer.boost = { src, gain, lim, mon: listen(ctx, lim), track: tr, v: 0 };
   }
   b.v = v;
   b.gain.gain.value = v / VOL_MAX; // (the curve scales it back up by VOL_MAX)
