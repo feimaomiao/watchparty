@@ -4,7 +4,6 @@ import type { EmoteMap, Emoticon, NamedEmote, PickGif } from '../overlay/app.ts'
 import { filterEmotes } from '../overlay/emotes.ts';
 import { emoticonList } from '../overlay/emoticons.ts';
 import { gifPath } from '../overlay/gifs.ts';
-import type { State } from '../overlay/page/core.ts';
 import { lookUp } from '../shared/dict.ts';
 import type { Gif, MineAttached } from '../shared/protocol.gen.ts';
 
@@ -20,15 +19,6 @@ export interface ToPick {
   reactions: readonly string[]; // none in the chat
   base: string; // the path this server is served under
 }
-/** From the overlay's state. `reactions`: the room's are to be picked too. */
-export const toPick = (s: State, reactions: boolean): ToPick => ({
-  map: s.emoteMap,
-  gifs: s.gifs,
-  mine: s.myGifs,
-  recent: s.recentEmotes,
-  reactions: reactions ? s.reactionSet : [],
-  base: window.__wpBase ?? ''
-});
 
 /** Plain data: a cell that says the same stays the same object (ui/store.ts keepRows). */
 export interface Cell {

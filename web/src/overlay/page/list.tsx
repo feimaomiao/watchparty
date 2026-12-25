@@ -16,12 +16,6 @@ import { startReply } from './reply.ts';
 import { jumpTo } from './rows.ts';
 import { sendReact } from './wire.ts';
 
-declare module 'react' {
-  interface CSSProperties {
-    '--wp-name'?: string; // whose color .wp-named has
-  }
-}
-
 /** Whether it was pressed by keyboard: the focus then goes on from it, which a mouse's needn't. */
 const byKeys = (e: MouseEvent<HTMLElement>): boolean => e.currentTarget.matches(':focus-visible');
 
