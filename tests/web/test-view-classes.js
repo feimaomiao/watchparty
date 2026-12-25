@@ -1,6 +1,7 @@
 // Every class a React view names is in ui-base.css. Tailwind says nothing about one it doesn't know, and web/src/ui/base.css
 // takes most of its own colors, shadows and radii away: text-white or shadow-lg would draw nothing. A wp- class may be
-// room.css's instead: what the page is laid out by, and what a view has in common with the scripts still in web/.
+// room.css's or chat-overlay.css's instead: what the page is laid out by, and what a view has in common with the scripts
+// still in web/.
 // Run: node tests/web/test-view-classes.js
 'use strict';
 const assert = require('assert'),
@@ -137,8 +138,8 @@ function ruled(css, any) {
   return found;
 }
 const there = ruled(fs.readFileSync(path.join(WEB_DIST, 'ui-base.css'), 'utf8'));
-const rooms = ruled(fs.readFileSync(path.join(WEB_DIST, 'room.css'), 'utf8'), true);
-const has = word => there.has(word) || (word.startsWith('wp-') && rooms.has(word));
+const byHand = ['room.css', 'chat-overlay.css'].map(f => ruled(fs.readFileSync(path.join(WEB_DIST, f), 'utf8'), true));
+const has = word => there.has(word) || (word.startsWith('wp-') && byHand.some(sheet => sheet.has(word)));
 const unknown = found => [...found.keys()].filter(word => !HOOKS.includes(word) && !has(word));
 
 // ---- it finds one, wherever a view can have it ----
@@ -204,6 +205,7 @@ for (const [word, is] of [
   ['bad', false], // (in another one's selector)
   ['wp-set-item', true], // (room.css's)
   ['wp-swatch--on', true], // (and there only together with another)
+  ['wp-emote-zw', true], // (chat-overlay.css's)
   ['wp-set-itme', false]
 ])
   assert.strictEqual(has(word), is, word);

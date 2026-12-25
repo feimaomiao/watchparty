@@ -612,7 +612,8 @@ web/                            # what the browser loads; nothing else lives her
     chat-overlay.ts             # the chat over the room page (WS client, chat + dock UI), loaded by room.js
     overlay/                    # the overlay's: app.ts (what its scripts share, O) and the modules that know no page:
                                 #   messages.ts (lines, replies, reactions, unread as data), words.ts, emotes.ts,
-                                #   emoticons.ts, gifs.ts, stickers.ts, cams.ts, call.ts, stage.ts, places.ts, errors.ts.
+                                #   emoticons.ts, gifs.ts, stickers.ts, cams.ts, call.ts, stage.ts, places.ts, errors.ts;
+                                #   message-text.tsx draws what a message says, for any of them.
                                 #   chat-overlay.js's own (page/): core.ts (its state, O), socket.ts, heard.ts (what each
                                 #   message does), rows.ts and draw.ts (the messages), compose.ts, picker.ts, grids.ts,
                                 #   layout.ts, dock.ts, settings.ts, notices.ts, ...
