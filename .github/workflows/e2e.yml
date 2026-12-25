@@ -138,9 +138,10 @@ jobs:
             scripts: tests/e2e_room/room.js tests/e2e_room/room_downloads.js
           - name: next episode early, movies in pieces
             scripts: tests/e2e_room/next_early.js tests/e2e_room/movie_pieces.js
-          - name: episodes, shows, sound, homepage, GIFs, colors, admin
+          - name: episodes, shows, sound, subtitles, homepage, GIFs, colors, admin
             scripts: >-
               tests/e2e_room/episode_change.js tests/e2e_room/show_switch.js tests/e2e_room/audio_tracks.js
+              tests/e2e_room/subtitles.js
               tests/e2e_room/home_profile.js tests/e2e_room/gif_search.js tests/e2e_room/room_gifs.js
               tests/e2e_room/room_colors.js tests/e2e_jellyfin/admin_login.py
           - name: socket drops, reloads

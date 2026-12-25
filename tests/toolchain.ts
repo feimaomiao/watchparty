@@ -225,7 +225,7 @@ export { toolchain as 'module.exports' }; // what require() gets: a script that 
 // once. A run is over within the hour, and its folders are there to look at for three. Only the names those scripts
 // give theirs: the server has some of its own there.
 const LEFT =
-  /^wp-(change|dl9?|e2e|early|gifsearch|hls|homeprofile|pieces|probe|room|roomcolors|roomgifs|sim|sim-chrome|switch|tones|vg|weak)-[^-]+$/;
+  /^wp-(change|dl9?|e2e|early|gifsearch|hls|homeprofile|lines|pieces|probe|room|roomcolors|roomgifs|sim|sim-chrome|switch|tones|vg|weak)-[^-]+$/;
 function sweep(dir = os.tmpdir(), now = Date.now()): void {
   for (const name of fs.readdirSync(dir)) {
     if (!LEFT.test(name)) continue;
