@@ -10,6 +10,7 @@ const NEAR = 40; // px from the end that still count as there
 let box: HTMLElement | null = null,
   follows = true,
   top = 0, // where it was scrolled to when it was last looked at
+  part = 0, // of a pixel that keepPlace() couldn't scroll: a browser takes whole ones, and a row is 24.25 px
   still = ''; // the sizes that open() left, for which nothing moves
 
 /** `list` scrolls, `rows` is all that is in it. Returns how to stop. */
@@ -55,6 +56,21 @@ export function stay(): void {
 export function toEnd(): void {
   follows = true;
   stay();
+}
+/**
+ * Rows above go as others come (rows.ts: MAX_ROWS). Whoever reads further up keeps their place: `last`, the last row
+ * there is, is put back to where it was. Returns how.
+ */
+export function keepPlace(last: Element | null): (() => void) | null {
+  if (follows || !last) return null;
+  const was = last.getBoundingClientRect().top;
+  return () => {
+    if (!box || !last.isConnected) return;
+    const to = box.scrollTop + last.getBoundingClientRect().top - was + part;
+    box.scrollTop = to;
+    part = to - box.scrollTop;
+    if (Math.abs(part) >= 1) part = 0; // (it can't go there)
+  };
 }
 /** `change` opens something in a row: the rows stay under the pointer, but for as far as it takes to have it in sight. */
 export function open(change: () => HTMLElement | null): void {

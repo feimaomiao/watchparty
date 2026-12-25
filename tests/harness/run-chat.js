@@ -178,6 +178,32 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
     ok('a jump to a quoted message holds', (await gap(p)) > 200 && (await p.isVisible(wp('newbar'))), await gap(p));
     ok('which is lit', (await p.getAttribute('.wp-flash', 'data-wp-id')) === 'h20');
     await p.waitForFunction(() => !document.querySelector('.wp-flash'));
+    // a full list: each new row takes the oldest away, above the reader
+    await p.evaluate(() => {
+      for (let i = 0; i < 450; i++) live('row ' + i, { id: 'r' + i });
+    });
+    await p.click(wp('newbar'));
+    await p.hover(wp('msgs'));
+    await p.mouse.wheel(0, -800);
+    await p.waitForFunction(() => {
+      const box = document.querySelector('[data-wp="msgs"]');
+      return box.scrollHeight - box.scrollTop - box.clientHeight > 700;
+    });
+    await drawn(p);
+    const read = await p.evaluate(() => {
+      const box = document.querySelector('[data-wp="msgs"]').getBoundingClientRect(),
+        rows = [...document.querySelectorAll('.wp-msg')],
+        at = e => e.getBoundingClientRect().top - box.top;
+      window.reads = rows.find(e => at(e) >= 0);
+      window.readsAt = () => at(window.reads);
+      return { rows: rows.length, at: window.readsAt() };
+    });
+    for (let i = 0; i < 6; i++) {
+      await p.evaluate(n => live('six ' + n), i);
+      await drawn(p);
+    }
+    const later = await p.evaluate(() => window.readsAt());
+    ok('what is read stays as the oldest rows go', Math.abs(later - read.at) <= 1, [read, later]);
     await p.close();
 
     // ---- 3. and 4. what is in use, by keyboard ----
@@ -288,6 +314,16 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
       (await p.evaluate(() => window.outside.join())) === '',
       await p.evaluate(() => window.outside)
     );
+
+    // two suggestions of one name, and then others
+    await p.fill(wp('input'), '>:');
+    const options = () => p.$$eval('.wp-ac-item', all => all.map(e => e.id + e.textContent));
+    const both = await options();
+    await p.fill(wp('input'), ':');
+    const others = await options();
+    ok('an emote and an emoticon of one name', both.filter(o => o.includes('>:(')).length === 2, both);
+    ok('and neither stays', others.length === 8 && !others.some(o => o.includes('>:(')), others);
+    await p.fill(wp('input'), '');
 
     // ---- 5. a reaction by mouse ----
     at = 'by mouse: ';

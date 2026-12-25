@@ -15,6 +15,7 @@
   // names that are words until the map is there, and pictures of several widths, which the server can hold back
   var EMOTES = {}, mapIn, T0 = 1770000000, next = 1000;
   for (var i = 0; i < 40; i++) EMOTES['Em' + i] = { url: location.origin + '/' + (32 + (i % 4) * 40) + 'x32.svg?' + i };
+  EMOTES['>:('] = { url: location.origin + '/32x32.svg?face' }; // (an emoticon's name too)
   window.fetch = function (url) {
     var emotes = /emotes\.json/.test(String(url));
     return new Promise(function (yes) {

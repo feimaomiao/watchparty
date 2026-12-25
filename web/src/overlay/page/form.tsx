@@ -63,7 +63,7 @@ function Suggestions({ box }: { box: RefObject<HTMLTextAreaElement | null> }) {
     >
       {items.map((it, i) => (
         <div
-          key={it.name}
+          key={('char' in it ? 'face ' : 'emote ') + it.name} // (an emote can have a face's name)
           ref={i === at ? marked : undefined}
           id={'wp-ac-opt-' + i}
           className={cn('wp-ac-item', i === at && 'wp-ac-item--active')}

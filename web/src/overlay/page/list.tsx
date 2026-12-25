@@ -9,7 +9,7 @@ import { newMsgLabel } from '../words.ts';
 import { chat } from './chat.ts';
 import { BASE, state } from './core.ts';
 import { gifGone } from './draw.ts';
-import { follow, measure, open as openIn, stay, toEnd } from './follow.ts';
+import { follow, keepPlace, measure, open as openIn, stay, toEnd } from './follow.ts';
 import { focusBox } from './input.ts';
 import { clearNewbar } from './lines.ts';
 import { startReply } from './reply.ts';
@@ -213,16 +213,25 @@ class List extends Component<ListProps> {
     this.unfollow?.();
   }
 
-  /** The row a keyboard is at. */
-  override getSnapshotBeforeUpdate(): Element | null {
+  /** The row a keyboard is at, and what puts back whoever reads further up. */
+  override getSnapshotBeforeUpdate(was: ListProps): { row: Element | null; back: (() => void) | null } {
     measure();
-    const at = document.activeElement;
-    return at?.matches(':focus-visible') && this.box.current?.contains(at) ? at.closest('.wp-msg') : null;
+    const at = document.activeElement,
+      gone = was.rows[0]?.key !== this.props.rows[0]?.key;
+    return {
+      row: at?.matches(':focus-visible') && this.box.current?.contains(at) ? at.closest('.wp-msg') : null,
+      back: gone ? keepPlace(this.all.current?.lastElementChild ?? null) : null
+    };
   }
 
   /** What had the focus can be gone, a reaction taken back or a row too many: its row has it then, or the first one. */
-  override componentDidUpdate(_was: ListProps, _state: unknown, row: Element | null) {
+  override componentDidUpdate(
+    _was: ListProps,
+    _state: unknown,
+    { row, back }: ReturnType<List['getSnapshotBeforeUpdate']>
+  ) {
     stay();
+    back?.();
     const box = this.box.current;
     if (!row || !box || box.contains(document.activeElement)) return;
     (row.isConnected ? row : box).querySelector<HTMLElement>('.wp-react-add')?.focus({ preventScroll: true });
