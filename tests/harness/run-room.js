@@ -6,19 +6,19 @@
 //   4. on a phone's window: the room's header fits, a long name and title in it,
 //   5. the header's search shuts at a press beside it, and the press does what it is for,
 //   6. New room: made once, however long its page takes to come.
-// Usage: node tests/harness/run-room.js   Exit 0 = ok, 1 = failure, 2 = playwright missing.
+// Usage: node tests/harness/run-room.js [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
-let chromium;
+let harness;
 try {
-  ({ chromium } = require('../toolchain').playwright);
+  harness = require('./serve.js');
 } catch (e) {
   console.log('SKIP room page: playwright not installed (npm install)');
   process.exit(2);
 }
 const fs = require('fs'),
   path = require('path');
-const { CHROME, WEB_DIST } = require('../toolchain'),
-  { serve } = require('./serve.js');
+const { WEB_DIST } = require('../toolchain'),
+  { serve, launch } = harness;
 const { keptColors, themeVars, themeColors } = require('../../web/src/colors/math.ts');
 
 const ROOM = 'k3x9q2m7pa',
@@ -28,7 +28,7 @@ const ROOM = 'k3x9q2m7pa',
 
 (async () => {
   const srv = await serve(),
-    browser = await chromium.launch({ executablePath: CHROME }),
+    browser = await launch(),
     fails = [];
   const ok = (what, good, got) => {
     if (!good) fails.push(what + (got === undefined ? '' : ' ' + JSON.stringify(got)));

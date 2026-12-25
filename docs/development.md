@@ -129,7 +129,7 @@ The layers, individually:
   (`--screenshot=`), e.g. `render-test-reply.html`.
 - **With a real mouse and keyboard** (`tests/harness/run-dock-hover.js`, `run-chat.js`, `run-room.js`; Playwright, in real time) —
   hover, Tab, the wheel, pictures the server holds back, a `ResizeObserver`. `node tests/harness/run-chat.js webkit`
-  is the same in WebKit, which `run-tests.sh` doesn't start. `run-room.js` opens the served `room.html` and `help.html`
+  (or `firefox`, and so for all three) is the same in that browser, which `run-tests.sh` doesn't start. `run-room.js` opens the served `room.html` and `help.html`
   themselves and plays the server: what is there before the first paint, and what takes the whole page.
 
 - **Real-time harnesses** (`tests/harness/realtime-*.html`) — real `RTCPeerConnection`s never settle

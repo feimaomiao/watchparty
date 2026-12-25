@@ -10,34 +10,34 @@
 //   4. Leave still works when clicked on purpose.
 // And by a real keyboard and mouse: the Call menu (where it opens, what closes it, whose keys it hears, a press right
 // after the dock is back), where the focus is as the call starts, a key held down, and a photo's card.
-// Usage: node tests/harness/run-dock-hover.js   Exit 0 = ok, 1 = failure, 2 = playwright missing.
+// Usage: node tests/harness/run-dock-hover.js [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
-let chromium;
+let harness;
 try {
-  ({ chromium } = require('../toolchain').playwright);
+  harness = require('./serve.js');
 } catch (e) {
   console.log('SKIP dock hover: playwright not installed (npm install)');
   process.exit(2);
 }
-const { CHROME } = require('../toolchain'),
-  { serve } = require('./serve.js');
+const { serve, launch, BROWSER } = harness;
 (async () => {
   const srv = await serve(),
     base = srv.url + '/pw-dock-hover.html';
-  const browser = await chromium.launch({ executablePath: CHROME });
+  const browser = await launch();
   const fails = [];
   const dockBox = p =>
     p.evaluate(() => {
       const r = document.querySelector('.wp-dock').getBoundingClientRect();
       return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
     });
-  // each spot is a page of its own that mostly waits for the dock to hide: four at a time
+  // each spot is a page of its own that mostly waits for the dock to hide: four at a time, but in Firefox, whose pages
+  // are all under one mouse
   const each = (list, check) => {
     const left = list.slice();
     const next = async () => {
       while (left.length) await check(left.shift());
     };
-    return Promise.all([next(), next(), next(), next()]);
+    return Promise.all(Array.from({ length: BROWSER === 'firefox' ? 1 : 4 }, next));
   };
   try {
     const W = 1400,

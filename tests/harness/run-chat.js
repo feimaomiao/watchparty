@@ -10,24 +10,22 @@
 //   5. a reaction by mouse: its message stays under the pointer, and the focus is in the box after it, but not
 //      in a floating chat, which wouldn't fade then,
 //   6. a sticker dragged out of the tray, and one whose GIF is taken away meanwhile.
-// Usage: node tests/harness/run-chat.js [webkit]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
+// Usage: node tests/harness/run-chat.js [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
-let playwright;
+let harness;
 try {
-  ({ playwright } = require('../toolchain'));
+  harness = require('./serve.js');
 } catch (e) {
   console.log('SKIP chat: playwright not installed (npm install)');
   process.exit(2);
 }
-const { CHROME } = require('../toolchain'),
-  { serve } = require('./serve.js');
-const WEBKIT = process.argv[2] === 'webkit';
-const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Safari's own: Tab goes to fields alone)
+const { serve, launch, BROWSER } = harness;
+const TAB = BROWSER === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Safari's own: Tab goes to fields alone)
 
 (async () => {
   let hold = 0; // ms, for a picture
   const srv = await serve(path => (/\.svg$/.test(path) ? hold : 0)),
-    browser = await (WEBKIT ? playwright.webkit.launch() : playwright.chromium.launch({ executablePath: CHROME })),
+    browser = await launch(),
     fails = [];
   let at = '';
   const ok = (what, good, got) => {
@@ -186,10 +184,10 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
     });
     await p.click(wp('newbar'));
     await p.hover(wp('msgs'));
-    await p.mouse.wheel(0, -800);
+    await p.mouse.wheel(0, -600); // (Firefox goes no further than the list is high)
     await p.waitForFunction(() => {
       const box = document.querySelector('[data-wp="msgs"]');
-      return box.scrollHeight - box.scrollTop - box.clientHeight > 700;
+      return box.scrollHeight - box.scrollTop - box.clientHeight > 500;
     });
     await drawn(p);
     const read = await p.evaluate(() => {
@@ -410,6 +408,7 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
     ok('and no longer under it', !(await p.$('.wp-stk-ghost')));
     await lift('dog');
     await p.evaluate(() => window.gifs([window.CAT], 'remove'));
+    if (BROWSER === 'firefox') await p.mouse.move(305, 200); // (which says that a capture is lost as the mouse moves)
     await p.waitForFunction(() => !document.querySelector('.wp-stk-ghost')).catch(() => ok('gone with its GIF', false));
     await p.mouse.move(310, 200);
     await p.mouse.up();
