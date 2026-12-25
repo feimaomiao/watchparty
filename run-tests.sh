@@ -79,7 +79,7 @@ if [ -n "$browser" ]; then
   # Four Chromes at a time, each with a log of its own. (No --user-data-dir: headless Chrome makes each a profile of
   # its own, and measures text a little differently in one it is given, which render-test-room-home.html notices.)
   page() { # <virtual ms> <address> <log>: the page's title; the log has what Chrome said
-    "$CHROME" --headless --disable-gpu --no-sandbox --use-mock-keychain --enable-logging=stderr \
+    "$CHROME" --headless --mute-audio --disable-gpu --no-sandbox --use-mock-keychain --enable-logging=stderr \
       --virtual-time-budget="$1" --dump-dom "$2" 2>"$3" | grep -oE "<title>[^<]*</title>" | head -1
   }
   uncaught() { grep -oE 'CONSOLE.*"Uncaught.*' "$1" | sed 's/^[^"]*//' | sort | uniq -c; }
