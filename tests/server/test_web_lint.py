@@ -94,6 +94,15 @@ BAD = {
         "export const A = ({ b }: { b: string }) => <p dangerouslySetInnerHTML={{ __html: b }} />;",
         "no-restricted-syntax",
     ),
+    "html_set.ts": ("export const f = (p: Element, b: string) => void (p.innerHTML = b);", "no-restricted-syntax"),
+    "html_joined.ts": (
+        "export const f = (p: Element, b: string) => void (p.outerHTML = '<b>' + b + '</b>');",
+        "no-restricted-syntax",
+    ),
+    "html_insert.ts": (
+        "export const f = (p: Element, b: string) => p.insertAdjacentHTML('beforeend', b);",
+        "no-restricted-syntax",
+    ),
     "color.tsx": ('export const A = () => <p className="p-2 bg-[#ffb454]" />;', "no-restricted-syntax"),
     "color_style.tsx": ("export const A = () => <p style={{ color: '#fff' }} />;", "no-restricted-syntax"),
     "color_named.tsx": (

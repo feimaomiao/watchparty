@@ -58,6 +58,7 @@ const COLOR =
   '/(?:^|[\\s:(\\[,])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\\w-])|\\b(?:rgba?|hsla?|hwb|(?:ok)?l(?:ch|ab)|color(?:-mix)?)\\(/i';
 // a word that could name one: `white`, `1px solid red`
 const COLOR_WORD = '/(?<![\\w.-])(?!(?:var|none|transparent|currentcolor|inherit|solid|dashed|dotted)\\b)[a-z]{3,}/i';
+const SET_HTML = 'AssignmentExpression[left.property.name=/^(inner|outer)HTML$/]';
 const refused = [
   // `let x!: T`, and `x!: T` or `declare x: T` in a class, are `x!` once more
   ['[definite=true], PropertyDefinition[declare=true]', 'Give it a value, or a type with null.'],
@@ -79,7 +80,13 @@ const refused = [
     "ImportExpression[source.type='TemplateLiteral'], ImportExpression[source.value=/^[^.\\u002f]/]",
     'No browser finds a package by its name, and ours go by a plain string: import it at the top.'
   ],
-  ["JSXAttribute[name.name='dangerouslySetInnerHTML']", 'Text goes in as text.']
+  ["JSXAttribute[name.name='dangerouslySetInnerHTML']", 'Text goes in as text.'],
+  // (what is written there whole may be HTML)
+  [
+    `:matches(${SET_HTML} > .right, ${SET_HTML} BinaryExpression > *):not(Literal, BinaryExpression), ` +
+      "MemberExpression[property.name='insertAdjacentHTML']",
+    'Text goes in as text: textContent, or an element of its own.'
+  ]
 ];
 const refusedInViews = [
   [

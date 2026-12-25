@@ -110,20 +110,23 @@ function notice(packages) {
 // are made from. Not a package's, which are as new as the last `npm ci`: package-lock.json stands for them. Nor
 // Vite's own modules (\0...), which are no files. A stylesheet is as new as our newest one: Vite puts in what it
 // @imports without telling us what that was, and Tailwind makes one out of the class names in the .tsx files.
-// `packages` gets the folder of each package whose code is in it.
+// `packages` gets the folder of each package whose code is in it, with the entry's name.
 async function compile(root, entry, { inputsTime, stylesTime, shared, packages }) {
   const { build } = require('vite');
   const { name } = path.parse(entry);
   const web = path.join(root, 'web');
   let time = inputsTime;
+  const has = folder => packages.set(folder, (packages.get(folder) || new Set()).add(path.basename(entry)));
   const newest = {
     name: 'newest-input',
     buildEnd() {
       for (const id of this.getModuleIds()) {
         if (/\0/.test(id)) continue;
         const [folder] = /^.*[\\/]node_modules[\\/](@[^\\/]+[\\/])?[^\\/]+/.exec(id) || [];
-        if (folder) packages.add(path.normalize(folder));
-        if (folder) continue;
+        if (folder) {
+          has(path.normalize(folder));
+          continue;
+        }
         const at = fs.statSync(id.split('?')[0], { throwIfNoEntry: false });
         if (at) time = Math.max(time, at.mtimeMs);
       }
@@ -131,7 +134,7 @@ async function compile(root, entry, { inputsTime, stylesTime, shared, packages }
   };
   const isBase = name === UI_BASE;
   // (in the stylesheet, and no module says so)
-  if (isBase) packages.add(path.dirname(require.resolve('tailwindcss/package.json', { paths: [root] })));
+  if (isBase) has(path.dirname(require.resolve('tailwindcss/package.json', { paths: [root] })));
   const { output } = await build({
     configFile: false,
     envDir: false, // the .env beside docker-compose.yml is the host's
@@ -236,12 +239,19 @@ async function buildWeb(root = __dirname) {
   const inputsTime = Math.max(...INPUTS.map(f => fs.statSync(path.join(root, f)).mtimeMs));
   const sheets = Object.keys(inputs).filter(f => /\.(css|tsx)$/.test(f));
   const stylesTime = Math.max(0, ...sheets.map(f => fs.statSync(path.join(root, f)).mtimeMs));
-  const packages = new Set();
+  const packages = new Map();
   const all = { inputsTime, stylesTime, shared: inUiBase(root), packages };
   const compiled = (await Promise.all(entries.map(e => compile(root, path.join(src, e.name), all)))).flat();
   const pages = files(web).filter(e => e.name.endsWith('.html'));
   const written = await Promise.all(pages.map(e => page(root, e.name, all)));
-  if (packages.size) compiled.push({ name: NOTICE, bytes: Buffer.from(notice(packages)), time: inputsTime });
+  // (one that came into ui-base.js with another: onePage() knows those it names)
+  for (const [folder, by] of packages) {
+    const other = by.has(UI_BASE + '.ts') && [...by].find(e => e !== UI_BASE + '.ts');
+    if (!other) continue;
+    const { name } = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+    throw new Error(`${other} brings a second copy of ${name} (${folder}): import it in web/src/${UI_BASE}.ts, too`);
+  }
+  if (packages.size) compiled.push({ name: NOTICE, bytes: Buffer.from(notice(packages.keys())), time: inputsTime });
   const out = new Map();
   for (const f of compiled) {
     if (out.has(f.name)) throw new Error('two entries of web/src/ make a ' + f.name);

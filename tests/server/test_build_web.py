@@ -257,6 +257,18 @@ def test_a_second_copy_of_a_shared_package_stops_the_build(site: Path, code: str
     assert got.returncode != 0 and said in got.stderr, got.stderr
 
 
+def test_a_package_that_came_into_ui_base_with_another_is_there_once_too(site: Path) -> None:
+    with_ui_base(site)
+    add_package(site, "within", index="module.exports = 9;\n")
+    (site / "node_modules/shared/index.js").write_text("module.exports = { n: require('within') };\n", encoding="utf-8")
+    page = site / "web/src/page.ts"
+    page.write_text("import { n } from 'shared';\nconsole.log(n);\n", encoding="utf-8")
+    assert build(site).returncode == 0
+    page.write_text("import nine from 'within';\nconsole.log(nine);\n", encoding="utf-8")
+    got = build(site)
+    assert got.returncode != 0 and "page.ts brings a second copy of within" in got.stderr, got.stderr
+
+
 def test_a_font_that_would_not_be_served_stops_the_build(site: Path) -> None:
     package = add_package(site, "tiny")
     (package / "look.css").write_text("@font-face { font-family: T; src: url(./t.woff2) }\n", encoding="utf-8")
