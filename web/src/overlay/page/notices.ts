@@ -1,3 +1,5 @@
+import { flushSync } from 'react-dom';
+import { createStore } from '../../ui/store.ts';
 import { sysDisplayText } from '../words.ts';
 
 // What happened in the party (who paused, renamed the room, synced subtitles, joined the call...):
@@ -6,51 +8,49 @@ import { sysDisplayText } from '../words.ts';
 // A key folds a notice into the one still showing with that key (playback's coalescing; the
 // copies' single toast). window.__wpNotice is the stack, for local-copy.js too.
 const NOTICE_MS = 5000,
+  OUT_MS = 400, // (.wp-notice-out)
   NOTICE_MAX = 4;
-interface Notice {
-  key: string;
-  el: HTMLElement;
-  timer: number | undefined;
+export interface Notice {
+  readonly key: string;
+  text: string;
+  icon: string; // a Material icon's name, '' for none
+  out: boolean; // it fades
 }
-let noticeSeq = 0;
-let notices: Notice[] = []; // the ones showing
-export function noticeBox(): HTMLElement {
-  let box = document.querySelector<HTMLElement>('.wp-notices');
-  if (!box) {
-    box = document.createElement('div');
-    box.className = 'wp-notices wp-dark';
-    document.body.appendChild(box);
-  }
-  if (!box.hasAttribute('role')) {
-    // a live region: a screen reader reads each notice out as it appears
-    box.setAttribute('role', 'status');
-    box.setAttribute('aria-live', 'polite');
-  }
-  return box;
-}
-// icon: a Material icon's name, drawn before the text (chat-overlay.css [data-wp-icon]); none: no icon
-export function notice(said: string | null | undefined, key?: string | null, icon = ''): string | null {
+/** The ones showing, the oldest first (notice-list.tsx draws them). */
+export const notices = createStore<{ all: readonly Notice[] }>({ all: [] });
+const timers = new Map<string, number>(); // by key: until it fades, then until it is gone
+let made = 0;
+
+const put = (all: readonly Notice[]): void => flushSync(() => notices.set({ all }));
+const others = (key: string): Notice[] => notices.get().all.filter(n => n.key !== key);
+
+export function notice(said: string | null | undefined, wanted?: string | null, icon = ''): string | null {
   const text = sysDisplayText(said);
   if (!text) return null;
-  const showing = key == null ? undefined : notices.find(x => x.key === key);
-  const n = showing ?? { key: key ?? 'n' + ++noticeSeq, el: document.createElement('div'), timer: undefined };
-  noticeLog(!!showing, n.key, text, icon);
-  if (!showing) {
-    n.el.className = 'wp-notice';
-    noticeBox().appendChild(n.el);
-    notices.push(n);
-    for (const old of notices.slice(0, -NOTICE_MAX)) dropNotice(old);
-  }
-  n.el.textContent = text; // textContent — XSS-safe
-  setIcon(n.el, icon);
-  clearTimeout(n.timer);
-  n.timer = setTimeout(function () {
-    n.el.classList.add('wp-notice-out');
-    n.timer = setTimeout(function () {
-      dropNotice(n);
-    }, 400);
-  }, NOTICE_MS);
-  return n.key;
+  const { all } = notices.get(),
+    key = wanted ?? 'n' + ++made,
+    now: Notice = { key, text, icon, out: false },
+    fold = all.some(n => n.key === key);
+  noticeLog(fold, key, text, icon);
+  const next = fold ? all.map(n => (n.key === key ? now : n)) : [...all, now];
+  for (const old of next.slice(0, -NOTICE_MAX)) clearTimeout(timers.get(old.key));
+  put(next.slice(-NOTICE_MAX));
+  clearTimeout(timers.get(key));
+  timers.set(
+    key,
+    setTimeout(() => fade(key), NOTICE_MS)
+  );
+  return key;
+}
+function fade(key: string): void {
+  put(notices.get().all.map(n => (n.key === key ? { ...n, out: true } : n)));
+  timers.set(
+    key,
+    setTimeout(() => {
+      timers.delete(key);
+      put(others(key));
+    }, OUT_MS)
+  );
 }
 // the harnesses' record (they run on compressed time: a pop-up may be gone before they look):
 // __WATCHPARTY_TEST__.notices = [{key, text, icon}], a fold updating its notice's entry
@@ -75,9 +75,4 @@ export function setIcon(el: Element | null, name: string, after?: boolean): void
   if (!el || (el.getAttribute(attr) || '') === (name || '')) return;
   if (name) el.setAttribute(attr, name);
   else el.removeAttribute(attr);
-}
-function dropNotice(n: Notice): void {
-  clearTimeout(n.timer);
-  notices = notices.filter(x => x !== n);
-  n.el.remove();
 }

@@ -10,7 +10,7 @@ export function sendControl(m: PageMessage): boolean {
   state.ws.send(JSON.stringify(m));
   return true;
 }
-export function sendTyping(active: boolean): void {
+function sendTyping(active: boolean): void {
   if (active) {
     const t = Date.now();
     if (state.typingActive && t - state.lastTypingSent < 2000) return; // throttle refreshes
@@ -26,6 +26,17 @@ export function sendTyping(active: boolean): void {
 export function stopTypingTimer(): void {
   if (state.typingTimer) clearTimeout(state.typingTimer);
   state.typingTimer = null;
+}
+/** What is in the box changed: typing, for 3 s more, unless there is nothing in it. */
+export function typedNow(text: string): void {
+  if (!text.trim()) return stopTyping();
+  sendTyping(true);
+  stopTypingTimer();
+  state.typingTimer = setTimeout(() => sendTyping(false), 3000);
+}
+export function stopTyping(): void {
+  stopTypingTimer();
+  sendTyping(false);
 }
 export function sendReact(id: string, emoji: string): void {
   sendControl({ type: 'react', id, emoji });

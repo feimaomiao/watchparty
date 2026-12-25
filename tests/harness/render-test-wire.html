@@ -52,8 +52,8 @@
       // 2b. Your name and color: Settings' You (web/src/home/you.tsx, render-test-room-home.html), or the chat's
       // /nickname and /color, which send the same frames; the answering `profile` frame is who you are
       var inp0 = document.querySelector('[data-wp="input"]'), b0 = sock.sent.length;
-      inp0.value = '/nickname  Allie '; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-      inp0.value = '/color purple'; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      inp0.value = '/nickname  Allie '; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      inp0.value = '/color purple'; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       var setFrames = sock.sent.slice(b0).map(function (x) { return JSON.parse(x); });
       res.setFrames = setFrames;
       res.setSent = setFrames.length === 2 && setFrames[0].type === 'nick' && setFrames[0].nick === 'Allie' &&
@@ -70,12 +70,12 @@
       // an Enter that accepts an IME conversion belongs to the IME: nothing is sent
       inp.value = 'nihon';
       var beforeIme = sock.sent.length;
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229 }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, keyCode: 229 }));
       res.imeEnterSentNothing = sock.sent.length === beforeIme && inp.value === 'nihon';
       inp.value = 'replying to bob';
       var beforeSend = sock.sent.length;
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       var sentFrames = sock.sent.slice(beforeSend).map(function (s) { return JSON.parse(s); });
       var msgFrame = sentFrames.filter(function (f) { return f.type === 'msg'; })[0];
       res.sendCarriedReplyTo = !!msgFrame && msgFrame.replyTo === 'm1';

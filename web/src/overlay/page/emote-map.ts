@@ -4,6 +4,7 @@ import { lookUp } from '../../shared/dict.ts';
 import type { Gif, OwnGif } from '../../shared/protocol.gen.ts';
 import { emoteChangeLines, readEmotes } from '../emotes.ts';
 import { asMine, mergeEmotes } from '../gifs.ts';
+import { show } from './chat.ts';
 import { BASE, O, state } from './core.ts';
 import { input } from './find.ts';
 import { noteBuild } from './lines.ts';
@@ -80,10 +81,7 @@ export function loadEmotes(): void {
       if (!cfg) return;
       noteBuild(cfg.build);
       pageReport(cfg);
-      if (!cfg.instanceName) return;
-      state.instanceName = cfg.instanceName;
-      const t = state.panel?.querySelector('.wp-title');
-      if (t) t.textContent = cfg.instanceName;
+      if (cfg.instanceName) show({ title: cfg.instanceName });
     })
     .catch(function () {});
   // Serialize emote fetches: overlapping requests (e.g. a reconnect's `joined` rev check

@@ -38,6 +38,11 @@
       src.set.call(this, g ? svg(g.w, g.h, 'rgb(200,80,' + (loads++ % 250) + ')') : u); // (each its own: none is in the cache)
     }
   });
+  // (React gives a picture its address as an attribute)
+  HTMLImageElement.prototype.setAttribute = function (name, v) {
+    if (name === 'src') this.src = v;
+    else Element.prototype.setAttribute.call(this, name, v);
+  };
   var loads = 0, MAP = { KEKW: { url: svg(32, 32, '#3c3') }, catJAM: { url: svg(32, 32, '#33c') } }, rev = 1;
   window.fetch = function (url) {
     var emotes = /emotes\.json/.test(String(url));
@@ -165,7 +170,7 @@
     // -- typing a name --
     wp('input').value = ':par';
     wp('input').setSelectionRange(4, 4);
-    wp('input').dispatchEvent(new Event('input'));
+    wp('input').dispatchEvent(new Event('input', { bubbles: true }));
     ok('typed with a colon', all('.wp-ac-item').map(function (x) { return x.textContent; }).join() === 'party_dog');
     key(wp('input'), 'Tab');
     ok('and completed', wp('input').value === 'party_dog ', wp('input').value);
@@ -266,7 +271,7 @@
     function typed(text) {
       wp('input').value = text;
       wp('input').setSelectionRange(text.length, text.length);
-      wp('input').dispatchEvent(new Event('input'));
+      wp('input').dispatchEvent(new Event('input', { bubbles: true }));
       return all('.wp-ac-item').filter(function (x) { return x.offsetWidth; }).length;
     }
     ok("typing finds the room's, not yours", typed(':cat') === 2 && typed(':snail') === 0); // (cat, catJAM)

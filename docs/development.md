@@ -129,6 +129,9 @@ The layers, individually:
   `--virtual-time-budget` is required, not cosmetic: harnesses replay seconds of timers and `<video>`
   events, and virtual time compresses them. For a look at the chat panel, screenshot one
   (`--screenshot=`), e.g. `render-test-reply.html`.
+- **With a real mouse and keyboard** (`tests/harness/run-dock-hover.js`, `run-chat.js`; Playwright, in real time) —
+  hover, Tab, the wheel, pictures the server holds back, a `ResizeObserver`. `node tests/harness/run-chat.js webkit`
+  is the same in WebKit, which `run-tests.sh` doesn't start.
 
 - **Real-time harnesses** (`tests/harness/realtime-*.html`) — real `RTCPeerConnection`s never settle
   under virtual time, and `--dump-dom` dumps at the load event, so these run through
@@ -638,12 +641,15 @@ web/                            # what the browser loads; nothing else lives her
                                 #   info/ is room-info.js's: view.ts (which page is up), words.ts (what it says), stage.ts, slot.ts
     chat-overlay.ts             # the chat over the room page (WS client, chat + dock UI), loaded by room.js
     overlay/                    # the overlay's: app.ts (what its scripts share, O) and the modules that know no page:
-                                #   messages.ts (lines, replies, reactions, unread as data), words.ts, emotes.ts,
+                                #   messages.ts (lines, replies, reactions, unread as data), rows.ts (the chat's list
+                                #   as data), words.ts, emotes.ts,
                                 #   emoticons.ts, gifs.ts, stickers.ts, cams.ts, call.ts, stage.ts, places.ts, errors.ts;
                                 #   message-text.tsx draws what a message says, for any of them.
                                 #   chat-overlay.js's own (page/): core.ts (its state, O), socket.ts, heard.ts (what each
-                                #   message does), rows.ts and draw.ts (the messages), compose.ts, picker.ts, grids.ts,
-                                #   layout.ts, dock.ts, notices.ts, ...
+                                #   message does); chat.ts (what the chat shows: the store panel.tsx, list.tsx and
+                                #   form.tsx draw), changed by rows.ts, lines.ts, compose.ts, reply.ts, suggest.ts;
+                                #   follow.ts (the end of the list stays in sight), notices.ts and notice-list.tsx (the
+                                #   pop-ups), picker.ts, grids.ts, layout.ts, dock.ts, ...
     overlay-stickers.ts         # a part of chat-overlay.js: what lies over the picture, and the tray (loaded beside it)
     stickers/                   # its modules: layer.ts (where the picture is), board.ts (the stickers on it), drag.ts,
                                 #   drop.ts, toasts.ts (messages over the picture), tray.ts, state.ts (K, what they
@@ -674,6 +680,8 @@ tests/
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
     run-realtime.js             #   Playwright runner for realtime-*.html
     pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse
+    pw-chat.html, run-chat.js   #   the chat with a real keyboard and mouse, and pictures that come late
+    serve.js                    #   the server of these two
   fixtures/                     # frag.mp4 (a real fMP4 fragment)
   e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
   e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server

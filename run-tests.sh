@@ -94,9 +94,11 @@ if [ -n "$browser" ]; then
   printf '%s\n' tests/harness/render-*.html |
     xargs -P 4 -I{} bash -c 'render "$1" "$2"' _ {} "$logs" || fail=1
   rm -rf "$logs"
-  # The auto-hidden dock under a real mouse (hover can't be faked with synthetic events).
-  node tests/harness/run-dock-hover.js; rc=$?
-  if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }dock hover (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
+  # The auto-hidden dock under a real mouse (hover can't be faked with synthetic events), and the chat in real time.
+  for t in dock-hover chat; do
+    node tests/harness/run-$t.js; rc=$?
+    if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }$t (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
+  done
 fi
 if [ -n "$realtime" ]; then
   # Real-time harnesses (real WebRTC; can't run under virtual time) need playwright.

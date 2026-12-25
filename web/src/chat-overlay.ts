@@ -16,16 +16,7 @@ import { colorForUser, displayName, validColor } from './shared/person.ts';
 import type { OverlayCore, OverlayPure } from './overlay/app.ts';
 import { placeDock, renderDockLook, wakeDock } from './overlay/page/dock-hide.ts';
 import { buildButton } from './overlay/page/dock.ts';
-import {
-  appendEmoteRun,
-  appendTokens,
-  attachedTokens,
-  facePic,
-  mkEmoteImg,
-  mkPic,
-  myNames,
-  picUrl
-} from './overlay/page/draw.ts';
+import { appendTokens, attachedTokens, facePic, mkEmoteImg, mkPic, myNames, picUrl } from './overlay/page/draw.ts';
 import { loadEmotes } from './overlay/page/emote-map.ts';
 import { NO_DRAG, contain, dragBox, floatView, savePos, savedPos, wheelRange } from './overlay/page/float.ts';
 import {
@@ -39,8 +30,9 @@ import {
 } from './overlay/page/grids.ts';
 import { applyLayout, oncePerFrame } from './overlay/page/layout.ts';
 import { addSystemLine, clearDivider, clearNewbar } from './overlay/page/lines.ts';
-import { notice, noticeBox, setIcon } from './overlay/page/notices.ts';
-import { buildPanel } from './overlay/page/panel.ts';
+import { mountNotices } from './overlay/page/notice-list.tsx';
+import { notice, setIcon } from './overlay/page/notices.ts';
+import { buildPanel } from './overlay/page/panel.tsx';
 import { loadParts, ready } from './overlay/page/parts.ts';
 import {
   applyChatAlpha,
@@ -80,11 +72,11 @@ const POLL_MS = 4000;
 
 window.__wpBase = BASE; // call.js loads the voice-isolation worklet/wasm from here
 window.__wpNotice = { show: notice };
+mountNotices();
 
 // Debug/test hook: lets the render harnesses drive the panel without a server or a
 // WebSocket.
 Object.assign((window.__WATCHPARTY_TEST__ ??= {}), {
-  appendEmoteRun,
   addMessage,
   checkTiles: () => O.checkTiles(),
   addSystemLine: (text: string) => addSystemLine(state.panel, text),
@@ -232,7 +224,6 @@ function start(): void {
 }
 function startRest(): void {
   state.recentEmotes = loadRecent();
-  noticeBox(); // mounted (and so a live region) before the first notice, which a reader then announces
   loadCall();
   window.addEventListener('wp-call-ready', () => O.callBridge());
   loadEmotes();

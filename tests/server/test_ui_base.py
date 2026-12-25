@@ -135,7 +135,7 @@ def test_react_is_in_one_script() -> None:
 
 # Entries another script loads (when they are first needed, or beside itself), and the page that one is on: it has both
 # from the start.
-LATER = {"local-copy-dialog.js": "room.html", "overlay-call.js": "room.html"}
+LATER = dict.fromkeys(["local-copy-dialog.js", "chat-overlay.js", "overlay-call.js"], "room.html")
 
 
 def test_each_page_loads_it_before_the_scripts_that_take_it() -> None:

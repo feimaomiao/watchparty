@@ -6,9 +6,7 @@ import { serverUrl } from '../../shared/page.ts';
 import type { ErrorOut, Gif, MineAttached } from '../../shared/protocol.gen.ts';
 import type {
   EmoteGrid,
-  Emoticon,
   GifView,
-  NamedEmote,
   OverlayCall,
   OverlayGifSearch,
   OverlayState,
@@ -16,19 +14,13 @@ import type {
   PickGif,
   PickItem
 } from '../app.ts';
-import type { ChatMessage, LineMeta, Reactions, ReplyTo } from '../messages.ts';
+import type { ReplyTo } from '../messages.ts';
 import type { NowPlaying } from '../words.ts';
+import { chat } from './chat.ts';
 
 /** This server, whole: a script error's file is a whole URL (errSource matches it against this). */
 export const BASE = serverUrl();
 
-/** A message on the page. */
-export interface Row {
-  el: HTMLElement;
-  msg: ChatMessage;
-  reactions: Reactions;
-  flash: number | null; // the timer of its flash, when a reply jumped to it
-}
 /** One set of GIFs in one place: the cells stay the same elements as the list changes. */
 export interface GifGrid {
   el: HTMLElement;
@@ -37,28 +29,19 @@ export interface GifGrid {
   list: PickGif[] | null;
 }
 
-/** What only chat-overlay.js reads, beside what the scripts share. */
+/** What only chat-overlay.js reads, beside what the scripts share. What the chat shows is chat.ts's. */
 interface State extends OverlayState {
-  // this viewer, and who is here
+  // this viewer
   nick: string;
   color: string;
-  present: string[];
   pics: Record<string, string>; // account pictures: user -> id ('' for none), of everyone here and in the chat's history
-  instanceName: string;
   build: string; // the server's, as this tab began
   // the chat
-  newInPanel: number;
-  rows: Map<string, Row>; // by message id
-  msgRowCount: number;
-  lastMsgMeta: LineMeta | null;
-  dividerShown: boolean;
-  replyTo: ReplyTo | null;
+  readonly replyTo: ReplyTo | null; // (chat.ts has it: for the tests)
   nowPlaying: NowPlaying | null;
   typingActive: boolean;
   lastTypingSent: number;
   typingTimer: number | null;
-  acItems: (Emoticon | NamedEmote)[];
-  acIndex: number;
   // the socket
   authFail: ErrorOut['reason'] | null;
   backoff: number;
@@ -95,20 +78,15 @@ export const state: State = {
   nick: '',
   color: '',
   setOpen: false,
-  present: [],
   pics: dict(),
-  instanceName: '',
   build: '',
   open: false,
   unread: 0,
-  newInPanel: 0,
   emoteRev: 0,
   emoteMapLoaded: false,
   emoteFetching: false,
   emotePending: false,
   reactionSet: [],
-  rows: new Map(),
-  msgRowCount: 0,
   authFail: null,
   backoff: 1000,
   panel: null,
@@ -130,12 +108,10 @@ export const state: State = {
   allGrids: new Map(),
   gifGrids: new Map(),
   gifSets: new Map(),
-  acItems: [],
-  acIndex: -1,
   recentEmotes: [],
-  lastMsgMeta: null,
-  dividerShown: false,
-  replyTo: null,
+  get replyTo() {
+    return chat.get().reply;
+  },
   typingActive: false,
   lastTypingSent: 0,
   typingTimer: null,

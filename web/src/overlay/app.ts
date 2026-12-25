@@ -294,7 +294,7 @@ export interface OverlayCore {
   // the pop-ups and the chat's lines
   /** `key`: a notice with the same one takes the last one's place. Gives back the key, null for no text. */
   notice(text: string | null | undefined, key?: string | null, icon?: string): string | null;
-  addSystemLine(panel: HTMLElement | null, text: string): HTMLElement | null;
+  addSystemLine(panel: HTMLElement | null, text: string): void;
   clearDivider(): void;
   clearNewbar(panel: HTMLElement | null): void;
   renderBadge(): void;

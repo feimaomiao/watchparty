@@ -1,9 +1,8 @@
-import { lookUp } from '../../shared/dict.ts';
-import { picPath } from '../../shared/person.ts';
 import type { Attached } from '../../shared/protocol.gen.ts';
-import type { EmoteMap, Emoticon, NamedEmote, Token } from '../app.ts';
-import { groupEmoteStacks, tokenizeEmotes } from '../emotes.ts';
+import type { Emoticon, NamedEmote, Token } from '../app.ts';
+import { groupEmoteStacks } from '../emotes.ts';
 import { gifKey, gifTokens, klipyUrl } from '../gifs.ts';
+import { picUrl as picOf } from '../rows.ts';
 import { BASE, state } from './core.ts';
 import { mentionToken, splitLink } from '../words.ts';
 
@@ -85,12 +84,8 @@ export function appendTokens(parent: HTMLElement, tokens: Token[], names: string
 export function attachedTokens(g: Attached): Token[] {
   return gifTokens(g, BASE, state.goneGifs.has(gifKey(g)));
 }
-export function appendEmoteRun(parent: HTMLElement, text: string, map: EmoteMap | null, names: string[]): void {
-  appendTokens(parent, tokenizeEmotes(text, map), names);
-}
 export function picUrl(user: string): string {
-  const path = picPath(lookUp(state.pics, user));
-  return path ? BASE + path : '';
+  return picOf(user, { pics: state.pics, base: BASE });
 }
 // the author's picture before their name `who` (none: the name alone); the one there is kept if it's still theirs
 export function facePic(who: Element | null, user: string): void {

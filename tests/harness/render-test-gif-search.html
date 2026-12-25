@@ -21,12 +21,18 @@
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
     get: function () { return this._asked || src.get.call(this); },
     set: function (u) {
+      var again = this._asked === u; // (React says it once more as the picture goes on the page)
       this._asked = /^https?:|\/profile-gifs\//.test(u) ? u : null;
-      if (this._asked) loaded.push({ url: u, referrer: this.referrerPolicy, loading: this.loading });
+      if (this._asked && !again) loaded.push({ url: u, referrer: this.referrerPolicy, loading: this.loading });
       src.set.call(this, !this._asked ? u : /\/dead[^/]*$/.test(u) ? 'data:image/webp,no' : 'data:image/svg+xml;utf8,' + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" width="249" height="140"><rect width="100%" height="100%" fill="#c5c"/></svg>'));
     }
   });
+  // (React gives a picture its address as an attribute)
+  HTMLImageElement.prototype.setAttribute = function (name, v) {
+    if (name === 'src') this.src = v;
+    else Element.prototype.setAttribute.call(this, name, v);
+  };
   // The server's key, by its id, and KLIPY: asks are answered in the order they came, by the harness (reply)
   var ID1 = '1111111111111111', ID2 = '2222222222222222', KEYS = {}, keyAsks = [], asks = [], keyAnswer = null, serverKey = null;
   KEYS[ID1] = 'MADEUPkey-one'; KEYS[ID2] = 'MADEUPkey-two';

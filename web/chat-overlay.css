@@ -189,7 +189,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-msg--jumbo .wp-emote { height: 3em; }
 .wp-msg--jumbo .wp-emoji { font-size: 2.4em; }
 .wp-msg--jumbo .wp-gif { max-width: 9em; }
-/* One of the room's GIFs and nothing else: on a line of its own, as wide as drawText says (up to 160px
+/* One of the room's GIFs and nothing else: on a line of its own, as wide as message-text.tsx says (up to 160px
    high) or as the chat is. */
 .wp-msg--gif .wp-text { display: block; margin-top: 3px; }
 .wp-msg--gif .wp-gif { height: auto; max-width: 100%; border-radius: 6px; }

@@ -1,0 +1,47 @@
+<!doctype html><html><head>
+<meta charset="utf-8">
+<title>Chat harness</title>
+<link rel="stylesheet" href="room.css">
+<link rel="stylesheet" href="ui-base.css"></head>
+<body>
+<!-- Stub page for tests/harness/run-chat.js (a real mouse and keyboard; not a title harness): the chat, open, and
+     docked or floating (?mode=float). It gives the frames: frame({...}), join(n) with a history of n messages, live(text). -->
+<main id="wp-stage"></main>
+<script src="room-host-stub.js"></script>
+<script>
+  window.__WATCHPARTY_BASE = location.origin;
+  localStorage.clear();
+  localStorage.setItem('wp_chat_mode', new URLSearchParams(location.search).get('mode') || 'sidebar');
+  // names that are words until the map is there, and pictures of several widths, which the server can hold back
+  var EMOTES = {}, mapIn, T0 = 1770000000, next = 1000;
+  for (var i = 0; i < 40; i++) EMOTES['Em' + i] = { url: location.origin + '/' + (32 + (i % 4) * 40) + 'x32.svg?' + i };
+  window.fetch = function (url) {
+    var emotes = /emotes\.json/.test(String(url));
+    return new Promise(function (yes) {
+      function answer() { yes({ ok: true, json: function () { return Promise.resolve(emotes ? { rev: 1, emotes: EMOTES } : {}); } }); }
+      if (emotes && /late-map/.test(location.search)) mapIn = answer;
+      else answer();
+    });
+  };
+  window.__wpHost.user = function () { return 'Alice'; };
+  fakeSocket();
+  function frame(m) { window.__wpSocket.onmessage({ data: JSON.stringify(m) }); }
+  function join(n) {
+    var history = [];
+    for (var i = 0; i < n; i++) history.push({ id: 'h' + i, user: 'u' + i % 3, nick: ['Bob', 'Carol', 'Dan'][i % 3], ts: T0 + i * 400, reactions: {},
+      text: i % 2 ? 'Em' + i % 40 + ' Em' + (i + 3) % 40 + ' words in between Em' + (i + 7) % 40 + ' Em' + (i + 11) % 40 + ' and on' : 'line ' + i });
+    frame({ type: 'joined', you: 'Alice', room: 'room:r1', present: ['Alice', 'Bob'], history: history, reactionSet: ['👍', '❤️', '😂'],
+      emoteRev: 1, stickers: [], call: { members: [] } });
+  }
+  function live(text, more) {
+    var m = { type: 'msg', id: 'l' + next++, user: 'u0', nick: 'Bob', text: text, ts: T0 + 1e6 + next, reactions: {} };
+    for (var k in more || {}) m[k] = more[k];
+    frame(m);
+  }
+  function row(id) { return [].filter.call(document.querySelectorAll('.wp-msg'), function (e) { return e.dataset.wpId === id; })[0]; }
+  // keys that came as far as the room's player
+  var outside = [];
+  document.addEventListener('keydown', function (e) { outside.push(e.key); });
+</script>
+<script src="ui-base.js"></script>
+<script src="chat-overlay.js"></script></body></html>

@@ -10,9 +10,6 @@
 //   4. Leave still works when clicked on purpose.
 // Usage: node tests/harness/run-dock-hover.js   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
-const http = require('http'),
-  fs = require('fs'),
-  path = require('path');
 let chromium;
 try {
   ({ chromium } = require('../toolchain').playwright);
@@ -20,26 +17,11 @@ try {
   console.log('SKIP dock hover: playwright not installed (npm install)');
   process.exit(2);
 }
-const { CHROME, WEB_DIST } = require('../toolchain');
-const dir = __dirname; // the stub page here, what it loads in web/dist/
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-// served from loopback, not file:// (keeps localStorage and the page origin ordinary)
-const srv = http
-  .createServer((q, r) => {
-    const name = path.basename(q.url.split('?')[0]);
-    const f = path.join(fs.existsSync(path.join(dir, name)) ? dir : WEB_DIST, name);
-    fs.readFile(f, (e, b) => {
-      if (e) {
-        r.writeHead(404);
-        return r.end();
-      }
-      r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' });
-      r.end(b);
-    });
-  })
-  .listen(0, '127.0.0.1');
-srv.on('listening', async () => {
-  const base = 'http://127.0.0.1:' + srv.address().port + '/pw-dock-hover.html';
+const { CHROME } = require('../toolchain'),
+  { serve } = require('./serve.js');
+(async () => {
+  const srv = await serve(),
+    base = srv.url + '/pw-dock-hover.html';
   const browser = await chromium.launch({ executablePath: CHROME });
   const fails = [];
   const dockBox = p =>
@@ -181,4 +163,4 @@ srv.on('listening', async () => {
   srv.close();
   console.log(fails.length ? 'FAIL dock hover: ' + fails.join('; ') : 'ok   dock hover');
   process.exit(fails.length ? 1 : 0);
-});
+})();

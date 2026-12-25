@@ -1,0 +1,292 @@
+// The chat with a real mouse and keyboard, pictures that take their time and a window that changes, which the
+// render-*.html harnesses can't have in virtual time:
+//   1. whoever is at the end of the list stays there: pictures and an emote map that come after the history (every
+//      line with an emote grew as it loaded, and the list stood 100 px and more short of its end from then on), a box
+//      that grows, a reply, reactions, another window,
+//   2. whoever scrolled up is left there, and told of what is new,
+//   3. what is in use stays: an open reaction picker, the focus and a selection, through messages, reactions and a new
+//      map; the call's cameras are never drawn again,
+//   4. all of it by keyboard, no key of which reaches the room's player.
+// Usage: node tests/harness/run-chat.js [webkit]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
+'use strict';
+let playwright;
+try {
+  ({ playwright } = require('../toolchain'));
+} catch (e) {
+  console.log('SKIP chat: playwright not installed (npm install)');
+  process.exit(2);
+}
+const { CHROME } = require('../toolchain'),
+  { serve } = require('./serve.js');
+const WEBKIT = process.argv[2] === 'webkit';
+const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Safari's own: Tab goes to fields alone)
+
+(async () => {
+  let hold = 0; // ms, for a picture
+  const srv = await serve(path => (/\.svg$/.test(path) ? hold : 0)),
+    browser = await (WEBKIT ? playwright.webkit.launch() : playwright.chromium.launch({ executablePath: CHROME })),
+    fails = [];
+  let at = '';
+  const ok = (what, good, got) => {
+    if (!good) fails.push(at + what + (got === undefined ? '' : ' ' + JSON.stringify(got)));
+  };
+  const wp = name => `.wp-panel [data-wp="${name}"]`;
+  async function open(query = '') {
+    const p = await browser.newPage({ viewport: { width: 1300, height: 800 } });
+    p.setDefaultTimeout(10000);
+    await p.goto(srv.url + '/pw-chat.html?' + query);
+    await p.waitForFunction(() => window.__wpSocket && window.__wpSocket.sent.length);
+    await p.evaluate(() => window.__wpOverlay.chat());
+    await p.waitForFunction(() => document.querySelector('.wp-panel').getBoundingClientRect().right <= innerWidth);
+    return p;
+  }
+  const gap = p =>
+    p.evaluate(() => {
+      const box = document.querySelector('[data-wp="msgs"]');
+      return Math.round(box.scrollHeight - box.scrollTop - box.clientHeight);
+    });
+  // two frames: the sizes that changed are seen in the first
+  const drawn = p => p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const inView = p =>
+    p.waitForFunction(() =>
+      [...document.querySelectorAll('.wp-panel img.wp-emote')].every(i => i.complete && i.naturalWidth)
+    );
+  const focus = p =>
+    p.evaluate(() => {
+      const e = document.activeElement,
+        row = e.closest('.wp-msg');
+      return (row ? row.dataset.wpId + ' ' : '') + (e.dataset.wp || e.className || e.textContent || e.tagName);
+    });
+  const sent = (p, type) =>
+    p.evaluate(t => window.__wpSocket.sent.map(s => JSON.parse(s)).filter(m => m.type === t), type);
+
+  try {
+    // ---- 1. the end stays in sight ----
+    for (const mode of ['float', 'sidebar']) {
+      at = mode + ': ';
+      hold = 300;
+      const p = await open('mode=' + mode);
+      const end = async what => {
+        await drawn(p);
+        const px = await gap(p);
+        ok('at the end: ' + what, px <= 1, px);
+      };
+      await p.evaluate(() => join(60));
+      await end('the history');
+      await inView(p);
+      await end('its pictures have come');
+      hold = 0;
+      await p.evaluate(() => live('Em1 Em2 Em3 and then some words Em5'));
+      await end('a message');
+      await p.click(wp('input'));
+      await p.keyboard.type('a line');
+      for (let i = 0; i < 6; i++) await p.keyboard.press('Shift+Enter');
+      await end('a taller box');
+      await p.keyboard.type('x'); // (measured at each key, for which it is a small one)
+      await end('a key in it');
+      await p.evaluate(() => live('while a long one is typed'));
+      await end('and a message then');
+      await p.fill(wp('input'), '');
+      await end('a small one again');
+      await p.hover('.wp-msg:last-child');
+      await p.click('.wp-msg:last-child .wp-reply-add');
+      await end('a reply');
+      await p.keyboard.press('Escape');
+      await p.evaluate(() => {
+        for (let i = 50; i < 60; i++) frame({ type: 'react', id: 'h' + i, emoji: '👍', users: ['Bob'] });
+      });
+      await end('reactions');
+      for (const height of [560, 900]) {
+        await p.setViewportSize({ width: 1300, height });
+        await end('a window ' + height + ' px high');
+      }
+      await p.evaluate(() => {
+        document.querySelector('.wp-panel').style.height = '400px';
+        live('a message before the new size was drawn');
+      });
+      await end('two at once');
+      await p.evaluate(() => join(60)); // (a reconnect)
+      await end('joined again');
+      await p.close();
+    }
+    at = 'a map after the history: ';
+    let p = await open('late-map');
+    await p.evaluate(() => join(60));
+    hold = 200;
+    await p.evaluate(() => mapIn());
+    await p.waitForSelector('.wp-panel img.wp-emote');
+    await inView(p);
+    await drawn(p);
+    ok('at the end', (await gap(p)) <= 1, await gap(p));
+    await p.close();
+
+    // ---- 2. scrolled up ----
+    at = 'scrolled up: ';
+    hold = 400;
+    p = await open();
+    await p.evaluate(() => join(60));
+    await p.hover(wp('msgs'));
+    await p.mouse.wheel(0, -300);
+    await p.waitForFunction(() => {
+      const box = document.querySelector('[data-wp="msgs"]');
+      return box.scrollHeight - box.scrollTop - box.clientHeight > 250;
+    });
+    const top = () => p.evaluate(() => document.querySelector('[data-wp="msgs"]').scrollTop);
+    await inView(p);
+    await drawn(p);
+    ok('left there as pictures come', (await gap(p)) > 200, await gap(p));
+    const was = await top();
+    await p.evaluate(() => {
+      live('one');
+      live('two');
+    });
+    await drawn(p);
+    ok('left there', Math.abs((await top()) - was) <= 1, [was, await top()]);
+    ok('and told', (await p.innerText(wp('newbar'))).startsWith('2 new messages'), await p.innerText(wp('newbar')));
+    await p.fill(wp('input'), '1\n2\n3\n4\n5\n6');
+    ok('left there by a taller box', Math.abs((await top()) - was) <= 1, [was, await top()]);
+    await p.click(wp('newbar'));
+    ok('the bar goes to the end', (await gap(p)) <= 1 && !(await p.isVisible(wp('newbar'))));
+    await p.evaluate(() => live('three'));
+    ok('which is followed again', (await gap(p)) <= 1 && !(await p.isVisible(wp('newbar'))));
+    await p.hover(wp('msgs'));
+    await p.mouse.wheel(0, -60);
+    await p.waitForFunction(() => {
+      const box = document.querySelector('[data-wp="msgs"]');
+      return box.scrollHeight - box.scrollTop - box.clientHeight > 50;
+    });
+    const near = await top();
+    await p.focus(wp('input'));
+    await p.keyboard.type('x');
+    await drawn(p);
+    ok('left there by a key in the taller box', (await top()) === near, [near, await top()]);
+    await p.fill(wp('input'), '');
+    // a quote jumps up to its message, and nothing takes the viewer back
+    await p.evaluate(() => live('re', { replyTo: { id: 'h20', user: 'u2', nick: 'Dan', color: '', text: 'line 20' } }));
+    await p.evaluate(() => {
+      document.querySelector('.wp-quote').click();
+      live('four'); // (before its scroll event)
+    });
+    await drawn(p);
+    ok('a jump to a quoted message holds', (await gap(p)) > 200 && (await p.isVisible(wp('newbar'))), await gap(p));
+    ok('which is lit', (await p.getAttribute('.wp-flash', 'data-wp-id')) === 'h20');
+    await p.waitForFunction(() => !document.querySelector('.wp-flash'));
+    await p.close();
+
+    // ---- 3. and 4. what is in use, by keyboard ----
+    at = 'by keyboard: ';
+    hold = 0;
+    p = await open('late-map');
+    await p.evaluate(() => {
+      join(30);
+      window.camera = document.querySelector('[data-wp="callgrid"]').appendChild(document.createElement('video'));
+    });
+    await p.focus(wp('input'));
+    await p.keyboard.press('Shift+' + TAB); // back to the last message's Reply
+    ok('Reply', (await focus(p)) === 'h29 wp-reply-add', await focus(p));
+    await p.keyboard.press('Shift+' + TAB);
+    ok('React', (await focus(p)) === 'h29 wp-react-add', await focus(p));
+    await p.keyboard.press('Enter');
+    ok('its first emoji has the focus', (await focus(p)) === 'h29 👍', await focus(p));
+    // all that can come meanwhile
+    await p.evaluate(() => {
+      window.kept = document.activeElement;
+      const words = row('h28').querySelector('.wp-text');
+      getSelection().selectAllChildren(words);
+      live('one');
+      live('two', { user: 'u2', nick: 'Dan' });
+      frame({ type: 'react', id: 'h29', emoji: '😂', users: ['Bob'] });
+      frame({ type: 'present', users: ['Alice', 'u2'], who: [{ user: 'u2', name: 'Dan', pic: 'a'.repeat(32) }] });
+      mapIn();
+    });
+    await p.waitForSelector('.wp-panel img.wp-emote');
+    const kept = await p.evaluate(() => ({
+      focus: document.activeElement === window.kept,
+      picker: !!row('h29').querySelector('[data-wp="picker"]'),
+      words: String(getSelection()),
+      camera: window.camera.isConnected
+    }));
+    ok('all is kept', JSON.stringify(kept) === '{"focus":true,"picker":true,"words":"line 28","camera":true}', kept);
+    await p.keyboard.press('Escape');
+    ok('Escape shuts it', (await focus(p)) === 'h29 wp-react-add' && !(await p.$(wp('picker'))), await focus(p));
+    await p.keyboard.press('Enter');
+    await p.keyboard.press(TAB);
+    await p.keyboard.press(' ');
+    ok('picked', (await sent(p, 'react')).map(m => m.id + m.emoji).join() === 'h29❤️', await sent(p, 'react'));
+    ok('and back', (await focus(p)) === 'h29 wp-react-add' && !(await p.$(wp('picker'))), await focus(p));
+    await p.evaluate(() => frame({ type: 'react', id: 'h29', emoji: '😂', users: ['Alice'] }));
+    await p.keyboard.press('Shift+' + TAB);
+    ok('the reaction', (await focus(p)) === 'h29 wp-chip wp-chip--mine', await focus(p));
+    await p.keyboard.press('Enter');
+    await p.evaluate(() => frame({ type: 'react', id: 'h29', emoji: '😂', users: [] }));
+    ok('taken back, the focus stays at the message', (await focus(p)) === 'h29 wp-react-add', await focus(p));
+    await p.keyboard.press(TAB);
+    await p.keyboard.press('Enter');
+    ok(
+      'Reply goes to the box',
+      (await focus(p)) === 'input' && (await p.innerText(wp('replychip'))).startsWith('Replying to Dan')
+    );
+    await p.keyboard.type('Em1');
+    const list = () =>
+      p.evaluate(() => {
+        const box = document.querySelector('[data-wp="input"]'),
+          on = document.getElementById(box.getAttribute('aria-activedescendant'));
+        return [box.getAttribute('aria-expanded'), on && on.textContent, on && on.getAttribute('aria-selected')].join();
+      });
+    ok('suggestions', /^true,Em1\d?,true$/.test(await list()), await list());
+    const first = await list();
+    for (let i = 0; i < 7; i++) await p.keyboard.press('ArrowDown');
+    const lowest = await p.evaluate(() => {
+      const on = document.querySelector('.wp-ac-item--active').getBoundingClientRect(),
+        box = document.querySelector('.wp-ac').getBoundingClientRect();
+      return [on.top >= box.top, on.bottom <= box.bottom];
+    });
+    ok('the marked one is in sight', lowest.join() === 'true,true' && (await list()) !== first, [lowest, await list()]);
+    await p.keyboard.press('Escape');
+    ok(
+      'Escape shuts the list alone',
+      (await list()) === 'false,,' && (await p.isVisible(wp('replychip'))),
+      await list()
+    );
+    await p.keyboard.type('0');
+    await p.keyboard.press(TAB === 'Tab' ? 'Tab' : 'Tab');
+    ok(
+      'Tab takes it',
+      (await p.inputValue(wp('input'))) === 'Em10 ' && (await focus(p)) === 'input',
+      await p.inputValue(wp('input'))
+    );
+    await p.keyboard.press('Enter');
+    const [m] = await sent(p, 'msg');
+    ok('sent as a reply', m && m.text === 'Em10' && m.replyTo === 'h29' && !(await p.isVisible(wp('replychip'))), m);
+    await p.keyboard.press(TAB);
+    ok('the emotes', (await focus(p)) === 'emotebtn', await focus(p));
+    await p.keyboard.press('Enter');
+    ok(
+      'open, in their search',
+      (await focus(p)) === 'emotesearch' && (await p.getAttribute(wp('emotebtn'), 'aria-expanded')) === 'true'
+    );
+    await p.keyboard.press('Escape');
+    ok('and shut', (await focus(p)) === 'input' && !(await p.isVisible(wp('emotepicker'))), await focus(p));
+    await p.evaluate(() => {
+      document.querySelector('[data-wp="msgs"]').scrollTop = 0;
+    });
+    await drawn(p);
+    await p.evaluate(() => live('news'));
+    await p.keyboard.press('Shift+' + TAB);
+    ok('the bar', (await focus(p)) === 'newbar', await focus(p));
+    await p.keyboard.press('Enter');
+    ok('to the end, and the box', (await gap(p)) <= 1 && (await focus(p)) === 'input', [await gap(p), await focus(p)]);
+    ok(
+      'no key reached the player',
+      (await p.evaluate(() => window.outside.join())) === '',
+      await p.evaluate(() => window.outside)
+    );
+    await p.close();
+  } catch (e) {
+    fails.push(at + 'RUNNER_ERROR: ' + e.message);
+  }
+  await browser.close();
+  srv.close();
+  console.log(fails.length ? 'FAIL chat: ' + fails.join('; ') : 'ok   chat');
+  process.exit(fails.length ? 1 : 0);
+})();

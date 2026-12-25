@@ -1,23 +1,72 @@
 import { host } from '../../room/host.ts';
 import type { Emoticon, NamedEmote, PickGif } from '../app.ts';
+import { filterEmotes } from '../emotes.ts';
 import { emoticonList } from '../emoticons.ts';
-import { gifAsk } from '../gifs.ts';
-import { sendMsg } from './compose.ts';
-import { state } from './core.ts';
-import { find, get, input, typed } from './find.ts';
-import { allGrid, filterAll, gifSets, mkEmoteHead, pickedName } from './grids.ts';
-import { autoGrow, insertAtCursor } from './input.ts';
-import { addSystemLine } from './lines.ts';
+import { gifPath } from '../gifs.ts';
+import { chat, show } from './chat.ts';
+import { sendGif } from './compose.ts';
+import { O, state } from './core.ts';
+import { find, get, input, isElement, typed } from './find.ts';
+import { SEARCH_DEBOUNCE_MS, allGrid, debounced, filterAll, gifSets, mkEmoteHead, pickedName } from './grids.ts';
+import { insertText } from './input.ts';
 import { noteRecent, plainEmote } from './recent.ts';
 import { hideAc } from './suggest.ts';
 
-export function insertEmote(ta: HTMLTextAreaElement, name: string): void {
-  noteRecent(name);
-  insertAtCursor(ta, name + ' ');
-  ta.focus();
-  autoGrow(ta);
+/** The picker, in its place in the form (form.tsx), which is opened by chat.picker. p: the panel. */
+export function fillPicker(p: HTMLElement): void {
+  const node = get(p, 'emotepicker');
+  node.innerHTML =
+    '<div class="wp-emote-bar"><input class="wp-emote-search" data-wp="emotesearch" autocomplete="off" aria-label="Search GIFs and emotes" placeholder="Search GIFs and emotes…"/></div>' +
+    '<div class="wp-emote-scroll" data-wp="emotescroll"></div><div data-wp="gifform"></div>';
+  const search = input(p, 'emotesearch');
+  search.addEventListener(
+    'input',
+    debounced(() => renderEmoteGrid(p, search.value), SEARCH_DEBOUNCE_MS)
+  );
+  search.addEventListener('keydown', function (e) {
+    if (e.isComposing || e.keyCode === 229) return; // the IME's Enter (see the box's)
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      pickFirst(p, search.value);
+    } else if (e.key === 'Escape') {
+      togglePicker(p);
+      typed(p).focus();
+    }
+  });
+  state.gifView = O.gifSearchInto(node, function (grid) {
+    grid.addEventListener('click', function (e) {
+      const hit = pickedName(e, grid);
+      if (hit?.el._wpGif) pickGif(hit.el._wpGif);
+    });
+  });
+  document.addEventListener('mousedown', function (e) {
+    const at = isElement(e.target) ? e.target : null;
+    if (chat.get().picker && !node.contains(at) && !get(p, 'emotebtn').contains(at)) show({ picker: false });
+  });
 }
-function mkEmoteSection(items: NamedEmote[], ta: HTMLTextAreaElement): HTMLElement {
+// Enter follows the grid's own order (GIFs, then Emoticons, then All emotes), so it always
+// takes the item the user can see first. Nothing typed: no GIF, which would be sent at once.
+function pickFirst(p: HTMLElement, q: string): void {
+  const lq = q.toLowerCase(),
+    gifs: PickGif[] = lq ? [...state.gifs, ...state.myGifs] : [],
+    gif = gifs.find(g => gifPath(g) && g.name.toLowerCase().includes(lq));
+  if (gif) return pickGif(gif);
+  const tic = emoticonList(q, 1)[0],
+    first = tic || filterEmotes(state.emoteMap, q)[0];
+  if (!first) return;
+  if (tic) insertText(tic.name + ' ');
+  else insertEmote(first.name);
+  togglePicker(p);
+}
+function pickGif(g: PickGif): void {
+  sendGif(g);
+  state.gifView?.hide();
+}
+function insertEmote(name: string): void {
+  noteRecent(name);
+  insertText(name + ' ');
+}
+function mkEmoteSection(items: NamedEmote[]): HTMLElement {
   const grid = document.createElement('div');
   grid.className = 'wp-emote-grid';
   items.forEach(function (e) {
@@ -34,7 +83,7 @@ function mkEmoteSection(items: NamedEmote[], ta: HTMLTextAreaElement): HTMLEleme
     b.appendChild(img);
     b.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      insertEmote(ta, e.name); // no re-render: the grid must not reshuffle under the cursor
+      insertEmote(e.name); // no re-render: the grid must not reshuffle under the cursor
     });
     grid.appendChild(b);
   });
@@ -43,7 +92,7 @@ function mkEmoteSection(items: NamedEmote[], ta: HTMLTextAreaElement): HTMLEleme
 // Emoticons are text, not images, so they get their own section builder — and they must
 // NOT go through insertEmote(), whose noteRecent() feeds a "Recent" row that only knows
 // how to look names up in the emote map.
-function mkEmoticonSection(items: Emoticon[], ta: HTMLTextAreaElement): HTMLElement {
+function mkEmoticonSection(items: Emoticon[]): HTMLElement {
   const grid = document.createElement('div');
   grid.className = 'wp-emote-grid';
   items.forEach(function (e) {
@@ -57,9 +106,7 @@ function mkEmoticonSection(items: Emoticon[], ta: HTMLTextAreaElement): HTMLElem
     b.appendChild(sp);
     b.addEventListener('click', function (ev) {
       ev.stopPropagation();
-      insertAtCursor(ta, e.name + ' ');
-      ta.focus();
-      autoGrow(ta);
+      insertText(e.name + ' ');
     });
     grid.appendChild(b);
   });
@@ -76,7 +123,7 @@ function pickerButtons(grid: HTMLElement, mine: boolean): void {
     const hit = pickedName(ev, grid);
     if (!hit || !state.panel) return;
     ev.stopPropagation();
-    if (hit.el._wpGif) sendGif(state.panel, hit.el._wpGif);
+    if (hit.el._wpGif) pickGif(hit.el._wpGif);
     else openGifForm(state.panel, mine);
   });
   const add = document.createElement('button');
@@ -85,13 +132,6 @@ function pickerButtons(grid: HTMLElement, mine: boolean): void {
   add.setAttribute('data-wp-icon', 'add_photo_alternate');
   add.textContent = 'Add a GIF';
   grid.appendChild(add);
-}
-export function sendGif(p: HTMLElement, g: PickGif): void {
-  if (!sendMsg('kind' in g ? { gif: gifAsk(g) } : { text: g.name }))
-    addSystemLine(p, '— not connected; GIF not sent —');
-  closePicker(p);
-  state.gifView?.hide();
-  typed(p).focus(); // (what was typed is still there)
 }
 // Adding one: the form takes the picker's place until it's saved or given up (a click elsewhere only hides
 // both, and what was filled in stays).
@@ -102,19 +142,18 @@ function openGifForm(p: HTMLElement, mine: boolean): void {
   host().gifForm(box, mine, function () {
     picker.classList.remove('wp-emote-picker--form');
     box.textContent = '';
-    if (picker.style.display !== 'none') input(p, 'emotesearch').focus();
+    if (chat.get().picker) input(p, 'emotesearch').focus();
   });
 }
-export function renderEmoteGrid(panel: HTMLElement, q: string): void {
+function renderEmoteGrid(panel: HTMLElement, q: string): void {
   const scroll = get(panel, 'emotescroll');
   scroll.innerHTML = '';
-  const ta = typed(panel);
   const cache = allGrid('picker', function (grid) {
     grid.addEventListener('click', function (ev) {
       const hit = pickedName(ev, grid);
       if (!hit?.name) return;
       ev.stopPropagation();
-      insertEmote(typed(state.panel ?? panel), hit.name); // no re-render: the grid must not reshuffle under the cursor
+      insertEmote(hit.name); // no re-render: the grid must not reshuffle under the cursor
     });
   });
   const nAll = filterAll(cache, q);
@@ -131,13 +170,13 @@ export function renderEmoteGrid(panel: HTMLElement, q: string): void {
     });
     if (recent.length) {
       scroll.appendChild(mkEmoteHead('Recent'));
-      scroll.appendChild(mkEmoteSection(recent, ta));
+      scroll.appendChild(mkEmoteSection(recent));
       headed = true;
     }
   }
   if (ticons.length) {
     scroll.appendChild(mkEmoteHead('Emoticons'));
-    scroll.appendChild(mkEmoticonSection(ticons, ta));
+    scroll.appendChild(mkEmoticonSection(ticons));
     headed = true;
   }
   if (!nAll) {
@@ -155,16 +194,12 @@ export function renderEmoteGrid(panel: HTMLElement, q: string): void {
   scroll.appendChild(cache.grid);
 }
 export function togglePicker(panel: HTMLElement): void {
-  const picker = get(panel, 'emotepicker');
-  if (picker.style.display !== 'none') return closePicker(panel);
-  picker.style.display = '';
-  hideAc(panel);
+  if (chat.get().picker) return show({ picker: false });
+  hideAc();
+  show({ picker: true });
   const search = input(panel, 'emotesearch');
   search.value = '';
   renderEmoteGrid(panel, '');
   // (a GIF being added when it was closed is still there, and so is a search for one)
   if (!state.gifView?.focus()) (find(panel, 'gifform')?.querySelector('input') ?? search).focus();
-}
-export function closePicker(panel: HTMLElement): void {
-  get(panel, 'emotepicker').style.display = 'none';
 }
