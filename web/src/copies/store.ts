@@ -236,31 +236,40 @@ export function revoke(itemId: string): void {
     delete st.urls[itemId];
   }
 }
+// A movie of several files plays badly in Firefox: it reads their Blob from start to end as if it came over a network,
+// doesn't know how long an MP4 is before it has all of it ("1 s", so a conversion's check failed), and can't jump past
+// what it has read (2026-12-25, Firefox 156). A Response makes one file of them, in its own temporary folder: 1.25 s and
+// as much disk as the movie takes, for each GB, until the address is given back.
+const joined = (files: File[], type: string): Blob | Promise<Blob> => {
+  const movie = new Blob(files, { type });
+  return files.length > 1 && /Firefox\//.test(navigator.userAgent) ? new Response(movie).blob() : movie;
+};
+// the addresses being made, by item and sig: a second one would take the first away from who has it
+const making = new Map<string, Promise<string>>();
 export function copyUrl(rec: CopyRecord): Promise<string> {
   const sig = storeKind() + ':' + rec.parts.join(',');
   const have = st.urls[rec.itemId];
   if (have?.sig === sig) return resolved(have.url);
-  return root(false)
-    .then(dir => dir.getDirectoryHandle(rec.dir))
-    .then(d =>
-      Promise.all(
-        rec.parts.map((n, i) =>
-          d
-            .getFileHandle(recPart(rec, i))
-            .then(h => h.getFile())
-            .then(f => {
-              if (f.size !== n) throw err('damaged', recPart(rec, i) + ' is ' + f.size + ' bytes, expected ' + n);
-              return f;
-            })
-        )
-      )
-    )
-    .then(files => {
-      revoke(rec.itemId);
-      const url = URL.createObjectURL(new Blob(files, { type: mimeOf(rec.container) }));
-      st.urls[rec.itemId] = { url: url, sig: sig };
-      return url;
-    });
+  const key = rec.itemId + ' ' + sig,
+    url = making.get(key) ?? makeUrl(rec, sig).finally(() => making.delete(key));
+  making.set(key, url);
+  return url;
+}
+async function makeUrl(rec: CopyRecord, sig: string): Promise<string> {
+  const top = await root(false),
+    dir = await top.getDirectoryHandle(rec.dir);
+  const files = await Promise.all(
+    rec.parts.map(async (n, i) => {
+      const f = await (await dir.getFileHandle(recPart(rec, i))).getFile();
+      if (f.size !== n) throw err('damaged', recPart(rec, i) + ' is ' + f.size + ' bytes, expected ' + n);
+      return f;
+    })
+  );
+  const movie = await joined(files, mimeOf(rec.container));
+  revoke(rec.itemId);
+  const url = URL.createObjectURL(movie);
+  st.urls[rec.itemId] = { url: url, sig: sig };
+  return url;
 }
 /** null: not known (a picked folder, a browser that doesn't say). */
 export function freeSpace(): Promise<number | null> {

@@ -277,7 +277,7 @@ function check(job: Writing): Promise<void> {
     onServer() {
       job.serverCheck = true;
     }
-  });
+  }).finally(() => revoke(job.rec.itemId)); // (joined() in store.ts: it can be the whole movie a second time)
 }
 // why: who stopped it, for its copy row (stopBy): a stream starting (stream), the share giving way
 // (share:<why>), Streaming only turned on (stream-only), its copy deleted (delete), the store

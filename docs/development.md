@@ -77,7 +77,7 @@ the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit r
 Run everything (the build, the type checks and lint, pytest, the Node helper tests, and the headless browser harnesses; exits
 non-zero on any failure — `--no-browser` skips the harnesses, `--no-realtime` only the real-time ones, and
 `--realtime` runs only those, after the build). The real-time harnesses
-(`tests/harness/realtime-*.html`, real WebRTC) need Playwright, a dev-only dependency: `npm install`.
+(`tests/harness/realtime-*.html`, real WebRTC and storage) need Playwright, a dev-only dependency: `npm install`.
 Without it they're reported as SKIPPED, never as passed:
 
 ```bash
@@ -146,6 +146,8 @@ The layers, individually:
   `realtime-test-call.html` puts three `call.js` peers in iframes around a fake relay that can
   go down or restart. It checks the mesh, media, caps, pressure shedding, reconnect, server
   restart, P2P loss from either side, leave/rejoin with a lost first offer, and a room change.
+  `realtime-test-copies.html` plays a downloaded movie that lies in several files of the browser's real storage: its
+  length, and a jump.
 
 Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]` (`--part=join`,
 `restart`, `big` or `photos` for a part of it, on a call of its own). It's
@@ -662,6 +664,7 @@ tests/
     room-page.js                #   for a page with the real room.js: it draws, and doesn't start by itself
     realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.js)
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
+    realtime-test-copies.html   #   REAL-TIME: a downloaded movie of several files, from the browser's real storage
     run-realtime.js             #   Playwright runner for realtime-*.html
     pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse, its menu by keyboard
     pw-chat.html, run-chat.js   #   the chat with a real keyboard and mouse, and pictures that come late
