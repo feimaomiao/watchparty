@@ -222,8 +222,9 @@ one finds watched. One at a time: they sign in as the same two people.
   or `atHole` in `room.js`, and for a new hls.js.
 - `node tests/e2e_room/room.js`: the party room end to end on the throwaway Jellyfin (two viewers, its
   header lists the steps); `show_switch.js` the room's shows from the main screen; `audio_tracks.js`
-  the sound picked is the sound heard; `next_early.js` the next episode made ready before the change,
-  timed with and without.
+  the sound picked is the sound heard; `subtitles.js` the subtitle picked (SRT, ASS, PGS) is the one seen, and
+  only there, on a Jellyfin that names no file for it; `next_early.js` the next episode made ready before the
+  change, timed with and without.
 - `node tests/e2e_call/devices_check.js`: call device settings in a real 2-person call with Chrome's
   fake devices (mic, speaker and camera switching, echo cancellation, a saved mic that is gone).
 - `node tests/e2e_room/movie_pieces.js`: movies in pieces on the throwaway Jellyfin (its header): plays
