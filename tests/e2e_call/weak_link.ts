@@ -74,7 +74,8 @@ async function watch(p: Page, ms: number, until: (l: Look) => boolean) {
   return { seen, done: false };
 }
 // (still: null before a first picture)
-const live = (l: Look) => l.state === 'connected' && l.video && l.note === '' && (l.still ?? 0) < 1500;
+const live = (l: Look) =>
+  l.state === 'connected' && l.video && l.note === '' && l.still !== undefined && (l.still ?? 0) < 1500;
 if (process.platform === 'win32') {
   console.error('weak_link.ts: Windows has no SIGSTOP to hang a Chrome with. Run it on Linux or macOS.');
   process.exit(2);

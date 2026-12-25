@@ -290,8 +290,11 @@ try {
           '<button style="position:fixed;left:20px;top:600px">play</button>'
       );
       window.__tapped = [];
-      for (const sel of ['#wp-video video', 'body > button'])
-        document.querySelector(sel)?.addEventListener('click', () => window.__tapped.push(sel));
+      for (const sel of ['#wp-video video', 'body > button']) {
+        const el = document.querySelector(sel);
+        if (!el) throw new Error('not there: ' + sel);
+        el.addEventListener('click', () => window.__tapped.push(sel));
+      }
     });
     const tapped = () => p.evaluate(() => window.__tapped.splice(0).join()),
       hidden = () => p.waitForSelector('.wp-dock--gone', { state: 'attached' });

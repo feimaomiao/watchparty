@@ -52,7 +52,7 @@ const part = (name: string) => !ONLY || ONLY === name;
 // call telemetry lands here and survives the mid-call server restart (servers.py reads it)
 process.env.WP_E2E_TEL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-e2e-')), 'telemetry.jsonl');
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-/** Runs until it is killed, or this script ends, however it does. */
+/** Runs until it is killed, or this script exits. */
 function start(...args: string[]): ChildProcess {
   const server = spawn(PY, [SERVERS, ...args], { stdio: 'ignore' });
   process.on('exit', () => server.kill());

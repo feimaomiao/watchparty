@@ -135,9 +135,8 @@ try {
       await p.setViewportSize({ width: 1300, height });
       await end('a window ' + height + ' px high');
     }
-    await p.evaluate(() => {
-      const panel = document.querySelector<HTMLElement>('.wp-panel');
-      if (panel) panel.style.height = '400px';
+    await p.$eval('.wp-panel', (panel: HTMLElement) => {
+      panel.style.height = '400px';
       window.live('a message before the new size was drawn');
     });
     await end('two at once');
@@ -200,8 +199,8 @@ try {
   await p.evaluate(() =>
     window.live('re', { replyTo: { id: 'h20', user: 'u2', nick: 'Dan', color: '', text: 'line 20' } })
   );
-  await p.evaluate(() => {
-    document.querySelector<HTMLElement>('.wp-quote')?.click();
+  await p.$eval('.wp-quote', (quote: HTMLElement) => {
+    quote.click();
     window.live('four'); // (before its scroll event)
   });
   await drawn(p);
@@ -241,10 +240,10 @@ try {
   at = 'by keyboard: ';
   hold = 0;
   p = await open('late-map');
-  await p.evaluate(() => {
+  await p.$eval('[data-wp="callgrid"]', cameras => {
     window.join(30);
     window.camera = document.createElement('video');
-    document.querySelector('[data-wp="callgrid"]')?.append(window.camera);
+    cameras.append(window.camera);
   });
   await p.focus(wp('input'));
   await p.keyboard.press('Shift+' + TAB); // back to the last message's Reply
@@ -257,7 +256,8 @@ try {
   await p.evaluate(() => {
     window.kept = document.activeElement;
     const words = window.row('h28').querySelector('.wp-text');
-    if (words) getSelection()?.selectAllChildren(words);
+    if (!words) throw new Error('a message without words');
+    getSelection()?.selectAllChildren(words);
     window.live('one');
     window.live('two', { user: 'u2', nick: 'Dan' });
     window.frame({ type: 'react', id: 'h29', emoji: '😂', users: ['Bob'] });

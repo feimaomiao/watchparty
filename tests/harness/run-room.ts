@@ -199,7 +199,7 @@ try {
   const { p, sent, close } = await open('/room/' + ROOM, { kept: SIGNED_IN, device: 'light' });
   await p.waitForFunction(() => window.__wpRoomApp?.joined);
   const ink = () => p.$eval('#wp-mename', e => getComputedStyle(e).color),
-      bright = () => p.evaluate(() => (getComputedStyle(document.body).color.match(/[\d.]+/g) ?? []).slice(0, 3).reduce((a, b) => a + +b, 0)); // prettier-ignore
+      bright = () => p.evaluate(() => (getComputedStyle(document.body).color.match(/[\d.]+/g) ?? ['NaN']).slice(0, 3).reduce((a, b) => a + +b, 0)); // prettier-ignore
   // [what the page is, what is marked, what is kept]
   const mode = () =>
     p.evaluate(() =>
@@ -292,7 +292,8 @@ try {
       const room = await inRoom({ size: [width, 800], joined: { meta: { name, by: 'alice', created: 1 } } });
       await room.p.evaluate(() => {
         const title = document.getElementById('wp-title');
-        if (title) title.textContent = 'A Show With A Name: S1:E12 · The One That Goes On';
+        if (!title) throw new Error('no title');
+        title.textContent = 'A Show With A Name: S1:E12 · The One That Goes On';
       });
       const wide = await room.p.evaluate(() => document.scrollingElement?.scrollWidth ?? NaN);
       ok(`the room fits ${width} px, with ${name.length} letters in its name`, wide <= width, wide);
