@@ -302,7 +302,7 @@ and the tests hear it as one nobody caught.
    - `chat-overlay.js` → loads `overlay-call.js`, `overlay-stickers.js` and `overlay-gifsearch.js` (shared
      `window.__wpOverlayApp`; it starts once all three are in), and lazy-loads `call.js`
      (`window.__wpCall`) when entering a call, which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
-   - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` and
+   - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` (the copies' window and their settings) and
      `local-copy-roll.js` (`window.__wpLocalCopyApp`) when first needed.
 
 ### A room's colors and the `wp-theme` event

@@ -1,11 +1,11 @@
-// What the parts (local-copy-dialog.js, local-copy-roll.ts) use of the core: window.__wpLocalCopyApp, with what they put
+// What the parts (local-copy-dialog.tsx, local-copy-roll.ts) use of the core: window.__wpLocalCopyApp, with what they put
 // there themselves (Parts, app.ts).
 import { host } from '../room/host.ts';
 import { cacheVouches } from './check.ts';
 import { stop } from './download.ts';
 import { brings, callOn, feed, paceRate } from './feed.ts';
 import { loadIndex } from './opening.ts';
-import { copiesTotal, el, emit, onChange, toast } from './page.ts';
+import { el, emit, onChange, toast } from './page.ts';
 import { getItem, getPlan } from './plans.ts';
 import { copyMeta, groupCopies, itemName, recState } from './record.ts';
 import { copyEvent, storageReport } from './report.ts';
@@ -43,7 +43,6 @@ export const core = {
   SHARE,
   ahead,
   cleanOn,
-  copiesTotal,
   copyMeta,
   el,
   emit,

@@ -1,16 +1,10 @@
-import { valuesOf } from '../shared/dict.ts';
 import type { Parts } from './app.ts';
-import { budget, rollHeld } from './settings.ts';
 import { BASE, LC, st } from './state.ts';
-import { fmtBytes } from './words.ts';
 
 type PartName = keyof NonNullable<Parts['parts']>;
 const partLoads = new Map<PartName, Promise<void>>();
-/** A part of this script, loaded once. */
-export function part(name: PartName): Promise<void> {
-  const under = partLoads.get(name);
-  if (under) return under;
-  const load = new Promise<void>((resolve, reject) => {
+function script(name: PartName): Promise<void> {
+  return new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = BASE + '/local-copy-' + name + '.js';
     s.onload = () => {
@@ -20,6 +14,12 @@ export function part(name: PartName): Promise<void> {
     s.onerror = () => reject(new Error(name));
     (document.head || document.documentElement).appendChild(s);
   });
+}
+/** A part of this script, loaded once. */
+export function part(name: PartName): Promise<void> {
+  const under = partLoads.get(name);
+  if (under) return under;
+  const load = script(name);
   partLoads.set(name, load);
   load.then(null, () => partLoads.delete(name)); // (a later open tries again)
   return load;
@@ -58,45 +58,20 @@ export function onChange(heard: () => void): () => void {
   listeners.add(once);
   return () => void listeners.delete(once);
 }
-function tellListeners(): void {
+/**
+ * Something changed: a copy, a setting, or how far a download got (twice a second). A listener that throws is an error
+ * of the page, and none of the download's, which would take it for its own and delete what came in.
+ */
+export function emit(): void {
   for (const f of [...listeners]) {
     try {
       f();
-    } catch {}
+    } catch (e) {
+      setTimeout(() => {
+        throw e;
+      }, 0);
+    }
   }
-}
-export function emit(): void {
-  LC.renderManager?.();
-  tellListeners();
-}
-// A download's progress (twice a second): the numbers in place, not the whole dialog. Rebuilt
-// that often, the dialog jumped back to its top and closed any open menu (2026-10-19 party).
-export function emitProgress(): void {
-  const tot = st.job && LC.dlg?.querySelector('[data-lc-total]');
-  if (tot) {
-    const t = copiesTotal();
-    if (tot.textContent !== t) tot.textContent = t;
-  }
-  tellListeners();
-}
-// the copies list's last line: how many, how big (the one under way counted as far as it got)
-export function copiesTotal(): string {
-  const copies = valuesOf(st.idx?.copies);
-  let total = 0;
-  for (const rec of copies) total += st.job?.itemId === rec.itemId && st.job.sink ? st.job.sink.bytes() : rec.bytes;
-  const rolled = rollHeld(),
-    nr = valuesOf(st.idx?.rolls).length;
-  return (
-    copies.length +
-    ' cop' +
-    (copies.length === 1 ? 'y' : 'ies') +
-    ', ' +
-    fmtBytes(total) +
-    (nr ? '; ' + nr + ' movie' + (nr === 1 ? '' : 's') + ' in pieces, ' + fmtBytes(rolled) : '') +
-    ' (party copies may use ' +
-    fmtBytes(budget()) +
-    ').'
-  );
 }
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -132,8 +107,8 @@ export function open(): void {
     () => {}
   );
 }
-// the download settings drawn into the page's Settings (room-home.js), kept up to date from then on
-// (renderManager draws them too); the dialog's part draws them, loaded here if it isn't yet
+// the download settings drawn into the page's Settings (room-home.js), kept up to date from then on;
+// the dialog's part draws them, loaded here if it isn't yet
 export function settingsInto(box: HTMLElement): void {
   part('dialog').then(
     () => LC.settingsInto?.(box),

@@ -55,6 +55,8 @@
   --wp-alert: #f2b8b5;
   --wp-live: #81c784;
   --wp-warn: #ffc107;
+  --wp-danger: #b3402f;
+  --wp-on-danger: #fff;
   --wp-warn-text: #ffe9a6; /* (only here) */
 }
 * {

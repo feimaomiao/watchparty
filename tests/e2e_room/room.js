@@ -973,6 +973,7 @@ async function signIn(page, token, url) {
     await B.click('#wp-copies');
     await B.waitForSelector('.wp-lc-dlg', { timeout: 8000 });
     await B.keyboard.press('Escape');
+    await B.waitForSelector('.wp-lc-dlg', { state: 'detached', timeout: 8000 });
     ck(
       '9 Copies… opens over it; Escape closes the copies alone, the keyboard back on Copies…',
       (await atShows()) &&

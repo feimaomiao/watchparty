@@ -109,7 +109,7 @@ export function usedBytes(): number {
   return t + rollHeld();
 }
 // bytes the movies in pieces hold (idx.rolls: local-copy-roll.js), whether or not that part is loaded
-export function rollHeld(): number {
+function rollHeld(): number {
   let t = 0;
   for (const r of valuesOf(st.idx?.rolls)) t += rollBytes(r);
   return t;

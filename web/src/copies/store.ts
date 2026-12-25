@@ -39,7 +39,7 @@ function idb(): Promise<IDBDatabase> {
   });
 }
 /** What fn's request brought: whoever asked looks at it. */
-export function idbDo(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<unknown>): Promise<unknown> {
+export function idbDo<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<unknown> {
   return idb().then(
     db =>
       new Promise((res, rej) => {

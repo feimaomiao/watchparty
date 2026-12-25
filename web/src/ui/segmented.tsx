@@ -12,7 +12,8 @@ export function Segmented<T extends string>({
 }: {
   id?: string;
   label: string;
-  choices: readonly (readonly [value: T, text: string])[];
+  /** `off`: there, but not to be picked. */
+  choices: readonly (readonly [value: T, text: string, off?: boolean])[];
   value: T;
   onPick: (value: T) => void;
   className?: string;
@@ -26,7 +27,7 @@ export function Segmented<T extends string>({
       className={cn('flex overflow-hidden rounded-[7px] border border-solid border-line', className)}
       {...props}
     >
-      {choices.map(([choice, text]) => (
+      {choices.map(([choice, text, off]) => (
         <label
           key={choice}
           data-slot="segment"
@@ -35,7 +36,7 @@ export function Segmented<T extends string>({
               'not-first:border-l not-first:border-solid not-first:border-line hover:bg-ink/7 hover:text-text ' +
               'has-checked:bg-accent-soft has-checked:font-[650] has-checked:text-accent has-checked:inset-ring ' +
               'has-checked:inset-ring-accent/55 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 ' +
-              'has-focus-visible:outline-accent'
+              'has-focus-visible:outline-accent has-disabled:pointer-events-none has-disabled:opacity-45'
           )}
         >
           {/* (over all of it: a click anywhere is one on the button itself) */}
@@ -46,6 +47,7 @@ export function Segmented<T extends string>({
             name={name}
             className="absolute inset-0 size-full cursor-pointer appearance-none opacity-0"
             checked={choice === value}
+            disabled={off}
             onChange={() => onPick(choice)}
           />
           {text}

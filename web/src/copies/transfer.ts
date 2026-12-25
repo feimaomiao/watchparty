@@ -6,7 +6,7 @@ import { callOn, feed, linkFrom, paceLimit } from './feed.ts';
 import type { Feed, FeedOptions } from './feed.ts';
 import { goOn } from './job.ts';
 import type { Attempt, Job, Running, Writing } from './job.ts';
-import { emitProgress, toast } from './page.ts';
+import { emit, toast } from './page.ts';
 import { canResume, fetchFrom } from './record.ts';
 import { partSize, pref } from './settings.ts';
 import { PartSink } from './sink.ts';
@@ -49,7 +49,7 @@ function tickSpeed(job: Job, bytes: number): void {
   if (now > at + 500) job.speed = (bytes - had) / ((now - at) / 1000);
   if (now - (job.lastEmit || 0) > 500) {
     job.lastEmit = now;
-    emitProgress();
+    emit();
   }
 }
 // an empty folder for the copy (whatever an earlier attempt left there goes)

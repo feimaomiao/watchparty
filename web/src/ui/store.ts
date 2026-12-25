@@ -28,6 +28,24 @@ export function createStore<T extends object>(first: T): Store<T> {
   };
 }
 
+interface Keyed {
+  readonly key: string;
+}
+
+/**
+ * The rows of a list made anew (`now`), for what changes its own objects in place and only says that it did: a row that
+ * says the same as before is the same object, and a list with nothing new the same list. So what didn't change isn't
+ * drawn again. A row is plain data.
+ */
+export function keepRows<T extends Keyed>(was: readonly T[], now: readonly T[]): readonly T[] {
+  const before = new Map(was.map(row => [row.key, row]));
+  const rows = now.map(row => {
+    const old = before.get(row.key);
+    return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
+  });
+  return rows.length === was.length && rows.every((row, i) => row === was[i]) ? was : rows;
+}
+
 /**
  * What `pick` takes out of a store. One that makes a new list or object each time is a change each time: React draws
  * again until it gives up, with an error that doesn't say why ("Minified React error #185"). This one does.

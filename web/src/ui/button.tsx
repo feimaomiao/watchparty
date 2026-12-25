@@ -11,10 +11,13 @@ const button = cva(
       variant: {
         plain: 'border-line bg-raised text-text hover:border-accent/50 data-disabled:hover:border-line',
         primary: 'border-transparent bg-fill font-semibold text-on-accent',
+        soft: 'border-0 bg-raised-hi text-text not-data-disabled:hover:brightness-125',
+        danger: 'border-0 bg-danger text-on-danger not-data-disabled:hover:brightness-125',
         ghost: 'border-transparent bg-transparent text-text not-data-disabled:hover:bg-ink/8'
       },
       size: {
         default: 'px-2.25 py-1 text-base',
+        small: 'px-2.25 py-1 text-[12.5px]',
         icon: 'size-10 rounded-full p-0'
       }
     },

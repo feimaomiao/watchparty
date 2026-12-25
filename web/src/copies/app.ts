@@ -137,10 +137,8 @@ export interface RollAs {
 /** What the two parts put on LC, once each has loaded. */
 export interface Parts {
   parts?: { dialog?: boolean; roll?: boolean };
-  // the dialog's (local-copy-dialog.js)
-  dlg?: HTMLElement | null; // the manager, while it is open
+  // the dialog's (local-copy-dialog.tsx)
   openManager?(): void;
-  renderManager?(): void;
   settingsInto?(box: HTMLElement): void;
   // the movies in pieces' (local-copy-roll.ts)
   rollOpen?(itemId: string, o: RollAs): Promise<RollSession | null>;

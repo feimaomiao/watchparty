@@ -36,6 +36,7 @@ export function Dialog({
   open,
   onClose,
   from,
+  back,
   first,
   label,
   className,
@@ -45,6 +46,8 @@ export function Dialog({
   onClose: () => void;
   /** What it is opened from: it lies where that shows, and the focus goes back there. */
   from: RefObject<HTMLElement | null>;
+  /** Asked as it closes: what gets the focus, when that may not be `from`. Null leaves the focus alone. */
+  back?: () => HTMLElement | null;
   /** What has the focus first, when it isn't the first thing in it. */
   first?: () => HTMLElement | null;
   label: string;
@@ -65,7 +68,7 @@ export function Dialog({
           data-slot="dialog"
           aria-label={label}
           initialFocus={first}
-          finalFocus={from}
+          finalFocus={back ? () => back() ?? false : from}
           onKeyDown={keep}
           onKeyPress={keep}
           onKeyUp={keep}

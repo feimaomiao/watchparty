@@ -52,6 +52,11 @@ export function explain(e: unknown): string {
       : "couldn't book the conversion with the watch party server — try again.";
   if (c === 'permission') return 'no permission for the copies folder.';
   if (c === 'nofolder') return 'pick a folder first.';
+  if (c === 'badrecord')
+    return "the list of them has an entry this version of the page can't read. Nothing was deleted, and nothing downloads for now.";
+  if (c === 'badindex' || c === 'error') return "the list of them can't be read. Nothing was deleted.";
+  if (c === 'noindex') return 'the copies went to another place meanwhile.';
+  if (c === 'badanswer') return "Jellyfin's answer can't be read.";
   if (c === 'unsupported') return "this browser can't store copies there.";
   if (c === 'short') return 'the copy came out incomplete (' + (message || 'size mismatch') + ').';
   if (c === 'probe')

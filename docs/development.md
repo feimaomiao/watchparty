@@ -317,8 +317,12 @@ measure anything.
 - **A new part of an npm package** (`@base-ui/react/menu`): a line in `web/src/ui-base.ts`, under the name it is imported
   by, and a component in `web/src/ui/`. A component made for Base UI's parts takes `data-slot`, as those there do: that is what
   gives it `box-sizing` and the page's font.
-- **The page** loads `ui-base.js` before the entry, and `ui-base.css` after its own stylesheets. An entry that is loaded
-  later (`loadScriptOnce`) needs `ui-base.js` first too.
+- **The page** loads `ui-base.js` before the entry, and `ui-base.css` after its own stylesheets. An entry a script loads
+  later (the copies' window) is on a page that has both: name the two in `LATER` of `test_ui_base.py`.
+- **A view over an older engine** (`web/src/copies/window/`): it changes its objects in place and calls `emit()`, which React
+  can't see. A `.ts` module hears it, makes plain rows of what there is (`rows.ts`), and puts them in the store through
+  `keepRows()`: a row that says the same stays the same object, so `memo()` leaves it alone. It hears the engine only while the
+  view is up, and stops with what `onChange()` returned.
 - **Colors, sizes, radii** are the tokens of `web/src/ui/base.css`: `bg-elev`, `text-dim`, `hover:bg-ink/8`, `text-sm`, `rounded-lg`.
   Lengths are px (`p-4` is 16 px). A shade that isn't there gets a variable in `room.css`'s palette and a token.
   `room.css`'s rules for a bare `button` or `input` leave what has a `data-slot` alone. `hidden` is the attribute, not a class, and
@@ -330,9 +334,12 @@ measure anything.
   names, and a browser finds no package.
 - **Popups**: a `Portal` is written `<Dialog.Portal {...usePopupPlace(anchor)}>`, under no other name, and what is in it has `z-(--wp-z-ui)`.
 - **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog` keeps those pressed in it.
-  A new popup that takes the focus (a menu, a select) does the same at its `Popup`: `stopPropagation()` for all three key events,
+  A new popup that takes the focus (a menu) does the same at its `Popup`: `stopPropagation()` for all three key events,
   Escape too, as Base UI hears it on the same element, and `keepLost` for those pressed with the focus nowhere. A button in a dialog
-  that goes away when it is pressed puts the focus on something that stays (Safari leaves it nowhere).
+  that goes away when it is pressed puts the focus on something that stays (Safari leaves it nowhere): `Card` in
+  `copies/window/list-view.tsx` does it for the rows of a list.
+- **A closed popup is off the page.** Settings makes all that is in the body `inert` as it opens. A popup Base UI keeps there,
+  hidden, while it is closed (its `Select` does) takes no click from then on: draw its `Portal` only while it is open.
 - **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
   and React calls that when the effect ends.
 - **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
@@ -551,10 +558,11 @@ web/                            # what the browser loads; nothing else lives her
     call-relayprobe.ts          # another: the relay probe
     local-copy.ts               # party copies: download ahead, play the copy (OPFS/folder store)
     local-copy-roll.ts          # its movies in pieces: parts within a storage budget, hls.js loaders
+    local-copy-dialog.tsx       # another: the window that lists the copies, and their settings, loaded when first needed
     stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
     css.d.ts                    # lets an entry import a stylesheet
     ui-base.ts                  # React and what else of npm a page has once (window.__wpUiBase), and ui-base.css
-    ui/                         # the components of every React view (button, field, dialog, tooltip, icon, ...); base.css:
+    ui/                         # the components of every React view (button, field, dialog, select, icon, ...); base.css:
                                 #   the tokens; store.ts, use-store.ts; container.ts: where a popup goes; page.tsx:
                                 #   mount(), and what is there when a view breaks
     admin.tsx, admin-signin.tsx # /admin and its sign-in page (the HTML around them: watchparty/pages/)
@@ -586,7 +594,8 @@ web/                            # what the browser loads; nothing else lives her
                                 #   call.js), state.ts (V, what they keep). Pure: words, chips, flight, spots, watch
     copies/                     # the party copies': app.ts (what others ask them), core.ts (what it puts on the namespace),
                                 #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
-                                #   alone: local-copy-roll.js imports only what keeps nothing), pieces/ (local-copy-roll.js's)
+                                #   alone: its parts import only what keeps nothing), pieces/ (local-copy-roll.js's), window/
+                                #   (local-copy-dialog.js's: rows.ts, list.ts, settings.ts, opener.ts, and the views)
     room.ts                     # the party room page's core: Quick Connect, the socket, the bars (served at /room/<id>)
     room-sync.ts                # a part of it: the room's timeline, followed by this page's player
     room-player.ts              # another: that player, its tracks and subtitles, the bar
@@ -601,7 +610,6 @@ web/                            # what the browser loads; nothing else lives her
   overlay-stickers.js           # a part of it: stickers + pop-ups (loaded beside it)
   overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
   chat-overlay.css              # panel + button styles
-  local-copy-dialog.js          # the party copies' manager dialog, loaded at the first open
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   admin.css                     # /admin's palette, Jellyfin's, and the page itself
   room.html, room.css           # the party room page

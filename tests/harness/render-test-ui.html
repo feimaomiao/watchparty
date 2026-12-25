@@ -5,8 +5,8 @@
     <!-- web/src/ui/ on the room's stylesheet: the components take the room's colors as they are there (dark, light, a
      dark area on a light page, a color of the room's own), room.css's rules for plain buttons and inputs don't get
      through to them, a popup lies where it can be seen, a dialog keeps its keys from the player, and what is hidden is
-     not there. No page of the room draws with them yet, so /admin's view stands in for one, as narrow as its drawer is
-     a dialog. -->
+     not there. The room's own views have harnesses of theirs (render-test-downloads.html), so /admin's
+     stands in for one, as narrow as its drawer is a dialog. -->
     <title>running</title>
     <link rel="stylesheet" href="../../web/dist/room.css" />
     <link rel="stylesheet" href="../../web/dist/ui-base.css" />
@@ -164,7 +164,6 @@
         };
         const z = [dialog(), document.querySelector('[data-slot=dialog-backdrop]')].map(e => +look(e).zIndex);
         const under = ['wp-navscrim', 'wp-nav', 'wp-settings', 'wp-edit'].map(id => height(id));
-        under.push(height('wp-lc-back', 'className'));
         const over = [height('wp-signin'), height('wp-lc-toast', 'className')];
         ok('a dialog: over the menu, Settings and the older dialogs', Math.max(...under) < Math.min(...z), [z, under]);
         ok('a dialog: under the sign-in, and what a toast says', Math.max(...z) < Math.min(...over), [z, over]);

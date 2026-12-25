@@ -362,7 +362,6 @@ function finish() {
   const FIXED = {
     '.wp-badge': 'color: #fff', // on red
     '.wp-newbar': 'color: #fff',
-    '.wp-lc-b.wp-lc-danger': '', // white on a red that is the same on both
     '.wp-swatch': 'box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25)', // the edge of a color to pick
     '.wp-swatch-own': 'background: conic-gradient(' // any color
   };

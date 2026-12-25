@@ -532,6 +532,23 @@ const stepsOf = kind => STEPS.filter(s => s !== 'slot' || kind !== 'original');
     p.LC.emit();
     eq('...and none once it has stopped', calls, ['c']);
   }
+  {
+    // (a conversion can't resume: one taken for failed is deleted)
+    const p = await page({ kind: 'cached' }),
+      said = [];
+    const hear = e => said.push(e.message);
+    process.on('uncaughtException', hear);
+    const off = p.lc.onChange(() => {
+      throw new Error('drawing');
+    });
+    eq('a listener that throws: the download is saved all the same', (await p.lc.downloadNow()) ?? 'saved', 'saved');
+    eq('...whole', (await p.index()).copies[ID]?.complete, true);
+    off();
+    // (the page throws it from a timer: one set after its last comes after that)
+    await new Promise(done => setTimeout(done));
+    process.off('uncaughtException', hear);
+    eq("...and the error is the page's", [...new Set(said)], ['drawing']);
+  }
   eq('no promise failed unheard', unhandled, []);
   reachedEnd = true;
   if (failures) {

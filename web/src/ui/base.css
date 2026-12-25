@@ -40,6 +40,8 @@
   --color-alert: var(--wp-alert);
   --color-live: var(--wp-live);
   --color-warn: var(--wp-warn);
+  --color-danger: var(--wp-danger); /* a button that takes something away for good, and on-danger the words on it */
+  --color-on-danger: var(--wp-on-danger);
 
   --color-scrim: rgb(0 0 0 / calc(0.5 * var(--wp-scrim))); /* over the page, behind a dialog */
 

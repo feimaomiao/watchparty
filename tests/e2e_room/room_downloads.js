@@ -159,42 +159,39 @@ const disk = p =>
     }
     return out;
   });
-// this browser's download settings: Settings at its Downloads (room-home.js; local-copy-dialog.js draws
+// this browser's download settings: Settings at its Downloads (room-home.js; local-copy-dialog.tsx draws
 // them), opened, read or changed, and closed again (the sheet would lie over the room)
 // (or left up at Shows, if it was)
-const withDownloads = async (p, fn, arg) => {
+const withDownloads = async (p, use) => {
   const shows = await p.evaluate(() => !!document.querySelector('.wp-settings-open #wp-set-shows.wp-set-on'));
   await p.evaluate(() => window.__wpHost.openSettings('downloads'));
   await p.waitForSelector('#wp-dlsettings [name="wp-lc-ahead"]', { timeout: 15000 });
-  const r = await p.evaluate(fn, arg);
+  const r = await use();
   if (shows) await openPanel(p);
   else await p.click('#wp-settings-close');
   return r;
 };
 const controls = p =>
-  withDownloads(p, () => {
-    const q = n => document.querySelector('#wp-dlsettings [name="' + n + '"]');
-    return {
-      ahead: q('wp-lc-ahead').value,
-      share: q('wp-lc-stream-share').checked,
-      budget: q('wp-lc-budget').value,
-      quality: document.getElementById('wp-quality').value
-    };
-  });
-// {name: value} for Settings' controls (a tick: true/false), each found again (a change draws them again)
-const setDownloads = (p, vals) =>
-  withDownloads(
-    p,
-    v => {
-      for (const n of Object.keys(v)) {
-        const e = document.querySelector('#wp-dlsettings [name="' + n + '"]');
-        if (e.type === 'checkbox') e.checked = v[n];
-        else e.value = v[n];
-        e.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    },
-    vals
+  withDownloads(p, () =>
+    p.evaluate(() => {
+      const q = n => document.querySelector('#wp-dlsettings [name="' + n + '"]');
+      return {
+        ahead: q('wp-lc-ahead').value,
+        share: q('wp-lc-stream-share').checked,
+        budget: q('wp-lc-budget').value,
+        quality: document.getElementById('wp-quality').value
+      };
+    })
   );
+// {name: value} for Settings' controls (a tick: true/false), one after the other
+const setDownloads = (p, vals) =>
+  withDownloads(p, async () => {
+    for (const [name, value] of Object.entries(vals)) {
+      const control = `#wp-dlsettings [name="${name}"]`;
+      if (typeof value === 'boolean') await p.setChecked(control, value);
+      else await p.selectOption(control, value);
+    }
+  });
 const shot = async (p, n) => {
   if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, n + '.png') });
 };

@@ -61,6 +61,8 @@
   --wp-alert: rgb(var(--wp-alert-rgb));
   --wp-live: rgb(var(--wp-live-rgb));
   --wp-warn: #f5b04c;
+  --wp-danger: #b3402f;             /* a button that deletes, --wp-on-danger the words on it: the same on both */
+  --wp-on-danger: #fff;
   --wp-field: var(--wp-raised);     /* a text field */
   --wp-scrim: 1;                    /* how much of the shade behind a dialog shows */
   /* the page's own names for them */
@@ -96,6 +98,8 @@
   --wp-accent-hi: rgb(var(--wp-light-fill-rgb));
   --wp-accent-text: var(--wp-accent);
   --wp-warn: #7d4a00;
+  --wp-danger: #b3402f;
+  --wp-on-danger: #fff;
   --wp-field: var(--wp-elev);
   --wp-scrim: .55;
 }
@@ -583,7 +587,7 @@ body.wp-home-mode #wp-room { display: none; }
 #wp-settings .wp-colors > b:first-child { margin-top: 14px; }
 .wp-set-lede { margin: 0 0 8px; color: var(--dim); font-size: 13px; line-height: 1.45; }
 
-/* A setting, whoever draws it (room-home.js, chat-overlay.js, local-copy-dialog.js): its name, with at most
+/* A setting, whoever draws it (room-home.js, chat-overlay.js, web/src/copies/window/): its name, with at most
    one short line about it, at the left; its control at the right; a hairline to the next. */
 .wp-set-item { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; min-height: 34px; padding: 10px 0;
   border-bottom: 1px solid var(--line); }
@@ -592,7 +596,7 @@ body.wp-home-mode #wp-room { display: none; }
 #wp-settings .wp-person:last-child { border-bottom: 0; }
 .wp-set-name { flex: 1 1 0; min-width: 0; line-height: 1.4; }
 .wp-set-name small { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--dim); }
-.wp-set-name small.wp-lc-warn, #wp-settings .wp-set-warn { color: var(--wp-accent-text); }
+#wp-settings .wp-set-warn { color: var(--wp-accent-text); }
 label.wp-set-item { cursor: pointer; }
 label.wp-set-item:has(input:disabled) { cursor: default; }
 label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
@@ -601,7 +605,7 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
   border: 1px solid var(--line); border-radius: 6px; text-overflow: ellipsis; }
 #wp-settings .wp-set-sel:hover, #wp-settings .wp-set-btn:hover:enabled { border-color: rgba(var(--wp-accent-rgb), .5); }
 #wp-settings .wp-set-sel.wp-set-short, #wp-settings .wp-person-pick { width: 84px; }
-/* one of a few (the downloads dialog has one too) */
+/* one of a few */
 .wp-lay-seg { display: flex; border: 1px solid var(--wp-line); border-radius: 7px; overflow: hidden; }
 .wp-lay-seg button {
   flex: 1 1 0; font: inherit; font-size: 12px; padding: 5px 4px; cursor: pointer; border: 0;
@@ -972,42 +976,7 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 #wp-edit-note { margin: 0 0 14px; line-height: 1.5; }
 @media (max-width: 700px) { #wp-results { width: 80vw; } }
 
-/* The downloads dialog (local-copy-dialog.js), above Settings and the chat's dock as New room is. Its notes and
-   buttons are the ones of Settings > Downloads too. */
-.wp-lc-back { position: fixed; inset: 0; z-index: 2147483100; background: rgba(5, 5, 8, calc(.7 * var(--wp-scrim)));
-  display: flex; align-items: center; justify-content: center; font: 14px/1.45 var(--wp-sans);
-  accent-color: var(--wp-accent); color-scheme: var(--wp-scheme); }
-.wp-lc-dlg { background: var(--wp-bg); color: var(--wp-text); border: 1px solid var(--wp-line); border-radius: 12px;
-  width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; padding: 18px 20px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, calc(.5 * var(--wp-shadow))); }
-.wp-lc-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.wp-lc-head b { font: 600 18px var(--wp-serif); }
-.wp-lc-x { background: none; border: 0; color: var(--wp-dim); font-size: 22px; cursor: pointer; line-height: 1; padding: 2px 6px; }
-.wp-lc-x:hover { color: var(--wp-text); }
-.wp-lc-x .material-icons { display: block; font-size: 20px; }
-.wp-lc-perm { margin-top: 10px; }
-.wp-lc-perm .wp-lc-b { margin-left: 6px; }
-.wp-lc-link { color: var(--wp-accent); white-space: nowrap; }
-.wp-lc-dlg :focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 2px; }
-.wp-lc-sec { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--wp-dim); margin: 16px 0 6px; }
-.wp-lc-card { background: var(--wp-elev); border-radius: 9px; padding: 12px 14px; }
-.wp-lc-note { font-size: 12.5px; color: var(--wp-dim); margin-top: 4px; }
-.wp-lc-warn { color: var(--wp-warn); }
-.wp-lc-b { background: var(--wp-raised-hi); color: var(--wp-text); border: 0; border-radius: 6px; padding: 7px 13px; cursor: pointer; font: inherit; }
-.wp-lc-b:hover { filter: brightness(1.25); }
-.wp-lc-b.wp-lc-pri { background: var(--wp-fill); color: var(--wp-on-accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--wp-accent); }
-.wp-lc-b.wp-lc-pri:hover { filter: brightness(1.08); }
-.wp-lc-b:disabled { opacity: .5; cursor: default; filter: none; }
-.wp-lc-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--wp-line); }
-.wp-lc-row:first-child { border-top: 0; }
-.wp-lc-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wp-lc-row small { color: var(--wp-dim); white-space: nowrap; }
-.wp-lc-row.wp-lc-sub { padding-left: 14px; }
-.wp-lc-row.wp-lc-grp span { font-weight: 600; }
-.wp-lc-row.wp-lc-grp.wp-lc-sub span { font-weight: 500; }
-.wp-lc-b.wp-lc-sm { padding: 4px 9px; font-size: 12.5px; }
-.wp-lc-b.wp-lc-danger { background: #b3402f; color: #fff; }
-/* its pop-ups until the chat's (window.__wpNotice) are in */
+/* the party copies' pop-ups until the chat's (window.__wpNotice) are in */
 .wp-lc-toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 2147483160;
   background: rgba(20, 21, 24, .92); color: #fff; padding: 8px 14px; border-radius: 18px; font: 13px system-ui, sans-serif;
   pointer-events: none; transition: opacity .4s; }
