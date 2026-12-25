@@ -1,5 +1,5 @@
 // Settings, You: the viewer's name, color and account picture.
-import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { AnyColor, Swatch } from '../colors/swatch.tsx';
 import { colorSwatches } from '../room/home.ts';
 import { colorForUser, displayName, validColor } from '../shared/person.ts';
@@ -173,6 +173,7 @@ export function You({ profile, placer, base }: { profile: Profile; placer: Place
 
   const mine = !!color && !SWATCHES.some(s => s.hex === color),
     own = useHeld(color || FIRST_COLOR),
+    [dragged, drag] = useState<string | null>(null), // (without the focus nothing is held, and Safari may give it none)
     ownColor = () => colors.current?.querySelector('input');
   return (
     <div id="wp-you">
@@ -250,11 +251,15 @@ export function You({ profile, placer, base }: { profile: Profile; placer: Place
             className="wp-swatch-own"
             on={mine}
             hex={mine ? color : undefined}
-            value={own.value}
-            onStep={own.set}
+            value={dragged ?? own.value}
+            onStep={hex => {
+              own.set(hex);
+              drag(hex);
+            }}
             onEnter={own.enter}
             onLeave={own.leave}
             onPick={hex => {
+              drag(null);
               if (validColor(hex)) profile.recolor(hex);
             }}
           />

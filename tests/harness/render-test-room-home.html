@@ -366,6 +366,12 @@
     var ownBg = function () { return colors().querySelector('.wp-swatch-bg input'); };
     var themesSent = function () { return toRoom.splice(0).map(function (m) { return JSON.stringify(JSON.parse(m).theme); }).join(); };
     // typed into a field, which isn't left yet (React doesn't hear field.value = ...)
+    // the browser's own color picker: it sets the field without React knowing, says each step, then what it was left at
+    function pickColor(field, hex) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, hex);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      change(field);
+    }
     function typed(field, text) {
       field.focus();
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, text);
@@ -450,8 +456,8 @@
         ck('you: the picked swatch is marked', sw('purple').getAttribute('aria-pressed') === 'true' && !sw('Any color').classList.contains('wp-swatch--on') && rgb(el('wp-mename')) === 'rgb(176,124,255)');
         sw('purple').click();
         ck('you: the color it already is asks nothing', posts().length === 2, posts());
-        q('setcolorown').value = '#222222'; change(q('setcolorown'));
-        ck('you: any color saves what the picker gave', lastPost() === '{"color":"#222222"}', lastPost());
+        pickColor(q('setcolorown'), '#222222');
+        ck('you: any color saves what the picker gave, in a browser too that opens it without the focus', document.activeElement !== q('setcolorown') && lastPost() === '{"color":"#222222"}', lastPost());
       },
       function () {
         var own = sw('Any color');

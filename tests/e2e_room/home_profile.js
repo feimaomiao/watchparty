@@ -229,8 +229,9 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     // any color (the browser's own picker): a dark one comes back lifted, and the page draws the answer
     await A.evaluate(() => {
       const own = document.querySelector('#wp-you [data-wp="setcolorown"]');
-      own.value = '#000033';
-      own.dispatchEvent(new Event('change', { bubbles: true }));
+      // (as the browser's picker does it: not by the field's own setter, which React hears, and input before change)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(own, '#000033');
+      for (const type of ['input', 'change']) own.dispatchEvent(new Event(type, { bubbles: true }));
     });
     const lifted = await until(async () => {
       const p = await wp('/profile', ta);
