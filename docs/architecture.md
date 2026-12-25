@@ -303,8 +303,8 @@ and the tests hear it as one nobody caught.
    - `stall-telemetry.js` (exposes `window.__wpPlayHealth`)
    - `chat-overlay.js` (`window.__wpOverlay`, `window.__wpNotice`): the chat, the dock, stickers and the call as it is
      seen, whose modules import each other in one direction. `web/src/chat-overlay.ts` starts it, in the order written
-     there; until its dock is up, `__wpOverlay`'s buttons do nothing. It loads `call.js` (`window.__wpCall`, idle until
-     somebody joins), which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
+     there; until its dock is up, `__wpOverlay`'s buttons do nothing. It loads `call.js` (`window.__wpCall`): the call,
+     its photos and the relay probe, idle until somebody joins, takes a photo, or the server offers the probe.
    - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` (the copies' window and their settings) and
      `local-copy-roll.js` (`window.__wpLocalCopyApp`) when first needed.
 

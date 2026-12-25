@@ -1,7 +1,7 @@
 // Every pair's getStats(), once a second: the tile's words, the lip-sync watch, and a call-stats row every 30 s.
 import { ctlSend } from './ctl.ts';
 import { closePeer } from './pairs.ts';
-import { C } from './parts.ts';
+import { relayTake } from './relay-probe.ts';
 import { S, cameraLines, log, memberOf, wsSend } from './state.ts';
 import { AV, FLOW, avWatch, collectStats, flowStep, statsDelta } from './stats.ts';
 import type { Sample, Stat } from './stats.ts';
@@ -129,14 +129,10 @@ function maybeReport(peer: Peer, c: Sample, now: number): void {
   try {
     Object.assign(data, S.context?.());
   } catch {}
-  if (!C.relayTake) {
-    wsSend({ type: 'call-stats', data });
-    return;
-  }
-  // the relay probe runs (call-relayprobe.js): its numbers for these same 30 s ride this row
-  // (asked of its Worker, so the row leaves a moment later)
-  C.relayTake(function (relay) {
+  // while the relay probe runs, its numbers for these same 30 s ride this row (asked of its Worker, so
+  // the row leaves a moment later); without it the row leaves now
+  relayTake(function (relay) {
     Object.assign(data, relay);
-    if (S.inCall) wsSend({ type: 'call-stats', data });
+    wsSend({ type: 'call-stats', data });
   });
 }

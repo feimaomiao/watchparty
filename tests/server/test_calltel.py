@@ -111,7 +111,7 @@ def test_sanitize_stats_whitelists_clamps_and_checks_enums() -> None:
     )
     assert got == {"peer": "Bob", "rttMs": 42.12, "cand": "relay", "chat": "float", "self": True}
     assert calltel.sanitize_stats({"rttMs": 3}) is None  # needs a peer
-    # the relay probe's numbers ride the same row (call-relayprobe.js)
+    # the relay probe's numbers ride the same row (web/src/call/relay-probe.ts)
     relay = {
         "relayN": 1498,
         "relayP50": 34,

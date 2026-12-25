@@ -1,5 +1,5 @@
-// How a join or a photo fails, for whoever asked for it. Pure. They are read by their fields: call-photos.js and the
-// overlay each have a copy of this module, so `instanceof` would say no.
+// How a join or a photo fails, for whoever asked for it. Pure. They are read by their fields: the
+// overlay has a copy of this module of its own, so `instanceof` would say no.
 import { thrown } from '../shared/errors.ts';
 
 function named(name: string, text: string): Error {

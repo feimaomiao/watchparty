@@ -2,7 +2,7 @@
 import type { IceServer } from '../shared/protocol.gen.ts';
 import { ctlSend, sendDownCaps } from './ctl.ts';
 import { dtxDesc, isOfferer, isPolite, newCallId, preferCodec, rtcConfig, sigRoute } from './pairing.ts';
-import { C, part } from './parts.ts';
+import { onPhotoData } from './photos.ts';
 import { initialAdapt, initialPeerDown } from './pressure.ts';
 import { readCandidate, readCtl, readDescription } from './signal.ts';
 import type { CtlMessage } from './signal.ts';
@@ -205,13 +205,7 @@ export function ensurePeer(id: string, announce: boolean): Peer {
   S.peers[id] = peer;
   noteMember(peer);
   photoCh.onmessage = function (e) {
-    const d: unknown = e.data;
-    part('photos').then(
-      function () {
-        C.onPhotoData?.(peer, d);
-      },
-      function () {}
-    );
+    onPhotoData(peer, e.data);
   };
   ctl.onopen = function () {
     peer.sentDown = null;

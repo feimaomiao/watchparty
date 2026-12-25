@@ -1,7 +1,6 @@
 // The call as the overlay sees it: a snapshot for every change.
 import type { MemberView } from '../shared/protocol.gen.ts';
 import { dict } from '../shared/dict.ts';
-import { C } from './parts.ts';
 import { photosAllOn } from './picture.ts';
 import { CAN_SINK, S, log, pairs, reportError } from './state.ts';
 import type { Caps, Tier } from './tiers.ts';
@@ -10,6 +9,9 @@ import { VOL_DEFAULT } from './voice.ts';
 
 export const GRACE_MS = 15000; // ICE failed/disconnected this long -> the peer is gone
 const EMIT_COALESCE_MS = 40; // the peers' getStats answers of one tick land within this
+
+/** A photo I asked them for is on its way. */
+export const photoPending = (id: string): boolean => Object.values(S.photoReq).some(rq => rq.id === id);
 
 /** One person, for their tile. */
 export interface PeerView {
@@ -92,7 +94,7 @@ export function snapshot(): Snapshot {
       vol: vol?.v ?? VOL_DEFAULT,
       localMute: !!vol?.m,
       photos: !!p.photos,
-      shooting: C.photoPending?.(p.id) ?? false
+      shooting: photoPending(p.id)
     };
   }
   const off = S.members.filter(m => m.photos !== true && m.id !== S.id).map(m => m.nick || m.user || 'guest');

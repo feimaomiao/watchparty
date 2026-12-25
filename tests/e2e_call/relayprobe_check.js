@@ -1,4 +1,4 @@
-// The relay probe, end to end (watchparty/call/relayprobe.py, web/src/call-relayprobe.ts): the real
+// The relay probe, end to end (watchparty/call/relayprobe.py, web/src/call/relay-probe.ts): the real
 // server with the probe switched on, two real Chromes in a voice call through the real overlay,
 // and the numbers the pages measured arriving in /admin's Calls data. The Node test runs the
 // Worker's program against made-up sockets; this is the only check of the real Worker (made from
@@ -87,11 +87,8 @@ async function open(browser, user) {
       ['Alice', A],
       ['Bob', B]
     ]) {
-      const st = await p.evaluate(() => ({
-        part: !!(window.__wpCallApp && window.__wpCallApp.parts && window.__wpCallApp.parts.relayprobe),
-        workers: window.__probeWorkers || 0
-      }));
-      ck(name + "'s page loaded the probe and started its Worker", st.part && st.workers === 1, st);
+      const workers = await p.evaluate(() => window.__probeWorkers || 0);
+      ck(name + "'s page started the probe's Worker", workers === 1, workers);
     }
     // each page reports a pair's stats 30 s after its first sample, and asks the probe then
     let rows = [];

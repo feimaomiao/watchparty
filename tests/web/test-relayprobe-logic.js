@@ -1,5 +1,5 @@
 // The relay probe (web/src/call/probe-worker.ts): its summary, and its Worker's program run here against a
-// made-up clock and made-up sockets. Then the page's part as it is served (web/dist/call-relayprobe.js), with
+// made-up clock and made-up sockets. Then the page's part as it is served (in web/dist/call.js), with
 // the program it really pastes. Run: node tests/web/test-relayprobe-logic.js
 'use strict';
 const fs = require('fs'),
@@ -274,21 +274,32 @@ eq('and posts nothing more', w.posted, []);
     this.said.push(m);
   };
   FakeWorker.prototype.terminate = () => made.ended++;
-  const C = { log() {}, reportError: (where, e) => made.errors.push(where + ': ' + e.message) };
+  // call.js whole, on a page that has nothing of a call but what it asks for as it loads
+  const nothing = () => {};
+  const kept = { getItem: () => null, setItem: nothing, removeItem: nothing };
+  const window = { __wpBase: '/watch/', addEventListener: nothing, dispatchEvent: nothing };
   const page = {
-    window: { __wpCallApp: C, __wpBase: '/watch/' },
+    window,
+    document: { addEventListener: nothing },
+    navigator: {},
+    localStorage: kept,
+    sessionStorage: kept,
+    Event: function () {},
     location: { origin: 'https://wp.example' },
     URL: { createObjectURL: b => 'blob:' + made.texts.push(b.text), revokeObjectURL() {} },
     Blob: function (parts) {
       this.text = parts.join('');
     },
     Worker: FakeWorker,
+    console,
     setTimeout,
     clearTimeout
   };
-  const file = path.join(WEB_DIST, 'call-relayprobe.js');
+  const file = path.join(WEB_DIST, 'call.js');
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), page, { filename: file });
-  eq('served: it says it has loaded', C.parts, { relayprobe: true });
+  const C = window.__WP_CALL_TEST__;
+  // (what goes wrong in the call is told the server: state.ts reportError)
+  window.__wpCall.attach(m => made.errors.push(JSON.stringify(m)));
   C.relayStart({ path: 'https://elsewhere/', ticket: 'T1' });
   C.relayStart({ path: '/probe/ws' });
   eq('served: an offer it can make nothing of starts nothing', made.workers.length, 0);

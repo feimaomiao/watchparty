@@ -1,5 +1,4 @@
-// What the call keeps, and the few functions every part of it uses. call.ts alone loads this: call-photos.js gets S and
-// the functions from window.__wpCallApp, or it would have a state of its own.
+// What the call keeps, and the few functions every part of it uses.
 import { dict } from '../shared/dict.ts';
 import { thrown } from '../shared/errors.ts';
 import { parseJson } from '../shared/json.ts';

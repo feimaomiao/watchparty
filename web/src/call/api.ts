@@ -2,11 +2,11 @@
 import { audioConstraints, listDevices, setCam, setDevice, setMic, setMicProcessing } from './devices.ts';
 import { setCaps, setDisplayHeights, setPrio, setPure, tick } from './links.ts';
 import { closePeer } from './pairs.ts';
-import { C, part } from './parts.ts';
+import { takePhoto } from './photos.ts';
 import { join, leave, onFrame, setPhotos, setRoomPure, takeRejoin } from './session.ts';
 import { resumeAudio, setPeerVolume, soundAgain, testSpeaker } from './sound.ts';
 import { S, wsSend } from './state.ts';
-import type { Photo, PhotoOfMe, State } from './types.ts';
+import type { PhotoOfMe, State } from './types.ts';
 import { snapshot } from './view.ts';
 import type { Snapshot } from './view.ts';
 import { setVoiceIso } from './voice-iso.ts';
@@ -54,12 +54,7 @@ const api = {
   // call photos: the setting, a photo of one person (resolves {blob, w, h, id, user, name}),
   // and events for the overlay ({kind: 'of-me', by, user, blob, w, h} when someone took mine)
   setPhotos,
-  takePhoto(id: string): Promise<Photo> {
-    return part('photos').then(function () {
-      if (!C.takePhoto) throw new Error('photos did not load');
-      return C.takePhoto(id);
-    });
-  },
+  takePhoto,
   onPhoto(fn: (ev: PhotoOfMe) => void): () => void {
     S.photoListeners.push(fn);
     return function () {

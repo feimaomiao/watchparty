@@ -25,8 +25,6 @@ WEB_ASSETS = (
     "chat-overlay.css",
     "stall-telemetry.js",
     "call.js",
-    "call-photos.js",
-    "call-relayprobe.js",
     "local-copy.js",
     "local-copy-dialog.js",
     "local-copy-roll.js",

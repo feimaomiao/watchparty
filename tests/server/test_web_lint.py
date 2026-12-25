@@ -8,7 +8,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
 from helpers import link_folder, own_scripts
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -306,6 +305,7 @@ def state_held_twice(src: Path) -> list[str]:
 OWNERS = {
     r"room/.+/": "room.ts",
     r"(overlay/page|callview|stickers)/": "chat-overlay.ts",
+    r"call/(?!errors\.ts)": "call.ts",  # (how a join fails, for whoever asked for it)
 }
 
 
@@ -333,7 +333,7 @@ def in_a_circle(src: Path) -> list[str]:
 
 # What the tests take of a script, and the lines that may name it: the one that sets it, and its type. Before the
 # scripts were one each, their files shared such a name on window.
-HOOK = re.compile(r"__wp(?:Room|Overlay)App\b|__W\w+_TEST__")
+HOOK = re.compile(r"__wp(?:Room|Overlay|Call)App\b|__W\w+_TEST__")
 SETS_A_HOOK = re.compile(
     r"window\.__wpRoomApp = R;|\s+__wpRoomApp\?: RoomApp;|Object\.assign\(\(window\.__WATCHPARTY_TEST__ \?\?= \{\}\), \{"
     r"|\s+const T = window\.__WATCHPARTY_TEST__;|window\.__WP_\w+_TEST__ = |\s+__W\w+_TEST__\?: "
@@ -416,7 +416,7 @@ def test_an_entrys_own_folder_is_its_alone(tmp_path: Path) -> None:
     (src / "room/timeline.ts").write_text(text, encoding="utf-8")
     (src / "room-new.ts").write_text("import type { RoomApp } from './room/page/core.ts';\n", encoding="utf-8")
     assert not from_anothers_folder(src)
-    for name in ("overlay/page/core.ts", "stickers/state.ts", "callview/types.ts"):
+    for name in ("overlay/page/core.ts", "stickers/state.ts", "callview/types.ts", "call/state.ts"):
         (src / "room-new.ts").write_text(f"import './{name}';\n", encoding="utf-8")
         assert f"room-new.ts: {name}" in from_anothers_folder(src)
 
@@ -450,23 +450,10 @@ def test_nothing_of_ours_reads_what_is_there_for_the_tests(tmp_path: Path) -> No
         ("overlay/page/core.ts", "const { __wpRoomApp: R } = window;"),
         ("callview/dock.ts", "const { state } = window.__WATCHPARTY_TEST__;"),
         ("callview/dock.ts", "window.__wpOverlayApp = {};"),
+        ("call/photos.ts", "const C = window.__wpCallApp;"),
         ("copies/ahead.ts", "const { st } = window.__WP_LC_TEST__;"),
     ):
         text = (src / name).read_text(encoding="utf-8")
         (src / name).write_text(f"{text}\n{line}\n", encoding="utf-8")
         assert readers_of_a_hook(src) == [f"{name}: {line}"]
         (src / name).write_text(text, encoding="utf-8")
-
-
-@pytest.mark.parametrize("held", ["call/state.ts", "call/parts.ts"])
-def test_only_call_ts_brings_the_calls_state(tmp_path: Path, held: str) -> None:
-    """A part with its own S would be in no call (call/app.ts), whatever way it came to import one."""
-    src = tmp_path.resolve() / "src"
-    shutil.copytree(ROOT / "web/src", src)
-    assert entries_of(src)[held] == {"call.ts"}, "a part takes what stands on it from window.__wpCallApp"
-    for part, by_way_of in (("call-photos.ts", "still.ts"), ("call-relayprobe.ts", "probe-worker.ts")):
-        name = src / "call" / by_way_of
-        text = name.read_text(encoding="utf-8")
-        name.write_text(f"import './{Path(held).name}';\n{text}", encoding="utf-8")
-        assert entries_of(src)[held] == {"call.ts", part}
-        name.write_text(text, encoding="utf-8")

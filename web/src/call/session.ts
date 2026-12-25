@@ -4,7 +4,7 @@ import { parseJson } from '../shared/json.ts';
 import { neverHeard } from '../shared/message.ts';
 import type { CallView, MemberView } from '../shared/protocol.gen.ts';
 import { lsSet } from '../shared/storage.ts';
-import type { CallFrame, ProbeOffer } from './app.ts';
+import type { CallFrame } from './app.ts';
 import { ctlSend } from './ctl.ts';
 import { getMedia, watchEnded } from './devices.ts';
 import { joinCancelled } from './errors.ts';
@@ -12,10 +12,11 @@ import { tick, unpaired } from './links.ts';
 import { newCallId, readMark, rejoinPlan } from './pairing.ts';
 import type { RejoinMark } from './pairing.ts';
 import { closePeer, ensurePeer, incoming, noteIce, noteMember } from './pairs.ts';
-import { C, part } from './parts.ts';
+import { endPhotoReq, onPhotoFrame } from './photos.ts';
+import { relayStart, relayStop } from './relay-probe.ts';
 import { readRtc } from './signal.ts';
 import { boostContext, restBoost, wakeBoost } from './sound.ts';
-import { S, joinFrame, log, mediaFrame, pairs, wsSend } from './state.ts';
+import { S, joinFrame, mediaFrame, pairs, wsSend } from './state.ts';
 import { emit } from './view.ts';
 import { startVoiceIso, stopVoiceIso, viContext, viOnGesture } from './voice-iso.ts';
 import { VOL_DEFAULT } from './voice.ts';
@@ -106,7 +107,7 @@ export function onFrame(f: CallFrame): void {
       const waiting = S.pendingRtc;
       S.pendingRtc = [];
       for (const signal of waiting) incoming(...signal);
-      if (f.probe) relayProbe(f.probe);
+      if (f.probe && S.inCall) relayStart(f.probe);
       emit();
       return;
     }
@@ -130,13 +131,7 @@ export function onFrame(f: CallFrame): void {
     case 'call-photo-part':
     case 'call-photo-end':
     case 'call-photo-no':
-      if (!S.inCall) return;
-      part('photos').then(
-        function () {
-          C.onPhotoFrame?.(f);
-        },
-        function () {}
-      );
+      if (S.inCall) onPhotoFrame(f);
       return;
     default:
       neverHeard(f);
@@ -220,20 +215,8 @@ export function join(opts?: { cam?: boolean }): Promise<void> {
   return w;
 }
 
-// The relay probe (call-relayprobe.js): while /admin has it on, call-ok offers it, and my page
-// also times voice-sized packets through the server and back; the numbers ride my stats rows.
-function relayProbe(offer: ProbeOffer): void {
-  part('relayprobe').then(
-    function () {
-      if (S.inCall) C.relayStart?.(offer);
-    },
-    function (e) {
-      log('relay probe', e);
-    }
-  );
-}
 function teardown(tellServer: boolean): void {
-  C.relayStop?.();
+  relayStop();
   S.joinGen++;
   S.camGen++;
   S.joinWait = null;
@@ -259,7 +242,7 @@ function teardown(tellServer: boolean): void {
   S.dispPx = null;
   S.fullAt = null;
   S.micGone = false;
-  for (const rid of Object.keys(S.photoReq)) C.endPhotoReq?.(rid, null, 'left');
+  for (const rid of Object.keys(S.photoReq)) endPhotoReq(rid, null, 'left');
   if (S.timer) {
     clearInterval(S.timer);
     S.timer = null;

@@ -243,7 +243,7 @@ what they check.
 | Ids                                                         | `#wp-pp`, `#wp-signin`, `#wp-video`; without `wp-` on `/admin` and its sign-in page: `#adminForm`, `#page-rooms`, `#qc`                                                                                                                                                 |
 | Classes, also those that say a state                        | `.wp-tile--self`, `.wp-ed-row`, `body.wp-callslot`, `body.wp-pure`                                                                                                                                                                                                      |
 | Attributes, with the values the tests select by             | `[data-wp="callbtn"]`, `[data-k="play"]`, `[data-mode="float"]`, `[data-for="klipyKey"]`, `data-lc`, `data-name`, `data-user`, `data-wp-help`                                                                                                                           |
-| Hooks on `window`, with the members the tests use           | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpCallApp`, `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WATCHPARTY_TEST__`, `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
+| Hooks on `window`, with the members the tests use           | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WATCHPARTY_TEST__`, `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
 | Keys in `localStorage`, which tests set before a page loads | `wp_room_auth`, `wp_room_sets_at`, `wp_lc_partsize`, `wp_lc_room_quiet_ms`                                                                                                                                                                                              |
 
 `node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 490) and the tests that use it.
@@ -425,11 +425,11 @@ rename, since every line lost its indentation.
 
 What to know while typing:
 
-- **Two entries that import a module each hold a copy of it.** `call.ts` and `call-photos.ts` are two, and so are the
-  copies' files. State they share stays on the namespace (`C`, `LC`), never in a module. An entry's own modules, bound
-  to its state, get a folder: `overlay/page/`, `callview/` and `stickers/` are `chat-overlay.ts`'s, and every folder of `room/`
-  is `room.ts`'s. In `call/`, only `call.ts` may bring along `state.ts` and `parts.ts`, by whatever
-  way; its parts import the pure modules. `test_web_lint.py` refuses both, and finds the plain cases of state elsewhere; a
+- **Two entries that import a module each hold a copy of it.** The copies' three files are such entries: state
+  they share stays on the namespace (`LC`), never in a module. An entry's own modules, bound
+  to its state, get a folder: `overlay/page/`, `callview/` and `stickers/` are `chat-overlay.ts`'s, `call/` is
+  `call.ts`'s (but for `errors.ts`, which keeps nothing), and every folder of `room/` is `room.ts`'s.
+  `test_web_lint.py` refuses another entry there, by whatever way it came to the module, and finds the plain cases of state elsewhere; a
   constant object, array or `Map` that two entries import has a `Readonly` type.
 - **Modules import in one direction** (`test_web_lint.py`). When a lower one needs something of one that stands on it, move
   what both need into a third, or let the lower one ask: in the overlay `asks.ts` has the two asks there are, the call's
@@ -586,8 +586,6 @@ web/                            # what the browser loads; nothing else lives her
   dist/                         # what is served, made by `npm run build`; not in git
   src/                          # TypeScript: each file directly in it is an entry, built into the .js of its name
     call.ts                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
-    call-photos.ts              # a part of it, loaded when needed: call photos
-    call-relayprobe.ts          # another: the relay probe
     local-copy.ts               # party copies: download ahead, play the copy (OPFS/folder store)
     local-copy-roll.ts          # its movies in pieces: parts within a storage budget, hls.js loaders
     local-copy-dialog.tsx       # another: the window that lists the copies, and their settings, loaded when first needed
@@ -619,8 +617,8 @@ web/                            # what the browser loads; nothing else lives her
     call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's
                                 #   messages), pairs.ts (one connection each), ctl.ts (what they say on it), links.ts
                                 #   (what a link carries, once a second), report.ts (its stats), devices.ts, voice-iso.ts, sound.ts, duck.ts, view.ts
-                                #   (the snapshot), api.ts (window.__wpCall), parts.ts (loads the parts), app.ts (what
-                                #   they share: their entries import only types of these). Pure: tiers.ts, pressure.ts,
+                                #   (the snapshot), api.ts (window.__wpCall), photos.ts (call photos), relay-probe.ts,
+                                #   app.ts (what others hand it). Pure: tiers.ts, pressure.ts,
                                 #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send),
                                 #   errors.ts (how a join or a photo fails, for the overlay to read). Of call photos: photo-channel.ts,
                                 #   still.ts. The probe's Worker: probe-worker.ts

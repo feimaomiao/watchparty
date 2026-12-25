@@ -9,7 +9,7 @@ The chat socket's own round trip (chatRttMs) says that happens on some nights; i
 
 So, before building any of it, measure: while /admin has the probe on, a caller's page opens a
 WebSocket here beside its call and sends voice-sized packets at a voice's pace
-(web/src/call-relayprobe.ts); each comes straight back, the page times them, and the numbers ride its
+(web/src/call/relay-probe.ts); each comes straight back, the page times them, and the numbers ride its
 call-stats rows (relay*, calltel.py) next to the direct call's own round trip (rttMs) on the same
 link at the same moment. A relayed pair's round trip would be about one caller's relayP50 plus the
 other's.
