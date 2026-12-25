@@ -36,7 +36,7 @@ export function tokenizeEmotes(text: string | null | undefined, map: EmoteMap | 
   return out.length ? out : [{ type: 'text', value: '' }];
 }
 
-// 7TV's emotes by name; the room's GIFs have a section of their own (gifGrid)
+// 7TV's emotes by name; the room's GIFs have a section of their own (picker/sections.ts)
 export function filterEmotes(map: EmoteMap | null, query: string | null | undefined): NamedEmote[] {
   const q = (query ?? '').toLowerCase();
   return entriesOf(map)

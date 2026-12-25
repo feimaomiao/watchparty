@@ -11,7 +11,7 @@ import { chat, show } from './chat.ts';
 import { BASE, state } from './core.ts';
 import { wakeDock } from './dock-hide.ts';
 import { myNames } from './draw.ts';
-import { following } from './follow.ts';
+import { following, measure } from './follow.ts';
 import { chatVisible } from './prefs.ts';
 
 const look = (): Look => ({
@@ -32,10 +32,12 @@ export function showHistory(history: ChatMessage[]): void {
 export function addMessage(m: ChatMessage, replay?: boolean): void {
   const { rows, fresh } = chat.get(),
     // the first unread one while the chat is closed
-    first = !replay && !state.open && !hasDivider(rows);
+    first = !replay && !state.open && !hasDivider(rows),
+    seen = !replay && state.open;
+  if (seen) measure();
   show({
     rows: withMessage(rows, m, look(), first),
-    fresh: !replay && state.open && !following() ? fresh + 1 : fresh
+    fresh: seen && !following() ? fresh + 1 : fresh
   });
   if (!replay) unseen();
   maybeToast(m, replay);

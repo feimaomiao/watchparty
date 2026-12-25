@@ -20,7 +20,7 @@ export function startStickDrag(e: PointerEvent, what: What, btn: HTMLElement): v
   let ghost: { el: HTMLElement; cost: HTMLElement } | null = null,
     x = x0,
     y = y0;
-  const drag: StickerDrag = { scale: 1, btn, cancel };
+  const drag: StickerDrag = { scale: 1, btn, cancel: end };
   state.stkDrag = drag;
 
   function mkGhost(): { el: HTMLElement; cost: HTMLElement } {
@@ -71,21 +71,18 @@ export function startStickDrag(e: PointerEvent, what: What, btn: HTMLElement): v
       resize(ev.key === '-' || ev.key === '−' ? -STICKER_S_STEP : STICKER_S_STEP);
     } else if (ev.key === 'Escape') {
       ev.stopPropagation();
-      cancel();
+      end();
     }
   }
   function end(): void {
     btn.removeEventListener('pointermove', move);
     btn.removeEventListener('pointerup', up);
-    btn.removeEventListener('pointercancel', cancel);
-    btn.removeEventListener('lostpointercapture', cancel);
+    btn.removeEventListener('pointercancel', end);
+    btn.removeEventListener('lostpointercapture', end);
     document.removeEventListener('wheel', wheel, true);
     document.removeEventListener('keydown', key, true);
     ghost?.el.remove();
     state.stkDrag = null;
-  }
-  function cancel(): void {
-    end();
   }
   function up(ev: PointerEvent): void {
     end();
@@ -98,8 +95,8 @@ export function startStickDrag(e: PointerEvent, what: What, btn: HTMLElement): v
   } catch {}
   btn.addEventListener('pointermove', move);
   btn.addEventListener('pointerup', up);
-  btn.addEventListener('pointercancel', cancel);
-  btn.addEventListener('lostpointercapture', cancel); // (after a pointerup too: nothing hears it any more then)
+  btn.addEventListener('pointercancel', end);
+  btn.addEventListener('lostpointercapture', end); // (after a pointerup too: nothing hears it any more then)
   document.addEventListener('wheel', wheel, { capture: true, passive: false });
   document.addEventListener('keydown', key, true);
   e.preventDefault();

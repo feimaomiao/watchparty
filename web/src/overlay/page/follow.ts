@@ -25,15 +25,20 @@ export function follow(list: HTMLElement, rows: HTMLElement): () => void {
   };
 }
 function scrolled(): void {
-  if (following() && chat.get().fresh) show({ fresh: 0 });
+  measure();
+  if (follows && chat.get().fresh) show({ fresh: 0 });
 }
-/** Only scrolling up ends it: what grew or shrank leaves whoever was at the end there. */
-export function following(): boolean {
-  if (!box?.clientHeight) return follows;
+/** They are there, as of the last measure(). */
+export const following = (): boolean => follows;
+/**
+ * Where it is scrolled to now, before something changes it. Only scrolling up ends the following: what grew or shrank
+ * leaves whoever was at the end there.
+ */
+export function measure(): void {
+  if (!box?.clientHeight) return;
   if (box.scrollHeight - box.scrollTop - box.clientHeight < NEAR) follows = true;
   else if (box.scrollTop < top) follows = false;
   top = box.scrollTop;
-  return follows;
 }
 /** The end again, if it is followed. */
 export function stay(): void {
@@ -51,7 +56,8 @@ export function toEnd(): void {
  * near its end is scrolled up by it: it is put back.
  */
 export function held(change: () => void): void {
-  const at = following() ? null : top;
+  measure();
+  const at = follows ? null : top;
   change();
   if (at === null) stay();
   else if (box) box.scrollTop = at;

@@ -40,10 +40,10 @@ test('all the emotes: none of the GIFs, which the map has too', () => {
   assert.strictEqual(howMany(allCells(emotes('CatJAM', 'Kappa', 'catKiss')), 'CAT'), 2);
 });
 
-test('Recent: only what there still is; nothing of it, and no reaction, in a search', () => {
+test('Recent: the emotes there still are; nothing of it, and no reaction, in a search', () => {
   const now = all({ recent: ['Kappa', 'gone', '🔥', '__proto__', 'constructor'], reactions: ['🔥', '😂'] });
   const few = fewCells(now, '', false);
-  assert.deepStrictEqual(titles(few.recent), ['Kappa', '🔥']);
+  assert.deepStrictEqual(titles(few.recent), ['Kappa']);
   assert.deepStrictEqual(titles(few.reactions), ['🔥', '😂']);
   assert.ok(few.emoticons.length > 5);
   const found = fewCells(now, 'a', false);
@@ -51,10 +51,10 @@ test('Recent: only what there still is; nothing of it, and no reaction, in a sea
 });
 
 test('the tray has nothing twice, the chat has its emoticons whole', () => {
-  const now = all({ recent: ['🙂', 'Kappa'], reactions: ['🙂', '😂'] });
+  const now = all({ recent: ['Kappa'], reactions: ['🙂', '😂', '🙂'] });
   const tray = fewCells(now, '', true),
     chars = [...tray.recent, ...tray.reactions, ...tray.emoticons].flatMap(c => c.char ?? []);
-  assert.deepStrictEqual(titles(tray.reactions), ['😂']);
+  assert.deepStrictEqual(titles(tray.reactions), ['🙂', '😂']);
   assert.strictEqual(new Set(chars).size, chars.length);
   assert.ok(fewCells(now, '', false).emoticons.some(c => c.char === '🙂'));
 });

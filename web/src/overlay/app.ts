@@ -178,8 +178,6 @@ export interface StickerDrag {
   scale: number;
   btn: HTMLElement;
   cancel(): void;
-  cx?: number;
-  cy?: number;
 }
 /** The overlay's actions and what they show, for the room's page (window.__wpOverlay): its info view has buttons for them. */
 export interface OverlayActions {

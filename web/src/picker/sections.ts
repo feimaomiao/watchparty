@@ -16,7 +16,7 @@ export interface ToPick {
   map: EmoteMap;
   gifs: readonly Gif[]; // the room's
   mine: readonly MineAttached[]; // the viewer's own
-  recent: readonly string[]; // names, and in the tray reactions too
+  recent: readonly string[]; // names of emotes
   reactions: readonly string[]; // none in the chat
   base: string; // the path this server is served under
 }
@@ -109,8 +109,7 @@ export function fewCells({ map, recent, reactions }: ToPick, q: string, once: bo
     };
   const used = recent.flatMap((name): Cell[] => {
     const e = lookUp(map, name);
-    if (e && !e.gif) return [pictureOf({ name, url: e.url, srcset: e.srcset }, false)];
-    return reactions.includes(name) ? [glyphOf(name)] : [];
+    return e && !e.gif ? [pictureOf({ name, url: e.url, srcset: e.srcset }, false)] : [];
   });
   return {
     recent: q ? [] : fresh(used),

@@ -9,7 +9,7 @@ import { newMsgLabel } from '../words.ts';
 import { chat } from './chat.ts';
 import { BASE, state } from './core.ts';
 import { gifGone } from './draw.ts';
-import { follow, following, stay, toEnd } from './follow.ts';
+import { follow, measure, stay, toEnd } from './follow.ts';
 import { focusBox } from './input.ts';
 import { clearNewbar } from './lines.ts';
 import { startReply } from './reply.ts';
@@ -212,7 +212,7 @@ class List extends Component<ListProps> {
 
   /** The row a keyboard is at. */
   override getSnapshotBeforeUpdate(): Element | null {
-    following();
+    measure();
     const at = document.activeElement;
     return at?.matches(':focus-visible') && this.box.current?.contains(at) ? at.closest('.wp-msg') : null;
   }
