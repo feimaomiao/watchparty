@@ -11,6 +11,7 @@ import { forgetSaid } from '../said.ts';
 import { timelineNote } from '../status-line.ts';
 import { itemTitle } from '../words.ts';
 import { dropVideo, takeAhead } from './ahead.ts';
+import { newVideo } from './elements.ts';
 import { renderBar } from './bar.ts';
 import { picksOf, playInfo } from './asks.ts';
 import type { PlayAnswer } from './asks.ts';
@@ -172,7 +173,7 @@ async function open(me: Player, o: LoadOptions, ready: ReturnType<typeof takeAhe
     dropVideo(ready.v);
     ready = null;
   }
-  const v = ready?.v ?? document.createElement('video');
+  const v = ready?.v ?? newVideo();
   if (ready) {
     me.early = 'info';
     me.srcSet = (ready.v && ready.src) ?? '';

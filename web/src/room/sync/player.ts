@@ -15,10 +15,11 @@ import {
 } from '../loading.ts';
 import { driftAction, gated, reachable, resumeDue, seekStuck, targetPos } from '../timeline.ts';
 import type { Player, Timeline } from '../app.ts';
+import { isHeld } from '../player/elements.ts';
 import { R } from '../page/core.ts';
 import { msg } from '../page/stage.ts';
 import { sNow, send } from '../page/wire.ts';
-import { askSound, isRefusal, soundCheck, soundReady } from './sound.ts';
+import { askSound, isRefusal, needClick, soundCheck, soundReady } from './sound.ts';
 
 const lead = (p: Player): number => (p.kind === 'file' ? 0.05 : 0.3); // s: a seek takes this long
 
@@ -143,6 +144,12 @@ function stuckCheck(p: Player, v: HTMLVideoElement, tl: Timeline): void {
     look = { phase: tl.phase, sent, stuck, stream: true, needGesture: !!p.needGesture, failed: R.failed, ms };
   if (readyStuck(look)) R.reloadAt(curPos(), 'not-ready');
 }
+const HELD_MS = 1000;
+// A start this player can't load for before a tap (player/elements.ts): the room waits for that viewer, who has to know
+function heldCheck(p: Player, tl: Timeline): void {
+  if (!gated(tl) || !isHeld(p)) p.heldFor = null;
+  else if (visibleMs((p.heldFor ??= { ms: 0, at: 0 }), Date.now(), document.hidden) >= HELD_MS) needClick();
+}
 let holeAt: { item: string; pos: number } | null = null; // the last hole a load was tried for
 // A player standing at a hole in a Jellyfin stream while the room isn't playing (loading.ts atHole):
 // loaded again there. One try per place: a hole still there after a fresh load is the stream's own,
@@ -198,6 +205,7 @@ export function checkPlayer(p: Player, v: HTMLVideoElement, tl: Timeline): boole
   if (seekStuck(R.seeking, v.seeking, Date.now() - seekAt)) R.seeking = false;
   checkReady();
   stuckCheck(p, v, tl);
+  heldCheck(p, tl);
   if (R.P?.v === v) holeCheck(R.P, v);
   return R.P?.v === v;
 }

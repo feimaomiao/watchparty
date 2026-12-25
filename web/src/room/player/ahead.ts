@@ -12,6 +12,7 @@ import type { LoadOptions, Player } from '../app.ts';
 import { aheadDue, aheadFits } from '../up-next.ts';
 import { directUrl, picksOf, playInfo } from './asks.ts';
 import type { Picks, PlayAnswer } from './asks.ts';
+import { newVideo } from './elements.ts';
 import { R } from '../page/core.ts';
 import { aheadOf } from './play-row.ts';
 import { measureBitrate } from './speed.ts';
@@ -102,7 +103,7 @@ function begin(a: Ahead, src: string, p: Player, pos: number): void {
     });
     if (!fits) return;
   }
-  const v = (a.v = document.createElement('video'));
+  const v = (a.v = newVideo());
   v.playsInline = true;
   v.preload = 'auto';
   if (a.file) v.crossOrigin = 'anonymous'; // (as its load sets it)

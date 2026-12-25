@@ -115,6 +115,7 @@ export interface Player {
   done?: boolean; // the room moved on from it
   stuckFor?: (Seen & { rev: number }) | null;
   holeFor?: Seen | null;
+  heldFor?: Seen | null;
   // its subtitles
   subNow?: number;
   octo?: AssRenderer | null; // what draws ASS

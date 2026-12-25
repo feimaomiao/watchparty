@@ -2399,7 +2399,8 @@ const APART = quiet(
         marks = [];
       const t = load({
         TL: Object.assign({}, o.tl || START),
-        P: { item: 'i', v: ready(), meta: true, kind: 'file', duration: 100 },
+        P: { item: 'i', v: Object.assign(ready(), o.v), meta: true, kind: 'file', duration: 100 },
+        loadAgain: (p, { trigger }) => marks.push('load: ' + trigger),
         msg: m => said.push(m),
         tel: op => marks.push(op),
         hidden: !!o.hidden,
@@ -2411,9 +2412,7 @@ const APART = quiet(
           }
         }
       });
-      const { document } = t.page,
-        listeners = () => document.listeners('click') + document.listeners('keydown'),
-        usual = listeners(); // (the room's own keys)
+      const { document } = t.page;
       return Object.assign(t, {
         said,
         marks,
@@ -2425,8 +2424,7 @@ const APART = quiet(
             }
           });
           return stopped;
-        },
-        listeners: () => listeners() - usual
+        }
       });
     };
     const refuse = answer(false, 'NotAllowedError');
@@ -2434,11 +2432,7 @@ const APART = quiet(
     {
       let t = page({ clicked: true, play: refuse });
       t.R.tick();
-      eq(
-        'sound: a page that was clicked in is ready for a start at once',
-        [types(t), t.said, t.listeners()],
-        [['tl-ready'], [], 0]
-      );
+      eq('sound: a page that was clicked in is ready for a start at once', [types(t), t.said], [['tl-ready'], []]);
 
       t = page({ play: answer(true) });
       t.R.tick();
@@ -2458,8 +2452,8 @@ const APART = quiet(
       const swallowed = t.press('click');
       eq(
         'sound: the click lets it in: ready, the message gone, and never also a room command',
-        [types(t), t.said[t.said.length - 1], t.R.P.needGesture, swallowed, t.listeners()],
-        [['tl-ready'], '', false, true, 0]
+        [types(t), t.said[t.said.length - 1], t.R.P.needGesture, swallowed, t.press('click')],
+        [['tl-ready'], '', false, true, false]
       );
 
       t = page({ play: refuse });
@@ -2518,6 +2512,32 @@ const APART = quiet(
       t.R.tick();
       t.R.tick();
       eq('sound: any failure but a refusal: ready', [types(t), t.said], [['tl-ready'], []]);
+
+      // Safari on an iPhone loads no more of a file than its metadata before a tap: the room waited for it, and that
+      // viewer wasn't told
+      const held = { readyState: 1, networkState: 1 };
+      for (const phase of ['starting', 'loading']) {
+        t = page({ clicked: true, play: silent, v: held, tl: Object.assign({}, START, { phase }) });
+        t.R.tick();
+        const first = t.said.length;
+        t.later(1000);
+        t.R.tick();
+        eq(
+          `held (${phase}): the page asks for a tap, after a moment`,
+          [first, t.said, types(t), t.marks],
+          [0, ['Click anywhere to join. The room is waiting for you.'], [], ['needclick']]
+        );
+        eq(
+          `held (${phase}): the tap loads it again, in a <video> that has been tapped for`,
+          [t.press('click'), t.marks, t.said.at(-1)],
+          [true, ['needclick', 'load: tap'], '']
+        );
+      }
+      t = page({ clicked: true, play: silent, v: { ...held, networkState: 2 } });
+      t.R.tick();
+      t.later(5000);
+      t.R.tick();
+      eq('held: not one that is loading', [t.said, t.press('click'), t.marks], [[], false, []]);
     }
   }
   // up next: what the socket really carried
@@ -3238,6 +3258,17 @@ function playerPage() {
       AudioContext: function () {
         return page.audio;
       },
+      Audio: class {
+        #volume = 1;
+        get volume() {
+          return page.locked ? 1 : this.#volume;
+        }
+        set volume(v) {
+          this.#volume = v;
+        }
+        play = () => Promise.resolve();
+        pause() {}
+      },
       MediaError: { MEDIA_ERR_DECODE: 3 },
       Event: function (type) {
         this.type = type;
@@ -3314,7 +3345,7 @@ function playerPage() {
     await settle();
   };
   const last = () => videos[videos.length - 1];
-  return { R, $, page, win, videos, rows, failed, timers, sent: ws.sent, pi, settle, press, last };
+  return { R, $, page, win, document, videos, rows, failed, timers, sent: ws.sent, pi, settle, press, last };
 }
 // local-copy.js, as much of it as the player asks (copies/app.ts)
 const hasCopy = extra => ({
@@ -3443,6 +3474,29 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     refuse = false;
     await t.press('pointerup');
     eq("boost: a finger's first tap brings it back", audio.state, 'running');
+  }
+  // each <video> needs a tap of its own in Safari on an iPhone: the loads to come have one that got it with a tap before
+  {
+    const t = playerPage(),
+      { document } = t;
+    let tap = false;
+    const make = document.createElement;
+    document.createElement = tag => {
+      const el = make(tag);
+      if (tag === 'video') el.load = () => (el.tapped ||= tap);
+      return el;
+    };
+    t.R.tick(); // (from its first tick on the page hears clicks)
+    tap = true;
+    await t.press('click');
+    tap = false;
+    const got = [];
+    for (let i = 0; i < 3; i++) {
+      t.R.loadItem('i1', { trigger: 'item' });
+      await t.settle();
+      got.push(!!t.R.P.v.tapped);
+    }
+    eq('a tap is enough for the loads after it', got, [true, true, true]);
   }
   // the room's subtitle timing changed while an ASS file still loads
   {
@@ -3842,6 +3896,19 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       [true, true, 1, true, 'DirectPlay']
     );
     eq('ahead: its row says so', [t.rows[rows].action, t.rows[rows].itemId, t.rows[rows].early], ['ok', 'i2', 'media']);
+
+    // made ready before this page's first tap: that one is for it too (Safari on an iPhone, player/elements.ts)
+    {
+      const s = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
+      await s.tick();
+      await s.tick();
+      s.R.tick(); // (from its first tick on the page hears clicks)
+      let loads = 0;
+      Object.assign(s.last(), { readyState: 1, load: () => loads++ });
+      await s.press('click');
+      await s.press('click');
+      eq('ahead: loaded again by the first tap, and by no other', loads, 1);
+    }
 
     // its load ends before it took what is ready: stopped at once, or the room went on to another
     for (const end of ['stopItem', 'loadItem']) {

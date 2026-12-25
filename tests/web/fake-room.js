@@ -82,7 +82,8 @@ function element(tag = 'div') {
     setAttribute() {},
     toggleAttribute() {},
     getAttribute: () => null,
-    focus() {}
+    focus() {},
+    load() {}
   });
   return el;
 }

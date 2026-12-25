@@ -7,6 +7,8 @@
 // but a refusal, counts as yes (player.ts playSafe still catches a start that is refused after all).
 import { R } from '../page/core.ts';
 import { msg } from '../page/stage.ts';
+import { tapped } from '../player/elements.ts';
+import { gated } from '../timeline.ts';
 
 const SOUND_ASK_MS = 3000;
 type Answer = 'ok' | 'need'; // (a click first)
@@ -54,7 +56,7 @@ function release(): void {
 }
 /** A start that was called off, or another item's player: nobody waits for the click. */
 export function soundCheck(): void {
-  if (sound.held && (R.TL?.phase !== 'starting' || !R.P?.needGesture)) release();
+  if (sound.held && (!R.TL || !gated(R.TL) || !R.P?.needGesture)) release();
 }
 
 /** Asks, once; `answered`: the answer is in, or it changed. */
@@ -62,20 +64,20 @@ export function askSound(answered: () => void): void {
   if (sound.asked) return;
   sound.asked = true;
   sound.since = Date.now();
-  if (navigator.userActivation?.hasBeenActive) {
-    sound.state = 'ok';
-    return;
-  }
   const onGesture = (e: Event): void => {
-    document.removeEventListener('click', onGesture, true);
-    document.removeEventListener('keydown', onGesture, true);
     // (the press that lets this page in is never also a room command: ▶ would pause everyone)
     if (sound.held) e.stopPropagation();
+    tapped(sound.state === 'need');
+    release();
     answer('ok');
     answered();
   };
   document.addEventListener('click', onGesture, true);
   document.addEventListener('keydown', onGesture, true);
+  if (navigator.userActivation?.hasBeenActive) {
+    sound.state = 'ok';
+    return;
+  }
   // (a hidden tab that never played loads no media: its answer comes once it is looked at)
   document.addEventListener('visibilitychange', () => {
     sound.since = Date.now();
@@ -105,11 +107,14 @@ export function soundReady(answered: () => void): boolean {
   askSound(answered);
   if (!sound.state && !document.hidden && Date.now() - sound.since > SOUND_ASK_MS) answer('ok');
   if (sound.state === 'ok') return true;
-  if (sound.state === 'need' && !sound.held && R.P) {
-    sound.held = true;
-    R.P.needGesture = true;
-    msg('Click anywhere to join. The room is waiting for you.');
-    R.tel('needclick');
-  }
+  if (sound.state === 'need') needClick();
   return false;
+}
+/** The room waits for this page's click, and says so. */
+export function needClick(): void {
+  if (sound.held || !R.P) return;
+  sound.held = true;
+  R.P.needGesture = true;
+  msg('Click anywhere to join. The room is waiting for you.');
+  R.tel('needclick');
 }
