@@ -74,7 +74,10 @@ function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
       throw e;
     })
     .then(fetchAll)
-    .then(ready => check(ready).then(() => ready))
+    .then(ready => {
+      goOn(job); // (stopped or deleted while the last part's record was saved: check() of an original wouldn't notice)
+      return check(ready).then(() => ready);
+    })
     .then(({ rec }) => {
       releaseSlot(job, 'done'); // after verify, so "ready" means it plays
       rec.complete = true;
@@ -89,7 +92,9 @@ function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
     })
     .then(
       () => undefined,
-      (e: unknown) => {
+      (why: unknown) => {
+        // (the browser's own word for a full storage is ours from here on: ahead.ts and the rows go by the code)
+        const e = noRoom(why) && codeOf(why) !== 'space' ? err('space', 'out of storage space') : why;
         const rec = job.rec,
           code = codeOf(e);
         st.job = null;
@@ -115,7 +120,7 @@ function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
               ? "Can't start yet: " + explain(e)
               : 'Download failed: ' + explain(e);
         if (code !== 'slot') copyReport(job, plan, code === 'stopped' ? 'stopped' : 'failed', e);
-        if (noRoom(e) || code === 'budget') void storageReport('full');
+        if (code === 'space' || code === 'budget') void storageReport('full');
         emit();
         return code || 'error';
       }

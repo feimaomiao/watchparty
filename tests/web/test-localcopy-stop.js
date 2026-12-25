@@ -51,7 +51,8 @@ const SLOT = {
 
 /** kind: 'original', or one of SLOT. index, files: what is on the disk: index.json, and [folder, name, bytes]. */
 async function page({ kind = 'original', type = 'Episode', index, files = [] }) {
-  const p = { hold: null, at: null, media: [], leases: new Set(), toasts: [], posts: [], skew: 0, slot: SLOT[kind] };
+  const p = { hold: null, holdAfter: null, at: null, media: [], leases: new Set(), takes: 0, toasts: [], posts: [] };
+  Object.assign(p, { skew: 0, slot: SLOT[kind] });
   let letGo = null;
   // a step named in p.hold waits there until p.go()
   const step = async name => {
@@ -141,6 +142,7 @@ async function page({ kind = 'original', type = 'Episode', index, files = [] }) 
       const said = JSON.parse(o.body);
       if (said.op === 'free') p.leases.delete(said.lease);
       if (said.op !== 'take') return answer({ ok: true });
+      p.takes++;
       if (p.slot.lease) p.leases.add(p.slot.lease); // (booked before its answer is on its way)
       await step('slot');
       return answer(p.slot, p.slot.busy ? 409 : 200);
@@ -167,6 +169,7 @@ async function page({ kind = 'original', type = 'Episode', index, files = [] }) 
       const from = +(a ?? q.get('from') ?? 0),
         to = b ? +b + 1 : +(q.get('to') ?? 8);
       p.media.push(from);
+      p.hold = p.hold ?? p.holdAfter; // (a step that comes twice: this time)
       return body(to - from, o.signal, a || q.has('from') ? 206 : 200);
     }
     return answer({});
@@ -316,6 +319,29 @@ const stepsOf = kind => STEPS.filter(s => s !== 'slot' || kind !== 'original');
       p.LC.stop('hand');
       p.go();
       eq(`${kind}: Stop at "${step}"`, [await ends, p.st.note, await p.left()], ['stopped', 'Stopped.', NOTHING]);
+      if (STEPS.indexOf(step) < STEPS.indexOf('slot')) eq('...and no slot was asked for', p.takes, 0);
+    }
+  // all of it is here, and its record is being saved: not checked yet, so not a copy yet
+  for (const kind of ['original', ...Object.keys(SLOT)])
+    for (const how of ['Stop', 'Delete']) {
+      const p = await page({ kind });
+      p.holdAfter = 'save';
+      const ends = p.lc.downloadNow();
+      await p.reached('save');
+      const gone = how === 'Stop' ? p.LC.stop('hand') : p.LC.remove(ID);
+      await turns();
+      p.go();
+      const said = [await ends, p.st.note];
+      await gone;
+      // (a conversion straight from Jellyfin can't go on later: nothing of it is kept)
+      const kept = how === 'Stop' && kind !== 'direct' ? { records: 1, folders: [DIR] } : {};
+      eq(
+        `${kind}: ${how} right after the last byte`,
+        [...said, await p.left()],
+        ['stopped', 'Stopped.', { ...NOTHING, asked: 1, ...kept }]
+      );
+      eq('...it is no whole copy', !!p.st.idx.copies[ID]?.complete, false);
+      if (how === 'Delete') eq('...and marked as deleted here', p.st.idx.done[ID] > 0, true);
     }
   // downloading ahead, paused by a stream
   for (const step of ['plan', 'slot', 'dir']) {
@@ -426,6 +452,16 @@ const stepsOf = kind => STEPS.filter(s => s !== 'slot' || kind !== 'original');
       ['stopped', { asked: 1, records: 1, folders: [DIR], slots: [] }]
     );
     eq('...what came stays', await p.file(DIR, 'part-000.bin'), 4);
+  }
+
+  for (const when of ['write', 'close']) {
+    const p = await page({ kind: 'original' });
+    p.full = 'part-000.bin ' + when;
+    await p.quiet();
+    await p.left();
+    const row = p.posts.find(x => x.type === 'copy');
+    eq(`ahead: the storage is full at a ${when}`, [row?.action, row?.reason], ['failed', 'space']);
+    eq('...said once', p.toasts.slice(1), ['Not downloaded ahead — Download failed: out of storage space.']);
   }
 
   // a movie in pieces (three of 1 MB), the storage full after the first
