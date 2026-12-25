@@ -6,7 +6,7 @@ import { Input } from '../../ui/input.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import { walk } from '../../ui/walk.ts';
 import { itemTitle } from '../words.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 
 /** How an item goes on the room's list: a movie, a show from the viewer's Next Up, or the show of an episode from there. */
 function addOf(it: Item) {

@@ -40,14 +40,6 @@ WEB_ASSETS = (
     # the party room page (spec 2026-10-30); also served at /room/<id> (room_page)
     "room.html",
     "room.js",
-    "room-sync.js",
-    "room-bar.js",
-    "room-shows.js",
-    "room-home.js",
-    "room-gifs.js",
-    "room-colors.js",
-    "room-player.js",
-    "room-info.js",
     "room.css",
     # the viewers' guide, linked from the homepage, the room and the sign-in screen
     "help.html",

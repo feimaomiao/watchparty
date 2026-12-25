@@ -37,7 +37,7 @@ type PlayerRowType = Literal[
     "sample",
     "startup",
     "copyshare",  # local-copy.js: a party copy downloading alongside a stream started/stopped
-    "play",  # room-player.js: one load of the room's player, and why it isn't a copy
+    "play",  # room/player/: one load of the room's player, and why it isn't a copy
     "copy",  # local-copy.js: one download run of a party copy, how it ended and why
     "copyevent",  # local-copy.js: one change to the copies a browser holds (deleted, marked watched, cleaned up)
     "storage",  # local-copy.js: what the browser lets this site keep, and what's in use

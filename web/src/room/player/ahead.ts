@@ -12,7 +12,7 @@ import type { LoadOptions, Player } from '../app.ts';
 import { aheadDue, aheadFits } from '../up-next.ts';
 import { directUrl, picksOf, playInfo } from './asks.ts';
 import type { Picks, PlayAnswer } from './asks.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 import { aheadOf } from './play-row.ts';
 import { measureBitrate } from './speed.ts';
 
@@ -51,7 +51,7 @@ export function dropAhead(): void {
 const isFor = (a: Ahead, id: string, { audio, sub }: Pick<LoadOptions, 'audio' | 'sub'>): boolean =>
   a.id === id && a.audio === (audio ?? null) && a.sub === (sub ?? null) && Date.now() - a.at <= MAX_MS;
 
-// every tick (room-sync.ts), while an item plays
+// every tick (sync/player.ts), while an item plays
 export function aheadTick(): void {
   const tl = R.TL,
     p = R.P,
@@ -69,7 +69,7 @@ export function aheadTick(): void {
   } else if (ahead.src && !ahead.v) begin(ahead, ahead.src, p, pos);
 }
 async function look(a: Ahead): Promise<void> {
-  // (room-info.tsx may have it already: the same full item)
+  // (info/ may have it already: the same full item)
   const [info, bitrate] = await Promise.all([R.itemInfo(a.id) ?? R.item(a.id), measureBitrate()]);
   if (ahead !== a) return;
   const picks = picksOf(info, a.audio, a.sub),

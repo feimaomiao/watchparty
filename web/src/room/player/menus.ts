@@ -6,7 +6,8 @@ import { AFRESH } from '../loading.ts';
 import { say } from '../shown.ts';
 import { ownSub, roomSoundSave, roomSubPick, roomSubSave, subtitleChoices } from '../tracks.ts';
 import type { SubtitleChoices } from '../tracks.ts';
-import { R, pref, setPref } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { pref, setPref } from '../page/prefs.ts';
 
 /** A player's subtitles: what it has, and the one that is on, or that it starts with. */
 export const subtitlesOf = (p: Player): SubtitleChoices => subtitleChoices(p.ms, p.subNow ?? p.subPick);

@@ -11,14 +11,15 @@
  * dvdsub is burned in by Jellyfin. The room's subtitle offset (suboffset frames) applies to all of
  * them as `video time + offset`.
  *
- * This is the core. The page's parts share one namespace, window.__wpRoomApp (room/app.ts): room.html
- * loads this, then room-sync and the others, and the page starts once every part is in. */
+ * One script: the page itself (room/page/) and its parts (room/parts/, each with a folder of its modules) share R
+ * (room/app.ts), which is put together here. A module does nothing as it loads but make what is its own: what
+ * touches the page, its storage or R is called from here, in the order it is written in. */
 import { readConfig } from './shared/config.ts';
 import { codeOf } from './shared/errors.ts';
 import { shape, text } from './shared/shape.ts';
-import type { RoomApp, RoomCore } from './room/app.ts';
+import type { RoomCore } from './room/app.ts';
 import { wireUi } from './room/page/controls.ts';
-import { BASE, R } from './room/page/core.ts';
+import { BASE, R, setRoom, state } from './room/page/core.ts';
 import { helpers } from './room/helpers.ts';
 import { newRoomId, roomIdFrom } from './room/home.ts';
 import { abs, authHeader, deviceId, err, item, jf, withKey } from './room/page/jellyfin.ts';
@@ -32,9 +33,14 @@ import { slowTick } from './room/page/slow-night.ts';
 import { connect, keepAlive, watchSocket } from './room/page/socket.ts';
 import { msg, playerBack, playerFailed, status } from './room/page/stage.ts';
 import { sNow, send, sendChange } from './room/page/wire.ts';
-
-// when this browser first ran per-room settings (seedRoomSettings)
-if (!(+pref('wp_room_sets_at', '0') > 0)) setPref('wp_room_sets_at', String(Date.now()));
+import { drawBar } from './room/parts/bar.tsx';
+import { createColors } from './room/parts/colors.tsx';
+import { createGifs } from './room/parts/gifs.tsx';
+import { createHome } from './room/parts/home.tsx';
+import { createInfo } from './room/parts/info.tsx';
+import { player } from './room/parts/player.ts';
+import { shows } from './room/parts/shows.tsx';
+import { sync, watchFocus } from './room/parts/sync.ts';
 
 // signed in: the room in the URL (or a new one for ?item=, the homepage's suggestions), else the homepage
 function afterSignIn(): void {
@@ -141,18 +147,7 @@ function whoAmI(): void {
     });
 }
 
-// the page starts once every part is in
-const PARTS = ['bar', 'sync', 'shows', 'home', 'gifs', 'colors', 'player', 'info'],
-  missing = new Set(PARTS);
-function ready(part: string): void {
-  if (!missing.delete(part) || missing.size) return;
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
-}
-
-const core: RoomCore = {
-  $: id => document.getElementById(id),
-  ready,
+const own: RoomCore = {
   send,
   sendChange,
   sNow,
@@ -182,7 +177,30 @@ const core: RoomCore = {
   tel,
   loadScriptOnce
 };
-window.__wpRoomApp = Object.assign(R, core, helpers) satisfies RoomApp;
+
+// 1. R. The parts that make something first are given it as far as it goes by then; what they call later asks R.
+const core = Object.assign(state, own, helpers),
+  home = createHome(core),
+  gifs = createGifs(Object.assign(core, home.on)),
+  colors = createColors(),
+  info = createInfo();
+setRoom(Object.assign(core, { ...sync, ...player, ...shows, ...home.on, ...gifs.on, ...colors.on, ...info.on }));
+window.__wpRoomApp = R; // for the tests and docs/screenshots/staging/take.js: nothing of ours reads it
+
+// 2. when this browser first ran per-room settings (seedRoomSettings)
+if (!(+pref('wp_room_sets_at', '0') > 0)) setPref('wp_room_sets_at', String(Date.now()));
+
+// 3. What is there from the start is drawn, the bar first. Settings (home) has the places that the GIFs and colors go in.
+drawBar();
+watchFocus();
+home.draw();
+gifs.draw();
+colors.draw();
+info.draw();
+
+// 4. the page starts
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+else boot();
 
 declare global {
   interface Window {

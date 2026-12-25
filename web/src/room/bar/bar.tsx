@@ -6,14 +6,14 @@ import { Icon } from '../../ui/icon.tsx';
 import { PickInput } from '../../ui/pick-input.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import { fmtTime } from '../words.ts';
-import { R } from './from-room.ts';
+import { R, shown } from '../page/core.ts';
 import { IconButton } from './icon-button.tsx';
 import { drag, drop, grab, lose, release } from './seek.ts';
 import { Settings } from './settings.tsx';
 import { hearWheel } from './volume.ts';
 import type { Clock } from '../shown.ts';
 
-const { clock, bar } = R.shown;
+const { clock, bar } = shown;
 /** Where it is, of how long: under a hand, where that is. */
 const timeOf = ({ held, pos, duration }: Clock): string =>
   fmtTime(held !== null && duration ? (held * duration) / 1000 : pos) + ' / ' + fmtTime(duration);

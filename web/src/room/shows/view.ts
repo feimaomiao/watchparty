@@ -8,7 +8,7 @@ import type { ShowWire } from '../../shared/protocol.gen.ts';
 import { createStore, type Readable } from '../../ui/store.ts';
 import { epWhere, keyOf, movieLine } from '../shows.ts';
 import { episodesOf, infoOf, nameOf } from './ahead.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 import { rowKeys, type ShowList } from './list.ts';
 import { badgeOf, holdersLine, nowSays, type Badge, type NowState } from './words.ts';
 
@@ -60,7 +60,13 @@ const NOT_READY: NowState = { can: false, why: 'off' };
 const wholeKey = (id: string) => 'wp_lc_whole:' + id;
 
 export function createShowsView(list: ShowList): ShowsView {
-  const library = libraryOf(R),
+  const library = libraryOf({
+      get A() {
+        return R.A;
+      },
+      jf: path => R.jf(path),
+      item: id => R.item(id)
+    }),
     pickers = new Map<string, EpisodePicker>(),
     store = createStore<ShowsState>({
       rows: [],

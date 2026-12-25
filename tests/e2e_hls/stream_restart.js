@@ -10,7 +10,8 @@
  * of a load's earlier encodes stay on disk and are served, and each load has a folder of its own (its
  * PlaySessionId). The film has its frame number drawn in stripes, so
  * the page reads what moment the picture really shows. The room's part (room.js trueTimeLoader,
- * farSeek, atHole) is the served file itself; room-sync.js's few lines round it are played by go(). */
+ * farSeek, atHole) is the served file itself, its page not started (tests/harness/room-page.js); room/sync/player.ts's few
+ * lines round it are played by go(). */
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -118,8 +119,8 @@ async function getPiece(name, n) {
   }
   return null;
 }
-const PAGE = `<!doctype html><video id=v muted></video><canvas id=c width=560 height=64></canvas>
-<script src=/hls.js></script><script src=/room.js></script>
+const PAGE = `<!doctype html><meta charset=utf-8><video id=v muted></video><canvas id=c width=560 height=64></canvas>
+<script src=/hls.js></script><script src=/ui-base.js></script><script src=/room-page.js></script><script src=/room.js></script>
 <script>
 var R = window.__wpRoomApp, OLD = ${OLD}, v = document.getElementById('v'), h = null, timed = false, loads = 0, holeSince = 0;
 var logs = [];
@@ -137,7 +138,7 @@ function go(t) { // the room says: to t
   v.pause();
   if (!OLD && R.farSeek(v.buffered, v.currentTime, t, timed, true)) load(t); else v.currentTime = t;
 }
-setInterval(function () { // room-sync.js holeCheck
+setInterval(function () { // room/sync/ holeCheck
   if (OLD || !h || !v.paused || !R.atHole(v.buffered, v.currentTime)) { holeSince = 0; return; }
   if (!holeSince) holeSince = Date.now();
   else if (Date.now() - holeSince >= R.HOLE_STUCK_MS) load(v.currentTime);
@@ -168,7 +169,9 @@ function late() { // how far behind its own clock the picture is, s
     };
     if (u === '/') return send(PAGE, 'text/html');
     if (u === '/hls.js') return send(fs.readFileSync(WEB_DIST + '/hls.min.js'), 'text/javascript');
-    if (u === '/room.js') return send(fs.readFileSync(WEB_DIST + '/room.js'), 'text/javascript');
+    if (u === '/ui-base.js' || u === '/room.js') return send(fs.readFileSync(WEB_DIST + u), 'text/javascript');
+    if (u === '/room-page.js')
+      return send(fs.readFileSync(path.join(__dirname, '../harness/room-page.js')), 'text/javascript');
     const m = /^\/(s\d+)\/(m\.m3u8|init\.mp4|(\d+)\.mp4)$/.exec(u);
     if (!m) return send(null);
     if (m[2] === 'm.m3u8') return send(list, 'application/vnd.apple.mpegurl');

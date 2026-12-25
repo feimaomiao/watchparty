@@ -8,10 +8,10 @@ import { Select } from '../../ui/select.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import { kindOn, type Track } from '../bar-view.ts';
 import { SUB_FONTS, isFont, type Look } from '../settings.ts';
-import { R } from './from-room.ts';
+import { R, shown } from '../page/core.ts';
 import { IconButton } from './icon-button.tsx';
 
-const { bar } = R.shown;
+const { bar } = shown;
 
 function Row({
   icon,

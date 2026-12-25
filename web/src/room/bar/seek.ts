@@ -1,10 +1,10 @@
 // The seek bar under a hand, a finger or the arrow keys: it shows where that is, and the room goes there once it is let
 // go of. In thousandths of the film.
 import { say } from '../shown.ts';
-import { R } from './from-room.ts';
+import { R, shown } from '../page/core.ts';
 
 let from: string | null = null; // where it was as it was taken hold of
-const { clock } = R.shown;
+const { clock } = shown;
 
 /** Pressed, before it moves. */
 export function grab(value: string): void {

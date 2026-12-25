@@ -3,14 +3,14 @@
    rules, one accent (projector amber, until a room picks its own), a serif for titles, tabular numerals.
    Its tokens are copied here (the homepage doesn't load the overlay); in a room chat-overlay.css loads
    after this and sets the same values, so the page and the chat are one palette (test-room-logic.js
-   holds the two together). room-colors.js sets a room's colors on <html>. No web fonts (a private
+   holds the two together). room/parts/colors.tsx sets a room's colors on <html>. No web fonts (a private
    tailnet); the icons are the vendored Material Icons (web/material-icons-NOTICE.txt). */
 @font-face { font-family: "Material Icons"; font-style: normal; font-weight: 400; font-display: block;
   src: url("material-icons.woff2") format("woff2"); }
 .material-icons { font-family: "Material Icons"; font-weight: normal; font-style: normal; font-size: 20px; line-height: 1;
   letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; word-wrap: normal; direction: ltr;
   -webkit-font-smoothing: antialiased; font-feature-settings: "liga"; vertical-align: middle; }
-/* room-colors.js sets these on <html>: the room's colors as a dark page has them, and as a light one does */
+/* room/parts/colors.tsx sets these on <html>: the room's colors as a dark page has them, and as a light one does */
 :root {
   --wp-w: 330px;
   --wp-dark-accent-rgb: 255, 180, 84;
@@ -183,7 +183,7 @@ a.wp-helplink:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
 /* the last frame, held until the next picture (room/player/frame.ts) */
 #wp-video .wp-frame { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: contain; transition: opacity .5s ease; }
 #wp-video .wp-frame.wp-out { opacity: 0; }
-/* The room's home while an item is on (room-info.tsx goHome): the picture plays on in a small window at
+/* The room's home while an item is on (room/info/ goHome): the picture plays on in a small window at
    the top right, over the lobby (top left in a call, whose cameras have the right half); #wp-mini sits on
    it, a click back to the picture. Subtitles wait: too small to read there. */
 #wp-mini { display: none; }
@@ -215,7 +215,7 @@ body:has(#wp-avpop:not([hidden]) #wp-substyle[open]:not([hidden])) #wp-textsubs:
 #wp-over > [data-slot="broken"] { position: absolute; left: 0; bottom: 0; z-index: 6; pointer-events: auto; background: var(--wp-bg); }
 body.wp-info-on #wp-skipbox { display: none; }
 
-/* ---- the room info view (room-info.tsx): before there's a picture, Jellyfin's art for what's on ----
+/* ---- the room info view (room/info/): before there's a picture, Jellyfin's art for what's on ----
    The backdrop fills the stage, darkened toward the lower left where the words sit like a film's
    title card: the logo (or the title in the serif), the episode, the facts, the overview, one
    action. It sits over the <video> and under the page's messages; the picture comes up from behind
@@ -443,7 +443,7 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 .wp-swatch-own { background: conic-gradient(#ff4d4d, #ffd93d, #4caf50, #33d6e0, #5b9cff, #b07cff, #ff5cc8, #ff4d4d); overflow: hidden; }
 .wp-swatch input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 
-/* the room's colors (room-colors.js), in This room and in New room. The background's swatch is the page's own
+/* the room's colors (room/parts/colors.tsx), in This room and in New room. The background's swatch is the page's own
    color, so it has a ring of its own */
 .wp-colors .wp-set-swatches { grid-template-columns: repeat(7, 24px); }
 .wp-colors .wp-set-item:last-child { gap: 8px 14px; }

@@ -8,7 +8,7 @@
 <aside id="wp-settings"><div id="wp-set-body"><div id="wp-roomgifs"></div><div id="wp-mygifs"></div></div></aside>
 <script src="room-host-stub.js"></script>
 <script>
-  // The room's own GIFs, with the real chat overlay and the real room-gifs.js: large on their own and small
+  // The room's own GIFs, with the real chat overlay and the real room.js (not started): large on their own and small
   // among words, a section of the picker (one click sends) and of the sticker tray, the form that adds one,
   // and the list in Settings. What is in use when the list changes stays as it is. Then people's own: never
   // taken for the room's of the same name, or for one another's.
@@ -54,15 +54,6 @@
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve(emotes ? { rev: rev, emotes: MAP } : {}); } });
   };
   fakeSocket();
-  // the room page round room-gifs.js; the server's answers are the harness's to give
-  var asked = [];
-  window.__wpRoomApp = {
-    $: function (id) { return document.getElementById(id); }, BASE: window.__WATCHPARTY_BASE,
-    roomId: 'harness1', me: 'Alice', roomMeta: { by: 'carol' }, ready: function () {},
-    roomsApi: function (method, path, body) {
-      return new Promise(function (yes, no) { asked.push({ method: method, path: path, body: body, yes: yes, no: no }); });
-    }
-  };
   window.__wpHost.gifForm = function (box, mine, done) { window.__wpRoomApp.gifForm(box, mine, done); };
   window.__wpHost.picture = function () { return document.getElementById('wp-stage'); };
   window.confirm = function () { return true; };
@@ -72,7 +63,18 @@
   // (a copy that can be changed: what breaks the chat below)
   window.__wpUiBase['react/jsx-runtime'] = Object.assign({}, window.__wpUiBase['react/jsx-runtime']);
 </script>
-<script src="../../web/dist/room-gifs.js"></script>
+<script src="room-page.js"></script>
+<script src="../../web/dist/room.js"></script>
+<script>
+  // in a room; the server's answers are the harness's to give
+  var asked = [];
+  Object.assign(window.__wpRoomApp, {
+    roomId: 'harness1', me: 'Alice', roomMeta: { by: 'carol' },
+    roomsApi: function (method, path, body) {
+      return new Promise(function (yes, no) { asked.push({ method: method, path: path, body: body, yes: yes, no: no }); });
+    }
+  });
+</script>
 <script src="../../web/dist/chat-overlay.js"></script>
 <script>
   var T = window.__WATCHPARTY_TEST__, R = window.__wpRoomApp, bad = [], n = 10;

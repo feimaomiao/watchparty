@@ -4,7 +4,7 @@
 // (the Playwright e2e tests start Chrome with autoplay allowed and can't see this). A reloaded page
 // may not start sound until it is clicked in: 2026-11-09 such a page said "ready", the room played on
 // and the viewer sat on "Click anywhere". Now it says ready for a start only once it may play
-// (room-sync.js soundReady), so the room waits for that viewer by name; bob clicks 4 s after his
+// (room/sync/ soundReady), so the room waits for that viewer by name; bob clicks 4 s after his
 // page asks.
 //   1. bob reloads mid-movie            2. twice, 1.5 s apart
 //   3. while the room is paused; then alice presses play

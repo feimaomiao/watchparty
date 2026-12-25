@@ -3,7 +3,7 @@
 import { readItems, type Item } from '../../shared/jellyfin.ts';
 import type { ShowWire } from '../../shared/protocol.gen.ts';
 import { healNext, keyOf } from '../shows.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 
 const OLD_MS = 600000;
 const infos = new Map<string, Item>(); // a series or a movie, by its id

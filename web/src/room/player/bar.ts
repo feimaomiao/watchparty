@@ -1,7 +1,7 @@
 // What the bar shows of the room and its player: where it is, when the item ends, what comes next.
 import { say } from '../shown.ts';
 import { endsAt } from '../timeline.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 import { renderTracks } from './menus.ts';
 import { renderOffset } from './sub-timing.ts';
 

@@ -7,7 +7,7 @@ import { el } from '../dom.ts';
 import { titleLinger } from '../info.ts';
 import { keyOf } from '../shows.ts';
 import { targetPos } from '../timeline.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 import { createItems } from './items.ts';
 import { createSlot } from './slot.ts';
 import type { Mode, Stage } from './stage.ts';

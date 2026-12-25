@@ -1,6 +1,5 @@
 // The room's socket as everything here sends on it, and the server's clock. socket.ts opens it and hears it.
 import type { HelloIn, PageMessage } from '../../shared/protocol.gen.ts';
-import { roomApp } from '../app.ts';
 import { R } from './core.ts';
 import { clockOffset } from '../socket-health.ts';
 
@@ -21,7 +20,7 @@ export const send = (m: PageMessage | HelloIn): boolean => sendText(JSON.stringi
 // Something of the room's changed by this viewer, sent at once. False when the room can't be reached, which
 // a pop-up says: the control goes back to what the room has.
 export function sendChange(m: PageMessage): boolean {
-  if (roomApp().send(m)) return true;
+  if (R.send(m)) return true;
   R.notice("The room can't be reached right now: that wasn't saved", 'cloud_off');
   return false;
 }

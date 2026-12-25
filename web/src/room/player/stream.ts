@@ -8,7 +8,9 @@ import { loadFrom, trueTimeLoader } from '../true-time.ts';
 import { directUrl } from './asks.ts';
 import type { PlayAnswer } from './asks.ts';
 import { copyHere } from './copies.ts';
-import { R, abs, msg } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { abs } from '../page/jellyfin.ts';
+import { msg } from '../page/stage.ts';
 import { errorKind, hlsWhy, loadHls, netWait } from './hls.ts';
 import type { HlsPlayer } from './hls.ts';
 import { clearSrc, setSrc } from './media-src.ts';
@@ -21,7 +23,7 @@ const RELOAD_WAIT_MS = 5000, // a stream given up on loads again from scratch af
 export function stream(me: Player, v: HTMLVideoElement, play: PlayAnswer): void {
   const { ms } = play;
   me.stage = 'media';
-  me.jf = true; // Jellyfin's own stream (not a copy): room-sync.ts may load it again (reloadAt)
+  me.jf = true; // Jellyfin's own stream (not a copy): sync/player.ts may load it again (reloadAt)
   if (ms.SupportsDirectPlay && !play.noDirect && me.burn == null) {
     me.kind = 'file';
     me.method = 'DirectPlay';

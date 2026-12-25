@@ -5,7 +5,9 @@ import { bufferAhead } from '../../shared/buffer.ts';
 import type { Player } from '../app.ts';
 import { playRow } from '../play-row.ts';
 import { dropFrame } from './frame.ts';
-import { BASE, R, deviceId, playerFailed } from './from-room.ts';
+import { BASE, R } from '../page/core.ts';
+import { deviceId } from '../page/jellyfin.ts';
+import { playerFailed } from '../page/stage.ts';
 
 function callOn(): boolean {
   try {

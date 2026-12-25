@@ -1,6 +1,6 @@
 // The mouse wheel over the volume slider: 5% a step (Shift: 1%), like the arrow keys.
 import { wheelSteps } from '../../shared/wheel.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 
 /** For the ref of the slider's box: React's own onWheel can't keep the page from scrolling. */
 export function hearWheel(box: HTMLElement | null) {

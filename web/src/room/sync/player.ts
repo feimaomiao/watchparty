@@ -15,7 +15,9 @@ import {
 } from '../loading.ts';
 import { driftAction, reachable, resumeDue, seekStuck, targetPos } from '../timeline.ts';
 import type { Player, Timeline } from '../app.ts';
-import { R, msg, sNow, send } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { msg } from '../page/stage.ts';
+import { sNow, send } from '../page/wire.ts';
 import { askSound, isRefusal, soundCheck, soundReady } from './sound.ts';
 
 const lead = (p: Player): number => (p.kind === 'file' ? 0.05 : 0.3); // s: a seek takes this long

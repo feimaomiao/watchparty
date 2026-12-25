@@ -1,6 +1,6 @@
 // hls.js (web/hls.min.js), as much of it as the room uses, and what is made of its errors.
 import type { LoaderClass } from '../true-time.ts';
-import { loadScriptOnce } from './from-room.ts';
+import { loadScriptOnce } from '../page/scripts.ts';
 
 interface Frag {
   sn: number | 'initSegment';

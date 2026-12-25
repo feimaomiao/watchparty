@@ -1,6 +1,7 @@
 // What draws the subtitles that aren't text: libass (web/subtitles-octopus.js) and libpgs (web/libpgs.js), as much of
 // them as the room uses. Loaded with the first subtitle that needs one.
-import { BASE, loadScriptOnce } from './from-room.ts';
+import { BASE } from '../page/core.ts';
+import { loadScriptOnce } from '../page/scripts.ts';
 
 interface Renderer {
   timeOffset: number;

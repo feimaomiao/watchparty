@@ -9,7 +9,8 @@ import { clamp } from '../numbers.ts';
 import { duckSetting } from '../settings.ts';
 import { say } from '../shown.ts';
 import { duckGain } from '../tracks.ts';
-import { R, pref, setPref } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { pref, setPref } from '../page/prefs.ts';
 
 export interface Boost {
   src: MediaElementAudioSourceNode;

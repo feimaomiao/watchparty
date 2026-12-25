@@ -14,7 +14,10 @@ import { renderBar } from './bar.ts';
 import { picksOf, playInfo } from './asks.ts';
 import type { PlayAnswer } from './asks.ts';
 import { holdFrame } from './frame.ts';
-import { R, msg, send, setPref } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { msg } from '../page/stage.ts';
+import { send } from '../page/wire.ts';
+import { setPref } from '../page/prefs.ts';
 import { setMediaSession } from './media-session.ts';
 import { setSrc } from './media-src.ts';
 import { inPieces } from './pieces.ts';
@@ -136,7 +139,7 @@ function late(me: Player): void {
   loadAgain(me, { noCopy, why, trigger: 'retry', tries: me.tries + 1 });
 }
 /**
- * This item loaded again at t, now (room-sync.ts: a far jump on a Jellyfin stream, loading.ts farSeek;
+ * This item loaded again at t, now (sync/player.ts: a far jump on a Jellyfin stream, loading.ts farSeek;
  * a player stuck short of ready, readyStuck, or at a hole, atHole). action: what ended this load, for its play row and
  * the next one's trigger. Stuck a second time, it gives up like a late load (lateLoad): Retry, and
  * the others aren't held.

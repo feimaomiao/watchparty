@@ -5,7 +5,7 @@ import { number, shape } from '../../shared/shape.ts';
 import type { Reader, Shaped } from '../../shared/shape.ts';
 import type { Player } from '../app.ts';
 import { usualLoad } from '../loading.ts';
-import { pref, setPref } from './from-room.ts';
+import { pref, setPref } from '../page/prefs.ts';
 
 const KEY = 'wp_room_load',
   MAX_MS = 60000;

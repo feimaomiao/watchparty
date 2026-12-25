@@ -1,17 +1,17 @@
-/* Party room: following the room's timeline (what the room says, what the viewer does).
- * A part of the room (room.ts says what the page does): room.html loads it after room.js, whose
- * window.__wpRoomApp (R) it shares. */
-import type { Item } from './shared/jellyfin.ts';
-import type { TlWaitingOut } from './shared/protocol.gen.ts';
-import type { RoomSync, Timeline } from './room/app.ts';
-import { forgetSaid } from './room/said.ts';
-import { leftShow } from './room/shows.ts';
-import { say } from './room/shown.ts';
-import { timelineNote } from './room/status-line.ts';
-import { dropHeld, targetPos } from './room/timeline.ts';
-import { itemTitle } from './room/words.ts';
-import { forgetStates, healthTick, heardStates, renderLine, sayHealth, statusText } from './room/sync/health.ts';
-import { R, msg, playerBack, sNow, send } from './room/sync/from-room.ts';
+// Following the room's timeline: what the room says, and what the viewer does.
+import type { Item } from '../../shared/jellyfin.ts';
+import type { TlWaitingOut } from '../../shared/protocol.gen.ts';
+import type { RoomSync, Timeline } from '../app.ts';
+import { forgetSaid } from '../said.ts';
+import { leftShow } from '../shows.ts';
+import { say } from '../shown.ts';
+import { timelineNote } from '../status-line.ts';
+import { dropHeld, targetPos } from '../timeline.ts';
+import { itemTitle } from '../words.ts';
+import { forgetStates, healthTick, heardStates, renderLine, sayHealth, statusText } from '../sync/health.ts';
+import { R } from '../page/core.ts';
+import { msg, playerBack } from '../page/stage.ts';
+import { sNow, send } from '../page/wire.ts';
 import {
   apply,
   askSoundEarly,
@@ -24,7 +24,7 @@ import {
   sayStalled,
   seekRoom,
   sendEnded
-} from './room/sync/player.ts';
+} from '../sync/player.ts';
 import {
   askSegments,
   cancelNext,
@@ -34,8 +34,8 @@ import {
   renderSkip,
   skipKey,
   upNextTick
-} from './room/sync/skip.ts';
-import { startItem } from './room/sync/start-item.ts';
+} from '../sync/skip.ts';
+import { startItem } from '../sync/start-item.ts';
 
 // -- what the room says --
 // (a pop-up, chat-overlay.js's notice: what happened in the room isn't a chat line)
@@ -71,7 +71,7 @@ function onTimeline(tl: (Timeline & { type?: string }) | null, quiet = false): v
     R.dropFrame();
     msg('');
     return;
-  } // nothing on: the stage shows the lobby (room-info.tsx)
+  } // nothing on: the stage shows the lobby (parts/info.tsx)
   askSegments(tl.item);
   R.askItem(tl.queue?.[0]); // the up-next panel's title
   if (R.P?.item === tl.item) return apply();
@@ -153,9 +153,6 @@ function tick(): void {
 // click itself: on the picture, 'refocus' when that click also brought this window to the front
 const REFOCUS_MS = 500;
 let focusAt = 0; // when the window last came to the front
-window.addEventListener('focus', () => {
-  focusAt = Date.now();
-});
 function cameBy(from: string | Event | undefined): string {
   if (typeof from === 'string') return from;
   const on = from?.currentTarget;
@@ -196,7 +193,7 @@ function playAgain(): void {
   send({ type: 'tl-cmd', op: 'play', via: 'button' });
 }
 
-const sync: RoomSync = {
+export const sync: RoomSync = {
   onTimeline,
   onWaiting,
   heardStates,
@@ -223,5 +220,10 @@ const sync: RoomSync = {
   pressSkip,
   skipKey
 };
-Object.assign(R, sync);
-R.ready('sync');
+
+/** As the page starts. */
+export function watchFocus(): void {
+  window.addEventListener('focus', () => {
+    focusAt = Date.now();
+  });
+}

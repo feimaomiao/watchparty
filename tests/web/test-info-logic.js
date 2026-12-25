@@ -1,5 +1,5 @@
 // The room's info view (web/src/room/info/): which of its pages is up, what each one says, and who has the right half
-// of the stage. On a stub of what room.js shares, and of the page's few elements.
+// of the stage. R (web/src/room/page/core.ts) has here only what the view asks of it, and the page a few elements.
 // Run: node tests/web/test-info-logic.js
 'use strict';
 const assert = require('assert');
@@ -59,7 +59,6 @@ const does =
   (...args) =>
     void done.push([op, ...args].join(' '));
 const R = {
-  $: element,
   BASE: '/wp',
   JF: 'http://jf',
   A: { user: 'u1' },
@@ -85,13 +84,13 @@ const R = {
   openSettings: does('settings')
 };
 global.window = {
-  __wpRoomApp: R,
   innerWidth: 1280,
   devicePixelRatio: 1,
   dispatchEvent: e => events.push(e.type),
   setTimeout: (...a) => setTimeout(...a)
 };
 
+require('../../web/src/room/page/core.ts').setRoom(R);
 const { createInfoView } = require('../../web/src/room/info/view.ts');
 const { wheelBy } = require('../../web/src/room/info/reel.ts');
 

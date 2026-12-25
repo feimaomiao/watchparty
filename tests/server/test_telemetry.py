@@ -54,7 +54,7 @@ def cleaned(data: object) -> PlayerRow:
 
 
 def test_each_row_type_keeps_the_fields_its_page_sends() -> None:
-    # stall-telemetry.js (stall, sample), local-copy.js (copyshare, copy), room-player.js (play): each
+    # stall-telemetry.js (stall, sample), local-copy.js (copyshare, copy), room/player/ (play): each
     # row comes back as it was sent, so a field the server doesn't know yet is a failure here
     stall = dict(
         VALID,
@@ -443,7 +443,7 @@ COPYSHARE = {
 }
 
 
-# one load of the room's player: what it played, why not a copy, how it went (room-player.js)
+# one load of the room's player: what it played, why not a copy, how it went (web/src/room/player/)
 PLAY = {
     "type": "play",
     "ts": "2026-11-06T21:04:00Z",

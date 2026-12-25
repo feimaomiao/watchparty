@@ -3,7 +3,9 @@
 // a copy's load too), so a connection this browser measured lately stands in for it (link.ts
 // linkStandIn: copies, pieces and earlier tests keep it fresh).
 import { clamp } from '../numbers.ts';
-import { R, authHeader, pref } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { authHeader } from '../page/jellyfin.ts';
+import { pref } from '../page/prefs.ts';
 
 const TEST_MS = 15000,
   TEST_BYTES = 2000000,

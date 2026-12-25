@@ -292,9 +292,11 @@ and the tests hear it as one nobody caught.
 ### Boot chain and split-file namespaces
 
 1. `web/room.html` computes `window.__WATCHPARTY_BASE`, prefetches `/emotes.json?room=<id>` on
-   room URLs (`window.__wpEmotesPrefetch`), and loads the room scripts in order (`async = false`):
-   `ui-base.js` ([React views](#react-views)) → `room.js` → `room-bar.js` → `room-sync.js` → `room-shows.js` → `room-home.js` → `room-gifs.js` → `room-colors.js` →
-   `room-player.js` → `room-info.js`. They share `window.__wpRoomApp` (`R`).
+   room URLs (`window.__wpEmotesPrefetch`), and loads two scripts in order (`async = false`):
+   `ui-base.js` ([React views](#react-views)) → `room.js`, which is the homepage and the room whole. Its modules share
+   `R` (`room/page/core.ts`), and `web/src/room.ts` puts it together and starts the page, in the order written there:
+   `R` with what each part gives it, the bar and the other views, then `boot()`. No module reads `R` as it loads: there
+   is none yet. `window.__wpRoomApp` is `R` for the tests alone; a script that is loaded later has `window.__wpHost`.
    `ui-base.css` is the last stylesheet, and stays it: `chat-overlay.js` puts its own before it.
 2. After Jellyfin sign-in (`afterSignIn()` in `web/src/room.ts`), `room.js` populates
    `window.__wpHost`, opens the room WebSocket, and loads siblings via `loadScriptOnce`:
@@ -311,7 +313,7 @@ Every shade of the page comes from `--wp-accent-rgb` and `--wp-base-rgb`. What i
 come from, for a dark page and for a light one, always both (`themeVars`, `web/src/colors/math.ts`): `--wp-dark-accent-rgb`,
 `--wp-dark-base-rgb`, `--wp-light-accent-rgb`, `--wp-light-base-rgb` and `--wp-light-fill-rgb` (the bright accent, for
 solid buttons on a light page). Before anything is painted, `room.html`'s script sets the ones this browser kept with its
-settings for the room (`wp_room_theme`), if there is a saved sign-in. From then on `room-colors.js` alone sets them (`colors/paint.ts`):
+settings for the room (`wp_room_theme`), if there is a saved sign-in. From then on `room/parts/colors.tsx` alone sets them (`colors/paint.ts`):
 from the room's `theme`, on the homepage from the featured room's, or from a color being picked, which only this page
 shows (`R.previewTheme`) until it is sent. One that can't be sent is taken back, with a pop-up. The sign-in is always in
 the default colors (`R.resetTheme`, which also ends a pick). Each time it fires `wp-theme` on `window` (no `detail`).
@@ -347,7 +349,7 @@ can stub it cleanly:
 | `nowItem()`, `source(v)`, `stream()`, `pause()` | Current Jellyfin item metadata, rolling-pieces source info, stream bitrate stats (`pipeBps`/`contentBps`), and timeline pause |
 | `roomSetting`, `pref`, `setPref`, `streamOnly()`, `setStreamOnly(on)` | Per-room browser prefs and server-backed streaming-only flag |
 | `settingsSlot()`, `openSettings(part)`, `settingsChanged()` | Mount point and hooks for overlay tabs inside the room's Settings sheet |
-| `gifForm(box, mine, done)` | The form that adds a GIF, to the viewer's own set or to the room (`room-gifs.js`), drawn into `box` for the chat's picker; `done(gif)` once saved, `done(null)` when given up |
+| `gifForm(box, mine, done)` | The form that adds a GIF, to the viewer's own set or to the room (`room/parts/gifs.tsx`), drawn into `box` for the chat's picker; `done(gif)` once saved, `done(null)` when given up |
 | `callSlot()`, `infoUp()`, `picture()` | Layout handoff between the video stage, room info view, and call tiles |
 | `duckOn()`, `duck(depth)` | Audio ducking control while a call participant speaks |
 | `link()`, `linkSample(bps, src)`, `levels()` | Shared measured link speed (`wp_link`) and quality tier list |

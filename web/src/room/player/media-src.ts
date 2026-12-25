@@ -1,6 +1,6 @@
 // The file a load's <video> plays.
 import type { Player } from '../app.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 
 /**
  * Sets it. A <video> loading that very file already (ahead.ts) keeps what it has, and says again what it said before

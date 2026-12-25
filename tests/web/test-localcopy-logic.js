@@ -1787,7 +1787,7 @@ function fakeDir() {
     fresh(copy());
     st.idx = null;
     eq('copyFor: no index', (await ask()).why, 'not-ready');
-    // a decode error (room-player.js): it goes as an outdated copy does
+    // a decode error (room/player/): it goes as an outdated copy does
     fresh(copy());
     lc.copyBad(id.toUpperCase());
     eq('copyBad: stale', stale(), true);

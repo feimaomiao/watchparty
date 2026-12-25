@@ -1,6 +1,5 @@
 // The page, for the overlay, the party copies and the telemetry (window.__wpHost: host.ts says what each part is).
 import { roomSetting } from '../../shared/room-settings.ts';
-import { roomApp } from '../app.ts';
 import { openChannel } from './channel.ts';
 import { R } from './core.ts';
 import { el } from '../dom.ts';
@@ -87,7 +86,7 @@ export const pageHost = (config: Promise<unknown>): Host => ({
   duckOn: () => duckSetting(R.roomMeta).on,
   duck: depth => R.duckTo(depth),
   socket: openChannel,
-  link: () => roomApp().link(),
+  link: () => R.link(),
   linkSample,
   levels: () => LEVELS.slice()
 });

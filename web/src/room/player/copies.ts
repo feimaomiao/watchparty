@@ -1,6 +1,6 @@
 // The whole copies on this browser, as the player that plays one sees them.
 import type { Player } from '../app.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 import { playDone } from './play-row.ts';
 
 /** A whole copy of the item is here (true when it can't be told: then it's taken as there). */

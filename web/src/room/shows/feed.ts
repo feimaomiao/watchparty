@@ -3,7 +3,7 @@ import type { Item } from '../../shared/jellyfin.ts';
 import type { CopyStateIn } from '../../shared/protocol.gen.ts';
 import { copyFeed, downloadPlan } from '../shows.ts';
 import { episodesOf, feedN, infoOf } from './ahead.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 
 // The room's queue is ids: each one's item (a movie must come in pieces, never whole) is looked up once, and goes on the
 // list when it is known.

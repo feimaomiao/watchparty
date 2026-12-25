@@ -4,7 +4,7 @@
 import type { RollSession } from '../../copies/app.ts';
 import type { Player } from '../app.ts';
 import { hlsRecovery } from '../loading.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 import { errorKind, loadHls } from './hls.ts';
 import { clearSrc } from './media-src.ts';
 import { playDone } from './play-row.ts';

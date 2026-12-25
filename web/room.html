@@ -10,7 +10,7 @@
   // (the homepage is <base>/ itself). One leading slash: a link to //other.host/… that a proxy tidied
   // on its way here must not make the scripts below load from that host.
   window.__WATCHPARTY_BASE = location.pathname.replace(/^\/+/, '/').replace(/\/room(\/[^\/]*)?\/?$/, '').replace(/\/+$/, '');
-  // Light or dark: this viewer's choice for this browser (wp_mode; Settings, Appearance: room-colors.js), on <html>
+  // Light or dark: this viewer's choice for this browser (wp_mode; Settings, Appearance: room/parts/colors.tsx), on <html>
   // before the stylesheet is in, so nothing flashes. Dark without one. 'auto' follows the device as it changes.
   // (the same script in room.html and help.html)
   (function () {
@@ -62,7 +62,7 @@
   }
 </script>
 </head><body>
-<!-- the homepage, with New room; and the side panel and Settings, there and in a room (room-home.tsx) -->
+<!-- the homepage, with New room; and the side panel and Settings, there and in a room (web/src/home/) -->
 <div id="wp-home" hidden></div>
 <div id="wp-side"></div>
 <div id="wp-room">
@@ -79,9 +79,9 @@
   </header>
   <main id="wp-stage" class="wp-dark">
     <div id="wp-video"></div>
-    <!-- over the picture while it's in a small window on the room's home (room-info.tsx goHome) -->
+    <!-- over the picture while it's in a small window on the room's home (room/info/ goHome) -->
     <button id="wp-mini" type="button" hidden title="Back to the picture (Esc)" aria-label="Back to the picture"><span class="material-icons" aria-hidden="true">open_in_full</span></button>
-    <!-- the room info view (room-info.tsx): the lobby, or an item's title card until its picture plays;
+    <!-- the room info view (room/info/): the lobby, or an item's title card until its picture plays;
          in a call, the cameras take #wp-infocall (never rebuilt: a staged tile may live in it) -->
     <div id="wp-info" hidden>
       <div class="wp-info-art"></div><div class="wp-info-art"></div><div class="wp-info-scrim"></div>
@@ -91,10 +91,10 @@
     <!-- a text subtitle's lines; the sample stands in for them while their style is being set (room.css) -->
     <div id="wp-subbox"><span id="wp-textsubs" class="wp-subline" aria-live="off"></span><span id="wp-subsample" class="wp-subline" aria-hidden="true">Subtitles look
 like this</span></div>
-    <!-- what the page has to say, who dropped, the status line, Skip and up next (room-bar.tsx) -->
+    <!-- what the page has to say, who dropped, the status line, Skip and up next (room/bar/) -->
     <div id="wp-over"></div>
   </main>
-  <footer id="wp-bar"></footer> <!-- room-bar.tsx -->
+  <footer id="wp-bar"></footer> <!-- room/bar/ -->
 </div>
 <div id="wp-signin" hidden>
   <h2>Sign in with Jellyfin</h2>
@@ -108,10 +108,9 @@ like this</span></div>
   Array.prototype.forEach.call(document.querySelectorAll('[data-wp-help]'), function (a) {
     a.href = window.__WATCHPARTY_BASE + '/help.html';
   });
-  // what the React views have in common, room.js (the core), then its parts, run in this order (async = false); the page
-  // starts once all are in
+  // the npm packages (React) and the page itself, run in this order (async = false)
   (function () {
-    ['ui-base.js', 'room.js', 'room-bar.js', 'room-sync.js', 'room-shows.js', 'room-home.js', 'room-gifs.js', 'room-colors.js', 'room-player.js', 'room-info.js'].forEach(function (f) {
+    ['ui-base.js', 'room.js'].forEach(function (f) {
       var s = document.createElement('script');
       s.src = window.__WATCHPARTY_BASE + '/' + f;
       s.async = false;

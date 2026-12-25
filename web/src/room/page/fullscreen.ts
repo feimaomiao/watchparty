@@ -1,7 +1,7 @@
 // Fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse.
-import { roomApp } from './app.ts';
-import { el } from './dom.ts';
-import { say } from './shown.ts';
+import { el } from '../dom.ts';
+import { R } from './core.ts';
+import { say } from '../shown.ts';
 
 /** Where typing belongs to the page's own controls, not to the player. */
 export const isField = (e: unknown): boolean => e instanceof Element && /INPUT|SELECT|TEXTAREA/.test(e.tagName);
@@ -15,7 +15,7 @@ export function wake(): void {
   clearTimeout(idle);
   if (!page.contains('wp-fs')) return;
   idle = setTimeout(() => {
-    const { shown, search } = roomApp(),
+    const { shown, search } = R,
       busy =
         shown.bar.get().open ||
         shown.clock.get().held !== null ||
@@ -33,7 +33,7 @@ export function wireFullscreen(): void {
     document.body.classList.toggle('wp-fs', fs);
     el('wp-top').classList.toggle('wp-dark', fs); // (over the picture then: dark on a light page too)
     el('wp-bar').classList.toggle('wp-dark', fs);
-    say(roomApp().shown.bar, { full: fs });
+    say(R.shown.bar, { full: fs });
     wake();
   });
 }

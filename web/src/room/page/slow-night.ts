@@ -1,5 +1,4 @@
 // The slow-night pop-up (slowDue): stalls counted from the player's health (stall-telemetry.js).
-import { roomApp } from '../app.ts';
 import { R } from './core.ts';
 import { slowDue, slowText } from '../link.ts';
 import { stream } from './page-host.ts';
@@ -33,7 +32,7 @@ function rates(item: string, copy: boolean): { now: number; need: number } {
     }
     const st = window.__wpLocalCopy?.rollStatus(item),
       secs = (R.P?.info?.RunTimeTicks ?? 0) / 1e7;
-    return { now: roomApp().link().now, need: st && secs ? ((st.need || st.size || 0) * 8) / secs : 0 };
+    return { now: R.link().now, need: st && secs ? ((st.need || st.size || 0) * 8) / secs : 0 };
   } catch {
     return { now: 0, need: 0 };
   }

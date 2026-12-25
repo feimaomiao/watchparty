@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import type { MsgAction } from '../app.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 
 /** `className`: where it lies and how its words stand. */
 function Panel({

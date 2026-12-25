@@ -62,7 +62,7 @@ function gone(e: CloseEvent | null, gaveUp: boolean): void {
   lost ??= lostNote(sock, e, gaveUp, Date.now(), navigator.onLine, document.hidden);
   wire.ws = null;
   channelsClose();
-  R.offline = !!R.A; // (until the next joined: room-sync.ts statusText)
+  R.offline = !!R.A; // (until the next joined: sync/health.ts statusText)
   status(R.A ? 'Reconnecting…' : '');
   backoff = Math.min(backoff * 2, RETRY_MAX_MS);
   setTimeout(() => {

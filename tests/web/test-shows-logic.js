@@ -411,7 +411,8 @@ const later = () => {
       setRoomList: l => (lc.list = l),
       getItem: () => Promise.reject(new Error('no'))
     };
-    global.window = { __wpRoomApp: R };
+    global.window = {};
+    require('../../web/src/room/page/core.ts').setRoom(R);
     const { createShowsView } = require('../../web/src/room/shows/view.ts');
     const { aheadN, advanceShow, episodesOf, lookUp, nameOf } = require('../../web/src/room/shows/ahead.ts');
     const { feedCopies, sendCopyState } = require('../../web/src/room/shows/feed.ts');

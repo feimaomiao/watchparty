@@ -1,12 +1,16 @@
-// R as room.ts begins it: the state, and what says so when it is called before its part has loaded. This folder
-// is room.js's alone (test_web_lint.py): a part has a bundle of its own, and takes R from the page (app.ts roomApp).
-import type { RoomHome, RoomInfo, RoomParts, RoomPlayer, RoomShows, RoomState, RoomSync } from '../app.ts';
+// R, the room's own table of state and functions, for every module of room.js. room.ts puts it together, once all of them
+// have loaded: until then there is none, and a module that reads it as it loads throws.
+import type { RoomApp, RoomState } from '../app.ts';
 import { dict } from '../../shared/dict.ts';
 import { createShown } from '../shown.ts';
 
 export const BASE = window.__WATCHPARTY_BASE || '';
 
-const state: RoomState = {
+/** What the player and the page show (R.shown), for the views that read it: there from the start. */
+export const shown = createShown();
+
+/** What R begins with, for room.ts alone. */
+export const state: RoomState = {
   BASE,
   JF: '',
   jfMin: '',
@@ -41,112 +45,11 @@ const state: RoomState = {
   waitOn: false,
   playTimer: undefined,
   seeking: false,
-  shown: createShown()
+  shown
 };
 
-const missing = (): never => {
-  throw new Error('a part of the room has not loaded');
-};
-
-/**
- * R's functions before their parts have loaded. R starts with these, so that it is whole for tsc from the start, and
- * each part writes its own over them. Nothing calls one before R.ready has counted every part in.
- */
-const noParts: RoomSync & RoomPlayer & RoomShows & RoomHome & RoomInfo & RoomParts = {
-  onTimeline: missing,
-  onWaiting: missing,
-  heardStates: missing,
-  rejoined: missing,
-  tick: missing,
-  notice: missing,
-  statusText: missing,
-  sayHealth: missing,
-  settleLeft: missing,
-  apply: missing,
-  checkReady: missing,
-  sayStalled: missing,
-  sendEnded: missing,
-  itemEnd: missing,
-  curPos: missing,
-  nextStart: missing,
-  startItem: missing,
-  seekRoom: missing,
-  togglePlay: missing,
-  mediaKey: missing,
-  playAgain: missing,
-  playNext: missing,
-  cancelNext: missing,
-  pressSkip: missing,
-  skipKey: missing,
-
-  loadItem: missing,
-  loadAgain: missing,
-  reloadAt: missing,
-  stopItem: missing,
-  dropFrame: missing,
-  copyCheck: missing,
-  aheadTick: missing,
-  dropAhead: missing,
-  usualLoadMs: missing,
-  report: missing,
-  renderBar: missing,
-  setSub: missing,
-  pickSound: missing,
-  pickSub: missing,
-  shiftSubs: missing,
-  applyOffset: missing,
-  applySync: missing,
-  hideSyncChip: missing,
-  renderSubStyle: missing,
-  trySubStyle: missing,
-  setSubStyle: missing,
-  dropSubStyle: missing,
-  resetSubStyle: missing,
-  toggleCc: missing,
-  setVolume: missing,
-  applyVolume: missing,
-  toggleMute: missing,
-  duckTo: missing,
-  duckLease: missing,
-  toggleFullscreen: missing,
-
-  renderInfo: missing,
-  infoState: missing,
-  infoShown: missing,
-  infoPlayed: missing,
-  infoSlot: missing,
-  askItem: missing,
-  itemInfo: missing,
-  goHome: missing,
-  leaveHome: missing,
-  onShows: missing,
-  renderShows: missing,
-  wireShows: missing,
-  showOf: missing,
-  advanceShow: missing,
-  addToList: missing,
-  feedCopies: missing,
-  sendCopyState: missing,
-  startHome: missing,
-  startRoomNav: missing,
-  openSettings: missing,
-  closeSettings: missing,
-  settingsSlot: missing,
-  settingsChanged: missing,
-  renderRoomName: missing,
-  renderRoomSet: missing,
-  isAdmin: missing,
-  roomsApi: missing,
-  renderGifs: missing,
-  renderMyGifs: missing,
-  gifForm: missing,
-  showTheme: missing,
-  resetTheme: missing,
-  previewTheme: missing,
-  keptColors: missing
-};
-
-export const R: RoomState & RoomSync & RoomPlayer & RoomShows & RoomHome & RoomInfo & RoomParts = Object.assign(
-  state,
-  noParts
-);
+export let R: RoomApp;
+/** room.ts's, once; a Node test's of a few modules (tests/web/), with what they ask of it. */
+export function setRoom(room: RoomApp): void {
+  R = room;
+}

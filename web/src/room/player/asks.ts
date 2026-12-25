@@ -4,7 +4,9 @@ import { directSound, readPlaybackInfo } from '../../shared/jellyfin.ts';
 import type { DeviceProfile, Item, ItemSource } from '../../shared/jellyfin.ts';
 import type { LoadOptions } from '../app.ts';
 import { directSoundOk, probeCan, roomProfile, roomSoundPick, roomSubPick } from '../tracks.ts';
-import { R, deviceId, jf, pref } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { deviceId, jf } from '../page/jellyfin.ts';
+import { pref } from '../page/prefs.ts';
 
 export interface Picks {
   audio: LoadOptions['audio'];

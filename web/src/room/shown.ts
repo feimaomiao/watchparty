@@ -1,5 +1,5 @@
-// What the room's views show of the player and the page (room-bar.tsx draws it). room.js makes it and it is on R: each
-// part says there what it knows, and calls nothing of the views.
+// What the room's views show of the player and the page (bar/ draws it). It is there from the start (page/core.ts), and
+// on R: each part says there what it knows, and calls nothing of the views.
 import type { MsgAction } from './app.ts';
 import { NO_TRACKS, type Tracks } from './bar-view.ts';
 import { SUB_STYLE, type Look } from './settings.ts';

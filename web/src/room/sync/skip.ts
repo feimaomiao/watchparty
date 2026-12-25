@@ -6,7 +6,9 @@ import { targetPos } from '../timeline.ts';
 import type { Timeline } from '../app.ts';
 import { parseSegments, skipAction, upNextArm, upNextStart, upNextView } from '../up-next.ts';
 import type { NextView, Span } from '../up-next.ts';
-import { R, jf, sNow, send } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { jf } from '../page/jellyfin.ts';
+import { sNow, send } from '../page/wire.ts';
 import { itemEnd, seekRoom } from './player.ts';
 
 type Raw = NonNullable<Shaped<typeof readSegments>['Items']>;

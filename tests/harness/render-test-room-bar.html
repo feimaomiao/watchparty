@@ -2,7 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <!-- What the room page draws of its player (room-bar.js, over the real room.js): the header's search, what lies over
+    <!-- What the room page draws of its player (room/bar/; the real room.js, not started): the header's search, what lies over
      the picture, and the bar. What a hand or a keyboard is on stays, and which keys are the player's. -->
     <meta name="virtual-time-budget" content="20000" />
     <title>running</title>
@@ -41,8 +41,8 @@
       };
     </script>
     <script src="../../web/dist/ui-base.js"></script>
+    <script src="room-page.js"></script>
     <script src="../../web/dist/room.js"></script>
-    <script src="../../web/dist/room-bar.js"></script>
     <script>
       var fails = [];
       function check(name, ok, detail) {

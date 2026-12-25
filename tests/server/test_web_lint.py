@@ -303,22 +303,34 @@ def state_held_twice(src: Path) -> list[str]:
 
 
 def from_anothers_folder(src: Path) -> list[str]:
-    """The imports from a folder of web/src/room/ or web/src/overlay/ by others than the entry it belongs to.
+    """The modules of a folder of web/src/room/ or web/src/overlay/ that others than the entry it belongs to bring along.
 
-    room/page/ is room.ts's, any other one of the room its part's (room/sync/: room-sync.ts); overlay/page/ is
-    chat-overlay.ts's.
+    Every folder of the room is room.ts's, whatever way another entry came to it. The overlay's are imported by their
+    own entry alone: overlay/page/ by chat-overlay.ts, any other one by its part's (overlay/chat/: overlay-chat.ts).
     """
     found: list[str] = []
+    for name, by in entries_of(src).items():
+        if re.match(r"room/.+/", name):
+            found += [f"{entry}: {name}" for entry in by - {"room.ts"}]
     for file in [*src.rglob("*.ts"), *src.rglob("*.tsx")]:
         for module in imports(file):
             top, *below = module.relative_to(src).parts
-            if top not in ("room", "overlay") or len(below) < 2 or file.is_relative_to(src / top / below[0]):
+            if top != "overlay" or len(below) < 2 or file.is_relative_to(src / top / below[0]):
                 continue
-            core = "chat-overlay" if top == "overlay" else "room"
-            entry = core if below[0] == "page" else f"{top}-{below[0]}"
+            entry = "chat-overlay" if below[0] == "page" else f"overlay-{below[0]}"
             if file.relative_to(src).with_suffix("").as_posix() != entry:
                 found.append(f"{file.relative_to(src).as_posix()}: {module.relative_to(src).as_posix()}")
     return sorted(found)
+
+
+def readers_of_the_rooms_hook(src: Path) -> list[str]:
+    """The lines of web/src/ that name window.__wpRoomApp, but for the one that sets it and its type."""
+    return sorted(
+        f"{file.relative_to(src).as_posix()}: {line.strip()}"
+        for file in [*src.rglob("*.ts"), *src.rglob("*.tsx")]
+        for line in COMMENT.sub("", file.read_text(encoding="utf-8")).splitlines()
+        if "__wpRoomApp" in line and not re.match(r"window\.__wpRoomApp = R;|\s+__wpRoomApp\?: RoomApp;", line)
+    )
 
 
 def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
@@ -374,35 +386,37 @@ def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
 
 
 def test_a_folder_of_the_room_or_the_overlay_is_one_entrys(tmp_path: Path) -> None:
-    """What its modules keep is there once: another entry takes it from the page (roomApp(), overlayApp())."""
+    """What its modules keep is there once: another entry has the room from window.__wpHost, a part the overlay's app."""
     src = tmp_path.resolve() / "src"
     shutil.copytree(ROOT / "web/src", src)
     assert not from_anothers_folder(src)
-    # (the first two: what room-sync.js would have of its own, an R nobody fills and a socket nobody opens)
-    for name, line, module, held in (
-        (
-            "room/sync/skip.ts",
-            "import { sNow as now, send as say } from '../page/wire.ts';",
-            "room/page/wire.ts",
-            "room/page/wire.ts",
-        ),
-        ("room/sync/skip.ts", "import { R as r } from '../page/core.ts';", "room/page/core.ts", "room/page/core.ts"),
-        ("room/timeline.ts", "export { pref } from './page/prefs.ts';", "room/page/prefs.ts", "room/page/core.ts"),
+    # an R nobody fills, and a socket nobody opens: by way of a module that both may have, too
+    text = (src / "room/timeline.ts").read_text(encoding="utf-8")
+    (src / "room/timeline.ts").write_text(f"export {{ BASE }} from './page/core.ts';\n{text}", encoding="utf-8")
+    (src / "room-new.ts").write_text("import { targetPos } from './room/timeline.ts';\n", encoding="utf-8")
+    assert "room-new.ts: room/page/core.ts" in from_anothers_folder(src)
+    assert any(held.startswith("room/page/core.ts (") for held in state_held_twice(src))
+    (src / "room/timeline.ts").write_text(text, encoding="utf-8")
+    (src / "room-new.ts").write_text("import type { RoomApp } from './room/page/core.ts';\n", encoding="utf-8")
+    assert not from_anothers_folder(src)
+    (src / "overlay-new.ts").write_text("import { state } from './overlay/page/core.ts';\n", encoding="utf-8")
+    assert from_anothers_folder(src) == ["overlay-new.ts: overlay/page/core.ts"]
+
+
+def test_nothing_of_ours_reads_the_rooms_hook(tmp_path: Path) -> None:
+    """window.__wpRoomApp is for the tests: room.js's modules import R, and what is loaded later has window.__wpHost."""
+    src = tmp_path.resolve() / "src"
+    shutil.copytree(ROOT / "web/src", src)
+    assert not readers_of_the_rooms_hook(src)
+    for name, line in (
+        ("room/sync/skip.ts", "const R = window.__wpRoomApp;"),
+        ("local-copy.ts", "window.__wpRoomApp = undefined;"),
+        ("overlay/page/core.ts", "const { __wpRoomApp: R } = window;"),
     ):
         text = (src / name).read_text(encoding="utf-8")
-        (src / name).write_text(f"{line}\n{text}", encoding="utf-8")
-        assert from_anothers_folder(src) == [f"{name}: {module}"]
-        assert held in [found.split(" (")[0] for found in state_held_twice(src)]
+        (src / name).write_text(f"{text}\n{line}\n", encoding="utf-8")
+        assert readers_of_the_rooms_hook(src) == [f"{name}: {line}"]
         (src / name).write_text(text, encoding="utf-8")
-    (src / "room-new.ts").write_text(
-        "import { msg } from './room/page/stage.ts';\nimport { R } from './room/sync/from-room.ts';\n", encoding="utf-8"
-    )
-    (src / "overlay-new.ts").write_text("import { state } from './overlay/page/core.ts';\n", encoding="utf-8")
-    assert from_anothers_folder(src) == [
-        "overlay-new.ts: overlay/page/core.ts",
-        "room-new.ts: room/page/stage.ts",
-        "room-new.ts: room/sync/from-room.ts",
-    ]
 
 
 @pytest.mark.parametrize("held", ["call/state.ts", "call/parts.ts"])

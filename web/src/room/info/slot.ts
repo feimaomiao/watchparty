@@ -1,7 +1,7 @@
 // Whether the call has the right half of the stage (info.ts slotTakes): `wp-callslot` on window says it changed, and
 // the overlay puts the cameras there (__wpHost.callSlot).
 import { SLOT_WAIT_MS, slotTakes } from '../info.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 import type { Mode } from './stage.ts';
 
 export interface Slot {

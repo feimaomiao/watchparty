@@ -5,7 +5,8 @@ import { el } from '../dom.ts';
 import { SUB_STYLE, subStyle, subStyleVars } from '../settings.ts';
 import type { Look } from '../settings.ts';
 import { say } from '../shown.ts';
-import { R, send } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { send } from '../page/wire.ts';
 
 const BG_SHOWS = 75;
 let set = SUB_STYLE, // the room's, or what was just sent to it

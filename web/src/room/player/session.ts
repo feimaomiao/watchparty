@@ -3,7 +3,8 @@
 // MaxResumePct (90), and leaving in the credits, short of that, would keep it in Continue Watching.
 import type { Player, RoomPlayer } from '../app.ts';
 import { soundOf } from '../tracks.ts';
-import { R, jf } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { jf } from '../page/jellyfin.ts';
 
 const PROGRESS_MS = 10000;
 // the last Stopped, answered or failed. The next item's Playing waits for it. One that overtook it was

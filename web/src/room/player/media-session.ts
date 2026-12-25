@@ -1,7 +1,7 @@
 // What the system shows of the item that plays (media keys, a headset, a lock screen), and what its buttons do.
 import type { Player } from '../app.ts';
 import { imageUrl, infoArt } from '../info.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 
 export function setMediaSession({ info }: Player): void {
   if (!('mediaSession' in navigator) || !info) return;

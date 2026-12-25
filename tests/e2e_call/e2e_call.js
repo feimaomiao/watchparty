@@ -875,7 +875,7 @@ const ck = (n, c, info) => {
   // playing there (real streams across documents), none left on A's page; the call stays up;
   // closing that tab brings them home, live; and it is drawn in the room's colors, following a change ----
   if (part('big')) {
-    // (this page has no room.js: what room-colors.js does with the room's colors)
+    // (this page has no room.js: what room/parts/colors.tsx does with the room's colors)
     const colors = (accent, base) =>
       A.evaluate(
         c => {

@@ -4,7 +4,8 @@ import type { Player, Timeline } from '../app.ts';
 import { RATE_WINDOW_MS, fillRate, playerState, stateDue, stateOf } from '../player-health.ts';
 import type { Health, Piece, TheirHealth } from '../player-health.ts';
 import { statusLine, troubleLine } from '../status-line.ts';
-import { R, status } from './from-room.ts';
+import { R } from '../page/core.ts';
+import { status } from '../page/stage.ts';
 import { itemEnd, wantAhead } from './player.ts';
 
 const LINE_MS = 500; // how often the lines that count seconds are drawn again

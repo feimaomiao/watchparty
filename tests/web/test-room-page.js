@@ -1,21 +1,17 @@
 // room.js as it is served, on a page of its own (fake-room.js): what its controls do.
 // Run: node tests/web/test-room-page.js
 'use strict';
-const assert = require('assert'),
-  path = require('path');
-const { WEB_DIST } = require('../toolchain');
-const { roomPage } = require('./fake-room.js');
+const assert = require('assert');
+const { quiet, roomPage } = require('./fake-room.js');
 
 // what the page calls of its parts as it starts, and here has no use for
-const NO_PARTS = Object.fromEntries(
+const NO_PARTS = quiet(
   'tick applyVolume applyOffset wireShows sendCopyState startRoomNav resetTheme togglePlay playNext pressSkip cancelNext toggleFullscreen'
-    .split(' ')
-    .map(name => [name, () => {}])
 );
 
 async function quality() {
   const open = async kept => {
-    const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')], kept });
+    const page = roomPage({ kept });
     const loads = [];
     await page.start({ ...NO_PARTS, loadAgain: p => loads.push([p.item, page.R.bitrate]) });
     page.R.P = { item: 'i1' };
@@ -54,7 +50,7 @@ async function quality() {
 
 /** The player's keys, and the bars over the picture in full screen: what is open or held is asked of what they show. */
 async function keysAndBars() {
-  const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')] }),
+  const page = roomPage({}),
     did = [];
   const note = name => [name, (...a) => void did.push([name, ...a])];
   await page.start({ ...NO_PARTS, ...Object.fromEntries('leaveHome setVolume togglePlay'.split(' ').map(note)) });
@@ -97,7 +93,7 @@ async function otherServer() {
   const same = (x, y, ...why) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, ...why);
   const calls = [];
   const note = name => [name, (...a) => void calls.push([name, ...a])];
-  const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')] });
+  const page = roomPage({});
   const heard =
     'onTimeline onWaiting onShows heardStates rejoined notice renderShows renderInfo renderGifs renderMyGifs';
   await page.start({
@@ -181,8 +177,8 @@ async function signedOut() {
       if (url.includes('AuthenticateWith')) return { AccessToken: 'new', User: { Id: 'u1', Name: 'alice' } };
       return url.includes('Connect?') ? { Authenticated: true } : { Id: 'u1', Name: 'alice' };
     };
-    const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')], answers });
-    await page.start({ ...NO_PARTS, ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])) });
+    const page = roomPage({ answers });
+    await page.start({ ...NO_PARTS, ...quiet(noop) });
     const [ws] = page.sockets;
     ws.open();
     const gone = ws.onclose; // (a browser says so a moment after close(), or a good while)
@@ -204,7 +200,7 @@ async function signedOut() {
 
 /** Signed out before the first socket is open: it says nothing to the room, whose others would see a "guest". */
 async function signedOutConnecting() {
-  const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')] });
+  const page = roomPage({});
   await page.start(NO_PARTS);
   const [ws] = page.sockets;
   page.R.A = null;
@@ -212,7 +208,7 @@ async function signedOutConnecting() {
   assert.deepStrictEqual([ws.sent, ws.readyState], [[], 3]);
 }
 
-/** A player that gave up counts for the room's start again however it is brought back (with the real room-sync.js). */
+/** A player that gave up counts for the room's start again however it is brought back. */
 async function playerBack() {
   const noop =
     'applyVolume applyOffset wireShows sendCopyState startRoomNav resetTheme toggleFullscreen duckLease renderBar ' +
@@ -229,11 +225,10 @@ async function playerBack() {
   for (const [way, go, heard, does] of ways) {
     const done = [];
     const page = roomPage({
-      files: [path.join(WEB_DIST, 'room.js'), path.join(WEB_DIST, 'room-sync.js')],
       answers: url => (url.includes('/Items/') ? film(url.split('/').pop()) : { Id: 'u1', Name: 'alice' })
     });
     await page.start({
-      ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])),
+      ...quiet(noop),
       keptColors: () => null,
       infoShown: () => false,
       loadItem: id => done.push('load ' + id),
@@ -256,11 +251,11 @@ async function playerBack() {
 
 /** The subtitles' timing, changed by the room or while this page was away, reaches what draws them. */
 async function subtitleTiming() {
-  const page = roomPage({ files: [path.join(WEB_DIST, 'room.js'), path.join(WEB_DIST, 'room-player.js')] });
+  const page = roomPage({});
   const noop =
     'tick wireShows sendCopyState startRoomNav resetTheme renderSubStyle renderGifs renderMyGifs ' +
     'renderRoomName renderRoomSet showTheme rejoined onShows onTimeline notice';
-  await page.start({ ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])), keptColors: () => null });
+  await page.start({ ...quiet(noop), keptColors: () => null });
   const ass = { timeOffset: 0 };
   page.R.P = { item: 'i1', octo: ass };
   const joined = suboffsets => ({ type: 'joined', you: 'alice', now: page.now, shows: [], timeline: null, suboffsets });
@@ -274,7 +269,7 @@ async function subtitleTiming() {
   assert.strictEqual(ass.timeOffset, 0, 'put back while the socket was gone');
 }
 
-/** Another sound, another quality (with the real room-player.js): the item loaded again as it was, but for the pick. */
+/** Another sound, another quality: the item loaded again as it was, but for the pick. */
 async function loadedAgain() {
   const asked = []; // what Jellyfin was asked, how it would play the item
   const source = {
@@ -288,7 +283,6 @@ async function loadedAgain() {
     ]
   };
   const page = roomPage({
-    files: [path.join(WEB_DIST, 'room.js'), path.join(WEB_DIST, 'room-player.js')],
     answers: (url, { body }) => {
       if (!url.includes('/PlaybackInfo')) return { Id: 'i1', Name: 'Film', Type: 'Movie', MediaSources: [source] };
       asked.push(JSON.parse(body));
@@ -301,7 +295,7 @@ async function loadedAgain() {
   const { R } = page;
   const noop = 'tick wireShows sendCopyState startRoomNav resetTheme togglePlay playNext infoPlayed apply checkReady';
   await page.start({
-    ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])),
+    ...quiet(noop),
     curPos: () => 61,
     infoShown: () => false,
     bitrate: 8e6

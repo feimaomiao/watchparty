@@ -10,7 +10,8 @@ import { readSyncAnswer, syncView, toRoomOffset } from '../subtitles.ts';
 import type { SyncView } from '../subtitles.ts';
 import { audioPos, soundOf } from '../tracks.ts';
 import type { SubtitleKind } from '../tracks.ts';
-import { BASE, R, send } from './from-room.ts';
+import { BASE, R } from '../page/core.ts';
+import { send } from '../page/wire.ts';
 
 const SYNC_AFTER_MS = 20000,
   SYNC_POLL_MS = 4000,

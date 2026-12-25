@@ -1,6 +1,5 @@
 // The room bar's Quality (the stream's, this room's): the connection as measured first (a line that
 // can't be picked), Auto with what it measured, and the level the connection usually carries marked.
-import { roomApp } from '../app.ts';
 import { R } from './core.ts';
 import { LEVELS, fmtMbps } from '../link.ts';
 import { AFRESH } from '../loading.ts';
@@ -8,7 +7,7 @@ import { pref, setPref } from './prefs.ts';
 import { say } from '../shown.ts';
 
 export function qualityMenu(): void {
-  const lk = roomApp().link(),
+  const lk = R.link(),
     set = +pref('wp_room_bitrate', '0'),
     level = set > 0 ? set : 0,
     auto = !level && R.bitrate && R.bitrate > 0 && R.bitrate < 1e9 ? 'Auto (≈' + fmtMbps(R.bitrate) + ')' : 'Auto';

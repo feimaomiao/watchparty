@@ -1,7 +1,8 @@
-// What the party room's scripts share on the page (window.__wpRoomApp, R): room.ts makes it, each part puts its own
-// functions on it, and R.ready starts the page once the last one has. State any part changes lives on R. A part calls
-// the others' functions through R, when it needs them: they are there once the page has started, not as it loads.
+// What the party room's modules share (R, page/core.ts): room.ts puts it together, out of the state any of them changes
+// and what each part (parts/) gives the others. A function is called through R where importing it would make a cycle
+// (the player's loadItem, from what it is made of), and where a test puts one of its own.
 import type { CopyAnswer, RollSession } from '../copies/app.ts';
+import type { keptColors, themeColors } from '../colors/math.ts';
 import type { Api } from '../home/api.ts';
 import type { CodedError } from '../shared/errors.ts';
 import type { DeviceProfile, Item, ItemSource } from '../shared/jellyfin.ts';
@@ -170,7 +171,7 @@ export interface RoomState {
   waitOn: boolean;
   playTimer: number | undefined;
   seeking: boolean; // a seek of ours is under way
-  shown: Shown; // what room-bar.tsx draws of it
+  shown: Shown; // what bar/ draws of it
 }
 
 /** A button on the stage's message: a link, or something to do. */
@@ -182,11 +183,8 @@ export interface JellyfinAsk {
   keepalive?: boolean;
 }
 
-/** What room.ts puts on R as it loads, beside the pure helpers: the parts read these as they load. */
+/** What the page itself (page/) gives the parts, beside the pure helpers. */
 export interface RoomCore {
-  $: (id: string) => HTMLElement | null;
-  /** Says a part is in: the page starts with the last one. */
-  ready: (part: string) => void;
   /** To the server; false when the socket didn't take it (a latch on what was said must not outlive such a frame). */
   send: (m: PageMessage) => boolean;
   /** A change of the room's by this viewer: false, and a pop-up, when the room can't be reached. */
@@ -220,7 +218,7 @@ export interface RoomCore {
   loadScriptOnce: (file: string) => Promise<unknown>;
 }
 
-/** What room-sync.ts puts on R. */
+/** What parts/sync puts on R. */
 export interface RoomSync {
   onTimeline: (tl: Timeline | null, quiet?: boolean) => void;
   onWaiting: (m: TlWaitingOut) => void;
@@ -249,7 +247,7 @@ export interface RoomSync {
   skipKey: () => void;
 }
 
-/** What room-player.ts puts on R. */
+/** What parts/player puts on R. */
 export interface RoomPlayer {
   loadItem: (id: string, o?: LoadOptions) => void;
   loadAgain: (p: Player, changes: Reload) => void;
@@ -283,7 +281,7 @@ export interface RoomPlayer {
   toggleFullscreen: () => void;
 }
 
-/** What room-shows.tsx puts on R. */
+/** What parts/shows puts on R. */
 export interface RoomShows {
   onShows: (list: ShowWire[]) => void;
   renderShows: () => void;
@@ -295,7 +293,7 @@ export interface RoomShows {
   sendCopyState: () => void;
 }
 
-/** What room-info.tsx puts on R. */
+/** What parts/info puts on R. */
 export interface RoomInfo {
   renderInfo: () => void;
   /** What the room is doing has changed (who a start waits for, and for how long): the card's one moving line. */
@@ -313,7 +311,7 @@ export interface RoomInfo {
   leaveHome: () => boolean;
 }
 
-/** What room-home.tsx puts on R. */
+/** What parts/home puts on R. */
 export interface RoomHome {
   /** The homepage, or a room's menu: once this browser is signed in. */
   startHome: () => void;
@@ -331,18 +329,29 @@ export interface RoomHome {
   roomsApi: Api;
 }
 
-/** What room-gifs.tsx and room-colors.tsx put on R. */
-export interface RoomParts {
-  // room-gifs.tsx
-  renderGifs(gifs?: Gif[]): void;
-  renderMyGifs(gifs: OwnGif[]): void;
-  gifForm(box: HTMLElement, mine: boolean, done: (gif: object | null) => void): void;
-  // room-colors.tsx
-  showTheme(theme: Theme | null | undefined): void;
-  resetTheme(): void;
+/** What parts/gifs puts on R. */
+export interface RoomGifs {
+  renderGifs: (gifs?: readonly Gif[]) => void;
+  renderMyGifs: (gifs?: readonly OwnGif[]) => void;
+  /** Into `box`, for the viewer's own set or the room's; `done`: once it is over, null when given up. */
+  gifForm: (box: HTMLElement, mine: boolean, done: (gif: object | null) => void) => void;
+}
+
+/** What parts/colors puts on R. */
+export interface RoomColors {
+  showTheme: (theme: Theme | null | undefined) => void;
+  /** The default colors, whatever was shown or being picked (the sign-in). */
+  resetTheme: () => void;
   /** One being picked, on this page only; undefined: no longer. */
-  previewTheme(theme: Theme | null | undefined): void;
-  keptColors(theme: Theme | null | undefined): string | null;
+  previewTheme: (theme: Theme | null | undefined) => void;
+  keptColors: typeof keptColors;
+  themeColors: typeof themeColors; // (for tests/e2e_room/room_colors.js)
+}
+
+/** A part that has something to make before it is drawn: what it puts on R, and what puts it on the page once R is whole. */
+export interface Part<On> {
+  readonly on: On;
+  readonly draw: () => void;
 }
 
 export type RoomApp = RoomState &
@@ -352,23 +361,19 @@ export type RoomApp = RoomState &
   RoomShows &
   RoomHome &
   RoomInfo &
-  RoomParts &
+  RoomGifs &
+  RoomColors &
   typeof helpers;
 
 declare global {
   interface Window {
     /** /config.json, asked for by room.html before the scripts are there. */
     __wpConfigP?: Promise<unknown>;
+    /** R, for the tests and docs/screenshots/staging/ alone (test_web_lint.py): room.ts says so. */
     __wpRoomApp?: RoomApp;
   }
   interface WindowEventMap {
     /** Settings opened, shut, or at another part (home/sheets.ts). */
     'wp-settings': CustomEvent<{ open: boolean; part: string }>;
   }
-}
-
-/** R, for a part: room.html loads room.js before them all. room.js itself asks for what a test may have replaced. */
-export function roomApp(): RoomApp {
-  if (!window.__wpRoomApp) throw new Error('room.js is not on this page');
-  return window.__wpRoomApp;
 }

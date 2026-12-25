@@ -7,7 +7,7 @@ import type { Timeline } from '../app.ts';
 import { callLine, episodePlace, hereLine, imageUrl, infoArt, infoMeta } from '../info.ts';
 import { epWhere, keyOf } from '../shows.ts';
 import { epLabel } from '../words.ts';
-import { R } from './from-room.ts';
+import { R } from '../page/core.ts';
 import type { Items } from './items.ts';
 
 /** A button of the view's row of actions. `k` is its data-k. */

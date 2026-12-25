@@ -1,4 +1,4 @@
-// The download settings, in the page's Settings (room-home.js makes the box they are in): what each is set to and what
+// The download settings, in the page's Settings (home/ makes the box they are in): what each is set to and what
 // it says of itself. Some are this viewer's for this room (every room keeps its own, and everyone in it picks their
 // own), the rest this browser's.
 import { createStore, type Readable } from '../../ui/store.ts';

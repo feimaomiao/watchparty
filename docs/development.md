@@ -300,7 +300,8 @@ measure anything.
   Node `assert`. If a helper is intentionally duplicated across modules, assert both copies agree.
 - **Browser DOM/layout harnesses (`tests/harness/render-*.html`)**: load `room-host-stub.js` first
   (provides stub `window.__wpHost`, `fakeSocket()`, and `callStub()`), then load the module(s) from
-  `../../web/dist/`. Set `document.title` to `<NAME>_OK` or `<NAME>_FAIL: <reasons>`. Add
+  `../../web/dist/`. One about the room page loads `room-page.js` and the real `room.js` instead of a stub of it: the page
+  is drawn and not started, and the harness writes its own functions over those of `window.__wpRoomApp`. Set `document.title` to `<NAME>_OK` or `<NAME>_FAIL: <reasons>`. Add
   `<meta name="virtual-time-budget" content="30000">` if the harness needs more than the default
   15 s of virtual time.
 - **A React view**: [Writing a React view](#writing-a-react-view).
@@ -424,10 +425,9 @@ rename, since every line lost its indentation.
 
 What to know while typing:
 
-- **Two entries that import a module each hold a copy of it.** `call.ts` and `call-photos.ts` are two, and so are the room's
-  files and the copies'. State they share stays on the namespace (`C`, `LC`, `R`), never in a module. An entry's own
-  modules, bound to its state, get a folder: `room/page/` is `room.ts`'s, and `room/<part>/` is `room-<part>.ts`'s
-  (`room/sync/`, `room/player/`). In `call/`, only `call.ts` may bring along `state.ts` and `parts.ts`, by whatever
+- **Two entries that import a module each hold a copy of it.** `call.ts` and `call-photos.ts` are two, and so are the
+  copies' files. State they share stays on the namespace (`C`, `LC`), never in a module. An entry's own modules, bound
+  to its state, get a folder: `overlay/page/` is `chat-overlay.ts`'s, and every folder of `room/` is `room.ts`'s. In `call/`, only `call.ts` may bring along `state.ts` and `parts.ts`, by whatever
   way; its parts import the pure modules. `test_web_lint.py` refuses both, and finds the plain cases of state elsewhere; a
   constant object, array or `Map` that two entries import has a `Readonly` type.
 - **What enters is checked where it enters**: `readServerMessage()` for a frame of `/ws`, `readItem()`, `readPlaybackInfo()`
@@ -438,8 +438,12 @@ What to know while typing:
 - **What another script reads of yours** is in your file of types: `call/app.ts`, `copies/app.ts`, `room/app.ts` and
   `room/host.ts`, `telemetry/health.ts`. It lists what TypeScript reads; make the object first and assign it after
   (`const api = {...}; window.__wpCall = api;`), and what only JavaScript uses needs no line there.
-- **`R` begins whole**: `Object.assign(state, noParts)` (`room/page/core.ts`) gives it the functions of the parts still in
-  JavaScript, which write their own over them before the page starts.
+- **`R` is there once every module has loaded** (`setRoom()` of `room/page/core.ts`): read it in a function, never at a
+  module's top level. What a part draws or listens to is a call that `room.ts` makes. Import `jf`, `send`, `pref` and
+  the rest of `room/page/` from their modules; a call goes through `R` where the import would make a cycle, or where a test
+  puts a function of its own there.
+- **A Node test of the room** has the built `room.js` whole on a page of stand-ins (`tests/web/fake-room.js`), and writes
+  its functions over `R`'s before the page starts. One of a few modules gives them an `R` with `setRoom()`.
 - **An object somebody sends as JSON stays an object**: a `Map` is written as `{}`.
 - **`instanceof` fails on what a `vm` test made**: ask for the field instead (`'code' in e`, `codeOf(e)`).
 
@@ -594,15 +598,13 @@ web/                            # what the browser loads; nothing else lives her
                                 #   adds one (search.ts, search-box.tsx), the lists a show's episode is picked in
                                 #   (episode-picker.ts, lists.tsx), a row's name and buttons (row.tsx), library.ts (what is
                                 #   asked of Jellyfin)
-    room-home.tsx               # a part of the room page: the homepage, the side panel, New room, and Settings' shell with
-                                #   You and This room
-    home/                       # its modules. Without React: sheets.ts (which of panel and Settings is up, at which part;
+    home/                       # the room page's homepage, side panel, New room, and Settings' shell with You and This
+                                #   room (room/parts/home.tsx puts them on the page). Without React: sheets.ts (which of panel and Settings is up, at which part;
                                 #   sheets-page.ts: the page around them), rooms.ts, rail.ts and lines.ts (the homepage's), create.ts
                                 #   (New room), profile.ts, picture.ts, picture-file.ts (You), this-room.ts, guests.ts,
                                 #   api.ts (what is asked). Components: side.tsx, you.tsx, room-part.tsx, homepage.tsx,
                                 #   rail-view.tsx, new-room.tsx, watch-settings.tsx, guest-picker.tsx, text-setting.tsx, face.tsx
-    room-colors.tsx             # another: its colors, and light or dark
-    colors/                     # its modules: math.ts (the colors made readable), block.ts and colors.tsx (the Colors block,
+    colors/                     # its colors, and light or dark (room/parts/colors.tsx): math.ts (the colors made readable), block.ts and colors.tsx (the Colors block,
                                 #   New room's too), swatch.tsx, paint.ts (sets them on <html>), mode.ts, mode-view.tsx
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
                                 #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
@@ -628,19 +630,18 @@ web/                            # what the browser loads; nothing else lives her
                                 #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
                                 #   alone: its parts import only what keeps nothing), pieces/ (local-copy-roll.js's), window/
                                 #   (local-copy-dialog.js's: rows.ts, list.ts, settings.ts, opener.ts, and the views)
-    room.ts                     # the party room page's core: Quick Connect, the socket, the header (served at /room/<id>)
-    room-bar.tsx                # a part of it: what is drawn of the player: its bar, what lies over the picture, and the
-                                #   search. The others say what is so in R.shown (room/shown.ts); its views are room/bar/
-    room-sync.ts                # another: the room's timeline, followed by this page's player
-    room-player.ts              # another: that player, its tracks and subtitles, its volume
-    room-shows.tsx              # another: the room's shows and movies, what is downloaded ahead of them, Settings' Shows
-    room-info.tsx               # another: what the stage shows before there is a picture, the lobby and the title cards
-    room/                       # the room page's: app.ts (what its parts share, R), host.ts (window.__wpHost), the pure
-                                #   modules (timeline, loading, tracks, shows, ...), room.js's own (page/: core.ts makes
-                                #   R; heard, socket, controls, ...), room-sync.js's own (sync/) and room-player.js's (player/:
-                                #   load.ts loads an item, from stream.ts, pieces.ts or a copy); shows/ is room-shows.js's:
-                                #   list.ts (the list, with this viewer's changes in it at once), part.ts (what the buttons do), ahead.ts, feed.ts, view.ts;
-                                #   info/ is room-info.js's: view.ts (which page is up), words.ts (what it says), stage.ts, slot.ts
+    room.ts                     # the party room page and the homepage (served at /room/<id> and /): puts R together, draws
+                                #   what is there from the start, signs in and opens the room
+    room/                       # its modules, no other entry's: app.ts (what they share, R), host.ts (window.__wpHost)
+                                #   and the pure ones (timeline, loading, tracks, shows, ...), which a test takes as they are.
+                                #   page/: the page itself: core.ts (R), heard, socket, controls, ...
+                                #   parts/: what each part gives R, and draws: bar.tsx (its views are bar/; the others
+                                #   say what is so in R.shown, shown.ts), sync.ts (sync/: the room's timeline, followed by this
+                                #   page's player), player.ts (player/: load.ts loads an item, from stream.ts, pieces.ts or a copy;
+                                #   its tracks, subtitles, volume), shows.tsx (shows/: list.ts, the list with this viewer's
+                                #   changes in it at once, part.ts, what the buttons do, ahead.ts, feed.ts, view.ts), info.tsx
+                                #   (info/, what the stage shows before there is a picture: view.ts, which page is up,
+                                #   words.ts, what it says, stage.ts, slot.ts), home.tsx, colors.tsx, gifs.tsx
     chat-overlay.ts             # the chat over the room page (WS client, chat + dock UI), loaded by room.js
     overlay/                    # the overlay's: app.ts (what its scripts share, O) and the modules that know no page:
                                 #   messages.ts (lines, replies, reactions, unread as data), rows.ts (the chat's list
@@ -661,8 +662,7 @@ web/                            # what the browser loads; nothing else lives her
     picker/                     # what the chat's emote picker and the sticker tray both draw: picker.tsx, cells.tsx,
                                 #   gif-search.tsx, over model.ts (a store of what shows), sections.ts (what there is to
                                 #   pick, and what a search finds) and walk-cells.ts (the arrow keys)
-    room-gifs.tsx               # a part of the room page: the GIFs people add, the room's and their own
-    gifs/                       # its modules: sets.ts (the two sets), names.ts, form.ts and gif-form.tsx (add one),
+    gifs/                       # the GIFs people add, the room's and their own (room/parts/gifs.tsx): sets.ts (the two sets), names.ts, form.ts and gif-form.tsx (add one),
                                 #   list.ts and gif-list.tsx (Settings')
     telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
   chat-overlay.css              # panel + button styles
@@ -682,6 +682,7 @@ tests/
     no-motion.css, render-*.css #   the harness pages' own styles
     admin-page.js               #   /admin's page without a server, for render-test-admin.html
     room-host-stub.js           #   what the pages load first: the stub window.__wpHost, no server, callStub()
+    room-page.js                #   for a page with the real room.js: it draws, and doesn't start by itself
     realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.js)
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
     run-realtime.js             #   Playwright runner for realtime-*.html
