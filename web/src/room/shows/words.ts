@@ -2,7 +2,7 @@
 import type { CopyStatus, NowState } from '../../copies/app.ts';
 import type { Item } from '../../shared/jellyfin.ts';
 import type { CopyUser } from '../../shared/protocol.gen.ts';
-import { sizeText } from '../../shows/words.ts';
+import { sizeText } from '../../shared/size.ts';
 import { copyBadge } from '../shows.ts';
 import { epLabel, fmtTime } from '../words.ts';
 

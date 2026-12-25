@@ -484,7 +484,6 @@ eq(
   h.dirName({ Id: '12345678', Type: 'Movie', Name: 'A/B: C*?"<>| .' }),
   'A B C [12345678]'
 );
-eq('fmtBytes', [3590638339, 73641513, 1500, 165e9].map(h.fmtBytes), ['3.6 GB', '74 MB', '2 KB', '165 GB']);
 eq('fmtEta', [30, 600, 7200, 0, Infinity].map(h.fmtEta), ['30 s', '10 min', '2.0 h', '', '']);
 eq('recState', [null, { complete: true }, { complete: false }, { complete: true, stale: true }].map(h.recState), [
   'none',

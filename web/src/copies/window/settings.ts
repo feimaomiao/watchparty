@@ -4,7 +4,7 @@
 import { fmtRate } from '../../shared/connection.ts';
 import { createStore, type Readable } from '../../ui/store.ts';
 import type { StoreKind } from '../settings.ts';
-import { fmtBytes } from '../words.ts';
+import { sizeText } from '../../shared/size.ts';
 import type { Engine } from './engine.ts';
 
 declare global {
@@ -93,7 +93,7 @@ export function createDownloads(engine: Engine): Downloads {
       const asked = free;
       asked.at = Date.now();
       void engine.freeSpace().then(bytes => {
-        const text = bytes != null ? fmtBytes(bytes) + ' free in this browser' : '';
+        const text = bytes != null ? sizeText(bytes) + ' free in this browser' : '';
         if (asked.text === text) return;
         asked.text = text;
         if (asked === free) look();
@@ -144,7 +144,7 @@ export function createDownloads(engine: Engine): Downloads {
         limit,
         limits.map(gb => ({ value: gb, label: gb + ' GB' }))
       ),
-      used: fmtBytes(engine.usedBytes()) + ' used' + (left ? ', ' + left : '') + '.',
+      used: sizeText(engine.usedBytes()) + ' used' + (left ? ', ' + left : '') + '.',
       kind: engine.storeKind(),
       inBrowser: engine.supports('browser'),
       inFolder: engine.supports('folder'),

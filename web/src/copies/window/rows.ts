@@ -2,7 +2,7 @@
 // Plain data, made anew at every change (list.ts keeps the rows that say the same).
 import type { CopyRecord, RollRecord } from '../index-file.ts';
 import { copyMeta, groupCopies, recState, rollBytes } from '../record.ts';
-import { fmtBytes } from '../words.ts';
+import { sizeText } from '../../shared/size.ts';
 
 /** A copy. */
 export interface CopyRow {
@@ -71,10 +71,10 @@ function copyRow(rec: CopyRecord, label: string, inGroup: boolean, now: Now): Co
     about: live
       ? 'downloading'
       : state === 'done'
-        ? fmtBytes(rec.bytes) + watchedNote(rec, now)
+        ? sizeText(rec.bytes) + watchedNote(rec, now)
         : state === 'stale'
           ? 'outdated'
-          : 'stopped at ' + fmtBytes(rec.bytes),
+          : 'stopped at ' + sizeText(rec.bytes),
     inGroup: inGroup,
     mark: state !== 'done' || live ? '' : rec.watched ? 'unwatched' : 'watched'
   };
@@ -92,7 +92,7 @@ export function copyRows(copies: CopyRecord[], now: Now): Row[] {
       kind: 'group',
       key: 'series:' + s.key,
       label: s.name,
-      about: s.count + ' episode' + (s.count === 1 ? '' : 's') + ' · ' + fmtBytes(s.bytes),
+      about: s.count + ' episode' + (s.count === 1 ? '' : 's') + ' · ' + sizeText(s.bytes),
       inGroup: false,
       ids: all.map(rec => rec.itemId),
       seriesId: all.find(rec => rec.seriesId)?.seriesId ?? null
@@ -103,7 +103,7 @@ export function copyRows(copies: CopyRecord[], now: Now): Row[] {
           kind: 'group',
           key: 'season:' + s.key + ':' + se.season,
           label: 'Season ' + se.season,
-          about: se.rows.length + ' · ' + fmtBytes(se.bytes),
+          about: se.rows.length + ' · ' + sizeText(se.bytes),
           inGroup: true,
           ids: se.rows.map(r => r.rec.itemId),
           seriesId: null
@@ -123,7 +123,7 @@ export const rollRows = (rolls: readonly RollRecord[]): RollRow[] =>
     key: 'roll:' + r.itemId,
     id: r.itemId,
     name: r.name || '',
-    about: 'in pieces: ' + fmtBytes(rollBytes(r))
+    about: 'in pieces: ' + sizeText(rollBytes(r))
   }));
 
 /** The list's last line. used: the bytes of all that is here (the copy under way as far as it got); may: how many it may be. */
@@ -131,8 +131,8 @@ export function totalText(copies: number, rolls: readonly RollRecord[], used: nu
   const rolled = rolls.reduce((sum, r) => sum + rollBytes(r), 0),
     movies = rolls.length + ' movie' + (rolls.length === 1 ? '' : 's');
   return (
-    `${copies} cop${copies === 1 ? 'y' : 'ies'}, ${fmtBytes(used - rolled)}` +
-    (rolls.length ? `; ${movies} in pieces, ${fmtBytes(rolled)}` : '') +
-    ` (party copies may use ${fmtBytes(may)}).`
+    `${copies} cop${copies === 1 ? 'y' : 'ies'}, ${sizeText(used - rolled)}` +
+    (rolls.length ? `; ${movies} in pieces, ${sizeText(rolled)}` : '') +
+    ` (party copies may use ${sizeText(may)}).`
   );
 }

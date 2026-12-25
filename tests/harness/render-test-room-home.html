@@ -402,7 +402,7 @@
         H.notice = function (t) { said.push(t); };
         said.length = 0;
         window.__wpLocalCopy = { status: function (id) { return { state: got.done === id ? 'done' : 'none' }; }, rollStatus: function () { return null; },
-          whole: function () { return false; }, setWhole: function (id, on) { got.whole = id + on; }, usedBytes: function () { return 2147483648; }, budgetSet: function () { return 10; }, ahead: function () { return 2; }, movieHow: function () { return ''; }, streamOnly: function () { return false; },
+          whole: function () { return false; }, setWhole: function (id, on) { got.whole = id + on; }, usedBytes: function () { return 2147483648; }, budget: function () { return 10737418240; }, ahead: function () { return 2; }, movieHow: function () { return ''; }, streamOnly: function () { return false; },
           setRoomList: function () {}, getItem: function () { return Promise.reject(new Error('none')); }, open: function () { got.copies = document.activeElement.id; },
           nowState: function () { return got.now || { can: true, why: '' }; } };
         el('wp-settings-close').click();
@@ -425,7 +425,7 @@
           /In parts · not downloaded/.test(rowOf('gamma').textContent), rowOf('gamma').textContent);
         ck('shows: one with no episode says to choose one, and can\'t be played', picks('beta') === 'Season 1|Choose an episode' && !shown(rowOf('beta').querySelector('.wp-play')) &&
           shown(rowOf('alpha').querySelector('.wp-play')), picks('beta'));
-        ck('shows: the storage used', /^2\.0 GB of 10 GB used/.test(el('wp-used').textContent), el('wp-used').textContent);
+        ck('shows: the storage used', /^2\.0 GB of 10\.0 GB used/.test(el('wp-used').textContent), el('wp-used').textContent);
         ck('shows: rows inside the sheet', el('wp-set-body').scrollWidth <= el('wp-set-body').clientWidth);
         got.now = { can: false, why: 'downloading' };
         el('wp-dlnow').focus(); now(H.renderShows);

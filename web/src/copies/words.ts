@@ -1,14 +1,9 @@
 import { codeOf, thrown } from '../shared/errors.ts';
 import { flag, number, shape, text } from '../shared/shape.ts';
 import type { Shaped } from '../shared/shape.ts';
+import { sizeText } from '../shared/size.ts';
 import type { Job } from './job.ts';
 
-export function fmtBytes(n: number | null | undefined): string {
-  if (n == null || isNaN(n)) return '?';
-  if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e11 ? 0 : 1) + ' GB';
-  if (n >= 1e6) return Math.round(n / 1e6) + ' MB';
-  return Math.max(0, Math.round(n / 1e3)) + ' KB';
-}
 export function fmtEta(s: number): string {
   if (!(s > 0) || !isFinite(s)) return '';
   if (s < 90) return Math.round(s) + ' s';
@@ -77,11 +72,11 @@ export function jobProgress(job: Pick<Job, 'rec' | 'sink' | 'speed' | 'state' | 
             ? 'Downloaded. Checking the copy when this tab is in front…'
             : 'Checking the copy…'
           : job.state === 'retrying'
-            ? 'Connection lost — retrying from ' + fmtBytes(job.rec?.bytes) + '…'
+            ? 'Connection lost — retrying from ' + sizeText(job.rec?.bytes) + '…'
             : (pct != null ? pct + '% · ' : '') +
-              fmtBytes(got) +
-              (target ? ' of ' + (job.rec?.expected ? '' : '~') + fmtBytes(target) : '') +
-              (job.speed > 0 ? ' · ' + fmtBytes(job.speed) + '/s' : '') +
+              sizeText(got) +
+              (target ? ' of ' + (job.rec?.expected ? '' : '~') + sizeText(target) : '') +
+              (job.speed > 0 ? ' · ' + sizeText(job.speed) + '/s' : '') +
               (eta ? ' · ' + eta + ' left' : '')
   };
 }

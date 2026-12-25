@@ -10,7 +10,8 @@ import { number, shape, text } from '../../web/src/shared/shape.ts';
 import { createEpisodePicker } from '../../web/src/shows/episode-picker.ts';
 import { libraryOf } from '../../web/src/shows/library.ts';
 import { createSearch } from '../../web/src/shows/search.ts';
-import { resultText, sizeText, wholeText } from '../../web/src/shows/words.ts';
+import { sizeText } from '../../web/src/shared/size.ts';
+import { resultText, wholeText } from '../../web/src/shows/words.ts';
 import { loosely, there } from './typed.ts';
 
 mock.timers.enable({ apis: ['setTimeout', 'Date'] });
@@ -271,7 +272,15 @@ function made(o?: Partial<Parameters<typeof createEpisodePicker>[0]>) {
 }
 
 // ---- words ----
-eq('sizes', [0, null, 5e6, 2147483648].map(sizeText), ['0 MB', '0 MB', '5 MB', '2.0 GB']);
+eq('sizes, in the units of the storage limit', [0, null, 1500, 5e6, 1073741823, 2147483648, 165e9].map(sizeText), [
+  '0 MB',
+  '?',
+  '1 KB',
+  '5 MB',
+  '1.0 GB',
+  '2.0 GB',
+  '154 GB'
+]);
 eq('all of a movie', [null, { Id: 'm' }, { Id: 'm', RunTimeTicks: 36e9 }].map(wholeText), [
   'Whole movie',
   'Whole movie',
@@ -433,7 +442,7 @@ const ids = (l: readonly ShowWire[]) => l.map(x => x.series ?? x.movie).join();
     whole: () => false,
     streamOnly: () => false,
     usedBytes: () => 2147483648,
-    budget: () => 5,
+    budget: () => 5 * 1073741824, // (less than was picked: what the browser gives)
     budgetSet: () => 10,
     nowState: () => lc.now,
     downloadNow: () => Promise.resolve(lc.started++),
@@ -586,7 +595,7 @@ const ids = (l: readonly ShowWire[]) => l.map(x => x.series ?? x.movie).join();
     sendCopyState();
     const { mode, ahead, held, budget } = there(readState(sent.shift()));
     eq('...and it is marked as said', sent.shift(), 'said');
-    return [mode, ahead, held, budget];
+    return [mode, ahead, held, budget / 1073741824];
   };
   eq('no video yet', holds({}), ['stream', 0, 0, 5]);
   eq('a stream: what is buffered where it plays', holds({ v: video([0, 5], [10.2, 40]) }), ['stream', 30, 0, 5]);
@@ -621,7 +630,7 @@ const ids = (l: readonly ShowWire[]) => l.map(x => x.series ?? x.movie).join();
     ['E1 ·', 'E2 ·']
   );
   eq('...and its lists are asked for', asked.filter(p => /\/s\/Seasons/.test(p)).length, 1);
-  eq('what is used', view.store.get().used, '2.0 GB of 10 GB used');
+  eq('what is used', view.store.get().used, '2.0 GB of 5.0 GB used');
   const before = view.store.get();
   states.set('e2', 'done');
   view.draw();

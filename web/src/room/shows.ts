@@ -2,7 +2,7 @@
 import type { CopyJob, CopyStatus, RollStatus } from '../copies/app.ts';
 import type { Item } from '../shared/jellyfin.ts';
 import type { ShowWire } from '../shared/protocol.gen.ts';
-import { sizeText } from '../shows/words.ts';
+import { sizeText } from '../shared/size.ts';
 import type { Timeline } from './app.ts';
 import { targetPos } from './timeline.ts';
 import { fmtTime } from './words.ts';
