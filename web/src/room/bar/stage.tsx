@@ -33,15 +33,8 @@ function Panel({
 }
 
 function Action({ action }: { action: MsgAction }) {
-  const look = 'mt-2.5 px-3 py-1.25 text-[15px]';
-  if ('href' in action)
-    return (
-      <a href={action.href} className={cn('wp-primary inline-block rounded-md no-underline', look)}>
-        {action.label}
-      </a>
-    );
   return (
-    <Button variant="primary" className={look} onClick={() => action.fn()}>
+    <Button variant="primary" className="mt-2.5 px-3 py-1.25 text-[15px]" onClick={() => action.fn()}>
       {action.label}
     </Button>
   );

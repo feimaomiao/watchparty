@@ -196,6 +196,14 @@
           return wait(700);
         }).then(function () {
           is('the view has gone', $('wp-info').hidden, true);
+          // an invite-only room, and not on its list: only that, and the way out
+          R.shut = { name: 'Private', by: 'bob' }; R.joined = false; R.TL = null;
+          drawn(R.renderInfo);
+          is('invite-only', [R.infoShown(), $('wp-info').hidden, box.querySelector('h2').textContent, /^Ask bob to add you/.test(box.querySelector('p').textContent),
+            [].map.call(box.querySelectorAll('button'), function (b) { return b.dataset.k; }), R.goHome()], [true, false, '“Private” is invite-only', true, ['rooms'], false]);
+          R.shut = { name: '', by: '' }; drawn(R.renderInfo);
+          is('no name, and nobody to ask', [box.querySelector('h2').textContent, box.querySelector('p').textContent],
+            ['This room is invite-only', 'Ask whoever sent you the link to add you, then open the link again.']);
           delete window.__wpOverlay;
           body.classList.remove('wp-callslot');
         });

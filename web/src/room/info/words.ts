@@ -12,7 +12,7 @@ import type { Items } from './items.ts';
 
 /** A button of the view's row of actions. `k` is its data-k. */
 export interface Act {
-  readonly k: 'play' | 'next' | 'again' | 'back' | 'find' | 'shows';
+  readonly k: 'play' | 'next' | 'again' | 'back' | 'find' | 'shows' | 'rooms';
   readonly label: string;
   readonly icon: string;
   readonly primary: boolean;
@@ -216,6 +216,19 @@ export function emptySays(items: Items, beside: boolean): Drawn {
         { k: 'shows', label: 'Choose shows', icon: '', primary: false }
       ],
       ...people()
+    }
+  };
+}
+
+/** The room is invite-only, and this viewer isn't on its list (any more). */
+export function shutSays({ name, by }: NonNullable<typeof R.shut>): Drawn {
+  return {
+    art: null,
+    says: {
+      ...NOTHING,
+      title: { name: (name ? `“${name}”` : 'This room') + ' is invite-only', logo: null },
+      over: `Ask ${by || 'whoever sent you the link'} to add you, then open the link again.`,
+      acts: [{ k: 'rooms', label: 'All rooms', icon: 'arrow_back', primary: true }]
     }
   };
 }

@@ -1310,12 +1310,12 @@ try {
   const turned = await L.until(
     () =>
       F.evaluate(() => {
-        const t = document.getElementById('wp-msg')?.innerText;
+        const t = document.getElementById('wp-info-body')?.innerText;
         return t && /invite-only/.test(t) ? t : null;
       }),
     15000
   );
-  L.ck("12 its link tells Bob it's invite-only and whom to ask", !!turned && /ask wp-alice/.test(turned), turned);
+  L.ck("12 its link tells Bob it's invite-only and whom to ask", !!turned && /Ask wp-alice/.test(turned), turned);
   await thisRoom(E);
   await L.until(
     () =>
@@ -1333,7 +1333,7 @@ try {
   const bobIn = await L.until(
     () =>
       F.evaluate(() => {
-        const said = document.getElementById('wp-msg');
+        const said = document.getElementById('wp-info-body');
         return (
           !!said &&
           document.getElementById('wp-roomname')?.textContent === 'Just us' &&
@@ -1347,7 +1347,7 @@ try {
     !!bobIn,
     await F.evaluate(() => ({
       n: document.getElementById('wp-roomname')?.textContent,
-      m: document.getElementById('wp-msg')?.innerText
+      m: document.getElementById('wp-info-body')?.innerText
     }))
   );
   await thisRoom(F);
@@ -1374,7 +1374,7 @@ try {
   const kicked = await L.until(
     () =>
       F.evaluate(() => {
-        const t = document.getElementById('wp-msg')?.innerText;
+        const t = document.getElementById('wp-info-body')?.innerText;
         return t && /invite-only/.test(t) ? t : null;
       }),
     10000

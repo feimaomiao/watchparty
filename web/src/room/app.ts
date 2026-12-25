@@ -144,6 +144,7 @@ export interface RoomState {
   joined: boolean; // the room has answered (joined) at least once
   offline: boolean; // the socket is gone, until the next joined
   fresh: boolean; // no room had this link: opening it made this one
+  shut: { readonly name: string; readonly by: string } | null; // the invite-only room that doesn't let this viewer in
   roomMeta: Meta; // (a room with a name is kept until it is deleted)
   gifSearch: boolean; // the server has a GIF search
   streamOnly: boolean | undefined; // this user's choice for this room: undefined until joined
@@ -169,8 +170,11 @@ export interface RoomState {
   shown: Shown; // what bar/ draws of it
 }
 
-/** A button on the stage's message: a link, or something to do. */
-export type MsgAction = { label: string } & ({ href: string } | { fn: () => void });
+/** A button on the stage's message. */
+export interface MsgAction {
+  readonly label: string;
+  readonly fn: () => void;
+}
 
 export interface JellyfinAsk {
   method?: string;

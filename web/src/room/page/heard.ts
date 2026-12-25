@@ -10,14 +10,16 @@ import type {
   SubfileOut,
   SuboffsetOut
 } from '../../shared/protocol.gen.ts';
+import { channelsClose } from './channel.ts';
 import { BASE, R } from './core.ts';
+import { el } from '../dom.ts';
 import { whoOf } from '../home.ts';
 import { SET_KEY, seedRoomSettings } from '../kept.ts';
 import { pref, setPref } from './prefs.ts';
 import { qualityMenu } from './quality.ts';
 import { readRoomMeta, subStyle } from '../settings.ts';
 import { forgetAuth, signIn } from './signin.ts';
-import { msg, status } from './stage.ts';
+import { status } from './stage.ts';
 import { clockStart, onClock } from './wire.ts';
 
 /** `ws`: the socket it came on; `reconnect`: opens another. */
@@ -136,13 +138,15 @@ function refused(m: ErrorOut, ws: WebSocket, reconnect: () => void): void {
     case 'not-invited':
       ws.onclose = null;
       ws.close();
-      R.stopItem();
-      R.dropFrame();
-      msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), {
-        label: 'All rooms',
-        href: BASE + '/'
-      });
-      R.offline = false; // (closed on purpose: nothing reconnects)
+      R.shut = { name: m.name ?? '', by: m.by ?? '' };
+      R.joined = R.offline = false; // (closed on purpose: nothing reconnects)
+      // Somebody taken off the list was watching: out of the call and the chat too, as their buttons go (room.css)
+      window.__wpCall?.leave('not-invited');
+      if (window.__wpOverlay?.view().chat) window.__wpOverlay.chat();
+      channelsClose();
+      document.body.classList.add('wp-shut');
+      el('wp-info-body').role = 'status'; // (read out)
+      R.onTimeline(null, true); // (the info view says so)
       return status('');
     case 'rooms-full':
       R.notice("This server keeps as many rooms as it can: the name wasn't saved. Delete a room first.");

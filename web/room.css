@@ -224,6 +224,9 @@ body:has(#wp-avpop:not([hidden]) #wp-substyle[open]:not([hidden])) #wp-textsubs:
 #wp-over > [data-slot="broken"] { position: absolute; left: 0; bottom: 0; z-index: 6; pointer-events: auto; background: var(--wp-bg); }
 body.wp-info-on #wp-skipbox { display: none; }
 
+/* an invite-only room, for somebody who isn't on its list: only its words are left (room/page/heard.ts) */
+body.wp-shut :is(#wp-find, #wp-showsbtn, #wp-copy, #wp-bar, .wp-dock) { display: none; }
+
 /* ---- the room info view (room/info/): before there's a picture, Jellyfin's art for what's on ----
    The backdrop fills the stage, darkened toward the lower left where the words sit like a film's
    title card: the logo (or the title in the serif), the episode, the facts, the overview, one
