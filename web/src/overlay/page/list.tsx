@@ -8,8 +8,8 @@ import type { MessageRow, Quote, Row, Rows, SystemRow } from '../rows.ts';
 import { newMsgLabel } from '../words.ts';
 import { chat } from './chat.ts';
 import { BASE, state } from './core.ts';
-import { typed } from './find.ts';
 import { follow, following, stay, toEnd } from './follow.ts';
+import { focusBox } from './input.ts';
 import { clearNewbar } from './lines.ts';
 import { startReply } from './reply.ts';
 import { gifGone, jumpTo } from './rows.ts';
@@ -252,7 +252,7 @@ export function NewBar() {
       data-wp-icon-after="arrow_downward"
       style={{ display: n ? '' : 'none' }}
       onClick={e => {
-        if (byKeys(e) && state.panel) typed(state.panel).focus(); // (it goes)
+        if (byKeys(e)) focusBox(); // (it goes)
         toEnd();
         clearNewbar();
       }}

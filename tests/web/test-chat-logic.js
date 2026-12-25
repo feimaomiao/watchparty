@@ -185,6 +185,13 @@ test('a mention, a reply to the viewer, their own words', () => {
   assert.deepStrictEqual(rows()[0].said.names, ['alice', 'Ally']);
   assert.strictEqual(rows()[1].named, true); // (a reply says whose it is)
 });
+test('a nickname set later: when the messages are read again, the line and its words agree', () => {
+  onFrame(msg('1', 'hey ally!'));
+  assert.deepStrictEqual([rows()[0].mention, rows()[0].said.names], [false, ['alice']]);
+  state.nick = 'Ally';
+  redrawEmotes();
+  assert.deepStrictEqual([rows()[0].mention, rows()[0].said.names], [true, ['alice', 'Ally']]);
+});
 test('one GIF is large, emotes alone larger; a GIF whose picture is gone is its name', () => {
   const w = 'https://static.klipy.com/ii/a.webp';
   const gif = { kind: 'klipy', id: 'g', url: w, w: 90, h: 90, name: 'a cat https://evil.example' };

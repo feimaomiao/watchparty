@@ -9,6 +9,10 @@ export function autoGrow(ta: HTMLTextAreaElement): void {
     ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; // cap ~5 lines, then scroll
   });
 }
+/** The caret where a message is typed. */
+export function focusBox(): void {
+  if (state.panel) typed(state.panel).focus();
+}
 /** Into the message being written, where the caret is, which is there again. */
 export function insertText(text: string): void {
   if (!state.panel) return;

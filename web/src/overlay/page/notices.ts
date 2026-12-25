@@ -33,7 +33,10 @@ export function notice(said: string | null | undefined, wanted?: string | null, 
     fold = all.some(n => n.key === key);
   noticeLog(fold, key, text, icon);
   const next = fold ? all.map(n => (n.key === key ? now : n)) : [...all, now];
-  for (const old of next.slice(0, -NOTICE_MAX)) clearTimeout(timers.get(old.key));
+  for (const old of next.slice(0, -NOTICE_MAX)) {
+    clearTimeout(timers.get(old.key));
+    timers.delete(old.key);
+  }
   put(next.slice(-NOTICE_MAX));
   clearTimeout(timers.get(key));
   timers.set(

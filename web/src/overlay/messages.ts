@@ -26,26 +26,27 @@ export interface Line {
   meta: LineMeta;
   color: string;
   grouped: boolean; // goes on from the line before: no name
-  mention: boolean; // calls the viewer, or answers them
   time: string; // on this viewer's clock, '' for none
   tip: string; // what was playing, or the time again
 }
 
 const GROUP_GAP_SEC = 300; // same author inside 5 min renders as one block
 
-export function messageLine(m: ChatMessage, last: LineMeta | null, me: Me): Line {
+export function messageLine(m: ChatMessage, last: LineMeta | null): Line {
   const meta = { user: m.user, name: displayName(m.nick, m.user), ts: Number(m.ts) || 0, reply: !!m.replyTo };
-  const mine = !!m.user && m.user === me.user,
-    answersMe = !!me.user && m.replyTo?.user === me.user;
   const time = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
   return {
     meta,
     color: nameColor(m),
     grouped: shouldGroupMessage(last, meta, GROUP_GAP_SEC),
-    mention: !mine && (answersMe || (!m.gif && mentionsMe(m.text, me.names))), // (a GIF's name calls nobody)
     time,
     tip: m.item || time // SxxExx · title
   };
+}
+/** It calls the viewer, or answers them. (A GIF's name calls nobody.) */
+export function mentions(m: ChatMessage, me: Me): boolean {
+  if (m.user && m.user === me.user) return false;
+  return (!!me.user && m.replyTo?.user === me.user) || (!m.gif && mentionsMe(m.text, me.names));
 }
 /** The color somebody chose, else one of their account's name. */
 export const nameColor = (of: { user: string; color?: string }): string =>

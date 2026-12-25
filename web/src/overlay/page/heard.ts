@@ -70,7 +70,7 @@ function onJoined(m: JoinedOut): void {
   for (const x of m.stickers ?? []) O.addSticker({ ...x, replayed: true });
   noteBuild(m.build);
 }
-/** All that a frame changes in the chat is drawn once. */
+/** All that a frame changes in the chat is drawn once, or twice with a pop-up in it (which draws at once). */
 export const onFrame = (m: ServerMessage): void => draw(() => heard(m));
 
 function heard(m: ServerMessage): void {

@@ -1,16 +1,15 @@
 // The form under the chat: the box, what is over it, and the emote picker's place.
 import { cn } from 'cn';
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { isIme } from '../../ui/keys.ts';
 import { useStore } from '../../ui/use-store.ts';
 import { nameColor } from '../messages.ts';
 import type { ReplyTo } from '../messages.ts';
 import { replyExcerpt } from '../words.ts';
-import { chat, draw } from './chat.ts';
+import { chat } from './chat.ts';
 import { submit } from './compose.ts';
 import { state } from './core.ts';
-import { typed } from './find.ts';
-import { autoGrow } from './input.ts';
+import { autoGrow, focusBox } from './input.ts';
 import { togglePicker } from './picker.ts';
 import { cancelReply } from './reply.ts';
 import { hideAc, moveAc, suggestFor, suggesting, takeAc } from './suggest.ts';
@@ -47,7 +46,7 @@ function onKey(e: KeyboardEvent<HTMLTextAreaElement>): void {
 }
 
 /** (The box is a combobox over it, and keeps the focus: aria-activedescendant says which one is marked.) */
-function Suggestions() {
+function Suggestions({ box }: { box: RefObject<HTMLTextAreaElement | null> }) {
   const { items, at } = useStore(chat, s => s.suggested),
     marked = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -72,7 +71,7 @@ function Suggestions() {
           aria-selected={i === at}
           onMouseDown={e => {
             e.preventDefault();
-            if (state.panel) accept(typed(state.panel), i);
+            if (box.current) accept(box.current, i);
           }}
         >
           {'char' in it ? (
@@ -101,7 +100,7 @@ function ReplyChip({ to }: { to: ReplyTo }) {
         title="Cancel reply"
         aria-label="Cancel reply"
         onClick={() => {
-          if (state.panel) typed(state.panel).focus();
+          focusBox();
           cancelReply();
         }}
       />
@@ -126,7 +125,7 @@ export function Form() {
     >
       {/* picker.ts fills it, and nothing here draws in it */}
       <div className="wp-emote-picker" data-wp="emotepicker" style={{ display: picker ? '' : 'none' }} />
-      <Suggestions />
+      <Suggestions box={box} />
       <div className="wp-replychip" data-wp="replychip" style={{ display: reply ? '' : 'none' }}>
         {reply && <ReplyChip to={reply} />}
       </div>
@@ -153,12 +152,10 @@ export function Form() {
             suggestFor(ta.value, ta.selectionStart);
             typedNow(ta.value);
           }}
-          onBlur={() =>
-            draw(() => {
-              hideAc();
-              stopTyping();
-            })
-          }
+          onBlur={() => {
+            hideAc();
+            stopTyping();
+          }}
           onKeyDown={onKey}
         />
         <button

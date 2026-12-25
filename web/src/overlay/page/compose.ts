@@ -7,7 +7,7 @@ import type { GifAsk } from '../gifs.ts';
 import { formatEpisode, parseColor, parseCommand } from '../words.ts';
 import { chat, show } from './chat.ts';
 import { state } from './core.ts';
-import { typed } from './find.ts';
+import { focusBox } from './input.ts';
 import { clearDivider, say } from './lines.ts';
 import { cancelReply } from './reply.ts';
 import { sendControl, stopTyping } from './wire.ts';
@@ -48,7 +48,7 @@ export function sendMsg(what: { text: string } | { gif: GifAsk }): boolean {
 export function sendGif(g: PickGif): void {
   if (!sendMsg('kind' in g ? { gif: gifAsk(g) } : { text: g.name })) say('— not connected; GIF not sent —');
   show({ picker: false });
-  if (state.panel) typed(state.panel).focus();
+  focusBox();
 }
 /** What was typed, sent or done. false: it wasn't, and stays in the box to try again. */
 export function submit(written: string): boolean {

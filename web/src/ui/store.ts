@@ -29,7 +29,7 @@ export function createStore<T extends object>(first: T): Store<T> {
 }
 
 interface Keyed {
-  readonly key: string;
+  readonly key: string | number;
 }
 
 /**

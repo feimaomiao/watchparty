@@ -3,10 +3,11 @@
 import { dict, lookUp } from '../shared/dict.ts';
 import { displayName, picPath } from '../shared/person.ts';
 import type { Attached, Reply } from '../shared/protocol.gen.ts';
+import { keepRows } from '../ui/store.ts';
 import type { EmoteMap, Token } from './app.ts';
 import { isEmoteOnly, tokenizeEmotes } from './emotes.ts';
 import { gifKey, gifTokens, onlyGif } from './gifs.ts';
-import { messageLine, nameColor, reactionChips } from './messages.ts';
+import { mentions, messageLine, nameColor, reactionChips } from './messages.ts';
 import type { ChatMessage, Chip, LineMeta, Me } from './messages.ts';
 import { sysDisplayText } from './words.ts';
 
@@ -90,6 +91,13 @@ const quote = (of: Reply, look: Look): Quote => ({
   said: of.gif ? (of.text ?? '') : tokenizeEmotes(of.text, look.emotes)
 });
 
+/** All of a row that changes with the emotes, the GIFs and what calls the viewer. */
+const read = (m: ChatMessage, look: Look): Pick<MessageRow, 'said' | 'quote' | 'mention'> => ({
+  said: say(m, look),
+  quote: m.replyTo ? quote(m.replyTo, look) : null,
+  mention: mentions(m, look)
+});
+
 /** At most MAX_ROWS, the oldest out first: what happens in a long evening adds up. The rule isn't counted. */
 function kept(rows: Rows): Rows {
   let over = rows.filter(r => r.kind !== 'divider').length - MAX_ROWS;
@@ -98,7 +106,7 @@ function kept(rows: Rows): Rows {
 /** first: it is the first one that came while the chat was closed, with the rule above it and its author's name. */
 export function withMessage(rows: Rows, m: ChatMessage, look: Look, first = false): Rows {
   const last = rows.at(-1),
-    { meta, color, grouped, mention, time, tip } = messageLine(m, last?.kind === 'message' ? last.meta : null, look);
+    { meta, color, grouped, time, tip } = messageLine(m, last?.kind === 'message' ? last.meta : null);
   const row: MessageRow = {
     kind: 'message',
     key: ++keys,
@@ -107,11 +115,9 @@ export function withMessage(rows: Rows, m: ChatMessage, look: Look, first = fals
     meta,
     color,
     named: first || !grouped,
-    mention,
     time,
     tip,
-    said: say(m, look),
-    quote: m.replyTo ? quote(m.replyTo, look) : null,
+    ...read(m, look),
     chips: reactionChips(m.reactions ?? dict(), look.user),
     pic: picUrl(m.user, look)
   };
@@ -127,23 +133,15 @@ export const withoutDivider = (rows: Rows): Rows => without(rows, 'divider');
 export const hasDivider = (rows: Rows): boolean => rows.some(r => r.kind === 'divider');
 
 /** The rows with each message as `change` makes it; one that comes out the same stays the row it was. */
-function eachMessage(rows: Rows, change: (row: MessageRow) => Partial<MessageRow>): Rows {
-  let any = false;
-  const all = rows.map(row => {
-    if (row.kind !== 'message') return row;
-    const next = { ...row, ...change(row) };
-    if (JSON.stringify(next) === JSON.stringify(row)) return row;
-    any = true;
-    return next;
-  });
-  return any ? all : rows;
-}
-/** The emotes, a GIF or the viewer's names changed. */
-export const redrawn = (rows: Rows, look: Look): Rows =>
-  eachMessage(rows, ({ msg }) => ({ said: say(msg, look), quote: msg.replyTo ? quote(msg.replyTo, look) : null }));
+const eachMessage = (rows: Rows, change: (m: ChatMessage) => Partial<MessageRow>): Rows =>
+  keepRows(
+    rows,
+    rows.map(row => (row.kind === 'message' ? { ...row, ...change(row.msg) } : row))
+  );
+/** The emotes changed, or a GIF is gone. (A nickname changed before counts from here on, too.) */
+export const redrawn = (rows: Rows, look: Look): Rows => eachMessage(rows, m => read(m, look));
 /** Somebody has another picture. */
-export const withPics = (rows: Rows, look: Look): Rows =>
-  eachMessage(rows, ({ msg }) => ({ pic: picUrl(msg.user, look) }));
+export const withPics = (rows: Rows, look: Look): Rows => eachMessage(rows, m => ({ pic: picUrl(m.user, look) }));
 
 /** Who reacts with `emoji` to the message `id` now. */
 export function withReaction(rows: Rows, id: string, emoji: string, users: string[], me: string | null): Rows {
