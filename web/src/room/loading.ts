@@ -4,7 +4,10 @@ import type { Phase } from '../shared/protocol.gen.ts';
 import type { LoadOptions, Seen } from './app.ts';
 import { clamp } from './numbers.ts';
 
-/** A viewer's own pick (a track, a quality): what failed in the load before is tried again, and may fail once more. */
+/**
+ * For another track or quality, a viewer's pick or the subtitle an item starts with: what failed in the load before is
+ * tried again, and may fail once more. Not `h264`: a browser without HEVC has none for the next track either.
+ */
 export const AFRESH: Readonly<LoadOptions> = { noDirect: false, noCopy: false, why: '', tries: 0 };
 
 export const READY_AHEAD_S = 2; // buffered ahead of the start position before tl-ready (a stream)

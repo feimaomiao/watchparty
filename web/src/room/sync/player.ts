@@ -46,9 +46,9 @@ function seekTo(t: number, asked = false): void {
   const p = R.P,
     v = p?.v;
   if (!p || !v) return;
-  // a jump out of what a Jellyfin stream has loaded: a fresh load there (loading.ts farSeek). A load's <video> stands
-  // at 0 until its first jump, to where it was loaded for: no jump from 0, with a first piece in that ends before there
-  const cur = v.currentTime || p.startAt;
+  // a jump out of what a Jellyfin stream has loaded: a fresh load there (loading.ts farSeek). A load's first jump is to
+  // where it was loaded for: none from 0, with a first piece in that ends before there
+  const cur = p.placed ? v.currentTime : p.startAt;
   if (p.jf && p.kind === 'hls' && farSeek(v.buffered, cur, t, p.ptsShift != null, asked)) {
     R.reloadAt(t, 'far-seek');
     return;
@@ -79,9 +79,10 @@ function playSafe(): void {
 }
 /** What the timeline says, done by the player (which a seek may load again: hence R.P each time). */
 export function apply(): void {
-  const v = R.P?.v,
+  const p = R.P,
+    v = p?.v,
     tl = R.TL;
-  if (!v || !R.P?.meta || !tl) return;
+  if (!v || !p.meta || !tl) return;
   clearTimeout(R.playTimer);
   const now = sNow();
   if (tl.phase !== 'playing') {
@@ -97,9 +98,10 @@ export function apply(): void {
     R.playTimer = setTimeout(playSafe, tl.at - now);
   } else {
     const at = targetPos(tl, now);
-    if (driftAction(v.currentTime - at, R.P.kind).seek) seekTo(at + lead(R.P));
+    if (driftAction(v.currentTime - at, p.kind).seek) seekTo(at + lead(p));
     playSafe();
   }
+  p.placed = true;
   if (R.P?.reported) void R.report('Progress');
   R.renderBar();
 }

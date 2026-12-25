@@ -74,7 +74,7 @@ async function converted(me: Player, v: HTMLVideoElement, url: string): Promise<
     // the browser refused this stream's video (HEVC in fMP4): the same item again as H.264
     if (d.details === 'bufferAppendError' && !me.h264) {
       playDone('failed');
-      R.loadAgain(me, { h264: true, noDirect: false, trigger: 'fallback', tries: 0 });
+      R.loadAgain(me, { h264: true, trigger: 'fallback', tries: 0 });
       return;
     }
     // (the playlist itself didn't come: loading on can't fetch it again, only a fresh load can)

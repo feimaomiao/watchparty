@@ -66,7 +66,7 @@ function refused(me: Player, code: number | undefined): void {
     playDone('failed');
     // (deleted here meanwhile: the movie's pieces, if it has any, before a stream)
     const noCopy = !copyGone(me);
-    R.loadAgain(me, { noDirect: false, noCopy, why: 'copy-failed', trigger: 'fallback' });
+    R.loadAgain(me, { noCopy, why: 'copy-failed', trigger: 'fallback' });
     return;
   }
   // a file played directly that won't load (refused cross-origin, a format it can't take): once more as a stream

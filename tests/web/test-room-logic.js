@@ -2223,6 +2223,7 @@ eq(
   // 2026-12-09: a paused jump from 4:24 back to 0:00 on a Jellyfin stream loads it again at 0:00, and
   // so does a short one back out of what's loaded (2026-12-15); one inside it, or a copy, stays a seek
   {
+    // at: a load that hasn't jumped to its place yet, else one that stands in the film
     const mk = (P, target, at) => {
       const reloads = [];
       const v = {
@@ -2237,7 +2238,7 @@ eq(
       };
       const { R } = load({
         TL: { item: 'i', phase: 'paused', pos: target, at: 0, rev: 9 },
-        P: Object.assign({ v, meta: true, duration: 6000 }, P),
+        P: Object.assign({ v, meta: true, duration: 6000, placed: !at }, P),
         reloadAt: (t, why) => reloads.push([t, why])
       });
       R.apply();
@@ -2267,6 +2268,19 @@ eq(
       0,
       false
     ]);
+    // (0 is a place too, not only where a load's <video> begins)
+    const v = { currentTime: 0, duration: 6000, readyState: 4, paused: true, buffered: ranges([[0, 8]]), pause() {} };
+    const reloads = [];
+    const { R } = load({
+      TL: { item: 'i', phase: 'paused', pos: 5, at: 0, rev: 1 },
+      P: { v, meta: true, duration: 6000, kind: 'hls', jf: true, ptsShift: 0, startAt: 5 },
+      reloadAt: t => reloads.push(t)
+    });
+    for (const pos of [5, 0, 14.5]) {
+      R.TL.pos = pos;
+      R.apply();
+    }
+    eq('loaded for 5 s, back to 0, on to 14.5: loaded again there', [reloads, v.currentTime], [[14.5], 0]);
   }
   // 2026-12-09: a Jellyfin stream paused in a hole short of the start, 25 s looked at: loaded again where
   // the room is; a copy never
@@ -3708,7 +3722,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
 
     t = await begin({ ...STREAM, h264: false });
     t.page.hls.h.e(null, HEVC);
-    loadsAgain('HEVC refused', t, { ...STREAM, noDirect: false, trigger: 'fallback', tries: 0 });
+    loadsAgain('HEVC refused', t, { ...STREAM, trigger: 'fallback', tries: 0 });
 
     const over = { noDirect: false, noCopy: false, why: '', trigger: 'track', tries: 0 };
     t = await begin(STREAM);
@@ -3734,7 +3748,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.last().error = { code: 4 };
     t.last().fire('error');
     loadsAgain('a copy refused', t, {
-      noDirect: false,
+      noDirect: true,
       noCopy: true,
       why: 'copy-failed',
       trigger: 'fallback',
@@ -3743,7 +3757,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t = await begin({ noDirect: true }, hasCopy({ copyFor: file, status: () => ({ state: 'none' }) }));
     t.R.copyCheck();
     loadsAgain('a copy deleted', t, {
-      noDirect: false,
+      noDirect: true,
       noCopy: false,
       why: 'copy-gone',
       trigger: 'fallback',
@@ -3751,7 +3765,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     });
 
     const rolls = noCopyHere('queued', { roll: async () => pieces, rollSound: async () => 1 });
-    const streamed = { noDirect: false, noCopy: true, trigger: 'fallback', tries: 0 };
+    const streamed = { noDirect: true, noCopy: true, trigger: 'fallback', tries: 0 };
     t = await begin({ noDirect: true }, rolls);
     t.R.curPos = () => 990;
     t.last().fire('seeking');
@@ -3771,6 +3785,18 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       'HEVC refused with a burned-in subtitle on: one load, with the subtitle',
       [t.pi.slice(asked).map(b => b.SubtitleStreamIndex), t.R.P.subNow, t.R.P.h264],
       [[2], 2, true]
+    );
+
+    t = await begin({ h264: false, tries: 0 }, null, noFile);
+    t.last().error = { code: 4 };
+    t.last().fire('error');
+    await t.settle();
+    t.page.hls.h.e(null, HEVC);
+    await t.settle();
+    eq(
+      'its file refused, then HEVC: the stream as H.264, not that file once more',
+      [t.pi.length, t.R.P.method === 'DirectPlay', t.R.P.h264],
+      [3, false, true]
     );
   }
   // the next item made ready while this one ends (aheadTick), and what its load takes of it

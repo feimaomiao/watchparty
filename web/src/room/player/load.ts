@@ -108,7 +108,8 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
 }
 /**
  * Its item loaded again where the room is, asked for as it was but for the changes: what a caller leaves out stays, so
- * what is to start over (`tries`, a file or a copy that failed) is named. (Retry, page/stage.ts, is a load of the
+ * what is to start over is named: `tries` in a fallback, which is another way to play it; all that failed (AFRESH) for a
+ * viewer's pick alone, as a file this browser refused is refused again. (Retry, page/stage.ts, is a load of the
  * timeline instead: nothing of the player that failed.)
  */
 export function loadAgain(p: Player, changes: Reload): void {

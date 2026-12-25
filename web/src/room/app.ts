@@ -75,6 +75,7 @@ export interface Player {
   loading: boolean;
   stage: 'info' | 'copy' | 'media'; // what it waits for
   meta: boolean; // its <video> knows how long it is
+  placed?: boolean; // and has been put where the room is: until then it stands at 0, whatever it was loaded for
   early?: 'info' | 'media'; // made ready while the item before played: its details, or its file too
   srcSet?: string; // the file its <video> was loading already
   why: string; // why it isn't a copy

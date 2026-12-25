@@ -13,7 +13,7 @@ const LOOK_MS = 1000;
 
 /** The same place, streamed. */
 const streamed = (me: Player, why: string): void =>
-  R.loadAgain(me, { noDirect: false, noCopy: true, why, trigger: 'fallback', tries: 0 });
+  R.loadAgain(me, { noCopy: true, why, trigger: 'fallback', tries: 0 });
 
 export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): void {
   clearSrc(me, v);
