@@ -94,11 +94,11 @@ PARTS = {
     "tests/e2e_call/addresses.js",
     "tests/e2e_call/e2e.css",
     "tests/e2e_call/servers.py",
-    "tests/e2e_jellyfin/instance.js",
+    "tests/e2e_jellyfin/instance.ts",
     "tests/e2e_jellyfin/throwaway_jellyfin.sh",
-    "tests/e2e_sim/cdp.js",
+    "tests/e2e_sim/cdp.ts",
     "tests/e2e_sim/flaky.js",
-    "tests/e2e_sim/lib.js",
+    "tests/e2e_sim/lib.ts",
     "tests/e2e_sim/run.sh",
 }
 

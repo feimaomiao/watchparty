@@ -8,7 +8,7 @@ const fs = require('fs'),
   os = require('os'),
   path = require('path');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const { CHROME, notFound, pageError } = require('../toolchain');
+const { CHROME, notFound, pageError } = require('../toolchain.ts');
 
 // Where a person would click on an element, or why they couldn't. Runs in the page.
 const place = e => {

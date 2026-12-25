@@ -28,15 +28,15 @@ RUN python3 -c "import wave; w = wave.open('t.wav', 'wb'); w.setnchannels(6); w.
     && ./ffmpeg -nostdin -hide_banner -loglevel error -t 5 -i t.wav -map 0:a:0 -vn -ac 1 -ar 16000 -c:a pcm_s16le -f wav t16.wav \
     && ./ffmpeg -nostdin -loglevel fatal -i t16.wav -f s16le -ac 1 -acodec pcm_s16le -af aresample=async=1 -ar 48000 - | wc -c | grep -qv '^0$'
 
-# web/dist/, everything that is served, out of web/ (build-web.js). It is the same for every platform, so it is
+# web/dist/, everything that is served, out of web/ (build-web.ts). It is the same for every platform, so it is
 # built on the builder's own and never emulated. Only package.json's `dependencies`: the tests' tools stay out.
 FROM --platform=$BUILDPLATFORM node:22-slim AS web
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY build-web.js tsconfig.json ./
+COPY build-web.ts tsconfig.json ./
 COPY web ./web
-RUN node build-web.js
+RUN node build-web.ts
 
 # Pre-compressed copies of what the pages load: aiohttp's FileResponse serves the .br sibling to a
 # browser that accepts Brotli, else the .gz one (chat-overlay.js 140 KB -> 40 KB gzip, ~18% less again

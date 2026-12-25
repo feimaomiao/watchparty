@@ -20,8 +20,8 @@ const skip = why => {
   process.exit(2);
 };
 if (process.platform !== 'darwin' || !fs.existsSync(DRIVER)) skip('only on a Mac');
-const { freePort } = require('../toolchain'),
-  { serve } = require('./serve.js');
+const { freePort } = require('../toolchain.ts'),
+  { serve } = require('./serve.ts');
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 // Before anything else on each page: what nobody caught, there or in a frame or window it opens, is kept in the page

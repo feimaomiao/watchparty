@@ -132,7 +132,7 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> N
     """In a repository of its own: CI checks out the last commit alone, with no older one to go back to."""
     here = tmp_path / "repo"
     (here / "tests").mkdir(parents=True)
-    for f in ("on-commit.js", "toolchain.js"):
+    for f in ("on-commit.js", "toolchain.ts"):
         shutil.copy(os.path.join(ROOT, "tests", f), here / "tests")
     git(here, "init", "-q")
     git(here, "add", ".")
@@ -161,7 +161,7 @@ def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp
     here = tmp_path / "repo"
     (here / "web" / "src").mkdir(parents=True)
     (here / "tests").mkdir()
-    for f in ("build-web.js", "tsconfig.json", "package-lock.json", "tests/on-commit.js", "tests/toolchain.js"):
+    for f in ("build-web.ts", "tsconfig.json", "package-lock.json", "tests/on-commit.js", "tests/toolchain.ts"):
         shutil.copy(os.path.join(ROOT, f), here / f)
     (here / "web/src/page.ts").write_text("import five from 'tiny';\nconsole.log(five);\n", encoding="utf-8")
     (here / ".gitignore").write_text("node_modules/\n", encoding="utf-8")

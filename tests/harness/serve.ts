@@ -10,7 +10,7 @@ const { execFileSync } = require('child_process'),
   http = require('http'),
   os = require('os'),
   path = require('path');
-const toolchain = require('../toolchain');
+const toolchain = require('../toolchain.ts');
 const { WEB_DIST, playwright } = toolchain;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 
@@ -22,7 +22,7 @@ function answer(name) {
   return file ? [TYPES[path.extname(file)] || 'application/octet-stream', fs.readFileSync(file)] : null;
 }
 const [, , first = 'chrome'] = process.argv;
-const asked = first.endsWith('.html') ? 'chrome' : first; // (run-realtime.js takes files too)
+const asked = first.endsWith('.html') ? 'chrome' : first; // (run-realtime.ts takes files too)
 exports.BROWSER = asked === 'moz-firefox' ? 'firefox' : asked;
 /** The key that goes from button to button. */
 exports.TAB = exports.BROWSER === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Safari's own: Tab goes to fields alone)

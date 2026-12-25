@@ -5,7 +5,7 @@
 # converted, two that play as they are), and two test accounts (wp-alice, an admin, and wp-bob) that exist
 # only inside this container. .github/workflows/e2e.yml runs those tests with it.
 # Each checkout (a worktree is one) gets its own, so two can test at once: the first is wp-sptest on 18096, the
-# second wp-sptest-1 on 18196, and the test scripts find theirs by themselves (instance.js). A label on the
+# second wp-sptest-1 on 18196, and the test scripts find theirs by themselves (instance.ts). A label on the
 # container says whose it is. "up" and "down" never touch another checkout's; when WP_SPTEST_MAX of them (2: they
 # convert video, beside whatever else the machine does) are taken, "up" says by whom and stops. One that is
 # stopped, or whose checkout is gone, is free to take.
@@ -33,7 +33,7 @@ IMAGE=${WP_SPTEST_IMAGE:-jellyfin/jellyfin:12.4}
 PW=${WP_E2E_JF_PW:-wp-e2e-test}       # throwaway accounts on a loopback-only server
 MAX=${WP_SPTEST_MAX:-2}
 HERE=$(cd "$(dirname "$0")" && pwd)
-# whose it is, written as instance.js writes it (tests/on-commit.js sets it: its worktree is only for the command)
+# whose it is, written as instance.ts writes it (tests/on-commit.js sets it: its worktree is only for the command)
 CHECKOUT=${WP_SPTEST_CHECKOUT:-$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || echo "$HERE")}
 LABEL=wp-sptest.checkout
 AUTH='MediaBrowser Client="wp-e2e", Device="setup", DeviceId="wp-e2e-setup", Version="1.0"'

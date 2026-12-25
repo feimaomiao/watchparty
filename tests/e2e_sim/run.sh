@@ -1,5 +1,5 @@
 #!/bin/bash
-# The simulations in this folder, one after another (never side by side: see lib.js), against the
+# The simulations in this folder, one after another (never side by side: see lib.ts), against the
 # throwaway Jellyfin that is already up. ~30 min for all. A failed one's output is printed whole; exits 1 if any did.
 #   bash tests/e2e_sim/run.sh                                        all of them
 #   bash tests/e2e_sim/run.sh reload.js 'downloads_bad_link.js .* conv'   only the runs below that begin like this
@@ -9,9 +9,9 @@
 cd "$(dirname "$0")/../.." || exit 1
 runs='start_hidden_tab.js
 start_hidden_tab.js solo
-hidden_next.js
-hidden_next.js off
-hidden_next.js real
+hidden_next.ts
+hidden_next.ts off
+hidden_next.ts real
 copies_hidden_tab.js
 copies_hidden_tab.js nocache
 downloads_bad_link.js cuts conv

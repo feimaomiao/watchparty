@@ -7,11 +7,11 @@
 //   3. the server's log has how long the short one was
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it (~1 min; not on Windows). Usage: node tests/e2e_call/weak_link.js
 // (WP_SHOT=dir: a screenshot of the short one)
-const { chromium } = require('../toolchain').playwright;
+const { chromium } = require('../toolchain.ts').playwright;
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { PY, CHROME } = require('../toolchain');
+const { PY, CHROME } = require('../toolchain.ts');
 const { SHELLS } = require('./addresses');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const TEL = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'wp-weak-')), 'telemetry.jsonl');

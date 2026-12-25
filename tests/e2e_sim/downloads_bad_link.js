@@ -11,8 +11,8 @@
 //   conv   (default) mkv + AC3: the copy is Jellyfin's conversion, read from watchparty's cache
 //   plain  an mp4 show: the copy is the original straight from Jellyfin, checked byte for byte
 //          against the server's file
-//   node tests/e2e_sim/downloads_bad_link.js [cuts|hangs|night] [conv|plain]      (lib.js has the setup)
-const L = require('./lib'),
+//   node tests/e2e_sim/downloads_bad_link.js [cuts|hangs|night] [conv|plain]      (lib.ts has the setup)
+const L = require('./lib.ts'),
   { flaky } = require('./flaky');
 const { execFileSync } = require('child_process');
 const profile = process.argv[2] || 'cuts',

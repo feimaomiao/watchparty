@@ -9,8 +9,8 @@
 //   3. bob looks at the tab: the copy saved unseen is a movie of the right length
 //   nocache: the server's copy cache off, so the copy comes straight from Jellyfin and nobody can
 //      vouch for it: it waits for the tab (no "probe" failure), and is saved once bob looks
-//   node tests/e2e_sim/copies_hidden_tab.js [nocache]      (lib.js has the setup)
-const L = require('./lib');
+//   node tests/e2e_sim/copies_hidden_tab.js [nocache]      (lib.ts has the setup)
+const L = require('./lib.ts');
 const nocache = process.argv[2] === 'nocache',
   port = L.freePort();
 (async () => {

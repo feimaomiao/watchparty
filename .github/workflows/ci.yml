@@ -26,7 +26,7 @@ on:
       - uv.lock
       - package.json
       - package-lock.json
-      - build-web.js
+      - build-web.ts
       - tsconfig.json
       - watchparty_server.py
       - 'watchparty/**'
@@ -81,12 +81,12 @@ jobs:
                 ;;
             esac
             case "$f" in
-              web/*|build-web.js|tsconfig.json|tests/harness/*|tests/toolchain.js|run-tests.sh|package.json|package-lock.json|.github/workflows/*)
+              web/*|build-web.ts|tsconfig.json|tests/harness/*|tests/toolchain.ts|run-tests.sh|package.json|package-lock.json|.github/workflows/*)
                 browser=true
                 ;;
             esac
             case "$f" in
-              Dockerfile|.dockerignore|pyproject.toml|uv.lock|package.json|package-lock.json|build-web.js|tsconfig.json|watchparty_server.py|watchparty/*|web/*|.github/workflows/*)
+              Dockerfile|.dockerignore|pyproject.toml|uv.lock|package.json|package-lock.json|build-web.ts|tsconfig.json|watchparty_server.py|watchparty/*|web/*|.github/workflows/*)
                 docker=true
                 ;;
             esac

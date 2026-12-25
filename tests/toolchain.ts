@@ -1,14 +1,14 @@
 // The one place that knows where this checkout's Python, Google Chrome and npm packages are, on macOS, Linux
 // and Windows. Every script that starts one asks here; tests/server/test_toolchain.py fails on a copy.
-//   const { PY, CHROME, playwright, WEB_DIST, freePort } = require('../toolchain');
+//   const { PY, CHROME, playwright, WEB_DIST, freePort } = require('../toolchain.ts');
 //   const PORT = freePort();     for a server the script starts
 // All of these but PY build web/dist/ first (once), so that nothing is checked on pages built earlier.
-//   node tests/toolchain.js build [--watch]      makes web/dist/ (build-web.js; `npm run build`)
-//   node tests/toolchain.js tsc|eslint [...]     runs that package's command
-//   node tests/toolchain.js python|chrome|modules      prints the path (run-tests.sh uses it)
-//   node tests/toolchain.js run <script.js|.py> [...]   runs a script kept anywhere, a scratch folder
+//   node tests/toolchain.ts build [--watch]      makes web/dist/ (build-web.ts; `npm run build`)
+//   node tests/toolchain.ts tsc|eslint [...]     runs that package's command
+//   node tests/toolchain.ts python|chrome|modules      prints the path (run-tests.sh uses it)
+//   node tests/toolchain.ts run <script.ts|.js|.py> [...]   runs a script kept anywhere, a scratch folder
 //       included, with web/dist/ built, Playwright, the .venv's Python and PY / CHROME in place
-// An error nobody caught, on any page of a browser started with `playwright` or tests/e2e_sim/cdp.js, fails the
+// An error nobody caught, on any page of a browser started with `playwright` or tests/e2e_sim/cdp.ts, fails the
 // script, whatever it checked, and so does a script, stylesheet or font its server doesn't have: a script has nothing
 // to do for it.
 // PY and CHROME in the environment win.
@@ -60,17 +60,22 @@ function node(script, args, options) {
   return got.status === null ? 1 : got.status;
 }
 
+// (an older commit's is a .js)
+function buildScript(root) {
+  return ['build-web.ts', 'build-web.js'].map(f => path.join(root, f)).find(f => fs.existsSync(f));
+}
+
 // web/dist/ of this checkout, or of another one with a script that serves it (a commit from before there was
 // a build serves web/ itself). Says nothing unless it fails.
 function buildWeb(root = REPO, args = [], stdio = ['ignore', 'ignore', 'inherit']) {
-  const script = path.join(root, 'build-web.js');
-  if (!fs.existsSync(script)) return;
+  const script = buildScript(root);
+  if (!script) return;
   pkg('vite');
   if (node(script, args, { cwd: root, stdio })) throw new Error('web/dist was not built (' + script + ')');
 }
 
 // This checkout's, once for each script, however many of the things below it takes. A script that can't have
-// it ends here: thrown, it would read as a missing package, which run-realtime.js only skips.
+// it ends here: thrown, it would read as a missing package, which run-realtime.ts only skips.
 let built = false;
 function builtWeb() {
   if (built) return;
@@ -171,6 +176,7 @@ module.exports = {
   modules,
   freePort,
   sweep,
+  buildScript,
   buildWeb,
   notFound,
   pageError,
@@ -246,7 +252,7 @@ if (require.main === module && process.argv[2] === 'run' && process.argv[3]) {
   const found = { python, chrome, modules }[process.argv[2]];
   if (!found) {
     console.error(
-      'usage: node tests/toolchain.js python|chrome|modules, build [--watch], tsc|eslint [args], or run <script> [args]'
+      'usage: node tests/toolchain.ts python|chrome|modules, build [--watch], tsc|eslint [args], or run <script> [args]'
     );
     process.exit(2);
   }

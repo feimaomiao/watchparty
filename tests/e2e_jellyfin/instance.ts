@@ -1,9 +1,9 @@
 // This checkout's own throwaway Jellyfin (throwaway_jellyfin.sh gives each one its own, up to two at once),
 // so checkouts can test side by side:
-//   const { JF, NAME } = require('../e2e_jellyfin/instance');
+//   const { JF, NAME } = require('../e2e_jellyfin/instance.ts');
 //   JF           its address; WP_SPTEST_URL wins (one on another host)
 //   NAME         its container, for docker exec
-//   node tests/e2e_jellyfin/instance.js      prints the address (admin_login.py)
+//   node tests/e2e_jellyfin/instance.ts      prints the address (admin_login.py)
 // With none up it stops the script, and never answers with another checkout's. One script at a time on each:
 // two would sign each other out (one device id has one token) and share what is watched, so a second one stops.
 const { execFileSync } = require('child_process');

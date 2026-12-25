@@ -13,15 +13,15 @@
 //   4. "Ends at": the bar says when the episode ends, later by as long as the room stays paused
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it (~3 min). By hand, with the throwaway Jellyfin (see room.js's header):
 //   node tests/e2e_room/episode_change.js        HEADED=1 shows the browsers; WP_SHOT=dir saves screenshots.
-const { chromium } = require('../toolchain').playwright;
+const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, freePort } = require('../toolchain');
-const { JF } = require('../e2e_jellyfin/instance');
+const { PY, CHROME, freePort } = require('../toolchain.ts');
+const { JF } = require('../e2e_jellyfin/instance.ts');
 const PORT = freePort(),
   WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';

@@ -14,7 +14,7 @@
 'use strict';
 let harness;
 try {
-  harness = require('./serve.js');
+  harness = require('./serve.ts');
 } catch (e) {
   if (!e.missing) throw e;
   console.log('SKIP chat: playwright not installed (npm install)');

@@ -8,7 +8,7 @@ const assert = require('assert'),
   fs = require('fs'),
   path = require('path');
 const ts = require('typescript');
-const { WEB_DIST } = require('../toolchain');
+const { WEB_DIST } = require('../toolchain.ts');
 const SRC = path.join(__dirname, '../../web/src').replace(/\\/g, '/');
 
 // What has no rule there: the tests find an element by it, or another stylesheet has the rule (.material-icons, and

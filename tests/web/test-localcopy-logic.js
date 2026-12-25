@@ -3,7 +3,7 @@
 'use strict';
 const fs = require('fs'),
   path = require('path');
-const { WEB_DIST } = require('../toolchain');
+const { WEB_DIST } = require('../toolchain.ts');
 const { ID: MOVIE, MB, page: moviePage, until } = require('./copies-page.js');
 const { nothing } = require('./no-react.js');
 const { directSound, fallbackProfile } = require('../../web/src/shared/jellyfin.ts');

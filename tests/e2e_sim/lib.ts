@@ -1,10 +1,10 @@
 // Simulations of what went wrong on real nights (first: 2026-11-08/09), against the REAL watchparty
 // server, the REAL throwaway Jellyfin (tests/e2e_jellyfin/throwaway_jellyfin.sh) and plain
-// headless Chrome with real tab visibility and, where asked, real autoplay rules (cdp.js) -- the two
+// headless Chrome with real tab visibility and, where asked, real autoplay rules (cdp.ts) -- the two
 // things the Playwright e2e tests can't have. A bad link is flaky.js. Not in run-tests.sh: .github/workflows/e2e.yml runs them. By hand:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_sim/start_hidden_tab.js [solo]      a start with a viewer's second tab in the background
-//   node tests/e2e_sim/hidden_next.js [off] [real]     the episode changing while a viewer is in another tab
+//   node tests/e2e_sim/hidden_next.ts [off] [real]     the episode changing while a viewer is in another tab
 //   node tests/e2e_sim/copies_hidden_tab.js [nocache]  episodes downloading ahead in a background tab
 //   node tests/e2e_sim/downloads_bad_link.js [cuts|hangs|night] [conv|plain]
 //   node tests/e2e_sim/socket_drops.js [late]          a viewer's room socket going quiet
@@ -14,7 +14,7 @@
 //   bash tests/e2e_sim/run.sh                          all of them, one after another (~30 min)
 // Each prints ok/FAIL lines and exits 1 on a FAIL. WP_SIM_ROOT=<another checkout> runs that checkout's
 // server and web files instead (git worktree add --detach /tmp/old <commit>, then `npm ci` in it: its pages
-// are built with its own packages): how a failure is shown to exist before its fix. One at a time (instance.js
+// are built with its own packages): how a failure is shown to exist before its fix. One at a time (instance.ts
 // sees to it): two runs converting the same episode for the same account stop each other's conversion in Jellyfin.
 // Another checkout has a Jellyfin of its own.
 const { spawn } = require('child_process');
@@ -24,13 +24,13 @@ const fs = require('fs'),
 const MAIN = path.join(__dirname, '..', '..');
 const ROOT = process.env.WP_SIM_ROOT || MAIN; // whose server and web files run
 // (a commit from before there was a build needs no packages)
-if (fs.existsSync(path.join(ROOT, 'build-web.js')) && !fs.existsSync(path.join(ROOT, 'node_modules'))) {
+if (require('../toolchain.ts').buildScript(ROOT) && !fs.existsSync(path.join(ROOT, 'node_modules'))) {
   console.error('no packages to build the pages with: run npm ci in ' + ROOT);
   process.exit(1);
 }
-const { Browser, sleep } = require('./cdp');
-const { PY, freePort, buildWeb } = require('../toolchain');
-const { JF, NAME } = require('../e2e_jellyfin/instance');
+const { Browser, sleep } = require('./cdp.ts');
+const { PY, freePort, buildWeb } = require('../toolchain.ts');
+const { JF, NAME } = require('../e2e_jellyfin/instance.ts');
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts
 const AUTH = 'MediaBrowser Client="wp-sim", Device="approver", DeviceId="wp-sim-' + process.pid + '", Version="1.0"'; // (a device id has ONE token per user)
 const t0 = Date.now();

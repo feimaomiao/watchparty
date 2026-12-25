@@ -20,7 +20,7 @@
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/room_downloads.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers; SHOTS=dir saves screenshots.
-const { chromium } = require('../toolchain').playwright;
+const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const { flaky } = require('../e2e_sim/flaky');
 const fs = require('fs');
@@ -28,8 +28,8 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, freePort } = require('../toolchain');
-const { JF } = require('../e2e_jellyfin/instance');
+const { PY, CHROME, freePort } = require('../toolchain.ts');
+const { JF } = require('../e2e_jellyfin/instance.ts');
 const PORT = freePort(),
   WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test'; // the throwaway's own test accounts

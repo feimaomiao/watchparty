@@ -5,7 +5,7 @@
 const fs = require('fs'),
   path = require('path'),
   vm = require('vm');
-const { WEB_DIST } = require('../toolchain');
+const { WEB_DIST } = require('../toolchain.ts');
 const p = require('../../web/src/call/probe-worker.ts');
 let failures = 0;
 function eq(name, got, want) {

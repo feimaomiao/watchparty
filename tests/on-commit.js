@@ -11,7 +11,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
   os = require('os'),
   path = require('path');
-const { PY, modules, chrome, buildWeb } = require('./toolchain');
+const { PY, modules, chrome, buildWeb } = require('./toolchain.ts');
 
 const REPO = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -58,7 +58,7 @@ try {
   buildWeb(tree);
   const env = Object.assign({}, process.env, { PY, NODE_PATH: packages || '' });
   if (chrome()) env.CHROME = chrome();
-  // the throwaway Jellyfin is this checkout's (tests/e2e_jellyfin/instance.js), not the worktree's
+  // the throwaway Jellyfin is this checkout's (tests/e2e_jellyfin/instance.ts), not the worktree's
   if (!env.WP_SPTEST_CHECKOUT)
     env.WP_SPTEST_CHECKOUT = execFileSync('git', ['-C', REPO, 'rev-parse', '--show-toplevel'], {
       encoding: 'utf8'

@@ -6,10 +6,10 @@
 // saved mic that no longer exists falls back to the default with a note.
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it. Usage (repo root):
 //   node tests/e2e_call/devices_check.js
-const { chromium } = require('../toolchain').playwright;
+const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
-const { PY, CHROME } = require('../toolchain');
+const { PY, CHROME } = require('../toolchain.ts');
 const { SHELLS } = require('./addresses');
 const SRV = path.join(__dirname, 'servers.py');
 const sleep = ms => new Promise(r => setTimeout(r, ms));

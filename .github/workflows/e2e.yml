@@ -20,10 +20,10 @@ on:
       - 'watchparty/**'
       - watchparty_server.py
       - 'tests/e2e_*/**'
-      - tests/toolchain.js
+      - tests/toolchain.ts
       - package.json
       - package-lock.json
-      - build-web.js
+      - build-web.ts
       - tsconfig.json
       - pyproject.toml
       - uv.lock
@@ -150,7 +150,7 @@ jobs:
           - name: bad link that hangs, camera glide
             runs: (downloads_bad_link.js hangs plain|camera_glide.js)
           - name: bad link that cuts, hidden tabs, pure call
-            runs: (downloads_bad_link.js cuts plain|start_hidden_tab.js|hidden_next.js|copies_hidden_tab.js|pure_popout.js)
+            runs: (downloads_bad_link.js cuts plain|start_hidden_tab.js|hidden_next.ts|copies_hidden_tab.js|pure_popout.js)
     env:
       CHROME: /usr/bin/google-chrome
       SCRIPTS: ${{ matrix.scripts }}
@@ -171,7 +171,7 @@ jobs:
             ran=1
             echo "::group::$script"
             bash tests/e2e_jellyfin/throwaway_jellyfin.sh up
-            node tests/toolchain.js run "$script" || failed="$failed $script"
+            node tests/toolchain.ts run "$script" || failed="$failed $script"
             echo '::endgroup::'
           done
           if [ -n "${RUNS// /}" ]; then

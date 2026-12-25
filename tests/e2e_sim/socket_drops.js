@@ -11,8 +11,8 @@
 //   5. the socket dead in both directions for good, new connections fine: the page's own check
 //      (room.js liveCheck) gives it up after 12-16 s and reconnects; the room comes back by itself
 //   late: bob's page learns its socket is gone only when it next sends on it, three times
-//   node tests/e2e_sim/socket_drops.js [late]      (lib.js has the setup)
-const L = require('./lib'),
+//   node tests/e2e_sim/socket_drops.js [late]      (lib.ts has the setup)
+const L = require('./lib.ts'),
   { flaky } = require('./flaky');
 const late = process.argv[2] === 'late',
   port = L.freePort();

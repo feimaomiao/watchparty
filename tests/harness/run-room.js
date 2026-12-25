@@ -13,7 +13,7 @@
 'use strict';
 let harness;
 try {
-  harness = require('./serve.js');
+  harness = require('./serve.ts');
 } catch (e) {
   if (!e.missing) throw e;
   console.log('SKIP room page: playwright not installed (npm install)');
@@ -21,7 +21,7 @@ try {
 }
 const fs = require('fs'),
   path = require('path');
-const { WEB_DIST } = require('../toolchain'),
+const { WEB_DIST } = require('../toolchain.ts'),
   { serve, launch, BROWSER } = harness;
 const { keptColors, themeVars, themeColors } = require('../../web/src/colors/math.ts');
 

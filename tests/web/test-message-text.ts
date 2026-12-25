@@ -1,5 +1,5 @@
 // What a message's text is drawn as (web/src/overlay/message-text.tsx), as HTML: no page. Run:
-// node tests/web/test-message-text.js
+// node tests/web/test-message-text.ts
 'use strict';
 const assert = require('assert'),
   fs = require('fs'),

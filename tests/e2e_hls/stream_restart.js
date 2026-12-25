@@ -18,8 +18,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
-const { chromium } = require('../toolchain').playwright;
-const { CHROME, WEB_DIST } = require('../toolchain');
+const { chromium } = require('../toolchain.ts').playwright;
+const { CHROME, WEB_DIST } = require('../toolchain.ts');
 
 const OLD = process.argv.includes('--old');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-hls-'));

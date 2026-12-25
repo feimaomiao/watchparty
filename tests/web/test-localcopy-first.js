@@ -8,7 +8,7 @@
 const fs = require('fs'),
   path = require('path'),
   vm = require('vm');
-const { WEB_DIST } = require('../toolchain');
+const { WEB_DIST } = require('../toolchain.ts');
 const { nothing } = require('./no-react.js');
 
 let failures = 0;

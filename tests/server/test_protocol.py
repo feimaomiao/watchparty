@@ -39,7 +39,7 @@ export function hear(text: string): string {
 
 def test_the_file_is_what_the_generator_makes() -> None:
     have = gen_protocol.OUT.read_text(encoding="utf-8")
-    assert have == gen_protocol.protocol(), "run: node tests/toolchain.js run tests/gen_protocol.py"
+    assert have == gen_protocol.protocol(), "run: node tests/toolchain.ts run tests/gen_protocol.py"
 
 
 def tsc(here: Path, edit: tuple[str, str, str] | None) -> str:
@@ -60,7 +60,7 @@ def tsc(here: Path, edit: tuple[str, str, str] | None) -> str:
     env = dict(os.environ, PYTHONPATH=str(here))
     subprocess.run([sys.executable, "tests/gen_protocol.py"], cwd=here, env=env, check=True)
     got = subprocess.run(
-        ["node", str(ROOT / "tests/toolchain.js"), "tsc", "-p", "."], cwd=here, capture_output=True, text=True
+        ["node", str(ROOT / "tests/toolchain.ts"), "tsc", "-p", "."], cwd=here, capture_output=True, text=True
     )
     return got.stdout
 

@@ -7,7 +7,7 @@
 // Usage (repo root): node tests/e2e_call/admin_check.js
 const { spawn } = require('child_process');
 const path = require('path');
-const { PY, CHROME, playwright } = require('../toolchain');
+const { PY, CHROME, playwright } = require('../toolchain.ts');
 const { BASE } = require('./addresses');
 let fails = 0;
 const ck = (name, ok, info) => {

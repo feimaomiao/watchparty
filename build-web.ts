@@ -7,7 +7,7 @@
 //   web/<page>.html              copied too, but for <script data-inline="<name>.ts"></script>: that is
 //                                web/src/inline/<name>.ts, bundled as an entry is, in the page itself (it runs before
 //                                the first paint, and nothing has to be loaded for it)
-// `npm run build`, or `npm run watch` to build again at every change (both through tests/toolchain.js,
+// `npm run build`, or `npm run watch` to build again at every change (both through tests/toolchain.ts,
 // which finds Vite from a worktree too). The Dockerfile runs this file itself.
 //
 // No hashes in the names: a page's address stays, and web_build() (watchparty/assets.py) tells an old tab to
@@ -23,7 +23,7 @@ const fs = require('fs'),
 // `compiled`: the names that were not copied.
 const STAMP = '.built';
 // what the output is made from besides web/ itself
-const INPUTS = ['build-web.js', 'tsconfig.json', 'package-lock.json'];
+const INPUTS = ['build-web.ts', 'tsconfig.json', 'package-lock.json'];
 // Vite 8's own default, written down so that a new Vite doesn't move it unnoticed
 const BROWSERS = ['chrome111', 'edge111', 'firefox114', 'safari16.4', 'ios16.4'];
 

@@ -13,15 +13,15 @@
 // It adds "WP Tones" (Season 01) to the throwaway's /tv with the container's own ffmpeg, and takes it
 // out again when done, so the other e2e tests find the throwaway's library as they left it. HEADED=1
 // shows the browser.
-const { chromium } = require('../toolchain').playwright;
+const { chromium } = require('../toolchain.ts').playwright;
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const { PY, CHROME, freePort } = require('../toolchain');
-const { JF, NAME } = require('../e2e_jellyfin/instance');
+const { PY, CHROME, freePort } = require('../toolchain.ts');
+const { JF, NAME } = require('../e2e_jellyfin/instance.ts');
 const PORT = freePort(),
   WP = 'http://127.0.0.1:' + PORT;
 const PW = process.env.WP_E2E_JF_PW || 'wp-e2e-test';

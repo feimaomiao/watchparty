@@ -6,8 +6,8 @@
 //   order "pop-first" (what the log shows: ↗ at 14:55:44, ⛶ at 14:55:47), "pure-first", or "night"
 //   (pop-first, then bob presses play during pure call, as a viewer did at 14:57:27): the tab
 //   closed, alice's cameras must be on the stage over the room.
-//   node tests/e2e_sim/pure_popout.js [pop-first|pure-first|night]      (lib.js has the setup)
-const L = require('./lib');
+//   node tests/e2e_sim/pure_popout.js [pop-first|pure-first|night]      (lib.ts has the setup)
+const L = require('./lib.ts');
 const order = process.argv[2] || 'pop-first',
   port = L.freePort();
 // where alice's pictures are, and what her page thinks

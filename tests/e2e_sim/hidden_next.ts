@@ -5,8 +5,8 @@
 //   2. near the end, alice presses Next: it starts for both, bob's tab hidden all along
 //   3. bob comes back: in step
 //   off: the same with nothing made ready, to compare.      real: Chrome's own autoplay rules, one click each
-//   node tests/e2e_sim/hidden_next.js [off] [real]      (lib.js has the setup)
-const L = require('./lib');
+//   node tests/e2e_sim/hidden_next.ts [off] [real]      (lib.ts has the setup)
+const L = require('./lib.ts');
 const off = process.argv.includes('off'),
   real = process.argv.includes('real'),
   port = L.freePort();

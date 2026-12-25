@@ -102,7 +102,7 @@ def test_a_named_volume_is_fine(code: str) -> None:
 
 def test_no_script_mounts_a_host_folder() -> None:
     got = subprocess.run(
-        ["git", "-C", ROOT, "ls-files", "-co", "--exclude-standard", "*.sh", "*.js", "*.py"],
+        ["git", "-C", ROOT, "ls-files", "-co", "--exclude-standard", "*.sh", "*.js", "*.ts", "*.py"],
         capture_output=True,
         text=True,
         check=True,

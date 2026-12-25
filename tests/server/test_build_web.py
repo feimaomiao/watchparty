@@ -1,4 +1,4 @@
-"""build-web.js, run on a small checkout of its own: what comes out, when it counts as old, and its file times."""
+"""build-web.ts, run on a small checkout of its own: what comes out, when it counts as old, and its file times."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from helpers import link_folder
 from watchparty import assets
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOLCHAIN = str(ROOT / "tests" / "toolchain.js")
+TOOLCHAIN = str(ROOT / "tests" / "toolchain.ts")
 PAGE = "import './part/look.css';\nimport { sum } from './part/sum.ts';\nconsole.log(sum(1, 2));\n"
 LONG_AGO = 1_500_000_000
 RUN = "Run: npm install && npm run build"  # both: an update can bring other packages
@@ -34,7 +34,7 @@ def build(site: Path, **env: str) -> subprocess.CompletedProcess[str]:
 def site(tmp_path: Path) -> Path:
     """An entry of two files and a stylesheet, and a script that hasn't moved; built."""
     (tmp_path / "web/src/part").mkdir(parents=True)
-    for name in ("build-web.js", "tsconfig.json", "package-lock.json"):
+    for name in ("build-web.ts", "tsconfig.json", "package-lock.json"):
         shutil.copy(ROOT / name, tmp_path / name)
     (tmp_path / "web/src/part/sum.ts").write_text(
         "export const sum = (a: number, b: number): number => a + b;\n", encoding="utf-8"
@@ -293,7 +293,7 @@ def test_a_checkout_behind_a_link_makes_the_same_script(site: Path, tmp_path_fac
     link = tmp_path_factory.mktemp("elsewhere") / "link"
     link_folder(link, site)
     js = "require(process.argv[1]).buildWeb(process.argv[2]).catch(e => { console.error(e); process.exitCode = 1; })"
-    got = subprocess.run(["node", "-e", js, str(ROOT / "build-web.js"), str(link)], capture_output=True, text=True)
+    got = subprocess.run(["node", "-e", js, str(ROOT / "build-web.ts"), str(link)], capture_output=True, text=True)
     assert got.returncode == 0, got.stderr
     assert b"// web/src/page.ts" in before["page.js"][1] and served(site) == before
 

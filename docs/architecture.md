@@ -210,7 +210,7 @@ idle ──(load)──► loading ──(all ready)──► paused
 ## Browser (`web/`)
 
 The server serves `web/dist/`, one flat URL namespace so modules load siblings beside themselves. Every file in
-it that is served is listed in `WEB_ASSETS` (`watchparty/assets.py`). `npm run build` (`build-web.js`, which runs
+it that is served is listed in `WEB_ASSETS` (`watchparty/assets.py`). `npm run build` (`build-web.ts`, which runs
 Vite) makes it out of `web/`:
 
 - **`web/src/<name>.ts` or `.tsx`**, an entry, is bundled with what it imports from the folders of `web/src/` into

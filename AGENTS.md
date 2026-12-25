@@ -38,9 +38,9 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 .venv/bin/pytest -q                            # all server tests (-n 4: side by side, as run-tests.sh does)
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
 node tests/web/test-overlay-logic.js           # one Node helper suite
-node tests/harness/run-realtime.js [file]      # real-time WebRTC harnesses (needs Playwright)
-node tests/toolchain.js run tests/gen_protocol.py   # after a change to messages.py: web/src/shared/protocol.gen.ts
-node tests/toolchain.js run <script> [args]    # any .js/.py, scratch ones too, with Playwright and the .venv
+node tests/harness/run-realtime.ts [file]      # real-time WebRTC harnesses (needs Playwright)
+node tests/toolchain.ts run tests/gen_protocol.py   # after a change to messages.py: web/src/shared/protocol.gen.ts
+node tests/toolchain.ts run <script> [args]    # any .js/.py, scratch ones too, with Playwright and the .venv
 
 .venv/bin/python watchparty_server.py --config <dir>/config.json   # run server locally
 ```
@@ -76,9 +76,9 @@ another process is editing.
 
 | Rule | Enforced by |
 | --- | --- |
-| Python, Chrome, Playwright, Vite, `tsc` and `eslint` come from `tests/toolchain.js`, never from a path of your own. `build-web.js` and `eslint.config.js` name their packages, and are started through it | `test_toolchain.py` |
+| Python, Chrome, Playwright, Vite, `tsc` and `eslint` come from `tests/toolchain.ts`, never from a path of your own. `build-web.ts` and `eslint.config.ts` name their packages, and are started through it | `test_toolchain.py` |
 | Tests in two worktrees never meet: a server's port comes from `freePort()`, never a number. It builds `web/dist/` first, as `CHROME`, `playwright` and `WEB_DIST` do, so no check runs on old pages; no script names that folder itself | `test_toolchain.py` |
-| The throwaway Jellyfin's address and container come from `tests/e2e_jellyfin/instance.js`: each worktree has its own. `throwaway_jellyfin.sh down` when done, two is all there are | `test_throwaway_jellyfin.py`; you for the `down` |
+| The throwaway Jellyfin's address and container come from `tests/e2e_jellyfin/instance.ts`: each worktree has its own. `throwaway_jellyfin.sh down` when done, two is all there are | `test_throwaway_jellyfin.py`; you for the `down` |
 | `pytest` runs on a `web/dist/` built from `web/` as it is now | `conftest.py` stops it |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
@@ -86,7 +86,7 @@ another process is editing.
 | A Python docstring is one summary line that ends in a period, then an empty line and the details | `ruff` (D) |
 | The end-to-end scripts still match the UI they drive | `e2e.yml` (what needs a Jellyfin: not while the pull request is a draft); you for `voicegate_check.js` and WebKit's part of `e2e_call.js` |
 | Every file of `tests/e2e_*/` has a job in `e2e.yml`, a reason in `MANUAL` why it can't, or is in `PARTS` | `test_workflows.py` |
-| An error nobody caught on a page fails the script or the harness, and so does a script, stylesheet or font its server doesn't have. It is fixed in the page, never ignored in the script | `tests/toolchain.js` (`playwright`) and `tests/e2e_sim/cdp.js`, for every script and the Playwright harnesses; `run-tests.sh` for the errors of `render-*.html` |
+| An error nobody caught on a page fails the script or the harness, and so does a script, stylesheet or font its server doesn't have. It is fixed in the page, never ignored in the script | `tests/toolchain.ts` (`playwright`) and `tests/e2e_sim/cdp.ts`, for every script and the Playwright harnesses; `run-tests.sh` for the errors of `render-*.html` |
 | The end-to-end scripts click as a person does (`page.click`, `tab.click`): a scripted click presses hidden buttons too | `test_real_clicks.py`; you for a value set by script (a select, a slider) |
 | The pages keep the ids, `wp-` classes, `data-*` attributes, `window.__wp*` hooks with their members, and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is in no source any more (stylesheets don't count); `e2e.yml` for one on the wrong thing, and with `tsc` for a hook's members |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
@@ -113,7 +113,7 @@ another process is editing.
 | Code of ours is TypeScript in `web/src/`: a `.js` in `web/` is somebody else's | `test_manifest.py` |
 | `web/src/<name>.ts` or `.tsx` is an entry, built into the classic script `<name>.js`. What entries import goes in a folder of `web/src/`, as `.ts`, `.tsx` or `.css` | the build stops at any other file |
 | What a page has to have before its first paint is a script of `web/src/inline/`, which the build puts into the page (`<script data-inline="<name>.ts"></script>`): no script is written in the HTML | `test_ui_base.py`; `run-room.js` for what is there at the first paint |
-| No `any`, no cast (`as X`, `x!`, `let x!: T`, `declare x: T` in a class) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
+| No `any`, no cast (`as X`, `x!`, `let x!: T`, `declare x: T` in a class) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.ts`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
 | Only syntax that can be erased, and imports that name the file as it is (`./part/x.ts`, not `x.js`): Node runs the `.ts` files in the tests | `tsc`; `eslint` |
 | The served code is not minified and its functions keep their names (error reports carry stacks); `ui-base.js` alone is, as nothing in it is ours. File names carry no hash | `test_build_web.py` for the minifying; you for the rest |
 | A React view draws with the components of `web/src/ui/`: Base UI and `createRoot` are used there alone, and an npm package a page has once is a line of `web/src/ui-base.ts` ([how to write a view](docs/development.md#writing-a-react-view)). It imports what it uses of React by name, never `React`, and no package with `import()` | `eslint`; `tsc` that no view takes `window.__wpUiBase`; the build stops at a second copy, however it got there, and at an `import()` of one; `test_ui_base.py` that a page loads `ui-base.js` first and `ui-base.css` last |

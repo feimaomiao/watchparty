@@ -183,7 +183,7 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     here = tmp_path.resolve()  # (macOS: /var is a link)
     part = here / "web/src/part"
     part.mkdir(parents=True)
-    for name in ("eslint.config.js", "tsconfig.json"):
+    for name in ("eslint.config.ts", "tsconfig.json"):
         shutil.copy(ROOT / name, here)
     shutil.copy(ROOT / "web/src/css.d.ts", here / "web/src")
     (part / "look.css").write_text("", encoding="utf-8")
@@ -195,7 +195,7 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     for name, (code, _) in BAD.items():
         (part / name).write_text(code + "\n", encoding="utf-8")
     got = subprocess.run(
-        ["node", str(ROOT / "tests/toolchain.js"), "eslint", "--format", "json", "web/src"],
+        ["node", str(ROOT / "tests/toolchain.ts"), "eslint", "--format", "json", "web/src"],
         cwd=here,
         capture_output=True,
         text=True,
@@ -218,7 +218,7 @@ def test_what_a_stylesheet_exports_is_not_any(tmp_path: Path) -> None:
         "import s from './look.css';\nexport const x: string = s;\n", encoding="utf-8"
     )
     got = subprocess.run(
-        ["node", str(ROOT / "tests/toolchain.js"), "tsc", "-p", "."], cwd=tmp_path, capture_output=True, text=True
+        ["node", str(ROOT / "tests/toolchain.ts"), "tsc", "-p", "."], cwd=tmp_path, capture_output=True, text=True
     )
     assert re.findall(r"^web/src/(\S+)\(", got.stdout, re.M) == ["bad.ts"], got.stdout + got.stderr
 
@@ -235,7 +235,7 @@ def test_a_view_finds_no_react_on_window(tmp_path: Path) -> None:
         "window.__wpUiBase?.['react-dom/client'].createRoot(document.body);\n", encoding="utf-8"
     )
     got = subprocess.run(
-        ["node", str(ROOT / "tests/toolchain.js"), "tsc", "-p", "."], cwd=tmp_path, capture_output=True, text=True
+        ["node", str(ROOT / "tests/toolchain.ts"), "tsc", "-p", "."], cwd=tmp_path, capture_output=True, text=True
     )
     assert re.findall(r"^web/src/(\S+)\(", got.stdout, re.M) == ["view.ts"], got.stdout + got.stderr
 
