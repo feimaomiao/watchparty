@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -263,16 +262,25 @@ def test_what_runs_in_node_keeps_to_the_same_rules(tmp_path: Path) -> None:
     assert not missed
 
 
-def test_no_script_is_left_unchecked() -> None:
-    """A commit that only moves a script to .ts has it on two lists, tsc's and eslint's, until it gets its types."""
-    tsc: list[str] = json.loads((ROOT / "tests/tsconfig.json").read_text(encoding="utf-8"))["exclude"]
-    config = (ROOT / "eslint.config.ts").read_text(encoding="utf-8")
-    lint = re.search(r"^const MOVED: string\[\] = \[(.*?)\];$", config, re.M | re.S)
-    assert lint
-    left = sorted("tests/" + name for name in tsc)
-    assert left == sorted(re.findall(r"'(.+?)'", lint[1])), "the two lists name the same files"
-    assert all((ROOT / name).is_file() for name in left), "a file that is gone is still on them"
-    assert not ("CI" in os.environ and left), "give them their types, and take them off the two lists"
+# loaded by the harness pages as they are, from a file:// address, where nothing takes the types off
+IN_HARNESS_PAGES = {"tests/harness/admin-page.js", "tests/harness/room-host-stub.js", "tests/harness/room-page.js"}
+
+
+def test_no_script_of_ours_is_javascript() -> None:
+    """Nothing checks one: tsc and eslint look at .ts files.
+
+    Those directly in web/ each have a package's NOTICE (test_manifest.py), and the build stops at one in web/src/.
+    """
+    names = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", "*.js", "*.jsx", "*.mjs", "*.cjs"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    ours = {n for n in names if not n.startswith(("web/", ".claude/skills/")) and (ROOT / n).exists()}
+    assert ours == IN_HARNESS_PAGES, (
+        "write it in TypeScript (docs/development.md -> Writing a script that runs in Node)"
+    )
 
 
 def test_what_a_stylesheet_exports_is_not_any(tmp_path: Path) -> None:

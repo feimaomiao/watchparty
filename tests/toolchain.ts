@@ -23,8 +23,6 @@ import path from 'node:path';
 import type * as Playwright from 'playwright';
 
 const REPO = path.join(import.meta.dirname, '..');
-// Node's word that package.json has no "type". It can't say "module" while there are .js files here that require()
-const QUIET = '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON';
 
 // a worktree has no .venv of its own: the main checkout's
 function mainCheckout(): string {
@@ -63,7 +61,7 @@ function pkg(name: string): string {
 // Runs a Node script, wherever it is kept, that finds this checkout's packages; its exit code
 function node(script: string, args: string[], options: SpawnSyncOptions = {}): number {
   const env = { ...process.env, NODE_PATH: modules() || '' };
-  const got = spawnSync(process.execPath, [QUIET, script, ...args], { env, stdio: 'inherit', ...options });
+  const got = spawnSync(process.execPath, [script, ...args], { env, stdio: 'inherit', ...options });
   return got.status === null ? 1 : got.status;
 }
 
@@ -219,7 +217,6 @@ const toolchain = {
   }
 };
 export default toolchain;
-export { toolchain as 'module.exports' }; // what require() gets: a script that is a .js still, or a scratch one
 
 // What earlier runs of the end-to-end scripts left in the temp folder, films and Chrome profiles: 9 GB in a day
 // once. A run is over within the hour, and its folders are there to look at for three. Only the names those scripts
@@ -253,7 +250,7 @@ function run(script: string, args: string[]): number {
   env.CHROME = chrome() ?? undefined;
   const py = /\.py$/.test(script);
   if (py) env.PYTHONPATH = [REPO, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter);
-  const [exe, ...first] = py ? [toolchain.PY] : [process.execPath, QUIET];
+  const [exe, ...first] = py ? [toolchain.PY] : [process.execPath];
   const got = spawnSync(exe, [...first, script, ...args], { env, stdio: 'inherit' });
   return got.status === null ? 1 : got.status;
 }

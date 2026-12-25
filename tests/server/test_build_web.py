@@ -24,7 +24,7 @@ RUN = "Run: npm install && npm run build"  # both: an update can bring other pac
 
 def build(site: Path, **env: str) -> subprocess.CompletedProcess[str]:
     """The build of that checkout, with this one's Vite."""
-    js = "try { require(process.argv[1]).buildWeb(process.argv[2]) } catch (e) { process.exitCode = 1 }"
+    js = "try { require(process.argv[1]).default.buildWeb(process.argv[2]) } catch (e) { process.exitCode = 1 }"
     return subprocess.run(
         ["node", "-e", js, TOOLCHAIN, str(site)], env={**os.environ, **env}, capture_output=True, text=True
     )
@@ -34,7 +34,7 @@ def build(site: Path, **env: str) -> subprocess.CompletedProcess[str]:
 def site(tmp_path: Path) -> Path:
     """An entry of two files and a stylesheet, and a script that hasn't moved; built."""
     (tmp_path / "web/src/part").mkdir(parents=True)
-    for name in ("build-web.ts", "tsconfig.json", "package-lock.json"):
+    for name in ("build-web.ts", "tsconfig.json", "package.json", "package-lock.json"):
         shutil.copy(ROOT / name, tmp_path / name)
     (tmp_path / "web/src/part/sum.ts").write_text(
         "export const sum = (a: number, b: number): number => a + b;\n", encoding="utf-8"

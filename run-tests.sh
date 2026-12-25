@@ -30,8 +30,6 @@ done
 fail=0
 skipped=
 npm run -s prebuild || exit 1 # a Node that runs .ts files
-# (Node's word that package.json has no "type": it can't say "module" while there are .js files that require())
-export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"
 # the uv environment (uv sync); a worktree has no .venv of its own: use the main checkout's
 PY=$(node tests/toolchain.ts python) && [ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
 export NODE_PATH=${NODE_PATH:-$(node tests/toolchain.ts modules)}
@@ -56,7 +54,7 @@ if [ -n "$fast" ]; then
   else
     "$PY" -m pytest -q ${workers[@]+"${workers[@]}"} || fail=1
   fi
-  for t in tests/web/test-*.[jt]s; do
+  for t in tests/web/test-*.ts; do
     node "$t" >/dev/null || { echo "FAIL $t"; fail=1; }
   done
   if [ -n "$coverage" ]; then

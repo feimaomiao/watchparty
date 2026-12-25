@@ -1,6 +1,7 @@
 {
   "name": "watchparty-dev",
   "private": true,
+  "type": "module",
   "description": "What the browser code is built with (dependencies: the Docker image installs only these) and checked with (devDependencies: Playwright drives the browser harnesses, c8 measures the Node tests' coverage). Not needed to run the server once web/dist/ is built.",
   "scripts": {
     "prebuild": "node -e \"process.features.typescript || process.exit(console.error('Node 22.18 or newer is needed, this is ' + process.version) || 1)\"",

@@ -366,7 +366,7 @@ can stub it cleanly:
   (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a
   shared name. The viewer's own (`state.myGifs`) stay out of it.
 - **Pure helpers** are in modules that touch nothing of the page when they load: `tests/web/test-*-logic.ts`
-  `require()` the `.ts`.
+  import the `.ts`.
 - **Shared helpers**: `web/src/shared/` has the small pure ones that several scripts use, one source for each, and no
   state. `replyExcerpt` is copied between JavaScript and Python.
 - **What comes in**: in `web/src/`, JSON from the server, Jellyfin, another browser or `localStorage` is `unknown` until a
