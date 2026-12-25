@@ -649,7 +649,7 @@ web/                            # what the browser loads; nothing else lives her
                                 #   message does); chat.ts (what the chat shows: the store panel.tsx, list.tsx and
                                 #   form.tsx draw), changed by rows.ts, lines.ts, compose.ts, reply.ts, suggest.ts;
                                 #   follow.ts (the end of the list stays in sight), notices.ts and notice-list.tsx (the
-                                #   pop-ups), picker.ts and to-pick.ts, layout.ts, dock.ts, ...
+                                #   pop-ups), chat-picker.tsx over to-pick.ts, layout.ts, dock.ts, ...
     overlay-stickers.ts         # a part of chat-overlay.js: what lies over the picture, and the tray (loaded beside it)
     stickers/                   # its modules: layer.ts (where the picture is), board.ts (the stickers on it), drag.ts,
                                 #   drop.ts, toasts.ts and toasts-view.tsx (messages over the picture), tray.ts, state.ts

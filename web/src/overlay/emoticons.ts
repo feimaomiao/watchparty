@@ -1,7 +1,7 @@
 import type { Emoticon, Token } from './app.ts';
 
 // Classic text emoticons render as emoji. Deliberately NOT merged into the emote map:
-// entries there carry url/srcset, and a url-less one would break mkEmoteImg and the
+// entries there carry url/srcset, and a url-less one would break a picture and the
 // picker grid. The emote map is looked up FIRST (see tokenizeEmotes), so a set that
 // defines an emote literally named ':)' overrides this table — that is the extension
 // mechanism, and it is why the set's own `:3` / `>:3` emotes keep their 7TV images.

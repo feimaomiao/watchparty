@@ -68,6 +68,10 @@
   window.confirm = function () { return true; };
 </script>
 <script src="../../web/dist/ui-base.js"></script>
+<script>
+  // (a copy that can be changed: what breaks the chat below)
+  window.__wpUiBase['react/jsx-runtime'] = Object.assign({}, window.__wpUiBase['react/jsx-runtime']);
+</script>
 <script src="../../web/dist/room-gifs.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
 <script>
@@ -401,6 +405,22 @@
     });
   }).then(function () {
     ok('no errors', !uncaught.length, uncaught);
+    // -- the chat breaks as it is drawn, with a GIF being added, and is drawn again (ui/page.tsx Boundary): the picker too --
+    var rt = window.__wpUiBase['react/jsx-runtime'], jsx = rt.jsx;
+    if (wp('emotepicker').style.display === 'none') wp('emotebtn').click();
+    one('.wp-gif-add', wp('emotescroll')).click();
+    ok('a form is up', !!one('.wp-gifform', wp('gifform')));
+    window.addEventListener('error', function (e) { e.preventDefault(); }); // (this one is ours)
+    rt.jsx = function (type) { if (type === 'textarea') throw new Error('no box today'); return jsx.apply(this, arguments); };
+    wp('emotebtn').click();
+    drawn();
+    rt.jsx = jsx;
+    var again = all('.wp-panel [data-slot="broken"] button').filter(function (b) { return b.textContent === 'Try again'; })[0];
+    ok('the chat is broken', !!again && !wp('emotepicker'));
+    again.click();
+    drawn();
+    if (wp('emotepicker').style.display === 'none') wp('emotebtn').click();
+    ok('drawn again, with all there is to pick', names(wp('emotescroll')).length > 2 && wp('emotescroll').offsetWidth && document.activeElement === wp('emotesearch'), names(wp('emotescroll') || document.body));
   }).catch(function (e) { bad.push('threw ' + e.stack); }).then(function () {
     document.title = bad.length ? 'GIFS_FAIL: ' + bad.join('; ') : 'GIFS_OK';
   });

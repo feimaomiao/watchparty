@@ -315,13 +315,10 @@ export interface OverlayCore {
   myNames(): string[];
   picUrl(user: string): string;
   /** Puts `user`'s picture before their name `who`. */
-  facePic(who: Element | null, user: string): void;
   mkPic(url: string, cls: string, doc: Document): HTMLImageElement;
   // emotes and GIFs
   /** An icon of the icon font before an element's text, or after it; '' takes it off. */
   setIcon(el: Element | null, name: string, after?: boolean): void;
-  mkEmoteImg(e: NamedEmote): HTMLImageElement;
-  appendTokens(parent: HTMLElement, tokens: Token[], names: string[]): void;
   attachedTokens(gif: Attached): Token[];
   /** An attached GIF's picture is gone. key: gifKey's. */
   gifGone(key: string): void;

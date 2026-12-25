@@ -119,7 +119,7 @@ const Sections = memo(function Sections({ model, hand }: { model: PickerModel; h
   );
 });
 
-function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearch; at: PickerPlace }) {
+export function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearch; at: PickerPlace }) {
   const typed = useStore(model.store, s => s.typed),
     away = useStore(model.store, s => s.searching || s.adding),
     adding = useStore(model.store, s => s.adding),
@@ -127,6 +127,10 @@ function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearch; at: 
     scroll = useRef<HTMLDivElement>(null),
     names = NAMES[at.place],
     chat = at.place === 'chat';
+  // (the form that adds a GIF is no part of this: it goes with its place)
+  useLayoutEffect(() => {
+    return () => model.add(false);
+  }, [model]);
   const back = () => {
     model.search(false);
     drawNow();
@@ -179,7 +183,7 @@ function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearch; at: 
   );
 }
 
-/** Fills `node` with it: there, with nothing in it, until `openPicker`. */
+/** Fills `node` with one, for a script with a place of its own: with nothing in it until `openPicker`. */
 export function showPicker(node: Element, model: PickerModel, gifs: GifSearch, at: PickerPlace): void {
   mount(node, <Picker model={model} gifs={gifs} at={at} />);
 }

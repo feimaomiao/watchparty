@@ -7,6 +7,7 @@ import { allCells, fewCells, firstFound, gifCells, type Cell, type Few, type ToP
 const SEARCH_MS = 80; // typing in the search: one drawing once it pauses, not one a key
 
 export interface PickerShown extends Few {
+  readonly opened: boolean; // once: until then there is nothing to draw
   readonly typed: string; // in the search box
   readonly q: string; // searched for
   readonly room: readonly Cell[]; // the room's GIFs
@@ -33,6 +34,7 @@ export interface PickerModel {
 
 export function createPicker(from: () => ToPick, gifs: Pick<Readable<SearchShown>, 'get'>, once: boolean): PickerModel {
   const store = createStore<PickerShown>({
+    opened: false,
     typed: '',
     q: '',
     room: [],
@@ -73,7 +75,7 @@ export function createPicker(from: () => ToPick, gifs: Pick<Readable<SearchShown
       clearTimeout(timer);
       ({ recent } = from());
       // (a search that was turned off while nobody looked is just not there any more)
-      show('', { typed: '', searching: store.get().searching && gifs.get().on });
+      show('', { opened: true, typed: '', searching: store.get().searching && gifs.get().on });
     },
     look: () => show(store.get().q),
     type(typed) {

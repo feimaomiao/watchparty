@@ -6,11 +6,11 @@ import { useStore } from '../../ui/use-store.ts';
 import { nameColor } from '../messages.ts';
 import type { ReplyTo } from '../messages.ts';
 import { replyExcerpt } from '../words.ts';
+import { ChatPicker, togglePicker } from './chat-picker.tsx';
 import { chat } from './chat.ts';
 import { submit } from './compose.ts';
 import { state } from './core.ts';
 import { autoGrow, focusBox } from './input.ts';
-import { togglePicker } from './picker.ts';
 import { cancelReply } from './reply.ts';
 import { hideAc, moveAc, suggestFor, suggesting, takeAc } from './suggest.ts';
 import { stopTyping, typedNow } from './wire.ts';
@@ -123,8 +123,9 @@ export function Form() {
         if (box.current) send(box.current);
       }}
     >
-      {/* picker.ts fills it, and nothing here draws in it */}
-      <div className="wp-emote-picker" data-wp="emotepicker" style={{ display: picker ? '' : 'none' }} />
+      <div className="wp-emote-picker" data-wp="emotepicker" style={{ display: picker ? '' : 'none' }}>
+        <ChatPicker />
+      </div>
       <Suggestions box={box} />
       <div className="wp-replychip" data-wp="replychip" style={{ display: reply ? '' : 'none' }}>
         {reply && <ReplyChip to={reply} />}

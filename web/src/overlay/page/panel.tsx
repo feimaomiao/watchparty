@@ -2,13 +2,13 @@ import { cn } from 'cn';
 import { mount } from '../../ui/page.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import { chat } from './chat.ts';
+import { wirePicker } from './chat-picker.tsx';
 import { chatPointerDown, wakeChat } from './chat-box.ts';
 import { O, state } from './core.ts';
 import { get } from './find.ts';
 import { contain } from './float.ts';
 import { Form } from './form.tsx';
 import { Messages, NewBar } from './list.tsx';
-import { wirePicker } from './picker.ts';
 
 /** (Floating, the chat is dragged by it.) */
 function Head() {

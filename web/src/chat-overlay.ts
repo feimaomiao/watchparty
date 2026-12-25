@@ -16,7 +16,7 @@ import { colorForUser, displayName, validColor } from './shared/person.ts';
 import type { OverlayCore, OverlayPure } from './overlay/app.ts';
 import { placeDock, renderDockLook, wakeDock } from './overlay/page/dock-hide.ts';
 import { buildButton } from './overlay/page/dock.ts';
-import { appendTokens, attachedTokens, facePic, mkEmoteImg, mkPic, myNames, picUrl } from './overlay/page/draw.ts';
+import { attachedTokens, mkPic, myNames, picUrl } from './overlay/page/draw.ts';
 import { loadEmotes } from './overlay/page/emote-map.ts';
 import { NO_DRAG, contain, dragBox, floatView, savePos, savedPos, wheelRange } from './overlay/page/float.ts';
 import { applyLayout, oncePerFrame } from './overlay/page/layout.ts';
@@ -113,7 +113,6 @@ function loadCall(): void {
 const core: OverlayCore = {
   accessToken,
   addSystemLine,
-  appendTokens,
   applyChatAlpha,
   applyLayout,
   attachedTokens,
@@ -127,13 +126,11 @@ const core: OverlayCore = {
   currentLayout,
   dockIdleMs,
   dragBox,
-  facePic,
   FLOAT_MARGIN,
   floatView,
   gifGone,
   host,
   layoutPrefs,
-  mkEmoteImg,
   mkPic,
   myNames,
   NO_DRAG,

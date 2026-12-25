@@ -4,7 +4,7 @@ import { lookUp, valuesOf } from '../shared/dict.ts';
 import { colorForUser, displayName, validColor } from '../shared/person.ts';
 import type { Attached, StickerWire } from '../shared/protocol.gen.ts';
 import type { BoardSticker } from '../overlay/app.ts';
-import { gifKey } from '../overlay/gifs.ts';
+import { gifKey, klipyUrl } from '../overlay/gifs.ts';
 import { snapScale, stickerCost } from '../overlay/stickers.ts';
 import { ownDrops } from './cooldown.ts';
 import { O, state } from './from-overlay.ts';
@@ -22,9 +22,13 @@ export function stickerFace(what: What): HTMLImageElement | HTMLSpanElement {
     name = 'gif' in what ? what.gif.name : what.e,
     is = gif ? O.attachedTokens(gif)[0] : lookUp(state.emoteMap, name);
   if (is && 'url' in is && is.url) {
-    const img = O.mkEmoteImg({ name, url: is.url, srcset: is.srcset });
+    const img = document.createElement('img');
     img.className = 'wp-stk-img';
     img.alt = '';
+    img.title = name;
+    if (klipyUrl(is.url)) img.referrerPolicy = 'no-referrer';
+    img.src = is.url;
+    if (is.srcset) img.srcset = is.srcset;
     if (gif) img.onerror = () => O.gifGone(gifKey(gif));
     return img;
   }
