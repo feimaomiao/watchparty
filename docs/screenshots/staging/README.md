@@ -10,9 +10,8 @@ git diff --stat docs/screenshots/      # look at the new pictures before committ
 docs/screenshots/staging/run.sh down   # remove the throwaway Jellyfin
 ```
 
-You need Docker, `ffmpeg`, `curl`, and the dev setup from
-[docs/development.md](../../development.md): `uv sync`, `npm install`, and
-`npx playwright install chromium`.
+You need Docker, `ffmpeg`, `curl`, Google Chrome, and the dev setup from
+[docs/development.md](../../development.md): `uv sync` and `npm install`.
 
 Everything goes into `$WP_SHOTS_DIR` (default `~/wp-shots`), and Jellyfin runs in the container
 `wp-shots` on `127.0.0.1:18097`. Watchparty runs from this checkout on `127.0.0.1:8799` and starts

@@ -77,6 +77,7 @@ const wpPost = (url: string, token: string, body: BodyInit, type = 'application/
 
 async function launch(who: Person['who'], zone: string): Promise<Person> {
   const ctx = await chromium.launchPersistentContext(path.join(W, 'browsers', who), {
+    executablePath: toolchain.CHROME,
     headless: true,
     viewport: { width: 1440, height: 810 },
     deviceScaleFactor: 1.5,
