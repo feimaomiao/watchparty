@@ -3,8 +3,8 @@
  * before it starts; they share window.__wpOverlayApp (O). ES5 only. */
 (function () {
   'use strict';
-  var O = window.__wpOverlayApp;
-  var FLOAT_MARGIN = O.FLOAT_MARGIN,
+  const O = window.__wpOverlayApp;
+  const FLOAT_MARGIN = O.FLOAT_MARGIN,
     SEARCH_DEBOUNCE_MS = O.SEARCH_DEBOUNCE_MS,
     STICKER_BASE = O.STICKER_BASE,
     STICKER_BUDGET = O.STICKER_BUDGET,
@@ -54,7 +54,7 @@
   }
   function ensureFx() {
     if (state.fx) return state.fx;
-    var f = document.createElement('div');
+    const f = document.createElement('div');
     f.className = 'wp-fx wp-dark';
     f.setAttribute('aria-hidden', 'true');
     f.innerHTML = '<div class="wp-stickers"></div><div class="wp-toasts"></div>';
@@ -63,16 +63,16 @@
     return f;
   }
   function pictureRect() {
-    var v = movieVideo();
+    const v = movieVideo();
     if (!v) return hostPicture();
-    var r = v.getBoundingClientRect();
+    const r = v.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) return null;
     return contentRect(r, v.videoWidth, v.videoHeight);
   }
   // No movie: the page's own picture, if it has one (the party room's info view: __wpHost.picture()),
   // so stickers land on the lobby too.
   function hostPicture() {
-    var el = host().picture(),
+    const el = host().picture(),
       r = el && el.getBoundingClientRect();
     return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
   }
@@ -86,9 +86,9 @@
   // Re-fit the layer and everything on it; runs on resize/fullscreen, on every add, and every
   // 500 ms while anything is showing (the player moves/resizes the video on its own).
   function placeFx() {
-    var f = state.fx;
+    const f = state.fx;
     if (!f) return;
-    var r = pictureRect();
+    const r = pictureRect();
     if (!r) {
       f.style.display = 'none';
       return;
@@ -98,11 +98,11 @@
     f.style.top = r.top + 'px';
     f.style.width = r.width + 'px';
     f.style.height = r.height + 'px';
-    var local = { left: 0, top: 0, width: r.width, height: r.height };
+    const local = { left: 0, top: 0, width: r.width, height: r.height };
     Object.keys(state.stickers || {}).forEach(function (id) {
-      var st = state.stickers[id];
+      const st = state.stickers[id];
       if (!st.el) return;
-      var b = stickerBox(local, st.x, st.y, st.s);
+      const b = stickerBox(local, st.x, st.y, st.s);
       st.el.style.left = b.left + 'px';
       st.el.style.top = b.top + 'px';
       st.el.style.width = st.el.style.height = b.size + 'px';
@@ -124,12 +124,12 @@
   // What a sticker is -> the element that draws it. {e}: an emote's name (7TV, or one of the room's GIFs) or a
   // glyph. {e, gif}: a GIF of its own (chat-overlay.js gifTokens), one of its sender's or one from KLIPY.
   function stickerFace(st) {
-    var m = st.gif
+    const m = st.gif
       ? attachedTokens(st.gif)[0]
       : Object.prototype.hasOwnProperty.call(state.emoteMap, st.e) && state.emoteMap[st.e];
-    var name = st.gif ? st.gif.name : st.e;
+    const name = st.gif ? st.gif.name : st.e;
     if (m && m.url) {
-      var img = mkEmoteImg({ name: name, url: m.url, srcset: m.srcset });
+      const img = mkEmoteImg({ name: name, url: m.url, srcset: m.srcset });
       img.className = 'wp-stk-img';
       img.alt = '';
       if (st.gif)
@@ -138,7 +138,7 @@
         };
       return img;
     }
-    var sp = document.createElement('span');
+    const sp = document.createElement('span');
     sp.className = 'wp-stk-glyph' + (st.gif ? ' wp-stk-name' : '');
     sp.textContent = name; // textContent — XSS-safe
     return sp;
@@ -148,10 +148,10 @@
   // longer what its sticker draws (redrawEmotes calls this).
   function refreshStickerFaces() {
     Object.keys(state.stickers).forEach(function (id) {
-      var st = state.stickers[id],
+      const st = state.stickers[id],
         old = st.el && st.el.firstChild;
       if (!old) return;
-      var face = stickerFace(st);
+      const face = stickerFace(st);
       if (face.className !== old.className || face.src !== old.src) st.el.replaceChild(face, old);
     });
   }
@@ -160,12 +160,12 @@
     (m.evicted || []).forEach(function (id) {
       removeSticker(id, true);
     });
-    var mine = !!(state.user && m.user === state.user);
+    const mine = !!(state.user && m.user === state.user);
     if (state.stickers[m.id]) removeSticker(m.id, true);
-    var ttl0 = Math.max(0, Number(m.ttl_ms) || 0);
+    const ttl0 = Math.max(0, Number(m.ttl_ms) || 0);
     if (!mine && !fxPref('wp_fx_stickers')) {
       // not drawn, but still on the board: the drop preview's budget must count it
-      var hid = { cost: stickerCost(snapScale(m.s)), user: m.user, el: null, timers: [] };
+      const hid = { cost: stickerCost(snapScale(m.s)), user: m.user, el: null, timers: [] };
       hid.timers.push(
         setTimeout(function () {
           removeSticker(m.id, false);
@@ -174,11 +174,11 @@
       state.stickers[m.id] = hid;
       return;
     }
-    var f = ensureFx(),
+    const f = ensureFx(),
       el = document.createElement('div');
     el.className = 'wp-stk' + (mine ? ' wp-stk--mine' : '');
     el.appendChild(stickerFace(m));
-    var who = document.createElement('span');
+    const who = document.createElement('span');
     who.className = 'wp-stk-who';
     who.textContent = displayName(m.nick, m.user);
     who.style.color = validColor(m.color) || colorForUser(m.user);
@@ -190,9 +190,9 @@
         if (state.ws && state.ws.readyState === 1) state.ws.send(JSON.stringify({ type: 'unsticker', id: m.id }));
       });
     }
-    var ttl = Math.max(0, Number(m.ttl_ms) || 0),
+    const ttl = Math.max(0, Number(m.ttl_ms) || 0),
       FADE = 4000;
-    var st = {
+    const st = {
       x: Number(m.x) || 0,
       y: Number(m.y) || 0,
       s: snapScale(m.s),
@@ -224,7 +224,7 @@
     fxLoop();
   }
   function removeSticker(id, quick) {
-    var st = state.stickers && state.stickers[id];
+    const st = state.stickers && state.stickers[id];
     if (!st) return;
     delete state.stickers[id];
     st.timers.forEach(clearTimeout);
@@ -246,7 +246,7 @@
     state.stickers = {};
   }
   function stickersUsed() {
-    var u = 0;
+    let u = 0;
     Object.keys(state.stickers || {}).forEach(function (id) {
       u += state.stickers[id].cost;
     });
@@ -258,25 +258,25 @@
   // notice) is never in the chat, so it pops up either way.
   function maybeToast(m, replay) {
     if (O.chatVisible() || !fxPref('wp_fx_toasts') || !toastShouldShow(m, state.user, replay) || !pictureRect()) return;
-    var f = ensureFx(),
+    const f = ensureFx(),
       box = f.querySelector('.wp-toasts');
-    var t = document.createElement('div');
-    var names = myNames();
-    var mention = !!(
+    const t = document.createElement('div');
+    const names = myNames();
+    const mention = !!(
       (m.replyTo && state.user && m.replyTo.user === state.user) ||
       (!m.gif && mentionsMe(m.text, names))
     );
     t.className = 'wp-toast' + (mention ? ' wp-toast--mention' : '');
     if (m.replyTo) {
-      var q = document.createElement('div');
+      const q = document.createElement('div');
       q.className = 'wp-toast-re';
       q.setAttribute('data-wp-icon', 'reply');
       q.textContent = displayName(m.replyTo.nick, m.replyTo.user);
       t.appendChild(q);
     }
-    var body = document.createElement('div');
+    const body = document.createElement('div');
     body.className = 'wp-toast-body';
-    var who = document.createElement('span');
+    const who = document.createElement('span');
     who.className = 'wp-toast-who';
     who.textContent = displayName(m.nick, m.user);
     who.style.color = validColor(m.color) || colorForUser(m.user);
@@ -287,8 +287,8 @@
     appendTokens(body, m.gif ? [{ type: 'text', value: m.text }] : tokenizeEmotes(m.text, state.emoteMap), names);
     t.appendChild(body);
     box.appendChild(t);
-    var all = box.querySelectorAll('.wp-toast:not(.wp-toast--out)');
-    for (var i = 0; i < all.length - 3; i++) dropToast(all[i]);
+    const all = box.querySelectorAll('.wp-toast:not(.wp-toast--out)');
+    for (let i = 0; i < all.length - 3; i++) dropToast(all[i]);
     setTimeout(function () {
       dropToast(t);
     }, toastDurationMs(m.text));
@@ -306,7 +306,7 @@
     if (state.fx) [].forEach.call(state.fx.querySelectorAll('.wp-toast'), dropToast);
   }
   function placeToasts(pic) {
-    var box = state.fx && state.fx.querySelector('.wp-toasts');
+    const box = state.fx && state.fx.querySelector('.wp-toasts');
     if (!box || !box.firstChild) return;
     box.style.bottom = Math.min(16, pic.height * 0.7) + 'px';
   }
@@ -314,7 +314,7 @@
   // ---- the sticker tray (😀 in the dock) and drag-and-drop ----
   function ensureTray() {
     if (state.tray) return state.tray;
-    var t = document.createElement('div');
+    const t = document.createElement('div');
     t.className = 'wp-stktray wp-dark';
     t.style.display = 'none';
     t.innerHTML =
@@ -337,7 +337,7 @@
     if (!state.stk.trayOutside) {
       state.stk.trayOutside = true;
       document.addEventListener('mousedown', function (e) {
-        var tr = state.tray,
+        const tr = state.tray,
           b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
         if (
           tr &&
@@ -352,17 +352,17 @@
     return t;
   }
   function toggleTray(force) {
-    var t = ensureTray(),
+    const t = ensureTray(),
       open = typeof force === 'boolean' ? force : t.style.display === 'none';
     t.style.display = open ? '' : 'none';
-    var b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
+    const b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
     if (b) {
       b.setAttribute('aria-expanded', open ? 'true' : 'false');
       b.classList.toggle('wp-cb--on', open);
     }
     if (open) {
       O.toggleCallMenu(false);
-      var q = t.querySelector('[data-wp="stksearch"]');
+      const q = t.querySelector('[data-wp="stksearch"]');
       q.value = '';
       renderTray('');
       placeTray();
@@ -371,19 +371,18 @@
     renderDockLook();
   }
   function placeTray() {
-    var s = state.tray,
+    const s = state.tray,
       d = state.dock;
     if (!s || !d || s.style.display === 'none') return;
-    var r = d.getBoundingClientRect(),
+    const r = d.getBoundingClientRect(),
       M = FLOAT_MARGIN,
       G = 8,
       vw = window.innerWidth,
       vh = window.innerHeight;
-    var w = s.offsetWidth,
-      h = s.offsetHeight,
-      left,
-      top;
-    var above = r.top - G - M >= h,
+    const w = s.offsetWidth,
+      h = s.offsetHeight;
+    let left, top;
+    const above = r.top - G - M >= h,
       below = vh - r.bottom - G - M >= h;
     if (above || below) {
       left = Math.min(vw - w - M, Math.max(M, r.right - w));
@@ -398,7 +397,7 @@
   }
   // Tray items: {name: what goes on the wire, url/srcset for 7TV, char for a glyph, title}.
   function trayItems(q) {
-    var out = [],
+    const out = [],
       seen = Object.create(null), // (by name, which a viewer chose)
       add = function (sec, it) {
         if (seen[it.name]) return;
@@ -406,20 +405,20 @@
         sec.items.push(it);
       };
     if (!q) {
-      var rec = { head: 'Recent', items: [] };
+      const rec = { head: 'Recent', items: [] };
       state.recentEmotes.forEach(function (n) {
-        var e = plainEmote(n);
+        const e = plainEmote(n);
         if (e) add(rec, { name: n, url: e.url, srcset: e.srcset, title: n });
         else if (state.reactionSet.indexOf(n) !== -1) add(rec, { name: n, char: n, title: n });
       });
       if (rec.items.length) out.push(rec);
-      var rs = { head: 'Reactions', items: [] };
+      const rs = { head: 'Reactions', items: [] };
       state.reactionSet.forEach(function (c) {
         add(rs, { name: c, char: c, title: c });
       });
       if (rs.items.length) out.push(rs);
     }
-    var ic = { head: 'Emoticons', items: [] };
+    const ic = { head: 'Emoticons', items: [] };
     emoticonList(q || '', 0).forEach(function (e) {
       add(ic, { name: e.char, char: e.char, title: e.name + ' · ' + e.label });
     });
@@ -430,27 +429,27 @@
   }
   // the sticker a cell of the tray makes
   function cellSticker(hit) {
-    var g = hit.el._wpGif;
+    const g = hit.el._wpGif;
     return g && g.kind ? { gif: g } : { e: hit.name };
   }
   function trayButtons(grid) {
     grid.addEventListener('pointerdown', function (ev) {
-      var hit = pickedName(ev, grid);
+      const hit = pickedName(ev, grid);
       if (hit) startStickDrag(ev, cellSticker(hit), hit.el);
     });
     grid.addEventListener('keydown', function (ev) {
-      var hit = pickedName(ev, grid);
+      const hit = pickedName(ev, grid);
       if (hit && (ev.key === 'Enter' || ev.key === ' ')) {
         ev.preventDefault();
         dropSticker(cellSticker(hit), 0.5, 0.5, 1, null);
       }
     });
-    var imgs = grid.querySelectorAll('img');
-    for (var i = 0; i < imgs.length; i++) imgs[i].draggable = false;
+    const imgs = grid.querySelectorAll('img');
+    for (let i = 0; i < imgs.length; i++) imgs[i].draggable = false;
   }
   // The room's GIFs and the viewer's own, above the rest
   function trayGifs() {
-    var sets = gifSets('tray', ensureTray().querySelector('[data-wp="stksearch"]').value, trayButtons);
+    const sets = gifSets('tray', ensureTray().querySelector('[data-wp="stksearch"]').value, trayButtons);
     dropLostDrag();
     return sets;
   }
@@ -459,19 +458,19 @@
     if (state.stkDrag && !document.body.contains(state.stkDrag.btn)) state.stkDrag.cancel();
   }
   function renderTray(q) {
-    var sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
+    const sc = state.tray && state.tray.querySelector('[data-wp="stkscroll"]');
     if (!sc) return;
     sc.innerHTML = '';
-    var secs = trayItems(String(q || '')),
-      cache = allGrid('tray', trayButtons);
+    let secs = trayItems(String(q || ''));
+    const cache = allGrid('tray', trayButtons);
     if (!filterAll(cache, q))
       secs = secs.filter(function (sec) {
         return !sec.all;
       });
-    var gifs = trayGifs();
+    const gifs = trayGifs();
     sc.appendChild(gifs.el);
     if (!secs.length && !gifs.n) {
-      var e = document.createElement('div');
+      const e = document.createElement('div');
       e.className = 'wp-emote-empty';
       e.textContent = q ? 'No emotes match “' + q + '”' : 'No emotes loaded';
       sc.appendChild(e);
@@ -483,15 +482,15 @@
         sc.appendChild(cache.grid);
         return;
       }
-      var grid = document.createElement('div');
+      const grid = document.createElement('div');
       grid.className = 'wp-emote-grid';
       sec.items.forEach(function (it) {
-        var b = document.createElement('button');
+        const b = document.createElement('button');
         b.type = 'button';
         b.className = 'wp-emote-pick';
         b.title = it.title;
         if (it.url) {
-          var img = document.createElement('img');
+          const img = document.createElement('img');
           img.className = 'wp-emote';
           img.src = it.url;
           img.alt = it.name;
@@ -500,7 +499,7 @@
           img.draggable = false;
           b.appendChild(img);
         } else {
-          var sp = document.createElement('span');
+          const sp = document.createElement('span');
           sp.className = 'wp-emoji';
           sp.textContent = it.char;
           b.appendChild(sp);
@@ -522,25 +521,25 @@
   // Cooldown as the server will judge it: 3 drops in 10 s, then 10 s off (a refusal from the
   // server sets the real end; this just greys the preview early).
   function noteOwnDrop() {
-    var now = Date.now();
+    const now = Date.now();
     state.stk.stkDrops = (state.stk.stkDrops || []).filter(function (t) {
       return now - t < 10000;
     });
     state.stk.stkDrops.push(now);
   }
   function coolLeftMs() {
-    var now = Date.now(),
-      until = state.stk.stkCoolUntil || 0;
-    var d = (state.stk.stkDrops || []).filter(function (t) {
+    const now = Date.now();
+    let until = state.stk.stkCoolUntil || 0;
+    const d = (state.stk.stkDrops || []).filter(function (t) {
       return now - t < 10000;
     });
     if (d.length >= 3) until = Math.max(until, d[0] + 10000);
     return Math.max(0, until - now);
   }
   function renderCoolBtn() {
-    var b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
+    const b = state.dock && state.dock.querySelector('[data-wp="stickbtn"]');
     if (!b) return;
-    var left = Math.ceil((state.stk.stkCoolUntil || 0) - Date.now());
+    const left = Math.ceil((state.stk.stkCoolUntil || 0) - Date.now());
     b.classList.toggle('wp-stk-cool', left > 0);
     b.setAttribute('data-cool', left > 0 ? String(Math.ceil(left / 1000)) : '');
     if (left > 0) setTimeout(renderCoolBtn, Math.min(1000, left));
@@ -548,24 +547,24 @@
   function startStickDrag(e, what, btn) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.stopPropagation();
-    var x0 = e.clientX,
-      y0 = e.clientY,
-      ghost = null,
+    const x0 = e.clientX,
+      y0 = e.clientY;
+    let ghost = null,
       scale = 1;
-    var drag = (state.stkDrag = { scale: 1, btn: btn, cancel: cancel });
+    const drag = (state.stkDrag = { scale: 1, btn: btn, cancel: cancel });
     function size() {
-      var r = pictureRect();
+      const r = pictureRect();
       return Math.max(24, (r ? r.height : 640) * STICKER_BASE * scale);
     }
     function paint(cx, cy) {
-      var sz = size(),
+      const sz = size(),
         cost = stickerCost(scale),
         used = stickersUsed();
       ghost.style.width = ghost.style.height = sz + 'px';
       ghost.style.fontSize = sz * 0.8 + 'px';
       ghost.style.left = cx - sz / 2 + 'px';
       ghost.style.top = cy - sz / 2 + 'px';
-      var cool = coolLeftMs(),
+      const cool = coolLeftMs(),
         over = used + cost > STICKER_BUDGET + 1e-9;
       ghost.classList.toggle('wp-stk-ghost--cool', cool > 0);
       ghost.classList.toggle('wp-stk-ghost--over', !cool && over);
@@ -587,7 +586,7 @@
         ghost = document.createElement('div');
         ghost.className = 'wp-stk-ghost wp-dark';
         ghost.appendChild(stickerFace(what));
-        var c = document.createElement('span');
+        const c = document.createElement('span');
         c.className = 'wp-stk-cost';
         ghost.appendChild(c);
         document.body.appendChild(ghost);
@@ -628,7 +627,7 @@
         dropSticker(what, 0.5, 0.5, 1, null);
         return;
       } // a plain click: centre, 1x
-      var at = stickerFrac(pictureRect(), ev.clientX, ev.clientY);
+      const at = stickerFrac(pictureRect(), ev.clientX, ev.clientY);
       if (at) dropSticker(what, at.x, at.y, scale, { x: ev.clientX, y: ev.clientY });
     }
     function cancel() {
@@ -654,7 +653,7 @@
       stickNote('Not connected', at);
       return;
     }
-    var m = { type: 'sticker', x: x, y: y, s: snapScale(s) };
+    const m = { type: 'sticker', x: x, y: y, s: snapScale(s) };
     if (what.gif) m.gif = gifAsk(what.gif);
     else {
       m.e = what.e;
@@ -664,11 +663,11 @@
     state.ws.send(JSON.stringify(m));
   }
   function stickNote(text, at) {
-    var n = document.createElement('div');
+    const n = document.createElement('div');
     n.className = 'wp-stk-note wp-dark';
     n.textContent = text;
     document.body.appendChild(n);
-    var r = pictureRect(),
+    const r = pictureRect(),
       x = at ? at.x : r ? r.left + r.width / 2 : window.innerWidth / 2,
       y = at ? at.y : r ? r.top + r.height / 2 : window.innerHeight / 2;
     n.style.left = Math.max(8, Math.min(window.innerWidth - n.offsetWidth - 8, x - n.offsetWidth / 2)) + 'px';

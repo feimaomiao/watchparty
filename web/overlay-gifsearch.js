@@ -7,10 +7,10 @@
  * before it starts; they share window.__wpOverlayApp (O). ES5 only. */
 (function () {
   'use strict';
-  var inNode = typeof window === 'undefined',
+  const inNode = typeof window === 'undefined',
     O = inNode ? require('./src/overlay/gifs.ts') : window.__wpOverlayApp,
     klipyUrl = O.klipyUrl;
-  var PER_PAGE = 24,
+  const PER_PAGE = 24,
     SIDE_MAX = 2048; // watchparty/chat/gifs.py GIF_SIDE_MAX
 
   function searchUrl(key, q, page, filter) {
@@ -30,14 +30,14 @@
   }
   // The picture of an item, {url, w, h}, in the first of these sizes the server would take: a WebP, else a GIF
   function pictureOf(item, sizes) {
-    var side = function (n) {
+    const side = function (n) {
         return typeof n === 'number' && n % 1 === 0 && n > 0 && n <= SIDE_MAX;
       },
-      file = item.file || {},
-      found = null;
+      file = item.file || {};
+    let found = null;
     ['webp', 'gif'].forEach(function (kind) {
       sizes.forEach(function (size) {
-        var p = file[size] && file[size][kind];
+        const p = file[size] && file[size][kind];
         if (!found && p && klipyUrl(p.url) && side(p.width) && side(p.height))
           found = { url: p.url, w: p.width, h: p.height };
       });
@@ -48,7 +48,7 @@
   // can't be sent (an ad, a GIF with no size that fits)
   function gifOf(item) {
     if (!item || typeof item !== 'object' || (item.type && item.type !== 'gif')) return null;
-    var id = [item.slug, item.id].filter(function (x) {
+    const id = [item.slug, item.id].filter(function (x) {
         return (typeof x === 'string' || typeof x === 'number') && /^[A-Za-z0-9_-]{1,200}$/.test(x);
       })[0],
       sent = pictureOf(item, ['md', 'sm', 'hd', 'xs']),
@@ -63,7 +63,7 @@
   // What KLIPY said (a status, and its JSON or null) -> {items, more}, or {say}: why there are none. Its docs
   // don't say what a refusal looks like, so the status decides (a key it doesn't know is a 404).
   function answerOf(status, j) {
-    var ok = status >= 200 && status < 300,
+    const ok = status >= 200 && status < 300,
       d = (ok && j && j.data) || {};
     if (status === 429) return { say: 'many' };
     if ([401, 403, 404].indexOf(status) >= 0 || (ok && j && j.result === false)) return { say: 'refused' };
@@ -76,8 +76,8 @@
     return;
   }
 
-  var state = O.state;
-  var SAY = {
+  const state = O.state;
+  const SAY = {
     '': 'KLIPY sees what you search for and your IP address.',
     busy: 'Searching…',
     many: 'This server has used up its searches for now. Try again later.',
@@ -88,15 +88,15 @@
     off: 'GIF search was turned off on this server.',
     filter: "The room's GIF filter changed. Search again."
   };
-  var key = '', // the host's
+  let key = '', // the host's
     keyId = null, // which one
     serverKey = null, // which one the server has now; null: no search
-    roomFilter = '',
-    answers = O.dict(), // KLIPY's, for this page's life: filter, page and words -> {items, more}
-    run = 0, // goes up with each search: an answer to an older one is dropped
+    roomFilter = '';
+  const answers = O.dict(); // KLIPY's, for this page's life: filter, page and words -> {items, more}
+  let run = 0, // goes up with each search: an answer to an older one is dropped
     stop = null, // what ends the request that is out
-    now = fresh(''), // the search on the screen, the same in both places
-    views = [];
+    now = fresh(''); // the search on the screen, the same in both places
+  const views = [];
   function fresh(say, q) {
     return { q: q || '', filter: '', page: 0, items: [], more: false, say: say };
   }
@@ -112,7 +112,7 @@
 
   // -> {key}, or {say}: the one this page has, or the server's
   function theKey() {
-    var id = serverKey;
+    const id = serverKey;
     if (!id) return Promise.resolve({ say: 'off' });
     if (key) return Promise.resolve({ key: key });
     return fetch(window.__wpBase + '/rooms/' + state.groupId.replace(/^room:/, '') + '/gif-search', {
@@ -172,7 +172,7 @@
   // The next page of what is on the screen
   function next() {
     if (now.say === 'busy') return;
-    var at = now,
+    const at = now,
       page = at.page + 1,
       my = ++run,
       k = [at.filter, page, at.q].join(' ');
@@ -226,7 +226,7 @@
 
   // ---- the view ----
   function el(tag, cls, icon, name) {
-    var e = document.createElement(tag);
+    const e = document.createElement(tag);
     e.className = cls;
     if (tag === 'button') e.type = 'button';
     if (icon) e.setAttribute('data-wp-icon', icon);
@@ -237,7 +237,7 @@
     return e;
   }
   function cell(it) {
-    var b = el('button', 'wp-emote-pick wp-gif-pick'),
+    const b = el('button', 'wp-emote-pick wp-gif-pick'),
       img = el('img', 'wp-emote');
     b.title = it.gif.name;
     b._wpGif = it.gif;
@@ -259,7 +259,7 @@
   // the search, and the view, which hides the rest of the box while it is up. wire(grid): what a GIF picked in
   // it does there. -> {hide(), focus(): is it up}
   function gifSearchInto(box, wire) {
-    var bar = box.querySelector('.wp-emote-bar'),
+    const bar = box.querySelector('.wp-emote-bar'),
       open = el('button', 'wp-gs-btn', 'search'),
       view = el('div', 'wp-gs'),
       head = el('div', 'wp-emote-bar'),
@@ -269,8 +269,8 @@
       scroll = el('div', 'wp-emote-scroll'),
       grid = el('div', 'wp-emote-grid wp-gif-grid'),
       note = el('div', 'wp-gs-note'),
-      more = el('button', 'wp-gs-btn wp-gs-more'),
-      drawn = null, // the search whose GIFs the grid has
+      more = el('button', 'wp-gs-btn wp-gs-more');
+    let drawn = null, // the search whose GIFs the grid has
       up = false;
     open.textContent = 'More GIFs';
     open.title = 'Search KLIPY for a GIF';
@@ -311,7 +311,7 @@
       open.hidden = !serverKey;
       if (!up) return;
       if (!serverKey && !box.offsetWidth) return show(false); // (out of sight: it is just not there any more)
-      var inUse = grid.contains(document.activeElement),
+      const inUse = grid.contains(document.activeElement),
         atMore = document.activeElement === more;
       if (drawn !== now) {
         drawn = now;
@@ -319,7 +319,7 @@
         scroll.scrollTop = 0;
         if (inUse) words.focus();
       }
-      var had = grid.children.length;
+      const had = grid.children.length;
       now.items.slice(had).forEach(function (it) {
         grid.appendChild(cell(it));
       });

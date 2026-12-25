@@ -7,11 +7,11 @@
  * share window.__wpRoomApp (R). ES5 only. */
 (function () {
   'use strict';
-  var GIF_MAX = 8 * 1024 * 1024; // watchparty/chat/gifs.py GIF_MAX (the server judges; this saves the sending)
+  const GIF_MAX = 8 * 1024 * 1024; // watchparty/chat/gifs.py GIF_MAX (the server judges; this saves the sending)
 
   // A name to start from, out of the file's: its extension off, and what a name can't have as _
   function gifName(file) {
-    var n = String(file || '')
+    const n = String(file || '')
       .replace(/\.[^.]*$/, '')
       .replace(/[^A-Za-z0-9_-]+/g, '_')
       .replace(/^_+/, '')
@@ -28,17 +28,17 @@
     module.exports = { gifName: gifName, mayRemove: mayRemove, GIF_MAX: GIF_MAX };
   if (typeof window === 'undefined') return; // node import stops here
 
-  var R = window.__wpRoomApp,
+  const R = window.__wpRoomApp,
     $ = R.$;
   function el(tag, cls, text) {
-    var e = document.createElement(tag);
+    const e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text) e.textContent = text;
     if (tag === 'button') e.type = 'button';
     return e;
   }
   // The two sets: where each is kept (api: its routes; files: its pictures) and what is said of it.
-  var ROOM = {
+  const ROOM = {
       box: 'wp-roomgifs',
       head: 'GIFs',
       help: 'Anyone here can post it by its name, or stick it on the movie.',
@@ -80,7 +80,7 @@
   function whyNot(e) {
     if (e && e.code === 'auth') return Promise.resolve('You are signed out. Reload the page to sign in again.');
     if (!e || !e.res) return Promise.resolve("Can't reach the server. Try again in a moment.");
-    var plain = /^text\/plain/.test(e.res.headers.get('Content-Type') || '');
+    const plain = /^text\/plain/.test(e.res.headers.get('Content-Type') || '');
     return (plain ? e.res.text() : Promise.resolve('')).then(function (t) {
       // (a proxy in between answers a big file with a page of its own)
       return t || "The server couldn't do that (" + e.res.status + ').';
@@ -90,15 +90,15 @@
   // The form, into `box`, for `set`: a file, what it looks like, its name. done(gif) once it's saved, done(null)
   // when it's given up; whoever asked for it takes it away. Not a <form>: the chat's picker is inside one.
   function gifForm(box, set, done) {
-    var f = el('div', 'wp-gifform'),
+    const f = el('div', 'wp-gifform'),
       file = el('input'),
       pic = el('button', 'wp-gifform-pic', 'Choose a file'),
       name = el('input', 'wp-gifform-name'),
       note = el('div', 'wp-gifform-note'),
       save = el('button', 'wp-primary', 'Save'),
       no = el('button', '', 'Cancel'),
-      row = el('div', 'wp-gifform-row'),
-      picked = null, // the file to send
+      row = el('div', 'wp-gifform-row');
+    let picked = null, // the file to send
       url = '', // its preview's
       typed = false; // the name is the viewer's own: another file leaves it
     f.setAttribute('role', 'group');
@@ -139,7 +139,7 @@
       if (got.size > GIF_MAX) return show('That file is over 8 MB.');
       picked = got;
       url = URL.createObjectURL(got);
-      var img = el('img');
+      const img = el('img');
       img.alt = 'The file you chose. Click to choose another.';
       img.onerror = function () {
         if (picked !== got) return;
@@ -212,14 +212,14 @@
   // -> draw(list): the list as it is now; with none, as it was (who may remove one can change on its own).
   // Rows are kept as the list changes, and the form is never drawn again: either may be in use.
   function gifList(set) {
-    var box = $(set.box),
+    const box = $(set.box),
       list = el('div'),
       note = el('div', 'wp-set-note wp-set-warn'),
       add = el('div', 'wp-set-item'),
       say = el('span', 'wp-set-name', 'Add a GIF'),
       open = el('button', 'wp-set-btn', 'Choose a file…'),
-      form = el('div'),
-      gifs = [],
+      form = el('div');
+    let gifs = [],
       drawn = []; // [{id, el, x: its Remove button}]
     say.appendChild(el('small', '', set.help));
     add.appendChild(say);
@@ -243,7 +243,7 @@
       });
     }
     function mkRow(g) {
-      var row = el('div', 'wp-set-item wp-gif-row'),
+      const row = el('div', 'wp-set-item wp-gif-row'),
         img = el('img'),
         name = el('span', 'wp-set-name', g.name),
         under = set.under(g),
@@ -277,14 +277,14 @@
     function draw(now) {
       if (now) gifs = now;
       drawn = drawn.filter(function (d) {
-        var still = gifs.some(function (g) {
+        const still = gifs.some(function (g) {
           return g.id === d.id;
         });
         if (!still) list.removeChild(d.el);
         return still;
       });
       drawn = gifs.map(function (g, i) {
-        var d =
+        const d =
           drawn.filter(function (x) {
             return x.id === g.id;
           })[0] || mkRow(g);
