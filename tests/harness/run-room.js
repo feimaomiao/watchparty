@@ -5,7 +5,9 @@
 //   3. who has the keyboard after a click on a slider of the player's bar, and that the bar still goes in full screen,
 //   4. on a phone's window: the room's header fits, a long name and title in it,
 //   5. the header's search shuts at a press beside it, and the press does what it is for,
-//   6. New room: made once, however long its page takes to come.
+//   6. on a phone, by finger: nothing runs out of the window, a field is large enough for Safari not to zoom in on it, and
+//      a button that can do nothing there isn't shown (not in Firefox: Playwright's is no phone),
+//   7. New room: made once, however long its page takes to come.
 // Usage: node tests/harness/run-room.js [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let harness;
@@ -18,7 +20,7 @@ try {
 const fs = require('fs'),
   path = require('path');
 const { WEB_DIST } = require('../toolchain'),
-  { serve, launch } = harness;
+  { serve, launch, BROWSER } = harness;
 const { keptColors, themeVars, themeColors } = require('../../web/src/colors/math.ts');
 
 const ROOM = 'k3x9q2m7pa',
@@ -35,13 +37,18 @@ const ROOM = 'k3x9q2m7pa',
   };
   /**
    * The page at `at`. kept: this browser's storage; device: its color scheme; slow: {file: ms} that a file takes, or
-   * null for one that never comes; joined: what of the room's hello answer; size: the window's.
+   * null for one that never comes; joined: what of the room's hello answer; size: the window's; phone: it is one, and an
+   * iPhone's Safari in that it has no full screen; items: what the library has.
    * -> {p, asked: the paths, in turn, sent: the room's messages}
    */
-  async function open(at, { kept = {}, device = 'dark', slow = {}, joined = {}, size = [1280, 800] } = {}) {
+  async function open(
+    at,
+    { kept = {}, device = 'dark', slow = {}, joined = {}, size = [1280, 800], phone = false, items = [] } = {}
+  ) {
     const ctx = await browser.newContext({
       viewport: { width: size[0], height: size[1] },
-      colorScheme: device
+      colorScheme: device,
+      ...(phone && { isMobile: true, hasTouch: true })
     });
     const asked = [],
       sent = [];
@@ -63,7 +70,7 @@ const ROOM = 'k3x9q2m7pa',
       if (name === 'rooms' && route.request().method() === 'POST') return json(route, { id: ROOM });
       if (search.includes('searchTerm=')) return json(route, { Items: [{ Id: 'm1', Type: 'Movie', Name: 'Harbor' }] });
       if (name === 'Me') return json(route, { Id: 'u1', Name: 'alice' });
-      if (/^\/jf\/|\/telemetry$/.test(pathname)) return json(route, { Items: [] });
+      if (/^\/jf\/|\/telemetry$/.test(pathname)) return json(route, { Items: items });
       return route.continue();
     });
     await ctx.routeWebSocket(/\/ws$/, ws => {
@@ -91,6 +98,7 @@ const ROOM = 'k3x9q2m7pa',
       sessionStorage.setItem('begun', '1');
       for (const [k, v] of Object.entries(all)) localStorage.setItem(k, v);
     }, kept);
+    if (phone) await p.addInitScript(() => delete Element.prototype.requestFullscreen);
     await p.goto(srv.url + at, { waitUntil: 'commit' });
     return { p, asked, sent, close: () => ctx.close() };
   }
@@ -99,7 +107,10 @@ const ROOM = 'k3x9q2m7pa',
   async function first(at, o = {}) {
     const slow = { 'ui-base.js': null, 'room.js': null, 'room.css': 400, 'ui-base.css': 700 };
     const { p, asked, close } = await open(at, { ...o, slow });
-    await p.waitForFunction(() => performance.getEntriesByType('paint').length);
+    // (WebKit tells of a paint only once it has something on it, and has no frames before: it is asked with both sheets in)
+    if (BROWSER === 'webkit')
+      await p.waitForFunction(() => [...document.styleSheets].filter(s => s.href).length === 2, null, { polling: 50 });
+    else await p.waitForFunction(() => performance.getEntriesByType('paint').length);
     const got = await p.evaluate(() => {
       const style = document.documentElement.style,
         ends = [...performance.getEntriesByType('resource')].filter(e => /\.css$/.test(e.name)).map(e => e.responseEnd);
@@ -108,7 +119,7 @@ const ROOM = 'k3x9q2m7pa',
         base: getComputedStyle(document.body).getPropertyValue('--wp-base-rgb').trim(),
         colors: Object.fromEntries([...style].map(name => [name, style.getPropertyValue(name)])),
         sheets: ends.length,
-        early: performance.getEntriesByType('paint')[0].startTime < Math.max(...ends)
+        early: performance.getEntriesByType('paint')[0]?.startTime < Math.max(...ends)
       };
     });
     got.asked = asked.map(a => a.replace(/^.*\//, ''));
@@ -284,6 +295,43 @@ const ROOM = 'k3x9q2m7pa',
     const gone = await at.p.waitForSelector('body.wp-idle', { timeout: 6000 }).catch(() => null);
     ok('full screen: the bar goes after a click on the volume, as after any other', !!gone);
     await at.close();
+
+    // -- a phone, by finger --
+    if (BROWSER !== 'firefox') {
+      const phone = { size: [390, 700], phone: true },
+        mob = await inRoom(phone);
+      await mob.p.fill('#wp-search', 'harbor');
+      await mob.p.waitForSelector('#wp-results .wp-res');
+      const list = await mob.p.locator('#wp-results').boundingBox();
+      ok('phone: what a search found is in the window', list.x >= 0 && list.x + list.width <= 390, list);
+      ok('phone: no Fullscreen where there is none', !(await mob.p.isVisible('#wp-fs')));
+      await mob.p.evaluate(() => window.__wpOverlay.chat());
+      const small = await mob.p.evaluate(() =>
+        [...document.querySelectorAll('input, textarea')]
+          .filter(
+            e => !/^(checkbox|radio|range|color|file)$/.test(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16
+          )
+          .map(e => e.id || e.className || e.placeholder)
+      );
+      ok('phone: Safari zooms in on a field of letters under 16 px, and stays there', !small.length, small);
+      await mob.close();
+      const items = [1, 2, 3, 4, 5, 6].map(n => ({
+        Id: 'm' + n,
+        Type: 'Movie',
+        Name: 'Movie ' + n,
+        ProductionYear: 2001
+      }));
+      const many = await open('/', { ...phone, kept: SIGNED_IN, items });
+      await many.p.waitForSelector('.wp-card-pic');
+      const wide = await many.p.evaluate(() =>
+        [...document.querySelectorAll('.wp-card')].map(c => {
+          const [card, pic] = [c, c.querySelector('.wp-card-pic')].map(e => e.getBoundingClientRect().width);
+          return Math.round(pic - card);
+        })
+      );
+      ok('phone: a card’s picture is as wide as its card', wide.length > 1 && !wide.some(Boolean), wide);
+      await many.close();
+    }
 
     // -- New room --
     const start = await open('/', { kept: SIGNED_IN }),

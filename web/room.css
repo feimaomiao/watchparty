@@ -618,7 +618,7 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-rail-page { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: repeat(var(--wp-per), minmax(0, 1fr));
   gap: clamp(10px, 2vh, 18px) var(--wp-gap); align-content: start; }
 .wp-card { display: grid; align-content: start; gap: 2px; min-width: 0; color: inherit; text-decoration: none; border-radius: 8px; }
-.wp-card-pic { position: relative; display: block; aspect-ratio: 16 / 9; margin-bottom: 7px; border-radius: 8px;
+.wp-card-pic { position: relative; display: block; align-self: start; aspect-ratio: 16 / 9; margin-bottom: 7px; border-radius: 8px;
   background: var(--wp-raised) center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 10px 26px rgba(0, 0, 0, calc(.35 * var(--wp-shadow)));
   transition: box-shadow .18s ease, filter .18s ease, transform .18s ease; }
 .wp-card-pic.wp-noart { display: grid; place-items: center; }
