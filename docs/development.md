@@ -607,9 +607,15 @@ web/                            # what the browser loads; nothing else lives her
                                 #   R; heard, socket, controls, ...), room-sync.js's own (sync/) and room-player.js's (player/:
                                 #   load.ts loads an item, from stream.ts, pieces.ts or a copy); shows/ is room-shows.js's:
                                 #   list.ts (the list, with this viewer's changes in it at once), ahead.ts, feed.ts, view.ts
+    chat-overlay.ts             # the chat over the room page (WS client, chat + dock UI), loaded by room.js
+    overlay/                    # the overlay's: app.ts (what its scripts share, O) and the modules that know no page:
+                                #   messages.ts (lines, replies, reactions, unread as data), words.ts, emotes.ts,
+                                #   emoticons.ts, gifs.ts, stickers.ts, cams.ts, call.ts, stage.ts, places.ts, errors.ts.
+                                #   chat-overlay.js's own (page/): core.ts (its state, O), socket.ts, heard.ts (what each
+                                #   message does), rows.ts and draw.ts (the messages), compose.ts, picker.ts, grids.ts,
+                                #   layout.ts, dock.ts, settings.ts, notices.ts, ...
     telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
-  chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
-  overlay-stickers.js           # a part of it: stickers + pop-ups (loaded beside it)
+  overlay-stickers.js           # a part of chat-overlay.js: stickers + pop-ups (loaded beside it)
   overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
   chat-overlay.css              # panel + button styles
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)

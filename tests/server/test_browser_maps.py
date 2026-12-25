@@ -14,7 +14,6 @@ from helpers import own_scripts
 
 PLAIN = re.compile(r"([\w$]+)\s*[=:]\s*\{\}")
 LEFT = {
-    "chat-overlay.js": 13,
     "overlay-stickers.js": 1,
     "room-home.js": 4,
     "room-info.js": 2,

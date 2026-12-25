@@ -4742,9 +4742,8 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   );
 }
 
-// ---- the wheel over a volume slider (a copy in chat-overlay.js) ----
+// ---- the wheel over a volume slider ----
 {
-  const ov = require('../../web/chat-overlay.js');
   const run = (f, evs) => {
     let acc = 0;
     return evs.map(([dy, mode]) => {
@@ -4772,53 +4771,18 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     run(r.wheelSteps, evs),
     [1, -1, 1, 0, 0, 0, -1, 0, 0, 0, 0, -1]
   );
-  eq('wheel: copy agrees with chat-overlay.js', run(ov.wheelSteps, evs), run(r.wheelSteps, evs));
 }
 
-// ---- the homepage's name and color editor: copies of chat-overlay.js's (its Settings > You) ----
+// ---- the homepage's name and color editor ----
 {
-  const ov = require('../../web/chat-overlay.js');
-  const grin = String.fromCodePoint(0x1f600);
+  const { parseColor } = from('overlay', 'words');
   eq(
     "you: each color offered is a name the chat's /color takes, once",
-    [r.colorSwatches().filter(c => ov.parseColor(c.name) !== c.hex), new Set(r.colorSwatches().map(c => c.hex)).size],
+    [r.colorSwatches().filter(c => parseColor(c.name) !== c.hex), new Set(r.colorSwatches().map(c => c.hex)).size],
     [[], 15]
   );
-  const names = [
-    'Ally',
-    '  spaced  ',
-    'new\nline',
-    'tab\there',
-    String.fromCharCode(127) + 'del',
-    'x'.repeat(100),
-    grin.repeat(70),
-    'a'.repeat(63) + grin + grin,
-    '',
-    null,
-    undefined,
-    7
-  ];
-  eq('you: cleanNick copy agrees with chat-overlay.js', names.map(r.cleanNick), names.map(ov.cleanNick));
-  const colors = ['#ff00aa', '#FF00AA', '#fff', 'red', '#12345g', ' #ff00aa', '', null, undefined, 5];
-  eq('you: validColor copy agrees with chat-overlay.js', colors.map(r.validColor), colors.map(ov.validColor));
-  const pairs = [
-    ['Bob', 'alice'],
-    ['', 'alice'],
-    ['   ', 'alice'],
-    [null, 'alice'],
-    ['Bob', ''],
-    [undefined, undefined]
-  ];
-  eq(
-    'you: displayName copy agrees with chat-overlay.js',
-    pairs.map(p => r.displayName(p[0], p[1])),
-    pairs.map(p => ov.displayName(p[0], p[1]))
-  );
-  const users = ['alice', 'Bob', '', null, 'a much longer account name ' + grin];
-  eq('you: colorForUser copy agrees with chat-overlay.js', users.map(r.colorForUser), users.map(ov.colorForUser));
   const pid = '0123456789abcdef'.repeat(2);
   const ids = [pid, '', null, undefined, pid + '0', '../config.json', pid.toUpperCase(), 'javascript:alert(1)'];
-  eq('you: picPath copy agrees with chat-overlay.js', ids.map(r.picPath), ids.map(ov.picPath));
   eq('you: only a picture id has an address', ids.map(r.picPath), [
     '/pictures/' + pid + '.jpg',
     '',

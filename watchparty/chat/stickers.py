@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard
 if TYPE_CHECKING:
     from watchparty.chat.gifs import Attached
 
-# Stickers: emotes dropped onto the movie by drag and drop (web/chat-overlay.js "stickers").
+# Stickers: emotes dropped onto the movie by drag and drop (web/overlay-stickers.js).
 # Ephemeral -- in Room.stickers only, never in history.json. Sizes are relative to the movie
 # (1x = 10% of its height), so cost = scale^2 is the area in "normal stickers".
 STICKER_TTL_S = 15.0
@@ -19,7 +19,7 @@ STICKER_S_MIN, STICKER_S_MAX, STICKER_S_STEP = 0.5, 2.0, 0.25
 STICKER_RATE_N = 3  # drops allowed in any STICKER_RATE_WIN_S ...
 STICKER_RATE_WIN_S = 10.0
 STICKER_COOLDOWN_S = 10.0  # ... and the next one starts this long a cooldown (per user)
-# The emoticon glyphs the picker can send. Copied from EMOTICONS in web/chat-overlay.js:
+# The emoticon glyphs the picker can send. Copied from EMOTICONS in web/src/overlay/emoticons.ts:
 # EDIT BOTH. The client sends the glyph, never the ASCII emoticon.
 EMOTICON_GLYPHS = frozenset(
     ["🙂", "🙁", "😄", "😆", "😉", "😛", "😜", "😮", "😕", "😐", "😢", "😧", "😠", "😎", "😳", "❤️", "💔"]

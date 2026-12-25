@@ -12,3 +12,10 @@ export function dict<T>(): Record<string, T> {
 
 /** What is in one there may not be. */
 export const valuesOf = <T>(map: Record<string, T> | null | undefined): T[] => (map ? Object.values(map) : []);
+
+/** Whether `key` is `o`'s own: "constructor" is not, in an object that has a prototype. */
+export const own = (o: object, key: string): boolean => Object.hasOwn(o, key);
+
+/** What a map has at `key`, undefined for nothing of its own. */
+export const lookUp = <T>(map: Record<string, T> | null | undefined, key: string): T | undefined =>
+  map && Object.hasOwn(map, key) ? map[key] : undefined;

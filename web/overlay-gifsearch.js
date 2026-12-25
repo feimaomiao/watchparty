@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   var inNode = typeof window === 'undefined',
-    O = inNode ? require('./chat-overlay.js') : window.__wpOverlayApp,
+    O = inNode ? require('./src/overlay/gifs.ts') : window.__wpOverlayApp,
     klipyUrl = O.klipyUrl;
   var PER_PAGE = 24,
     SIDE_MAX = 2048; // watchparty/chat/gifs.py GIF_SIDE_MAX

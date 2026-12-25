@@ -15,9 +15,7 @@ import type {
   CallStateOut,
   Gif,
   JoinedOut,
-  KlipyAttached,
   MemberView,
-  MineAttached,
   MsgOut,
   PhotoEndOut,
   PhotoNoOut,
@@ -27,6 +25,7 @@ import type {
   StickerNoOut,
   StickerWire
 } from '../shared/protocol.gen.ts';
+import type { GifAsk } from './gifs.ts';
 
 // ---- what is drawn: emotes and GIFs ----
 
@@ -40,6 +39,7 @@ export interface Emote {
   h?: number;
 }
 export type EmoteMap = Record<string, Emote>;
+export type NamedEmote = Emote & { name: string };
 
 /** A GIF to pick: one of the room's, drawn by its name, or one a message carries. */
 export type PickGif = Gif | Attached;
@@ -52,10 +52,8 @@ export interface Emoticon {
 }
 
 /** What a message's text is made of. */
-export type Token =
-  | { type: 'text'; value: string }
-  | ({ type: 'emoji' } & Emoticon)
-  | ({ type: 'emote'; name: string; zw: boolean } & Emote);
+export type Token = { type: 'text'; value: string } | ({ type: 'emoji' } & Emoticon) | EmoteToken;
+export type EmoteToken = { type: 'emote'; zw: boolean } & NamedEmote;
 
 /** A cell of a grid of emotes, which the search hides and shows. */
 export interface PickItem {
@@ -358,7 +356,7 @@ export interface OverlayCore {
   debounced<A extends unknown[]>(fn: (...args: A) => void, ms: number): (...args: A) => void;
   SEARCH_DEBOUNCE_MS: number;
   mkEmoteHead(label: string): HTMLElement;
-  mkEmoteImg(e: Emote & { name: string }): HTMLImageElement;
+  mkEmoteImg(e: NamedEmote): HTMLImageElement;
   appendTokens(parent: HTMLElement, tokens: Token[], names: string[]): void;
   attachedTokens(gif: Attached): Token[];
   /** An attached GIF's picture is gone. key: gifKey's. */
@@ -382,7 +380,7 @@ export interface OverlayPure {
   emoticonList(query: string, limit: number): Emoticon[];
   klipyUrl(url: unknown): string;
   gifKey(gif: Attached): string;
-  gifAsk(gif: Attached): KlipyAttached | Pick<MineAttached, 'kind' | 'id'>;
+  gifAsk(gif: Attached): GifAsk;
   // the call's
   callButtonView(snap: CallMembers | null | undefined): CallButton;
   callRoster(members: MemberView[], selfId: string | null, selfUser: string | null): Roster;
@@ -490,6 +488,28 @@ export interface OverlayGifSearch {
   gifFilterIs(filter: string | null | undefined): void;
 }
 
+/** The overlay's actions and what they show, for the room's page (window.__wpOverlay): its info view has buttons for them. */
+export interface OverlayActions {
+  view(): OverlayView;
+  chat(): void;
+  /** Into the call: in the click that asks, for the microphone's prompt. */
+  call(cam: boolean): Promise<boolean>;
+  stickers(): void;
+}
+export interface OverlayView {
+  chat: boolean; // it is open
+  unread: number;
+  inCall: boolean;
+  members: string[]; // who is in the call, each name once
+  canCall: boolean;
+}
+
+/** The harnesses' way in (they run without a server), there in production too. */
+interface TestHook {
+  /** Every pop-up there was; one that took another's place has its entry. */
+  notices?: { key: string; text: string; icon: string }[];
+}
+
 export type OverlayApp = OverlayCore & OverlayPure & OverlayCall & OverlayStickers & OverlayGifSearch;
 
 declare global {
@@ -499,6 +519,10 @@ declare global {
   }
   interface Window {
     __wpOverlayApp?: OverlayApp;
+    __wpOverlay?: OverlayActions;
+    __WATCHPARTY_TEST__?: TestHook;
+    /** /emotes.json, asked for as the page loads (room.html); null once it is taken. */
+    __wpEmotesPrefetch?: { url: string; p: Promise<Response> } | null;
   }
 }
 

@@ -303,17 +303,19 @@ def state_held_twice(src: Path) -> list[str]:
 
 
 def from_anothers_folder(src: Path) -> list[str]:
-    """The imports from a folder of web/src/room/ by others than the entry it belongs to.
+    """The imports from a folder of web/src/room/ or web/src/overlay/ by others than the entry it belongs to.
 
-    room/page/ is room.ts's, any other one its part's (room/sync/: room-sync.ts).
+    room/page/ is room.ts's, any other one of the room its part's (room/sync/: room-sync.ts); overlay/page/ is
+    chat-overlay.ts's.
     """
     found: list[str] = []
     for file in [*src.rglob("*.ts"), *src.rglob("*.tsx")]:
         for module in imports(file):
             top, *below = module.relative_to(src).parts
-            if top != "room" or len(below) < 2 or file.is_relative_to(src / top / below[0]):
+            if top not in ("room", "overlay") or len(below) < 2 or file.is_relative_to(src / top / below[0]):
                 continue
-            entry = "room" if below[0] == "page" else f"room-{below[0]}"
+            core = "chat-overlay" if top == "overlay" else "room"
+            entry = core if below[0] == "page" else f"{top}-{below[0]}"
             if file.relative_to(src).with_suffix("").as_posix() != entry:
                 found.append(f"{file.relative_to(src).as_posix()}: {module.relative_to(src).as_posix()}")
     return sorted(found)
@@ -371,8 +373,8 @@ def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
     )
 
 
-def test_a_folder_of_the_room_is_one_entrys(tmp_path: Path) -> None:
-    """What its modules keep is there once: another entry takes it from the page (room/app.ts roomApp)."""
+def test_a_folder_of_the_room_or_the_overlay_is_one_entrys(tmp_path: Path) -> None:
+    """What its modules keep is there once: another entry takes it from the page (roomApp(), overlayApp())."""
     src = tmp_path.resolve() / "src"
     shutil.copytree(ROOT / "web/src", src)
     assert not from_anothers_folder(src)
@@ -395,7 +397,12 @@ def test_a_folder_of_the_room_is_one_entrys(tmp_path: Path) -> None:
     (src / "room-new.ts").write_text(
         "import { msg } from './room/page/stage.ts';\nimport { R } from './room/sync/from-room.ts';\n", encoding="utf-8"
     )
-    assert from_anothers_folder(src) == ["room-new.ts: room/page/stage.ts", "room-new.ts: room/sync/from-room.ts"]
+    (src / "overlay-new.ts").write_text("import { state } from './overlay/page/core.ts';\n", encoding="utf-8")
+    assert from_anothers_folder(src) == [
+        "overlay-new.ts: overlay/page/core.ts",
+        "room-new.ts: room/page/stage.ts",
+        "room-new.ts: room/sync/from-room.ts",
+    ]
 
 
 @pytest.mark.parametrize("held", ["call/state.ts", "call/parts.ts"])

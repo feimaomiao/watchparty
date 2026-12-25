@@ -272,10 +272,9 @@ eq('item: episode', t.itemLabel(ep), 'The Mentalist S05E01 Pilot');
 eq('item: movie', t.itemLabel({ Name: 'Red Listed' }), 'Red Listed');
 eq('item: null', t.itemLabel(null), '');
 
-// A script still in web/ has copies of its own, which must agree. (bufferAhead's: local-copy.js's test.)
-// movieVideo: chat-overlay.js has one; both skip our panel's videos
+// (A script still in web/ has a copy of bufferAhead, which must agree: local-copy.js's test.)
+// movieVideo: our panel's videos are skipped
 {
-  const ov = require('../../web/chat-overlay.js');
   // `where` is the overlay container the video sits in ('.wp-panel', '.wp-float') or null for the movie;
   // the mock matches it against the selector list the way Element.closest would.
   const V = (where, id) => ({ id, closest: sel => (where && sel.split(/\s*,\s*/).indexOf(where) !== -1 ? {} : null) });
@@ -289,16 +288,7 @@ eq('item: null', t.itemLabel(null), '');
     [[], null],
     [[V(F, 'floattile'), V(null, 'movie')], 'movie'],
     [[V(F, 'floattile'), V(P, 'self')], null]
-  ].forEach(([vs, want], i) =>
-    eq(
-      `movieVideo copies agree, case ${i}`,
-      [ov.movieVideo, t.movieVideo].map(f => {
-        const r = f(doc(vs));
-        return r ? r.id : null;
-      }),
-      [want, want]
-    )
-  );
+  ].forEach(([vs, want], i) => eq(`movieVideo, case ${i}`, t.movieVideo(doc(vs))?.id ?? null, want));
 }
 
 if (failures) {

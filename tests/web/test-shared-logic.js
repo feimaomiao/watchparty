@@ -1,11 +1,11 @@
 // web/src/shared/: what several scripts have in common. Run: node tests/web/test-shared-logic.js
-// A script still in web/ can't import it, so it keeps copies of its own; each one's test holds them to these.
+// A script still in web/ can't import it: one that keeps a copy of its own has a test that holds it to these.
 'use strict';
 const shared = name => require(`../../web/src/shared/${name}.ts`);
 const { isServerMessage, readServerMessage } = shared('message');
 const { flag, listOf, number, shape, text } = shared('shape');
 const { directSound, readItem, readItems, readPlaybackInfo } = shared('jellyfin');
-const { dict } = shared('dict');
+const { dict, lookUp, own } = shared('dict');
 const { CodedError, codeOf, thrown } = shared('errors');
 const { lsGet, lsSet } = shared('storage');
 let failures = 0;
@@ -121,41 +121,50 @@ eq(
     ['constructor', '__proto__', 'toString'].map(k => d[k] === undefined),
     [true, true, true]
   );
+  const m = { a: 1, constructor: 2 };
+  eq(
+    'lookUp, own: only what is there itself',
+    [lookUp(m, 'a'), lookUp(m, 'constructor'), lookUp({}, 'constructor') === undefined, own({}, 'toString')],
+    [1, 2, true, false]
+  );
+  eq('lookUp: no map', lookUp(null, 'a') === undefined, true);
 }
 
-// ---- chat-overlay.js still has copies of these (room.js's are held to chat-overlay.js's in test-room-logic.js) ----
+// ---- how a person is shown ----
 {
-  const ov = require('../../web/chat-overlay.js');
   const { cleanNick, colorForUser, displayName, picPath, validColor } = shared('person');
-  const { wheelSteps } = shared('wheel');
   const grin = String.fromCodePoint(0x1f600),
     pid = '0123456789abcdef'.repeat(2);
-  const cases = {
-    cleanNick: [
-      cleanNick,
-      ['Ally', '  spaced  ', 'new\nline', 'tab\there', String.fromCharCode(127) + 'del', 'x'.repeat(100)].concat([
-        grin.repeat(70),
-        'a'.repeat(63) + grin + grin,
-        'a' + grin[0] + 'b',
-        '',
-        null,
-        undefined,
-        7
-      ])
-    ],
-    validColor: [validColor, ['#ff00aa', '#FF00AA', '#fff', 'red', '#12345g', ' #ff00aa', '', null, undefined, 5]],
-    colorForUser: [colorForUser, ['alice', 'Bob', '', null, 'a much longer account name ' + grin]],
-    picPath: [
+  const cases = [
+    [cleanNick, 'Ally', 'Ally'],
+    [cleanNick, '  spaced  ', 'spaced'],
+    [cleanNick, 'new\nline', 'newline'],
+    [cleanNick, 'tab\there', 'tabhere'],
+    [cleanNick, '\x7fdel', 'del'],
+    [cleanNick, 'x'.repeat(100), 'x'.repeat(64)],
+    [cleanNick, grin.repeat(70), grin.repeat(64)],
+    [cleanNick, 'a'.repeat(63) + grin + grin, 'a'.repeat(63) + grin],
+    [cleanNick, 'a' + grin[0] + 'b', 'a' + grin[0] + 'b'],
+    [cleanNick, '', ''],
+    [cleanNick, null, ''],
+    [cleanNick, undefined, ''],
+    [cleanNick, 7, '7'],
+    [validColor, '#ff00aa', '#ff00aa'],
+    [validColor, '#FF00AA', '#FF00AA'],
+    ...['#fff', 'red', '#12345g', ' #ff00aa', '', null, undefined, 5].map(x => [validColor, x, '']),
+    [colorForUser, 'alice', 'hsl(0, 70%, 66%)'],
+    [colorForUser, 'Bob', 'hsl(5, 70%, 66%)'],
+    [colorForUser, '', 'hsl(0, 70%, 66%)'],
+    [colorForUser, null, 'hsl(0, 70%, 66%)'],
+    [colorForUser, 'a much longer account name ' + grin, 'hsl(58, 70%, 66%)'],
+    [picPath, pid, '/pictures/' + pid + '.jpg'],
+    ...['', null, undefined, pid + '0', '../config.json', pid.toUpperCase(), 'javascript:alert(1)'].map(x => [
       picPath,
-      [pid, '', null, undefined, pid + '0', '../config.json', pid.toUpperCase(), 'javascript:alert(1)']
-    ]
-  };
-  for (const [name, [f, xs]] of Object.entries(cases))
-    eq(
-      `${name}: chat-overlay.js agrees`,
-      xs.map(x => ov[name](x)),
-      xs.map(x => f(x))
-    );
+      x,
+      ''
+    ])
+  ];
+  for (const [f, x, want] of cases) eq(`${f.name}: ${JSON.stringify(x)}`, f(x), want);
   const pairs = [
     ['Bob', 'alice'],
     ['', 'alice'],
@@ -165,33 +174,10 @@ eq(
     [undefined, undefined]
   ];
   eq(
-    'displayName: chat-overlay.js agrees',
-    pairs.map(p => ov.displayName(...p)),
-    pairs.map(p => displayName(...p))
+    'displayName',
+    pairs.map(p => displayName(...p)),
+    ['Bob', 'alice', 'alice', 'alice', 'Bob', '']
   );
-  const turns = [
-    [-100, 0],
-    [100, 0],
-    [-3, 1],
-    [10, 0],
-    [10, 0],
-    [10, 0],
-    [10, 0],
-    [-10, 0],
-    [-10, 0],
-    [20, 0],
-    [0, 0],
-    [1, 2]
-  ];
-  const run = f => {
-    let acc = 0;
-    return turns.map(([dy, mode]) => {
-      const w = f(acc, dy, mode);
-      acc = w.acc;
-      return w;
-    });
-  };
-  eq('wheelSteps: chat-overlay.js agrees', run(ov.wheelSteps), run(wheelSteps));
 }
 
 if (failures) {
