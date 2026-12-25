@@ -1,6 +1,6 @@
 // The search that adds a show or a movie to a list.
 import { cn } from 'cn';
-import { useRef } from 'react';
+import { useRef, type RefObject } from 'react';
 import type { Item } from '../shared/jellyfin.ts';
 import { Button } from '../ui/button.tsx';
 import { Input } from '../ui/input.tsx';
@@ -12,11 +12,14 @@ import { resultText } from './words.ts';
 /** `float`: what it finds lies over what is below, instead of moving it down. `none`: what it says when that is nothing. */
 export function SearchBox({
   search,
+  field: given,
   onPick,
   float,
   none
 }: {
   search: Search;
+  /** Its text field, for one who moves the focus there. */
+  field?: RefObject<HTMLInputElement | null>;
   onPick: (item: Item) => void;
   float?: boolean;
   none?: string;
@@ -24,7 +27,8 @@ export function SearchBox({
   const term = useStore(search.store, s => s.term),
     found = useStore(search.store, s => s.found),
     nothing = useStore(search.store, s => s.none) && !!none;
-  const field = useRef<HTMLInputElement>(null);
+  const own = useRef<HTMLInputElement>(null),
+    field = given ?? own;
   return (
     <div
       data-slot="search"

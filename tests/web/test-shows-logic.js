@@ -592,14 +592,6 @@ const later = () => {
       rows().map(r => r.key),
       ['none+', 'mov']
     );
-    eq('...no keyboard was lost', view.store.get().lost, null);
-    list.came([{ series: 'none', next: null, by }]);
-    view.draw();
-    eq('the row in use went: its place', view.store.get().lost, { at: 1 });
-    const { lost } = view.store.get();
-    list.came([]);
-    view.draw();
-    eq('...said once', view.store.get().lost === lost, true);
 
     // a movie of the list
     list.came([

@@ -38,8 +38,6 @@ export interface ShowsState {
   readonly holders: string;
   readonly used: string;
   readonly now: { readonly can: boolean; readonly text: string; readonly title: string };
-  /** The row the keyboard was in went: this was its place in the list. */
-  readonly lost: { readonly at: number } | null;
 }
 export interface ShowsView {
   readonly store: Readable<ShowsState>;
@@ -66,8 +64,7 @@ export function createShowsView(list: ShowList): ShowsView {
       said: '',
       holders: '',
       used: '',
-      now: { can: false, ...nowSays(NOT_READY, false) },
-      lost: null
+      now: { can: false, ...nowSays(NOT_READY, false) }
     });
   let up = false,
     again = false, // it has just come up: the lists' words (watched, where it was left) may be old
@@ -126,7 +123,6 @@ export function createShowsView(list: ShowList): ShowsView {
     const keys = rowKeys(was, ids, held),
       old = new Map(was.map(r => [r.id, r])),
       rows = all.map((x, i) => row(x, i, keys[i] ?? '', old.get(keyOf(x))));
-    const place = held === null || ids.includes(held) ? -1 : was.findIndex(r => r.id === held);
 
     const lc = window.__wpLocalCopy,
       nowState = lc?.nowState() ?? NOT_READY,
@@ -135,8 +131,7 @@ export function createShowsView(list: ShowList): ShowsView {
       rows: rows.length === was.length && rows.every((r, i) => r === was[i]) ? was : rows,
       holders: holdersLine(R.HOLDERS, R.TL?.item),
       used: lc ? `${sizeText(lc.usedBytes())} of ${lc.budgetSet()} GB used` : store.get().used,
-      now: JSON.stringify(now) === JSON.stringify(wasNow) ? wasNow : now,
-      ...(place >= 0 && { lost: { at: place } })
+      now: JSON.stringify(now) === JSON.stringify(wasNow) ? wasNow : now
     });
     for (const x of all) if (x.series) pickerOf(x.series).follow(x.next, again);
     again = false;

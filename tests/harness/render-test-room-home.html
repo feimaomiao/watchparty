@@ -771,6 +771,9 @@
       { wait: 9000, fn: function () {
         ck('shows: a show Jellyfin has no seasons of is not asked for every 2 s', srv.asked.filter(function (u) { return /delta\/Seasons/.test(u); }).length === 1, srv.asked);
         srv.failing = null;
+        btn('delta', 2).focus();
+        room([]);
+        ck('shows: none left: the keyboard is on the search', document.activeElement === el('wp-showadd').querySelector('input'), document.activeElement.id);
         var many = []; for (var i = 0; i < 30; i++) many.push({ movie: 'm' + i });
         room(many); H.addToList('gamma', true);
       } },

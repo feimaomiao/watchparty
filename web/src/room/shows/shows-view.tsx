@@ -1,13 +1,14 @@
 // Settings, Shows: a row per show or movie of the room's list, the search that adds one, who holds what of what is on,
 // and Download now.
 import { cn } from 'cn';
-import { memo, useEffect, useMemo, useRef, type FocusEvent } from 'react';
+import { memo, useMemo, useRef, type FocusEvent } from 'react';
 import type { Item } from '../../shared/jellyfin.ts';
 import { EpisodePick, WholePick } from '../../shows/lists.tsx';
 import { RowButton, RowHead } from '../../shows/row.tsx';
 import { SearchBox } from '../../shows/search-box.tsx';
 import { createSearch } from '../../shows/search.ts';
 import { Button } from '../../ui/button.tsx';
+import { RowList } from '../../ui/row-list.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import type { Row, ShowsView } from './view.ts';
 
@@ -34,7 +35,6 @@ const ShowRow = memo(function ShowRow({ row, view, acts }: { row: Row; view: Sho
     <div
       role="group"
       aria-label={name}
-      tabIndex={-1} // (where the keyboard goes when the row before it goes)
       onFocus={() => view.held(id)}
       onBlur={left}
       className={cn(
@@ -102,18 +102,9 @@ const ShowRow = memo(function ShowRow({ row, view, acts }: { row: Row; view: Sho
 });
 
 export function Shows({ view, acts }: { view: ShowsView; acts: ShowsActs }) {
-  const { rows, said, holders, used, now, lost } = useStore(view.store, s => s);
+  const { rows, said, holders, used, now } = useStore(view.store, s => s);
   const search = useMemo(() => createSearch(view.library), [view]);
-  const list = useRef<HTMLDivElement>(null),
-    add = useRef<HTMLDivElement>(null);
-
-  // The keyboard's row went: on to the one in its place (the last; with none, the search).
-  useEffect(() => {
-    if (!lost || document.activeElement !== document.body) return;
-    const all = list.current?.children,
-      to = all?.[Math.min(lost.at, all.length - 1)] ?? add.current?.querySelector('input');
-    if (to instanceof HTMLElement) to.focus();
-  }, [lost]);
+  const field = useRef<HTMLInputElement>(null);
 
   const foot = 'px-2.75 py-1.5 text-sm leading-[1.3] max-[641px]:min-h-10';
   return (
@@ -121,16 +112,16 @@ export function Shows({ view, acts }: { view: ShowsView; acts: ShowsActs }) {
       <p id="wp-upempty" className="mx-0 my-3.5 text-sm text-dim" hidden={rows.length > 0}>
         Nothing on it yet: add what you'll watch.
       </p>
-      <div id="wp-showlist" ref={list}>
+      <RowList id="wp-showlist" none={field}>
         {rows.map(row => (
           <ShowRow key={row.key} row={row} view={view} acts={acts} />
         ))}
-      </div>
+      </RowList>
       <p id="wp-showsaid" role="status" className="sr-only">
         {said}
       </p>
-      <div id="wp-showadd" ref={add}>
-        <SearchBox search={search} onPick={acts.add} none="Nothing in Jellyfin by that name" />
+      <div id="wp-showadd">
+        <SearchBox search={search} field={field} onPick={acts.add} none="Nothing in Jellyfin by that name" />
       </div>
       <div
         id="wp-holders"

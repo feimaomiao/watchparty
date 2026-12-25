@@ -7,10 +7,12 @@ import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
  * goes with its last row passes nothing on.
  */
 export function RowList({
+  id,
   none,
   className,
   children
 }: {
+  id?: string;
   none: RefObject<HTMLElement | null>;
   className?: string;
   children: ReactNode;
@@ -32,6 +34,7 @@ export function RowList({
   return (
     <div
       ref={list}
+      id={id}
       className={className}
       onFocus={e => {
         const rows = rowsOf(e.currentTarget),
