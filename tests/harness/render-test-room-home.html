@@ -149,7 +149,7 @@
 </script>
 <!-- The homepage: the page's real code. room.js makes a new window.__wpRoomApp (H below); the part above
      keeps the stub it was loaded with. Nothing starts by itself: the page only boots with all its parts in. -->
-<div id="wp-mode" role="radiogroup" hidden><button type="button" role="radio" data-mode="dark">Dark</button><button type="button" role="radio" data-mode="light">Light</button><button type="button" role="radio" data-mode="auto">Match my device</button></div>
+<div id="wp-mode" hidden></div>
 <script>
   // a device that is set to light or dark as a check wants
   var device = { matches: false, heard: [], addEventListener: function (type, f) { this.heard.push(f); },
@@ -187,6 +187,17 @@
 <script src="../../web/dist/room-home.js"></script>
 <script src="../../web/dist/room-colors.js"></script>
 <script>
+  // React draws a moment after an event, or after another script said something: here at once, as the checks read the
+  // page right then
+  (function () {
+    var flush = window.__wpUiBase['react-dom'].flushSync, R = window.__wpRoomApp;
+    function atOnce(on, name) {
+      var was = on[name];
+      on[name] = function () { var got = was.apply(this, arguments); flush(); return got; };
+    }
+    [[HTMLElement.prototype, 'click'], [EventTarget.prototype, 'dispatchEvent']].concat(['showTheme', 'resetTheme'].map(function (n) { return [R, n]; }))
+      .forEach(function (at) { atOnce(at[0], at[1]); });
+  })();
   // room-home.js's homepage: the side panel (the menu button; the viewer's name in its color at its top,
   // Rooms, Settings, Sign out, and Server settings for a Jellyfin administrator: /rooms.json's `admin`),
   // Settings (the chat overlay's Settings > You, saved over HTTP: GET / POST /profile; what is drawn is
@@ -791,7 +802,7 @@
         got.bg = ownBg();
         drag(got.bg, NAVY);
         ck('colors: a drag shows on this page only', inTheme({ accent: ROSE, bg: NAVY }) && !toRoom.length, drawn());
-        got.bg.dispatchEvent(new FocusEvent('blur'));                // (the browser's picker window took the focus)
+        got.bg.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));                // (the browser's picker window took the focus)
         H.showTheme({ accent: LEMON });                            // somebody else picks an accent meanwhile
         ck('colors: ...which leaves an open picker, its color and the focus alone', ownBg() === got.bg && document.activeElement === got.bg && got.bg.value === NAVY &&
           inTheme({ accent: LEMON, bg: NAVY }) && hue('Lemon').getAttribute('aria-pressed') === 'true', [got.bg.value, drawn()]);
@@ -841,7 +852,7 @@
         var kept = function () { return localStorage.getItem('wp_mode'); };
         // [what the page is, what is marked, what is kept]
         var mode = function () { return [getComputedStyle(document.documentElement).getPropertyValue('--wp-scheme').trim(),
-          [].map.call(el('wp-mode').querySelectorAll('[aria-checked="true"]'), function (b) { return b.getAttribute('data-mode'); }).join('+'), kept()].join(); };
+          [].map.call(el('wp-mode').querySelectorAll(':checked'), function (b) { return b.getAttribute('data-mode'); }).join('+'), kept()].join(); };
         var light = function (e) { var c = getComputedStyle(e).color.match(/[\d.]+/g).map(Number); return c[0] + c[1] + c[2]; };
         device.set(true);
         ck('mode: no choice: dark, on a light device too', mode() === 'dark,dark,', mode());
@@ -851,7 +862,7 @@
         ck('mode: ...the text is dark', got.text > 600 && light(document.body) < 120, [got.text, light(document.body)]);
         ck('mode: ...a name in its color is darkened, the color itself is left alone', getComputedStyle(el('wp-mename')).color !== got.ink &&
           el('wp-mename').style.getPropertyValue('--wp-name') === got.name, getComputedStyle(el('wp-mename')).color);
-        ck('mode: ...the room\'s background is shown as this page has it', ownBg().parentNode.style.backgroundColor === 'rgb(' + H.themeColors(null).light.base + ')', ownBg().parentNode.style.backgroundColor);
+        ck('mode: ...the room\'s background is shown as this page has it', getComputedStyle(ownBg().parentNode).backgroundColor === 'rgb(' + H.themeColors(null).light.base + ')', getComputedStyle(ownBg().parentNode).backgroundColor);
         ck('mode: ...nobody is told', !toRoom.length);
         pick('auto');
         ck('mode: Match my device: a light one', mode() === 'light,auto,auto', mode());
@@ -1027,7 +1038,7 @@
           box.querySelector('.wp-hero-title').textContent === 'Room 4', [rows.length, lr.height]);
         // New room takes the suggestion used least, and the page shows it while the dialog is up
         el('wp-newroom').click();
-        ck('New room: Colors first among the extras', el('wp-editor').querySelector('.wp-ed-more > summary').nextElementSibling === colors());
+        ck('New room: Colors first among the extras', el('wp-editor').querySelector('.wp-ed-more > summary').nextElementSibling.contains(colors()));
         ck('New room: a color no room has yet, on the page', inTheme({ accent: LEMON }) && hue('Lemon').getAttribute('aria-pressed') === 'true', drawn());
         hue('Rose').click();
         ck('New room: another one picked: shown, nothing sent', inTheme({ accent: ROSE }) && !toRoom.length, drawn());

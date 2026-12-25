@@ -166,7 +166,7 @@ written from the same file (`tests/gen_protocol.py` → `web/src/shared/protocol
   clean_theme`); what is the default (amber, a background that follows the accent) isn't stored, and a room with
   neither has no `theme`. A `room-meta` frame's `theme` replaces the whole object, so a page changes one color in
   the room's latest. `POST /rooms` takes it, and a card of `/rooms.json` has it (null: the default). The server
-  keeps the picks as they are; `room-colors.js themeColors` turns them into the two colors the page is drawn in.
+  keeps the picks as they are; `themeColors` (`web/src/colors/math.ts`) turns them into the two colors the page is drawn in.
 - **Subtitles**: `suboffset`, `subfile` → room-wide offset and synced subtitle file pointers.
 - **Room metadata, shows, copies**: `room-meta`, `shows`, `copy-pref`, `copy-state` → broadcasts
   `room-meta`, `shows`, `copy-states`, `room-deleted`, or sends `copy-pref`.
@@ -308,10 +308,10 @@ and the tests hear it as one nobody caught.
 ### A room's colors and the `wp-theme` event
 
 Every shade of the page comes from `--wp-accent-rgb` and `--wp-base-rgb`. What is set on `<html>` is where those two
-come from, for a dark page and for a light one, always both (`room-colors.js themeVars`): `--wp-dark-accent-rgb`,
+come from, for a dark page and for a light one, always both (`themeVars`, `web/src/colors/math.ts`): `--wp-dark-accent-rgb`,
 `--wp-dark-base-rgb`, `--wp-light-accent-rgb`, `--wp-light-base-rgb` and `--wp-light-fill-rgb` (the bright accent, for
 solid buttons on a light page). Before anything is painted, `room.html`'s script sets the ones this browser kept with its
-settings for the room (`wp_room_theme`), if there is a saved sign-in. From then on `room-colors.js` alone sets them:
+settings for the room (`wp_room_theme`), if there is a saved sign-in. From then on `room-colors.js` alone sets them (`colors/paint.ts`):
 from the room's `theme`, on the homepage from the featured room's, or from a color being picked, which only this page
 shows (`R.previewTheme`) until it is sent. One that can't be sent is taken back, with a pop-up. The sign-in is always in
 the default colors (`R.resetTheme`, which also ends a pick). Each time it fires `wp-theme` on `window` (no `detail`).

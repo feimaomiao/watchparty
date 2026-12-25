@@ -45,7 +45,7 @@ SUB_NUMBERS: dict[Literal["size", "opacity", "pos"], tuple[int, int, int]] = {
     "pos": (6, 0, 85),
 }
 _COLOR_RE = re.compile(r"#[0-9a-f]{6}")
-ACCENT = "#ffb454"  # a room's accent color until someone picks one (room-colors.js ACCENTS: the first)
+ACCENT = "#ffb454"  # a room's accent color until someone picks one (web/src/colors/math.ts ACCENTS: the first)
 
 
 def _color(v: object) -> str:
@@ -191,7 +191,7 @@ def clean_sub_style(v: object) -> SubStyle | None:
 def clean_theme(v: object) -> Theme | None:
     """The room's colors as people picked them; None when both are the default.
 
-    The pages adjust them to be readable (room-colors.js themeColors). No accent: ACCENT; no bg: one that
+    The pages adjust them to be readable (themeColors, web/src/colors/math.ts). No accent: ACCENT; no bg: one that
     follows the accent.
     """
     if not isinstance(v, dict):

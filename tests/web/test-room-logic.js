@@ -14,7 +14,7 @@ const r = {
   ...from('room', 'socket-health status-line subtitles timeline tracks true-time up-next words')
 };
 const { PIECES_SAFE_S } = r;
-const colors = require('../../web/room-colors.js');
+const colors = from('colors', 'math');
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);

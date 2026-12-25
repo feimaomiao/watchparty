@@ -311,7 +311,7 @@ export interface RoomParts {
   renderGifs(gifs?: Gif[]): void;
   renderMyGifs(gifs: OwnGif[]): void;
   gifForm(box: HTMLElement, mine: boolean, done: (gif: object | null) => void): void;
-  // room-colors.js
+  // room-colors.tsx
   showTheme(theme: Theme | null | undefined): void;
   resetTheme(): void;
   keptColors(theme: Theme | null | undefined): string | null;

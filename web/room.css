@@ -645,7 +645,7 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
    color, so it has a ring of its own */
 .wp-colors .wp-set-swatches { grid-template-columns: repeat(7, 24px); }
 .wp-colors .wp-set-item:last-child { gap: 8px 14px; }
-.wp-colors .wp-swatch-bg { display: grid; place-items: center; overflow: hidden; }
+.wp-colors .wp-swatch-bg { display: grid; place-items: center; overflow: hidden; background: rgb(var(--wp-base-rgb)); }
 .wp-colors .wp-swatch-bg:not(.wp-swatch--on) { box-shadow: 0 0 0 1px var(--dim); }
 .wp-swatch-bg .material-icons { font-size: 14px; color: var(--dim); }
 #wp-settings .wp-colors { margin: 0; padding: 0; border: 0; }

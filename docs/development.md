@@ -324,6 +324,8 @@ measure anything.
   `room.css`'s rules for a bare `button` or `input` leave what has a `data-slot` alone. `hidden` is the attribute, not a class, and
   in a view it wins over any `flex`. A class Tailwind doesn't know (`text-white`, `shadow-lg`: not our tokens) draws nothing, and
   `tests/web/test-view-classes.js` names it. A name for the tests alone goes on its short list.
+- **What the room page has in common** (a row of Settings, a face, a swatch) is a `wp-` class of `room.css` in a view too, as long as
+  scripts in `web/` draw it as well. The same test knows those. What only a view draws has Tailwind's.
 - **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those
   names, and a browser finds no package.
 - **Popups**: a `Portal` is written `<Dialog.Portal {...usePopupPlace(anchor)}>`, under no other name, and what is in it has `z-(--wp-z-ui)`.
@@ -564,6 +566,9 @@ web/                            # what the browser loads; nothing else lives her
                                 #   adds one (search.ts, search-box.tsx), the lists a show's episode is picked in
                                 #   (episode-picker.ts, lists.tsx), a row's name and buttons (row.tsx), library.ts (what is
                                 #   asked of Jellyfin)
+    room-colors.tsx             # a part of the room page: its colors, and light or dark
+    colors/                     # its modules: math.ts (the colors made readable), block.ts and colors.tsx (the Colors block,
+                                #   New room's too), swatch.tsx, paint.ts (sets them on <html>), mode.ts, mode-view.tsx
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
                                 #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
     call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's
@@ -594,7 +599,7 @@ web/                            # what the browser loads; nothing else lives her
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   admin.css                     # /admin's palette, Jellyfin's, and the page itself
   room.html, room.css           # the party room page
-  room-home.js, room-gifs.js, room-colors.js, room-info.js   # its other parts, loaded in the order room.html has
+  room-home.js, room-gifs.js, room-info.js   # its other parts, loaded in the order room.html has
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)

@@ -1,5 +1,6 @@
 // Every class a React view names is in ui-base.css. Tailwind says nothing about one it doesn't know, and web/src/ui/base.css
-// takes most of its own colors, shadows and radii away: text-white or shadow-lg would draw nothing.
+// takes most of its own colors, shadows and radii away: text-white or shadow-lg would draw nothing. A wp- class may be
+// room.css's instead: what the page is laid out by, and what a view has in common with the scripts still in web/.
 // Run: node tests/web/test-view-classes.js
 'use strict';
 const assert = require('assert'),
@@ -116,21 +117,26 @@ function classes(files, made = {}) {
   return found;
 }
 
-/** The classes a stylesheet has rules for: of each selector the first, as another one in it has none by that. */
-function ruled(css) {
+/**
+ * The classes a stylesheet has rules for: of each selector the first, as another one in it has none by that. `any`: each
+ * of them, for a stylesheet written by hand.
+ */
+function ruled(css, any) {
   const found = new Set(),
     plain = css.replace(/\/\*[^]*?\*\/|(?<!\\)"[^"\n]*"/g, '');
   for (const [, heads] of plain.matchAll(/((?:\\.|[^\\{};])+)\{/g))
     for (const head of heads.split(/(?<!\\),(?![^()]*\))/)) {
-      const [, name] = /\.(?=[a-z_\\-])((?:\\[0-9a-f]{1,6} |\\.|[\w-])+)/i.exec(head) ?? [];
+      const names = [...head.matchAll(/\.(?=[a-z_\\-])((?:\\[0-9a-f]{1,6} |\\.|[\w-])+)/gi)];
       // (\: is a colon, and a digit that comes first is written \32 with a space)
       const letter = (_, code, as) => as ?? String.fromCodePoint(parseInt(code, 16));
-      if (name) found.add(name.replace(/\\(?:([0-9a-f]{1,6}) |(.))/gi, letter));
+      for (const [, name] of any ? names : names.slice(0, 1))
+        found.add(name.replace(/\\(?:([0-9a-f]{1,6}) |(.))/gi, letter));
     }
   return found;
 }
 const there = ruled(fs.readFileSync(path.join(WEB_DIST, 'ui-base.css'), 'utf8'));
-const has = word => there.has(word);
+const rooms = ruled(fs.readFileSync(path.join(WEB_DIST, 'room.css'), 'utf8'), true);
+const has = word => there.has(word) || (word.startsWith('wp-') && rooms.has(word));
 const unknown = found => [...found.keys()].filter(word => !HOOKS.includes(word) && !has(word));
 
 // ---- it finds one, wherever a view can have it ----
@@ -193,7 +199,10 @@ for (const [word, is] of [
   ['hidden', false], // (that is an attribute)
   ['5', false], // (a number)
   ['15s', false],
-  ['bad', false] // (in another one's selector)
+  ['bad', false], // (in another one's selector)
+  ['wp-set-item', true], // (room.css's)
+  ['wp-swatch--on', true], // (and there only together with another)
+  ['wp-set-itme', false]
 ])
   assert.strictEqual(has(word), is, word);
 
