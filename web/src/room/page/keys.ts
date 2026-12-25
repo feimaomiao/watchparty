@@ -1,20 +1,12 @@
 // The keyboard, for the player.
 import { R } from './core.ts';
-import { el, input } from '../dom.ts';
 import { isField } from '../fullscreen.ts';
 
 export function wireKeys(): void {
   document.addEventListener('keydown', e => {
     if (document.body.classList.contains('wp-nav-open')) return; // (the menu or Settings: room-home.js's)
-    const pop = el('wp-avpop');
-    if (e.key === 'Escape' && !e.isComposing && !pop.hidden) {
-      // Escape closes the open popover first, from a field inside it too, and focus that was in it goes
-      // back to the button that opens it (not lost to the page)
-      const had = pop.contains(document.activeElement);
-      pop.hidden = true;
-      if (had) el('wp-avbtn').focus();
-      return;
-    }
+    // (with the focus in Sound, subtitles and quality it is that one's: ui/popover.tsx)
+    if (e.key === 'Escape' && !e.isComposing && R.shown.bar.get().open) return R.shown.bar.set({ open: false });
     if (!isField(e.target)) press(e);
   });
 }
@@ -49,7 +41,7 @@ function press(e: KeyboardEvent): void {
     case 'ArrowDown': {
       e.preventDefault();
       const by = e.shiftKey ? 1 : 5; // Shift: the fine step
-      R.setVolume(Math.round(+input('wp-vol').value + (e.key === 'ArrowUp' ? by : -by)) / 100);
+      R.setVolume(Math.round(R.shown.bar.get().volume + (e.key === 'ArrowUp' ? by : -by)) / 100);
     }
   }
 }

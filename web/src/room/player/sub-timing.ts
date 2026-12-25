@@ -4,8 +4,8 @@
 // the subtitle and sound track this player has; polled to the answer. The answer is only offered:
 // Apply sets the room's offset (a plain shift), or plays the synced file for everyone (a fix that
 // changes speed, which an offset can't make).
-import { el } from '../dom.ts';
 import type { Player } from '../app.ts';
+import { say } from '../shown.ts';
 import { readSyncAnswer, syncView, toRoomOffset } from '../subtitles.ts';
 import type { SyncView } from '../subtitles.ts';
 import { audioPos, soundOf } from '../tracks.ts';
@@ -16,18 +16,18 @@ const SYNC_AFTER_MS = 20000,
   SYNC_POLL_MS = 4000,
   NOT_YET_MS = 5000,
   RETRY_MS = 30000;
-let shown = '', // what the row and the chip say
-  hidden: string | null = null; // the suggestion whose chip was closed
+let closed: string | null = null; // the suggestion whose chip was closed
 
 /** Seconds the room shows this item's subtitles earlier. */
 export const subOffset = (): number => (R.P && R.suboffsets[R.P.item]) || 0;
-/** What the popover says of it. */
+/** What the bar says of it, and of the check. */
 export function renderOffset(): void {
-  const off = subOffset(),
-    offv = el('wp-offv'),
-    t = (off > 0 ? '+' : '') + off.toFixed(1) + ' s';
-  if (offv.textContent !== t) offv.textContent = t; // (4×/s from renderBar: skip writes that change nothing)
+  say(R.shown.bar, { offset: subOffset() });
   renderSync();
+}
+/** `by` seconds earlier, for everyone. */
+export function shiftSubs(by: number): void {
+  if (R.P) send({ type: 'suboffset', item: R.P.item, s: Math.round((subOffset() + by) * 100) / 100 });
 }
 /** The room's offsets changed: said, and told to what draws the subtitle that is on (one put on later asks subOffset). */
 export function applyOffset(): void {
@@ -91,24 +91,17 @@ function fileKey(p: Player): string | null {
   return sf && sf.sub === p.subNow ? sf.key : null;
 }
 const viewOf = (p: Player | null): SyncView | null => p && syncView(p.sync, subOffset(), fileKey(p), p.syncPrev);
+const lookOf = (v: SyncView): string => v.text + '|' + v.act + '|' + v.hint;
 function renderSync(): void {
-  const v = viewOf(R.P),
-    look = v ? v.text + '|' + v.act + '|' + v.hint : '';
-  if (look === shown) return; // (called with every bar render)
-  shown = look;
-  el('wp-sync').hidden = !v;
-  el('wp-synct').textContent = v ? v.text : '';
-  el('wp-syncbtn').hidden = !v?.act;
-  el('wp-syncbtn').textContent = v?.act === 'undo' ? 'Undo' : 'Apply';
+  const v = viewOf(R.P);
+  if (!v) return say(R.shown.bar, { check: null });
   // worth acting on: a chip in the bar too (until its ×: the same suggestion stays hidden; a new one shows)
-  const chip = !!v?.hint && v.act === 'apply' && look !== hidden;
-  el('wp-syncchip').hidden = !chip;
-  el('wp-syncchip-t').textContent = chip ? v.short || v.text : '';
-  el('wp-avbtn').classList.toggle('wp-hint', !!v?.hint && !chip); // hidden from the bar: a dot on tune
+  const chip = v.hint && v.act === 'apply' && lookOf(v) !== closed ? v.short || v.text : null;
+  say(R.shown.bar, { check: { text: v.text, act: v.act, chip, dot: v.hint && chip === null } });
 }
 export function hideSyncChip(): void {
-  hidden = shown;
-  shown = '';
+  const v = viewOf(R.P);
+  closed = v && lookOf(v);
   renderSync();
 }
 export function applySync(): void {

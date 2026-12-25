@@ -340,6 +340,11 @@ measure anything.
   does it for the rows of a list.
 - **A closed popup is off the page.** Settings makes all that is in the body `inert` as it opens. A popup Base UI keeps there,
   hidden, while it is closed (its `Select` does) takes no click from then on: draw its `Portal` only while it is open.
+- **A panel of controls** over a button is `Popover` (`ui/popover.tsx`). It is the one popup that is on the page while it is shut:
+  its lists keep what was picked in them.
+- **A view of the player** reads `R.shown` (`room/shown.ts`): what is on, what the bar's lists hold, what lies over the
+  picture. The player says all it knows through `say()`, 4 times a second too, and only what is new changes the store.
+  What moves with the film is in `clock` alone, and only the seek bar and the time read it.
 - **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
   and React calls that when the effect ends.
 - **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
@@ -596,11 +601,11 @@ web/                            # what the browser loads; nothing else lives her
                                 #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
                                 #   alone: its parts import only what keeps nothing), pieces/ (local-copy-roll.js's), window/
                                 #   (local-copy-dialog.js's: rows.ts, list.ts, settings.ts, opener.ts, and the views)
-    room.ts                     # the party room page's core: Quick Connect, the socket, the bars (served at /room/<id>)
-    room-bar.tsx                # a part of it: what is drawn of the player and the page, over room/shown.ts (its views:
-                                #   room/bar/)
+    room.ts                     # the party room page's core: Quick Connect, the socket, the header (served at /room/<id>)
+    room-bar.tsx                # a part of it: what is drawn of the player: its bar, what lies over the picture, and the
+                                #   search. The others say what is so in R.shown (room/shown.ts); its views are room/bar/
     room-sync.ts                # another: the room's timeline, followed by this page's player
-    room-player.ts              # another: that player, its tracks and subtitles, the bar
+    room-player.ts              # another: that player, its tracks and subtitles, its volume
     room-shows.tsx              # another: the room's shows and movies, what is downloaded ahead of them, Settings' Shows
     room-info.tsx               # another: what the stage shows before there is a picture, the lobby and the title cards
     room/                       # the room page's: app.ts (what its parts share, R), host.ts (window.__wpHost), the pure

@@ -39,8 +39,6 @@ export function setSub(index: number): void {
   subChanged(p, index);
   const s = streamsOf(ms, 'Subtitle').find(x => x.Index === index),
     kind = s ? subtitleKind(s.Codec) : null;
-  el('wp-off').hidden = !s; // the room's subtitle timing: only with a subtitle on
-  el('wp-substyle').hidden = kind !== 'text'; // (ASS brings its own look, and PGS is pictures)
   scheduleSync(p, s ? index : null, kind);
   // one drawn into the picture comes and goes with a load
   const burn = kind === 'burn' ? index : undefined;

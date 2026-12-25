@@ -367,7 +367,7 @@ const shot = async (p, n) => {
     await A.evaluate(() => {
       const e = document.getElementById('wp-quality');
       e.value = '4000000';
-      e.dispatchEvent(new Event('change'));
+      e.dispatchEvent(new Event('change', { bubbles: true }));
     });
     const set1 = await controls(A);
     await A.reload();

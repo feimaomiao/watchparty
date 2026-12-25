@@ -181,58 +181,7 @@ like this</span></div>
     <!-- what the page has to say, who dropped, the status line, Skip and up next (room-bar.tsx) -->
     <div id="wp-over"></div>
   </main>
-  <footer id="wp-bar">
-    <input id="wp-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
-    <button id="wp-start" class="wp-icon" type="button" title="Back to the start" aria-label="Back to the start"><span class="material-icons">skip_previous</span></button>
-    <button id="wp-back10" class="wp-icon" type="button" title="Back 10 s (←)" aria-label="Back 10 seconds"><span class="material-icons">replay_10</span></button>
-    <button id="wp-pp" class="wp-icon" type="button" title="Play / pause (space)" aria-label="Play or pause"><span class="material-icons">play_arrow</span></button>
-    <button id="wp-fwd10" class="wp-icon" type="button" title="Forward 10 s (→)" aria-label="Forward 10 seconds"><span class="material-icons">forward_10</span></button>
-    <button id="wp-next" class="wp-icon" type="button" title="Next episode" aria-label="Next episode" disabled><span class="material-icons">skip_next</span></button>
-    <span id="wp-time">0:00 / 0:00</span>
-    <span id="wp-ends" title="When this ends, by your clock, if nobody pauses"></span>
-    <button id="wp-dl" type="button" hidden title="This browser's party copy downloading now"></button>
-    <!-- the subtitle check's suggestion (room/player/sub-timing.ts), only while it's worth acting on -->
-    <div id="wp-syncchip" role="status" hidden>
-      <span class="material-icons" aria-hidden="true">subtitles</span><span id="wp-syncchip-t"></span>
-      <button id="wp-syncchip-go" type="button" title="Fix the subtitle timing for everyone in the room">Apply</button>
-      <button id="wp-syncchip-x" class="wp-icon" type="button" title="Hide this suggestion (it stays under Sound, subtitles and quality)" aria-label="Hide this suggestion"><span class="material-icons">close</span></button>
-    </div>
-    <div id="wp-volbox" title="Volume, in this browser only (↑ / ↓ by 5%, Shift for 1%; past 100% the sound is boosted)">
-      <button id="wp-mute" class="wp-icon" type="button" title="Mute (m)" aria-label="Mute" aria-pressed="false"><span id="wp-volicon" class="material-icons">volume_up</span></button>
-      <input id="wp-vol" type="range" min="0" max="150" step="1" value="60" aria-label="Volume"><span id="wp-volv">60%</span>
-    </div>
-    <button id="wp-cc" class="wp-icon" type="button" hidden title="Subtitles on / off" aria-label="Subtitles" aria-pressed="false"><span class="material-icons">closed_caption_off</span></button>
-    <div id="wp-avwrap">
-      <button id="wp-avbtn" class="wp-icon" type="button" title="Sound, subtitles and quality" aria-label="Sound, subtitles and quality"><span class="material-icons">tune</span></button>
-      <div id="wp-avpop" hidden>
-        <div id="wp-avnone" hidden>Nothing is playing yet: the sound and subtitle choices come with the movie.</div>
-        <label class="wp-sel"><span class="material-icons" aria-hidden="true">audiotrack</span><span class="wp-sel-l">Sound</span><select id="wp-audio" aria-label="Sound"></select></label>
-        <label class="wp-sel"><span class="material-icons" aria-hidden="true">subtitles</span><span class="wp-sel-l">Subtitles</span><select id="wp-sub" aria-label="Subtitles"></select></label>
-        <span id="wp-off" title="Subtitle offset for everyone in the room: + shows them earlier, − later">
-          <span class="wp-off-l">Subtitle timing</span>
-          <button type="button" data-d="-0.5" aria-label="Subtitles 0.5 s later">−½</button><button type="button" data-d="-0.1" aria-label="Subtitles 0.1 s later">−</button><span id="wp-offv">0.0 s</span><button type="button" data-d="0.1" aria-label="Subtitles 0.1 s earlier">+</button><button type="button" data-d="0.5" aria-label="Subtitles 0.5 s earlier">+½</button>
-        </span>
-        <div id="wp-sync" hidden title="Checked by lining the subtitles up with the speech in the sound track you picked (ffsubsync); Apply sets it for everyone in the room">
-          <span id="wp-synct"></span> <button id="wp-syncbtn" type="button" hidden>Apply</button>
-        </div>
-        <!-- how text subtitles look, for everyone (room/player/sub-style.ts); only with one of those on -->
-        <details id="wp-substyle" hidden>
-          <summary>Subtitle style<span class="wp-ss-all">for everyone here</span></summary>
-          <div class="wp-ss">
-            <label for="wp-ss-font">Font</label><select id="wp-ss-font" data-k="font"></select>
-            <label for="wp-ss-size">Size</label><input id="wp-ss-size" data-k="size" type="range" min="50" max="250" step="10"><output for="wp-ss-size"></output>
-            <label for="wp-ss-pos">Height</label><input id="wp-ss-pos" data-k="pos" type="range" min="0" max="85" step="1" title="How far up the picture"><output for="wp-ss-pos"></output>
-            <label for="wp-ss-color">Text color</label><input id="wp-ss-color" data-k="color" type="color">
-            <label for="wp-ss-bg">Background</label><input id="wp-ss-bg" data-k="bg" type="color">
-            <label for="wp-ss-opacity">Opacity</label><input id="wp-ss-opacity" data-k="opacity" type="range" min="0" max="100" step="5" title="The background's: 0% is none"><output for="wp-ss-opacity"></output>
-            <button id="wp-ss-reset" type="button">Reset</button>
-          </div>
-        </details>
-        <label class="wp-sel" title="The most the stream may use, in this browser (Auto: what the connection carries)"><span class="material-icons" aria-hidden="true">high_quality</span><span class="wp-sel-l">Quality</span><select id="wp-quality" aria-label="Quality"></select></label>
-      </div>
-    </div>
-    <button id="wp-fs" class="wp-icon" type="button" title="Full screen (f)" aria-label="Full screen"><span class="material-icons">fullscreen</span></button>
-  </footer>
+  <footer id="wp-bar"></footer> <!-- room-bar.tsx -->
 </div>
 <div id="wp-signin" hidden>
   <h2>Sign in with Jellyfin</h2>

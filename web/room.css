@@ -174,7 +174,6 @@ a.wp-helplink:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
 #wp-top .wp-sp { flex: 1 1 0; min-width: 0; }
 #wp-find { position: relative; flex: 0 1 220px; min-width: 110px; }
 #wp-copytag { color: var(--wp-live); font: 12px var(--wp-sans); margin-left: 8px; }
-#wp-avpop[hidden] { display: none; }
 #wp-copy.wp-done { color: var(--wp-live); }
 
 #wp-stage { position: relative; flex: 1; min-height: 0; background: #000; overflow: hidden; }
@@ -210,7 +209,7 @@ body.wp-mini #wp-mini .material-icons { font-size: 32px; }
 #wp-subbox.wp-boxed .wp-subline { background: var(--wp-sub-bg); padding: .06em .4em; border-radius: .15em;
   -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* the style open in the tune panel, and nobody talking: a sample to see it on */
-#wp-room:has(#wp-avpop:not([hidden]) #wp-substyle[open]:not([hidden])) #wp-textsubs:empty + #wp-subsample { display: inline; }
+body:has(#wp-avpop:not([hidden]) #wp-substyle[open]:not([hidden])) #wp-textsubs:empty + #wp-subsample { display: inline; }
 /* what lies over the picture (room/bar/stage.tsx): each has a place of its own on the stage */
 #wp-over { position: absolute; inset: 0; pointer-events: none; }
 #wp-over > [data-slot="broken"] { position: absolute; left: 0; bottom: 0; z-index: 6; pointer-events: auto; background: var(--wp-bg); }
@@ -271,89 +270,12 @@ body.wp-callslot #wp-info-body { padding-right: clamp(16px, 3vw, 40px); }
 
 /* the bar: the seek bar on its own thin row; play, time, the download, the subtitle chip, volume, CC,
    one settings popover (sound, subtitle tracks and timing, quality), fullscreen */
-#wp-bar { flex-wrap: wrap; row-gap: 2px; padding: 4px 12px 6px; border-top: 1px solid var(--line); }
-#wp-seek { order: -1; flex: 1 0 100%; margin: 0 0 2px; height: 14px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
-#wp-time { font-variant-numeric: tabular-nums; color: var(--dim); white-space: nowrap; }
-#wp-ends { margin-right: auto; padding-left: 10px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--dim); white-space: nowrap; }
-/* ⏮ −10 ▶ +10 ⏭ sit together, closer than the bar's gap */
-#wp-start, #wp-back10, #wp-fwd10, #wp-next { border-color: transparent; background: none; }
-#wp-start, #wp-fwd10 { margin-right: -4px; }
-#wp-back10, #wp-next { margin-left: -4px; }
-#wp-start:hover, #wp-back10:hover, #wp-fwd10:hover, #wp-next:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
-#wp-next[disabled] { opacity: .35; cursor: default; border-color: transparent; }
-#wp-dl { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#wp-dl[hidden] { display: none; }
-#wp-avwrap { position: relative; }
-#wp-avpop { position: absolute; bottom: calc(100% + 8px); right: 0; z-index: var(--wp-z-pop); display: grid; gap: 8px; padding: 10px;
-  min-width: 280px; background: var(--wp-elev); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, calc(.5 * var(--wp-shadow)));
-  max-height: calc(100vh - 130px); overflow-y: auto; }
-.wp-sel { display: flex; align-items: center; gap: 8px; }
-.wp-sel .material-icons { color: var(--dim); }
-.wp-sel-l { flex: none; width: 4.6em; color: var(--dim); font-size: 13px; }
-.wp-sel select { flex: 1; min-width: 0; max-width: 260px; }
-.wp-sel[hidden], #wp-avnone[hidden] { display: none; }
-#wp-avnone { color: var(--dim); font-size: 13px; max-width: 300px; }
-#wp-off { display: flex; align-items: center; gap: 4px; }
-#wp-off[hidden] { display: none; }
-.wp-off-l { flex: 1; color: var(--dim); font-size: 13px; }
-#wp-substyle { font-size: 13px; color: var(--dim); }
-#wp-substyle[hidden] { display: none; }
-#wp-substyle summary { cursor: pointer; padding: 3px 0; }
-#wp-substyle summary:hover { color: var(--text); }
-.wp-ss-all { float: right; font-size: 12px; opacity: .8; }
-.wp-ss { display: grid; grid-template-columns: 5.6em 1fr 3em; align-items: center; gap: 8px; padding-top: 8px; color-scheme: var(--wp-scheme); accent-color: var(--accent); }
-.wp-ss select, .wp-ss input { min-width: 0; margin: 0; }
-.wp-ss select { grid-column: span 2; }
-.wp-ss input[type=range] { width: 100%; padding: 0; border: 0; background: none; }
-.wp-ss input[type=color] { grid-column: span 2; width: 56px; height: 26px; padding: 2px; cursor: pointer; }
-.wp-ss output { text-align: right; font-variant-numeric: tabular-nums; }
-#wp-ss-reset { grid-column: 1 / -1; justify-self: end; padding: 3px 12px; }
-/* in the bar: volume (speaker = mute), CC, and the subtitle check's chip; the rest stays under tune.
-   The bar is a size container: the call's half of the screen (callSlot) narrows it mid-movie. */
-#wp-bar { container-type: inline-size; container-name: wp-bar; }
-#wp-volbox { display: flex; align-items: center; gap: 4px; }
-#wp-mute { border-color: transparent; background: none; }
-#wp-mute:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
-#wp-vol { width: 96px; min-width: 0; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
-#wp-volv { min-width: 3.2em; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--dim); }
-#wp-volv.wp-boost { color: rgb(var(--wp-accent-rgb)); }
-#wp-cc[hidden] { display: none; }
-#wp-cc.wp-on { color: var(--accent); background: var(--wp-accent-soft); border-color: rgba(var(--wp-accent-rgb), .45); }
-#wp-syncchip { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 340px; padding: 2px 2px 2px 10px; border-radius: 999px;
-  background: var(--wp-accent-soft); border: 1px solid rgba(var(--wp-accent-rgb), .35); color: var(--text); font-size: 13px; }
-#wp-syncchip[hidden] { display: none; }
-#wp-syncchip > .material-icons { font-size: 17px; color: var(--accent); }
-#wp-syncchip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#wp-syncchip-go { padding: 1px 10px; border-radius: 999px; background: var(--wp-fill); color: var(--wp-on-accent); border-color: var(--accent); font-weight: 600; }
-#wp-syncchip-go:hover { filter: brightness(1.08); }
-#wp-syncchip-x { padding: 2px; border: 0; background: none; border-radius: 999px; color: var(--dim); }
-#wp-syncchip-x .material-icons { font-size: 16px; }
-#wp-syncchip-x:hover { color: var(--text); }
-@media (prefers-reduced-motion: no-preference) {
-  #wp-syncchip:not([hidden]) { animation: wp-chip-in .3s ease-out; }
-  @keyframes wp-chip-in { from { opacity: 0; transform: translateY(4px); } }
-}
-/* narrow (a phone, or the call taking half the screen): the chip gets its own row, the slider shrinks */
-@container wp-bar (max-width: 620px) {
-  #wp-syncchip { order: 1; flex: 1 0 100%; max-width: none; box-sizing: border-box; }
-  #wp-volv { display: none; }
-  #wp-vol { width: 72px; }
-  #wp-ends { padding-left: 4px; font-size: 12px; }
-}
-@container wp-bar (max-width: 400px) {
-  #wp-start, #wp-back10, #wp-fwd10, #wp-next { padding: 4px 3px; }
-  #wp-vol { width: 52px; }
-  #wp-time { font-size: 12px; margin-right: auto; }
-  #wp-ends { display: none; }
-}
-#wp-sync { font-size: 13px; color: var(--dim); max-width: 300px; }
-#wp-sync[hidden] { display: none; }
-#wp-syncbtn { margin-left: 4px; }
-#wp-syncbtn[hidden] { display: none; }
-#wp-avbtn.wp-hint::after { content: ''; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
-  background: rgb(var(--wp-accent-rgb)); }
-#wp-avbtn { position: relative; }
-#wp-offv { min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--dim); }
+/* the bar (room/bar/bar.tsx draws what is in it, once the scripts are here: its height is kept for it). It is a size
+   container: the call's half of the screen (callSlot) narrows it mid-movie. */
+#wp-bar { flex-wrap: wrap; row-gap: 2px; box-sizing: border-box; min-height: 59px; padding: 4px 12px 6px; border-top: 1px solid var(--line);
+  container-type: inline-size; container-name: wp-bar; }
+@media (max-width: 424px) { #wp-bar { min-height: 91px; } }   /* (two rows on a phone) */
+@keyframes wp-chip-in { from { opacity: 0; transform: translateY(4px); } }
 
 /* fullscreen (the whole page): the bars lie over the picture and go after 3 s without the mouse */
 body.wp-fs #wp-top, body.wp-fs #wp-bar { position: absolute; left: 0; right: 0; z-index: 7; transition: opacity .25s; background: rgba(var(--wp-base-rgb), .9); }

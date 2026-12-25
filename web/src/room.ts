@@ -17,7 +17,7 @@ import { readConfig } from './shared/config.ts';
 import { codeOf } from './shared/errors.ts';
 import { shape, text } from './shared/shape.ts';
 import type { RoomApp, RoomCore } from './room/app.ts';
-import { avEmpty, pickSub, wireUi } from './room/page/controls.ts';
+import { wireUi } from './room/page/controls.ts';
 import { BASE, R } from './room/page/core.ts';
 import { el } from './room/dom.ts';
 import { helpers } from './room/helpers.ts';
@@ -25,7 +25,7 @@ import { newRoomId, roomIdFrom } from './room/home.ts';
 import { abs, authHeader, deviceId, err, item, jf, withKey } from './room/page/jellyfin.ts';
 import { pageHost, roomDebug, stream } from './room/page/page-host.ts';
 import { freshRoom, link, linkSample, pref, setPref, setPrefOf, standIn } from './room/page/prefs.ts';
-import { qualityMenu } from './room/page/quality.ts';
+import { pickQuality, qualityMenu } from './room/page/quality.ts';
 import { loadScriptOnce, tel, telReady } from './room/page/scripts.ts';
 import { search } from './room/page/search.ts';
 import { dropAdminMark, forgetAuth, loadAuth, signIn, signOut } from './room/page/signin.ts';
@@ -180,8 +180,7 @@ const core: RoomCore = {
   stream,
   search,
   qualityMenu,
-  avEmpty,
-  pickSub,
+  pickQuality,
   tel,
   loadScriptOnce
 };

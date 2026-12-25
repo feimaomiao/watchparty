@@ -11,7 +11,10 @@ const from = (dir, names) =>
 // everything the room's parts take from R, and what only the room's own modules use
 const r = {
   ...from('shared', 'buffer clip-curve jellyfin person room-settings wheel'),
-  ...from('room', 'home info jellyfin-address kept link loading numbers play-row player-health settings shows'),
+  ...from(
+    'room',
+    'bar-view home info jellyfin-address kept link loading numbers play-row player-health settings shows'
+  ),
   ...from('room', 'socket-health status-line subtitles timeline tracks true-time up-next words')
 };
 const { PIECES_SAFE_S } = r;
@@ -1648,6 +1651,70 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [-1, { offered: [{ index: -1, name: 'Off' }], chosen: -1 }]
   );
 }
+// ---- the lists in the bar ----
+{
+  const ms = {
+    DefaultAudioStreamIndex: 1,
+    MediaStreams: [
+      { Index: 1, Type: 'Audio', DisplayTitle: 'Japanese' },
+      { Index: 2, Type: 'Audio', DisplayTitle: 'English' },
+      { Index: 3, Type: 'Subtitle', Codec: 'subrip', DisplayTitle: 'Text' },
+      { Index: 4, Type: 'Subtitle', Codec: 'ass', DisplayTitle: 'Styled' }
+    ]
+  };
+  const on = { item: 'i1', loading: false, ms, sound: 2, audioPick: 1, subPick: 3 },
+    was = r.tracksOf(on, r.NO_TRACKS);
+  const look = t => [t.item, t.sounds.length, t.sound, t.subs.map(s => s.kind), t.sub, r.kindOn(t)];
+  eq('lists: the sound that plays, not the one asked for, and the subtitle to start with', look(was), [
+    'i1',
+    2,
+    2,
+    [null, 'text', 'ass'],
+    3,
+    'text'
+  ]);
+  eq('lists: the subtitle that is on', look(r.tracksOf({ ...on, subNow: 4 }, was)).slice(4), [4, 'ass']);
+  eq('lists: off', look(r.tracksOf({ ...on, subNow: -1 }, was)).slice(4), [-1, null]);
+  eq('lists: nothing on', r.tracksOf(null, was), r.NO_TRACKS);
+  const again = { item: 'i1', loading: true, audioPick: 1, subPick: 4 };
+  eq('lists: the same item loaded again keeps them, and has what was picked at once', look(r.tracksOf(again, was)), [
+    'i1',
+    2,
+    1,
+    [null, 'text', 'ass'],
+    4,
+    'ass'
+  ]);
+  eq(
+    'lists: loaded again without a pick, or with one of a track it has not: as it was',
+    [
+      { ...again, audioPick: null, subPick: undefined },
+      { ...again, audioPick: -1, subPick: 9 }
+    ].map(p => look(r.tracksOf(p, was)).filter((_, i) => i === 2 || i === 4)),
+    [
+      [2, 3],
+      [2, 3]
+    ]
+  );
+  eq(
+    'lists: another item has none before it is known',
+    look(r.tracksOf({ ...again, item: 'i2', ms, subPick: 3 }, was)),
+    ['i2', 0, null, [], -1, null]
+  );
+}
+// ---- what the page says to what it shows ----
+{
+  const { createShown, say } = require('../../web/src/room/shown.ts');
+  const { bar } = createShown();
+  let heard = 0;
+  bar.subscribe(() => heard++);
+  const next = { on: true, title: 'Next episode: Two' };
+  say(bar, { going: true, next });
+  say(bar, { going: true, next: { ...next }, tracks: { ...r.NO_TRACKS, sounds: [] } });
+  eq('shown: said again, it is no change', [heard, bar.get().next === next], [1, true]);
+  say(bar, { going: false, next: { ...next } });
+  eq('shown: only what changed is new', [heard, bar.get().going, bar.get().next === next], [2, false, true]);
+}
 eq(
   'profile: subtitles as the room draws them',
   p.SubtitleProfiles.map(s => s.Format + ':' + s.Method),
@@ -3279,6 +3346,7 @@ function playerPage() {
     ms: { Id: 'm1', SupportsDirectPlay: true, DefaultAudioStreamIndex: 1, MediaStreams: [], Container: 'mp4' },
     prefs: {},
     hls: null,
+    kept: [], // what setPref was given
     gone: [], // scripts that don't load
     scripts: [], // those asked for
     msgs: [],
@@ -3300,7 +3368,7 @@ function playerPage() {
     msg: text => page.msgs.push(text),
     notice() {},
     pref: (k, d) => (k in page.prefs ? page.prefs[k] : d),
-    setPref() {},
+    setPref: (k, v) => page.kept.push([k, v]),
     sNow: () => 0,
     tel() {},
     send: x => sent.push(x),
@@ -3324,7 +3392,6 @@ function playerPage() {
     link: () => ({ usual: 9e6, now: 0, n: 3, fits: 6e6, auto: 5e6 }),
     linkSample() {},
     qualityMenu() {},
-    avEmpty() {},
     itemInfo: () => null,
     TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' },
     jf: (path, o) => {
@@ -3578,12 +3645,8 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   // the CC button: there when the item has a subtitle, whatever the list says by then; back on: the one last on
   {
     const t = playerPage(),
-      list = t.R.$('wp-sub'),
-      now = () => [t.R.$('wp-cc').hidden, t.R.P.subNow, list.value];
-    t.R.pickSub = index => {
-      t.R.P.subPick = index;
-      t.R.setSub(index);
-    };
+      tracks = () => t.R.shown.bar.get().tracks,
+      now = () => [tracks().subs.length < 2, t.R.P.subNow, tracks().sub]; // (without one, the bar has no CC)
     t.page.ms.MediaStreams = [
       { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DeliveryUrl: '/a.vtt' },
       { Index: 4, Type: 'Subtitle', Codec: 'subrip', Language: 'ger', DeliveryUrl: '/b.vtt' }
@@ -3591,19 +3654,102 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     t.last().fire('loadedmetadata');
-    eq('CC: there, and off', now(), [false, -1, '-1']);
+    eq('CC: there, and off', now(), [false, -1, -1]);
     t.R.toggleCc();
-    eq('CC: on, the first one, and the list says so', now(), [false, 3, '3']);
+    eq('CC: on, the first one, and the list says so', now(), [false, 3, 3]);
     t.R.pickSub(4);
     t.R.toggleCc();
-    eq('CC: off', now(), [false, -1, '-1']);
+    eq('CC: off', now(), [false, -1, -1]);
     t.R.toggleCc();
-    eq('CC: on again, the one last on', now(), [false, 4, '4']);
+    eq('CC: on again, the one last on', now(), [false, 4, 4]);
     t.page.ms.MediaStreams = [];
     t.R.loadItem('i2', { trigger: 'item' });
     await t.settle();
     t.last().fire('loadedmetadata');
-    eq('CC: an item without subtitles has none', now(), [true, -1, '-1']);
+    eq('CC: an item without subtitles has none', now(), [true, -1, -1]);
+  }
+  // loaded again (another sound, a fallback): the lists and CC stay in use meanwhile; the player gone, so are they
+  {
+    const t = playerPage(),
+      tracks = () => t.R.shown.bar.get().tracks,
+      lists = () => [tracks().sounds.length, tracks().sound, tracks().subs.length, tracks().sub],
+      { kept } = t.page;
+    t.page.ms.MediaStreams = [
+      { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'jpn' },
+      { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'eng' },
+      { Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/a.vtt' },
+      { Index: 4, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/b.vtt' }
+    ];
+    t.R.loadItem('i1', { trigger: 'item' });
+    eq('lists: a first load has none yet', lists(), [0, null, 0, -1]);
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    t.R.pickSub(3);
+    eq('lists: loaded', lists(), [2, 1, 3, 3]);
+    kept.length = 0;
+    t.R.pickSound(2);
+    eq('lists: another sound, still loading: said at once', [t.R.P.loading, lists()], [true, [2, 2, 3, 3]]);
+    eq('lists: kept for the show', kept[0], ['wp_room_audio_s1', 'eng']);
+    t.R.toggleCc();
+    eq(
+      'lists: CC pressed meanwhile',
+      [lists(), kept.at(-1)],
+      [
+        [2, 2, 3, -1],
+        ['wp_room_sub_s1', '-1']
+      ]
+    );
+    t.R.pickSub(4);
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    eq('lists: a subtitle picked while it loaded is the one on then', [t.R.P.subNow, lists()], [4, [2, 2, 3, 4]]);
+    t.R.stopItem();
+    eq('lists: the player stopped: none, without a tick', lists(), [0, null, 0, -1]);
+    t.R.pickSound(2);
+    t.R.pickSub(3);
+    t.R.toggleCc();
+    eq('lists: and nothing to pick', t.R.P, null);
+  }
+  // how the subtitles look: a control under a hand is this page's alone, let go of it is everyone's
+  {
+    const t = playerPage(),
+      look = () => t.R.shown.bar.get().look,
+      box = t.R.$('wp-subbox'),
+      set = [];
+    box.style.setProperty = (k, v) => set.push(k + ' ' + v);
+    t.R.roomMeta = { subStyle: { size: 120 } };
+    t.R.renderSubStyle();
+    eq("style: the room's", [look().size, look().opacity], [120, 0]);
+    t.R.trySubStyle({ size: 150 });
+    t.R.renderSubStyle(); // (a frame from the room)
+    eq(
+      'style: moved, it shows here at once and the room pulls nothing away',
+      [look().size, set.at(-4), t.sent],
+      [150, '--wp-sub-pos 6%', []]
+    );
+    eq('style: on the subtitles too', set.includes('--wp-sub-size 1.5'), true);
+    t.R.dropSubStyle();
+    eq("style: let go of where it was: the room's again", look().size, 120);
+    t.R.trySubStyle({ bg: '#102030' });
+    eq(
+      'style: a background picked while there is none is one that shows',
+      [look().bg, look().opacity],
+      ['#102030', 75]
+    );
+    t.R.setSubStyle({ bg: '#112233' });
+    t.R.setSubStyle({ opacity: 0 });
+    eq(
+      'style: let go of, it goes to the room',
+      t.sent.map(m => [m.type, m.subStyle.size, m.subStyle.bg, m.subStyle.opacity]),
+      [
+        ['room-meta', 120, '#112233', 75],
+        ['room-meta', 120, '#112233', 0]
+      ]
+    );
+    t.R.dropSubStyle(); // (the focus leaves the slider before the server answered)
+    eq('style: and stays until the room has it', look().bg, '#112233');
+    t.R.resetSubStyle();
+    eq('style: reset', t.sent.at(-1), { type: 'room-meta', subStyle: null });
   }
   // the bar says the timing there is; what draws the subtitles hears of it from whoever changed it
   {
@@ -3612,13 +3758,15 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.settle();
     t.R.P.octo = { timeOffset: 0, dispose() {} };
     t.R.P.pgs = { timeOffset: 0, dispose() {} };
-    const now = () => [t.R.$('wp-offv').textContent, t.R.P.octo.timeOffset, t.R.P.pgs.timeOffset];
+    const now = () => [t.R.shown.bar.get().offset, t.R.P.octo.timeOffset, t.R.P.pgs.timeOffset];
     t.R.suboffsets = { i1: 1.5 };
     t.R.renderBar();
-    eq('subtitle timing: drawing the bar only draws', now(), ['+1.5 s', 0, 0]);
+    eq('subtitle timing: drawing the bar only draws', now(), [1.5, 0, 0]);
     t.R.suboffsets = { i1: -2 };
     t.R.applyOffset();
-    eq('subtitle timing: changed, it is said and used at once', now(), ['-2.0 s', -2, -2]);
+    eq('subtitle timing: changed, it is said and used at once', now(), [-2, -2, -2]);
+    t.R.shiftSubs(0.1);
+    eq('subtitle timing: a step goes to the room', t.sent.at(-1), { type: 'suboffset', item: 'i1', s: -1.9 });
   }
   // what draws them doesn't load (there is no libpgs.js to import here), or the file itself
   {
@@ -4444,12 +4592,10 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
         }
       });
     };
-    // (the fake element keeps every load's options: the last load's are the last two)
-    const menu = t =>
-      t.R.$('wp-audio')
-        .children.slice(-2)
-        .filter(o => o.selected)
-        .map(o => +o.value);
+    const menu = t => {
+      const { sounds, sound } = t.R.shown.bar.get().tracks;
+      return sounds.map(s => s.index).filter(index => index === sound);
+    };
     const heard = t => [
       t.R.P.method === 'DirectPlay' ? 'file' : /AudioStreamIndex=(\d+)/.exec(t.R.P.ms.TranscodingUrl)[1] | 0,
       t.R.P.sound,

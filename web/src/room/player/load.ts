@@ -10,13 +10,13 @@ import { forgetSaid } from '../said.ts';
 import { timelineNote } from '../status-line.ts';
 import { itemTitle } from '../words.ts';
 import { dropVideo, takeAhead } from './ahead.ts';
+import { renderBar } from './bar.ts';
 import { picksOf, playInfo } from './asks.ts';
 import type { PlayAnswer } from './asks.ts';
 import { holdFrame } from './frame.ts';
 import { R, msg, send, setPref } from './from-room.ts';
 import { setMediaSession } from './media-session.ts';
 import { setSrc } from './media-src.ts';
-import { fillTracks } from './menus.ts';
 import { inPieces } from './pieces.ts';
 import { failed, playDone } from './play-row.ts';
 import { reportStopped } from './session.ts';
@@ -29,6 +29,10 @@ import { applyVolume, unroute } from './volume.ts';
 const PLAY_TIMEOUT_MS = 60000;
 
 export function stopItem(): void {
+  drop();
+  renderBar();
+}
+function drop(): void {
   clearTimeout(R.playTimer);
   const p = R.P;
   if (!p) return;
@@ -57,7 +61,7 @@ export function stopItem(): void {
 export function loadItem(id: string, o: LoadOptions = {}): void {
   const again = R.P?.item === id,
     ready = again ? null : takeAhead(id, o); // (again: what's ready is still what comes after it)
-  stopItem();
+  drop();
   // (a download ahead stands aside from here, not only once this one plays: 2026-12-15, with one running,
   // each request of a load took 2.5 s and the room waited 5 s between episodes)
   window.__wpLocalCopy?.makeWay(id);
@@ -86,6 +90,7 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
     tries: o.tries || 0,
     stage: 'info'
   });
+  renderBar();
   if (!R.infoShown()) msg('Loading…'); // (its title card says so otherwise)
   me.playT = setTimeout(() => playDone('timeout', me), PLAY_TIMEOUT_MS);
   // No load may sit on "Loading…" for good: the room waits for this player with no time cap, so one
@@ -152,7 +157,7 @@ export function reloadAt(t: number, action: string): void {
 async function open(me: Player, o: LoadOptions, ready: ReturnType<typeof takeAhead>): Promise<void> {
   const [it, bitrate] = await Promise.all([ready ? ready.info : R.item(me.item), measureBitrate()]);
   if (R.P !== me) return;
-  const picks = picksOf(it, o.audio, o.sub);
+  const picks = picksOf(it, me.audioPick, me.subPick); // (as asked, or picked since)
   me.info = it;
   me.show = it.SeriesId || it.Id;
   me.audioPick = picks.audio;
@@ -211,8 +216,8 @@ async function begin(me: Player, it: Item, play: PlayAnswer, v: HTMLVideoElement
   else if (roll) inPieces(me, v, roll);
   else stream(me, v, play);
   if (me.copy) tag(!!roll);
-  fillTracks(me);
   me.loading = false;
+  renderBar();
   setMediaSession(me);
 }
 /** Where it plays from. Neither: from Jellyfin. */

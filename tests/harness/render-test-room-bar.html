@@ -13,6 +13,7 @@
     <div id="wp-room">
       <header id="wp-top" class="wp-dark"><div id="wp-find"></div></header>
       <main id="wp-stage" class="wp-dark"><div id="wp-over"></div></main>
+      <footer id="wp-bar"></footer>
     </div>
     <script>
       window.__WATCHPARTY_BASE = '';
@@ -23,6 +24,9 @@
       window.addEventListener('unhandledrejection', function (e) {
         uncaught.push(String(e.reason));
       });
+      // (this Chrome's clock runs ahead of its frames, and a popup's focus moves at the next frame)
+      window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16);
+      window.cancelAnimationFrame = clearTimeout;
       var FOUND = [
         { Id: 'm1', Type: 'Movie', Name: 'The Long Way', ProductionYear: 1998 },
         { Id: 's1', Type: 'Series', Name: 'Harbor' },
@@ -69,7 +73,11 @@
         return heard.slice();
       };
       const called = [];
-      for (const name of ['startItem', 'addToList', 'togglePlay', 'pressSkip', 'playNext', 'cancelNext'])
+      for (const name of (
+        'startItem addToList togglePlay pressSkip playNext cancelNext seekRoom openSettings setVolume toggleMute toggleCc ' +
+        'pickSound pickSub shiftSubs applySync hideSyncChip trySubStyle setSubStyle dropSubStyle resetSubStyle pickQuality ' +
+        'qualityMenu toggleFullscreen'
+      ).split(' '))
         R[name] = (...a) => called.push([name, ...a]);
       const since = () => JSON.stringify(called.splice(0));
 
@@ -163,9 +171,252 @@
         check('and they are gone at once', !up('wp-skip') && !up('wp-upnext'));
       }
 
+      const { bar, clock } = R.shown;
+      const tick = pos => drawn(() => clock.set({ pos, duration: 1000, at: pos }));
+      const say = change => drawn(() => bar.set(change));
+      R.curPos = () => 61;
+      const TRACKS = {
+        item: 'i1',
+        sounds: [
+          { index: 1, name: 'Japanese' },
+          { index: 2, name: 'English' }
+        ],
+        sound: 2,
+        subs: [
+          { index: -1, name: 'Off', kind: null },
+          { index: 3, name: 'Text', kind: 'text' },
+          { index: 4, name: 'Styled', kind: 'ass' }
+        ],
+        sub: -1
+      };
+      const seen = id => !!$(id).offsetHeight;
+      const pickIn = (id, value) =>
+        drawn(() => {
+          $(id).value = value;
+          $(id).dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      /** A slider under a hand: `types` of 'input' and 'change', at `value`. */
+      const slide = (id, value, ...types) =>
+        drawn(() => {
+          $(id).value = value;
+          for (const type of types) $(id).dispatchEvent(new Event(type, { bubbles: true }));
+        });
+      const pointer = (id, type) => drawn(() => $(id).dispatchEvent(new PointerEvent(type, { bubbles: true })));
+
+      async function theBar() {
+        check(
+          'nothing on: no CC, no download, nothing to say of subtitles',
+          !['wp-cc', 'wp-dl', 'wp-syncchip'].some(seen)
+        );
+        check('⏭ is off with nothing queued', $('wp-next').getAttribute('aria-disabled') === 'true');
+        $('wp-next').click();
+        for (const id of ['wp-start', 'wp-back10', 'wp-pp', 'wp-fwd10', 'wp-mute', 'wp-fs']) $(id).click();
+        check(
+          'its buttons',
+          since() ===
+            '[["seekRoom",0],["seekRoom",51],["togglePlay","button"],["seekRoom",71],["toggleMute"],["toggleFullscreen"]]'
+        );
+        await say({
+          going: true,
+          ends: 'Ends at 10:42 PM',
+          next: { on: true, title: 'Next episode: Low Tide' },
+          copy: { text: '42%', title: 'Low Tide' },
+          tracks: TRACKS
+        });
+        check('playing: the button pauses', $('wp-pp').textContent === 'pause');
+        check('CC is there, and off', seen('wp-cc') && $('wp-cc').getAttribute('aria-pressed') === 'false');
+        for (const id of ['wp-next', 'wp-dl', 'wp-cc']) $(id).click();
+        check('what is new in it', since() === '[["playNext"],["openSettings","shows"],["toggleCc"]]');
+
+        // 4 times a second
+        await tick(100);
+        const touched = new Set(),
+          watch = new MutationObserver(all => {
+            for (const m of all) touched.add((m.target.closest ? m.target : m.target.parentElement).closest('[id]').id);
+          });
+        for (const root of [$('wp-bar'), $('wp-avpop')])
+          watch.observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
+        for (let i = 1; i <= 8; i++) await tick(100 + i);
+        await wait(0);
+        watch.disconnect();
+        check('the clock draws the seek bar and the time alone', [...touched].sort().join() === 'wp-seek,wp-time', [
+          ...touched
+        ]);
+        check(
+          'where it is',
+          $('wp-seek').value === '108' && $('wp-time').textContent === '1:48 / 16:40',
+          $('wp-time').textContent
+        );
+
+        // a hand on the seek bar
+        const seek = $('wp-seek');
+        await pointer('wp-seek', 'pointerdown');
+        await slide('wp-seek', '500', 'input');
+        await tick(109);
+        check(
+          'dragged: it stays under the hand',
+          seek.value === '500' && $('wp-time').textContent === '8:20 / 16:40',
+          seek.value
+        );
+        check('and the room is where it was', since() === '[]');
+        await slide('wp-seek', '600', 'input', 'change');
+        await pointer('wp-seek', 'pointerup');
+        check('let go of: the room goes there', since() === '[["seekRoom",600]]');
+        await tick(601);
+        check('and the bar goes on with it', seek.value === '601' && clock.get().held === null);
+        await pointer('wp-seek', 'pointerdown');
+        await slide('wp-seek', '700', 'input');
+        await slide('wp-seek', '601', 'input');
+        await pointer('wp-seek', 'pointerup'); // (no 'change': it is where it was)
+        await tick(602);
+        check(
+          'dragged and put back: it goes on, and nobody is moved',
+          seek.value === '602' && since() === '[]',
+          seek.value
+        );
+        await pointer('wp-seek', 'pointerdown');
+        await slide('wp-seek', '700', 'input');
+        await pointer('wp-seek', 'pointercancel');
+        await tick(603);
+        check('the browser took the finger away: the same', seek.value === '603' && since() === '[]');
+
+        // volume
+        await slide('wp-vol', '80', 'input');
+        check('the volume follows the hand', since() === '[["setVolume",0.8]]');
+        const notch = new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true });
+        $('wp-vol').dispatchEvent(notch);
+        check('and the wheel, which scrolls nothing', since() === '[["setVolume",0.65]]' && notch.defaultPrevented);
+        await say({ volume: 0 });
+        check('muted', $('wp-mute').title === 'Unmute (m)' && $('wp-mute').getAttribute('aria-pressed') === 'true');
+        await say({ volume: 60 });
+
+        await say({ check: { text: 'Early.', act: 'apply', chip: '1.4 s early', dot: false } });
+        check('the check’s suggestion', seen('wp-syncchip') && $('wp-syncchip-t').textContent === '1.4 s early');
+        $('wp-syncchip-go').click();
+        $('wp-syncchip-x').click();
+        check('and its buttons', since() === '[["applySync"],["hideSyncChip"]]');
+      }
+
+      async function settings() {
+        const button = $('wp-avbtn'),
+          panel = $('wp-avpop'),
+          focusIn = async where => {
+            for (let i = 0; i < 100 && !where.contains(document.activeElement); i++) await wait(20);
+          },
+          open = async () => {
+            await drawn(() => button.click());
+            await focusIn(panel);
+          };
+        check('shut, and its lists are on the page', panel.hidden && $('wp-audio').options.length === 2);
+        button.focus();
+        await open();
+        check(
+          'open: the focus is in it',
+          !panel.hidden && panel.contains(document.activeElement),
+          document.activeElement.id
+        );
+        for (const k of ['k', ' ', 'ArrowLeft', 'f']) {
+          const out = await key(k);
+          check(`${k} pressed in it is not the player’s`, !out.length);
+        }
+        const out = await key('Escape');
+        await focusIn(button);
+        check(
+          'Escape shuts it, and nothing else',
+          panel.hidden && !out.length && document.activeElement === button,
+          out
+        );
+
+        await open();
+        document.activeElement.blur(); // (Safari takes the focus off a field like this)
+        const lost = await key('Escape');
+        await wait(50);
+        check('with the focus nowhere too', panel.hidden && !lost.length, lost);
+        const free = await key('k');
+        check('shut, the keys are the player’s again', free.length === 1);
+
+        await open();
+        await drawn(() => $('wp-pp').click());
+        await wait(50);
+        check('a click beside it shuts it, and is one', panel.hidden && since() === '[["togglePlay","button"]]');
+
+        await open();
+        const choices = [
+          { value: '', text: 'Your connection: not measured yet' },
+          { value: '0', text: 'Auto' },
+          { value: '4000000', text: '4 Mbps' }
+        ];
+        await say({ quality: { choices, value: '0', title: '' } });
+        check('no subtitle on: no timing, no style', !seen('wp-off') && !seen('wp-substyle'));
+        await pickIn('wp-audio', '1');
+        await pickIn('wp-sub', '3');
+        await pickIn('wp-quality', '4000000');
+        check(
+          'its lists',
+          since().replace(/,\["qualityMenu"\]/g, '') === '[["pickSound",1],["pickSub",3],["pickQuality","4000000"]]'
+        );
+        await say({ tracks: { ...TRACKS, sub: 4 } });
+        check(
+          'styled subtitles: the timing alone',
+          seen('wp-off') && !seen('wp-substyle') && $('wp-sub').value === '4'
+        );
+        await say({ tracks: { ...TRACKS, sub: 3 }, offset: 1.5 });
+        check('text: its look too', seen('wp-off') && seen('wp-substyle') && $('wp-offv').textContent === '+1.5 s');
+        for (const b of $('wp-off').querySelectorAll('button')) b.click();
+        check('the timing', since() === '[["shiftSubs",-0.5],["shiftSubs",-0.1],["shiftSubs",0.1],["shiftSubs",0.5]]');
+
+        $('wp-substyle').open = true;
+        await slide('wp-ss-size', '150', 'input');
+        await slide('wp-ss-size', '160', 'input', 'change');
+        await slide('wp-ss-bg', '#102030', 'input', 'change');
+        await pickIn('wp-ss-font', 'bold');
+        $('wp-ss-reset').click();
+        check(
+          'the look: under a hand, and let go of',
+          since() ===
+            '[["trySubStyle",{"size":150}],["trySubStyle",{"size":160}],["setSubStyle",{"size":160}],' +
+              '["trySubStyle",{"bg":"#102030"}],["setSubStyle",{"bg":"#102030"}],["setSubStyle",{"font":"bold"}],["resetSubStyle"]]'
+        );
+        // redrawn under somebody using it
+        const list = $('wp-sub'),
+          first = list.options[1];
+        list.focus();
+        for (let i = 0; i < 4; i++) {
+          await tick(700 + i);
+          await say({ ends: 'Ends at 10:4' + i });
+        }
+        check(
+          'the clock leaves its lists, the style and the focus be',
+          document.activeElement === list && list.options[1] === first && $('wp-substyle').open
+        );
+
+        // over the picture, on a light page
+        const look = () => getComputedStyle(panel).backgroundColor;
+        document.documentElement.setAttribute('data-wp-mode', 'light');
+        const light = look();
+        await say({ full: true });
+        const dark = look();
+        document.documentElement.removeAttribute('data-wp-mode');
+        check('dark in full screen, on a light page too', light !== dark && dark === look(), [light, dark, look()]);
+        await say({ full: false, open: false });
+
+        // a narrow page, where the button is at the left
+        $('wp-room').style.width = '300px';
+        await open();
+        check(
+          'on a narrow page it is on the page',
+          panel.getBoundingClientRect().left >= 0,
+          panel.getBoundingClientRect().left
+        );
+        await say({ open: false });
+        $('wp-room').style.width = '';
+      }
+
       (async () => {
         await search();
         await overPicture();
+        await theBar();
+        await settings();
         check('no errors', !uncaught.length, uncaught);
         document.title = fails.length ? 'ROOM_BAR_FAIL: ' + fails.join('; ') : 'ROOM_BAR_OK';
       })().catch(e => {

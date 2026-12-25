@@ -71,7 +71,7 @@ export const SUB_FONTS = {
   mono: ['Typewriter', '"Courier New", Courier, monospace', '700']
 } as const;
 type Font = keyof typeof SUB_FONTS;
-const isFont = (f: string | undefined): f is Font => f !== undefined && Object.hasOwn(SUB_FONTS, f);
+export const isFont = (f: string | undefined): f is Font => f !== undefined && Object.hasOwn(SUB_FONTS, f);
 export type Look = Required<SubStyle> & { font: Font };
 export const SUB_STYLE: Readonly<Look> = {
   font: 'sans',

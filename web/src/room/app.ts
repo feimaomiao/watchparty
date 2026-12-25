@@ -23,7 +23,7 @@ import type { Health } from './player-health.ts';
 import type { AssRenderer, PgsRenderer } from './player/renderers.ts';
 import type { Boost } from './player/volume.ts';
 import type { HlsPlayer } from './player/hls.ts';
-import type { Meta } from './settings.ts';
+import type { Look, Meta } from './settings.ts';
 import type { Shown } from './shown.ts';
 import type { Left } from './shows.ts';
 import type { Cue, SyncAnswer } from './subtitles.ts';
@@ -170,7 +170,6 @@ export interface RoomState {
   playTimer: number | undefined;
   seeking: boolean; // a seek of ours is under way
   shown: Shown; // what room-bar.tsx draws of it
-  dragging: boolean; // the seek bar
 }
 
 /** A button on the stage's message: a link, or something to do. */
@@ -215,8 +214,7 @@ export interface RoomCore {
   stream: ReturnType<Host['stream']>;
   search: Search; // "Play something…"
   qualityMenu: () => void;
-  avEmpty: () => void;
-  pickSub: (index: number) => void;
+  pickQuality: (level: string) => void;
   tel: (op: string, trigger?: string) => void;
   loadScriptOnce: (file: string) => Promise<unknown>;
 }
@@ -264,12 +262,17 @@ export interface RoomPlayer {
   report: (kind: 'Playing' | 'Progress' | 'Stopped', p?: Player | null) => Promise<unknown>;
   renderBar: () => void;
   setSub: (index: number) => void;
-  subOffset: () => number;
+  pickSound: (index: number) => void;
+  pickSub: (index: number) => void;
+  shiftSubs: (by: number) => void;
   applyOffset: () => void;
   applySync: () => void;
   hideSyncChip: () => void;
   renderSubStyle: () => void;
-  wireSubStyle: () => void;
+  trySubStyle: (change: Partial<Look>) => void;
+  setSubStyle: (change: Partial<Look>) => void;
+  dropSubStyle: () => void;
+  resetSubStyle: () => void;
   toggleCc: () => void;
   setVolume: (v: number) => void;
   applyVolume: () => void;

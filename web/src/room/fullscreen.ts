@@ -1,6 +1,7 @@
 // Fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse.
 import { roomApp } from './app.ts';
-import { el, setIcon } from './dom.ts';
+import { el } from './dom.ts';
+import { say } from './shown.ts';
 
 /** Where typing belongs to the page's own controls, not to the player. */
 export const isField = (e: unknown): boolean => e instanceof Element && /INPUT|SELECT|TEXTAREA/.test(e.tagName);
@@ -14,11 +15,13 @@ export function wake(): void {
   clearTimeout(idle);
   if (!page.contains('wp-fs')) return;
   idle = setTimeout(() => {
-    const busy =
-      !el('wp-avpop').hidden ||
-      page.contains('wp-settings-open') ||
-      !!roomApp().search.store.get().found.length ||
-      isField(document.activeElement);
+    const { shown, search } = roomApp(),
+      busy =
+        shown.bar.get().open ||
+        shown.clock.get().held !== null ||
+        page.contains('wp-settings-open') ||
+        !!search.store.get().found.length ||
+        isField(document.activeElement);
     if (busy) wake();
     else page.add('wp-idle');
   }, IDLE_MS);
@@ -30,7 +33,7 @@ export function wireFullscreen(): void {
     document.body.classList.toggle('wp-fs', fs);
     el('wp-top').classList.toggle('wp-dark', fs); // (over the picture then: dark on a light page too)
     el('wp-bar').classList.toggle('wp-dark', fs);
-    setIcon(el('wp-fs'), fs ? 'fullscreen_exit' : 'fullscreen');
+    say(roomApp().shown.bar, { full: fs });
     wake();
   });
 }

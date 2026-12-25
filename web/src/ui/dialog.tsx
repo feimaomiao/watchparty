@@ -2,35 +2,10 @@
 // it was opened from.
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from 'cn';
-import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Button, type ButtonProps } from './button.tsx';
+import { KEEP_KEYS, keepLost } from './popup-keys.ts';
 import { usePopupPlace } from './use-container.ts';
-
-/**
- * The page has keys of its own (the room's player: Space, k, Escape to leave), and one pressed in here is none of them.
- * Escape too: Base UI hears it on the same element and closes the dialog, and lets a second one through as that goes.
- */
-const keep = (e: KeyboardEvent) => e.stopPropagation();
-
-/**
- * With the focus nowhere (what had it is gone from the dialog, or Safari took it off a text field as the dialog shuts)
- * a key is the body's. While a dialog is on the page it is pressed in there instead, in the last one of several.
- */
-function keepLost(popup: HTMLElement | null) {
-  if (!popup) return;
-  const { body, documentElement: root } = popup.ownerDocument;
-  const pass = (e: globalThis.KeyboardEvent) => {
-    if (e.target !== body && e.target !== root) return;
-    e.stopPropagation();
-    if ([...root.querySelectorAll('[data-slot=dialog]')].at(-1) === popup)
-      popup.dispatchEvent(new globalThis.KeyboardEvent(e.type, e));
-  };
-  const kinds = ['keydown', 'keypress', 'keyup'] as const;
-  for (const kind of kinds) root.addEventListener(kind, pass);
-  return () => {
-    for (const kind of kinds) root.removeEventListener(kind, pass);
-  };
-}
 
 export function Dialog({
   open,
@@ -69,9 +44,7 @@ export function Dialog({
           aria-label={label}
           initialFocus={first}
           finalFocus={back ? () => back() ?? false : from}
-          onKeyDown={keep}
-          onKeyPress={keep}
-          onKeyUp={keep}
+          {...KEEP_KEYS}
           className={cn('fixed z-(--wp-z-ui) overflow-y-auto bg-page text-text shadow-pop outline-0', className)}
         >
           {children}

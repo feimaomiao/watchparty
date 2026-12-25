@@ -41,8 +41,7 @@ const state: RoomState = {
   waitOn: false,
   playTimer: undefined,
   seeking: false,
-  shown: createShown(),
-  dragging: false
+  shown: createShown()
 };
 
 const missing = (): never => {
@@ -92,12 +91,17 @@ const noParts: RoomSync & RoomPlayer & RoomShows & RoomInfo & RoomParts = {
   report: missing,
   renderBar: missing,
   setSub: missing,
-  subOffset: missing,
+  pickSound: missing,
+  pickSub: missing,
+  shiftSubs: missing,
   applyOffset: missing,
   applySync: missing,
   hideSyncChip: missing,
   renderSubStyle: missing,
-  wireSubStyle: missing,
+  trySubStyle: missing,
+  setSubStyle: missing,
+  dropSubStyle: missing,
+  resetSubStyle: missing,
   toggleCc: missing,
   setVolume: missing,
   applyVolume: missing,

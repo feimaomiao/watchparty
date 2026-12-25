@@ -8,7 +8,7 @@ const { roomPage } = require('./fake-room.js');
 
 // what the page calls of its parts as it starts, and here has no use for
 const NO_PARTS = Object.fromEntries(
-  'tick applyVolume applyOffset wireSubStyle wireShows sendCopyState startRoomNav resetTheme togglePlay playNext pressSkip cancelNext toggleFullscreen'
+  'tick applyVolume applyOffset wireShows sendCopyState startRoomNav resetTheme togglePlay playNext pressSkip cancelNext toggleFullscreen'
     .split(' ')
     .map(name => [name, () => {}])
 );
@@ -22,13 +22,12 @@ async function quality() {
     return Object.assign(page, { loads });
   };
   const pick = (page, level) => {
-    page.$('wp-quality').value = level;
-    page.$('wp-quality').fire('change');
+    page.R.pickQuality(level);
   };
   const kept = page => JSON.parse(page.kept.get('wp_room_set:abcdefgh23')).v;
   const shown = page => {
-    page.$('wp-quality').fire('focus'); // (drawn again as it is opened)
-    return page.$('wp-quality').value;
+    page.R.qualityMenu(); // (asked again as it is opened)
+    return page.R.shown.bar.get().quality.value;
   };
 
   let page = await open();
@@ -51,6 +50,45 @@ async function quality() {
   // what a pick left in browsers until 2026-12-24
   page.R.setPref('wp_room_bitrate', 'undefined');
   assert.strictEqual(shown(await open(page.kept)), '0', '"undefined" is Auto');
+}
+
+/** The player's keys, and the bars over the picture in full screen: what is open or held is asked of what they show. */
+async function keysAndBars() {
+  const page = roomPage({ files: [path.join(WEB_DIST, 'room.js')] }),
+    did = [];
+  const note = name => [name, (...a) => void did.push([name, ...a])];
+  await page.start({ ...NO_PARTS, ...Object.fromEntries('leaveHome setVolume togglePlay'.split(' ').map(note)) });
+  const { bar, clock } = page.R.shown,
+    { document } = page;
+  const press = key => {
+    document.fire('keydown', { key, target: document.body, preventDefault() {} });
+    return JSON.stringify(did.splice(0));
+  };
+  bar.set({ open: true });
+  assert.deepStrictEqual([press('Escape'), bar.get().open], ['[]', false], 'Escape shuts what is open');
+  assert.strictEqual(press('Escape'), '[["leaveHome"]]', 'and leaves with nothing open');
+  bar.set({ volume: 80 });
+  assert.strictEqual(press('ArrowUp'), '[["setVolume",0.85]]');
+  assert.strictEqual(press('k'), '[["togglePlay","key"]]');
+
+  const { classList } = document.body;
+  classList.add('wp-fs');
+  const idle = async () => {
+    document.fire('mousemove');
+    await page.pass(3100);
+    return classList.contains('wp-idle');
+  };
+  assert.strictEqual(await idle(), true, 'the bars go');
+  for (const [store, busy, free] of [
+    [bar, { open: true }, { open: false }],
+    [clock, { held: 500 }, { held: null }]
+  ]) {
+    store.set(busy);
+    assert.strictEqual(await idle(), false, 'not while in use: ' + JSON.stringify(busy));
+    store.set(free);
+    await page.pass(3100);
+    assert.strictEqual(classList.contains('wp-idle'), true, 'and after that they do');
+  }
 }
 
 /** A page left open while its server was updated, or put back to an older build. */
@@ -177,7 +215,7 @@ async function signedOutConnecting() {
 /** A player that gave up counts for the room's start again however it is brought back (with the real room-sync.js). */
 async function playerBack() {
   const noop =
-    'applyVolume applyOffset wireSubStyle wireShows sendCopyState startRoomNav resetTheme toggleFullscreen duckLease renderBar ' +
+    'applyVolume applyOffset wireShows sendCopyState startRoomNav resetTheme toggleFullscreen duckLease renderBar ' +
     'renderInfo renderShows renderGifs renderMyGifs renderSubStyle renderRoomName renderRoomSet showTheme feedCopies ' +
     'askItem onShows infoState';
   const on = (item, rev) => ({ type: 'timeline', rev, item, phase: 'paused', pos: 12 });
@@ -220,7 +258,7 @@ async function playerBack() {
 async function subtitleTiming() {
   const page = roomPage({ files: [path.join(WEB_DIST, 'room.js'), path.join(WEB_DIST, 'room-player.js')] });
   const noop =
-    'tick wireShows sendCopyState startRoomNav resetTheme wireSubStyle renderSubStyle renderGifs renderMyGifs ' +
+    'tick wireShows sendCopyState startRoomNav resetTheme renderSubStyle renderGifs renderMyGifs ' +
     'renderRoomName renderRoomSet showTheme rejoined onShows onTimeline notice';
   await page.start({ ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])), keptColors: () => null });
   const ass = { timeOffset: 0 };
@@ -261,8 +299,7 @@ async function loadedAgain() {
   page.document.createElement = tag =>
     Object.assign(make(tag), { canPlayType: () => '', remove() {}, removeAttribute() {}, load() {} });
   const { R } = page;
-  const noop =
-    'tick wireShows sendCopyState startRoomNav resetTheme wireSubStyle togglePlay playNext infoPlayed apply checkReady';
+  const noop = 'tick wireShows sendCopyState startRoomNav resetTheme togglePlay playNext infoPlayed apply checkReady';
   await page.start({
     ...Object.fromEntries(noop.split(' ').map(name => [name, () => {}])),
     curPos: () => 61,
@@ -280,10 +317,9 @@ async function loadedAgain() {
     tries: 1
   });
   await page.settle();
-  const pick = async (menu, value) => {
+  const pick = async does => {
     asked.length = 0;
-    page.$(menu).value = value;
-    page.$(menu).fire('change');
+    does();
     const { audioPick, subPick, startAt, h264, noDirect, noCopy, why, trigger, tries } = R.P;
     await page.settle();
     R.P.v.fire('loadedmetadata'); // (its subtitle goes on)
@@ -295,7 +331,7 @@ async function loadedAgain() {
   };
   const afresh = [61, true, false, false, '', 'track', 0]; // (from the room's place; what failed before may work now)
   assert.deepStrictEqual(
-    await pick('wp-audio', '2'),
+    await pick(() => R.pickSound(2)),
     { asked: [[2, 4]], load: [2, 4, ...afresh] },
     'another sound: one load, with the burned-in subtitle that is on'
   );
@@ -311,7 +347,7 @@ async function loadedAgain() {
   });
   await page.settle();
   assert.deepStrictEqual(
-    await pick('wp-quality', '4000000'),
+    await pick(() => R.pickQuality('4000000')),
     { asked: [[1, 4]], load: [1, 4, ...afresh] },
     'another quality: the same'
   );
@@ -319,6 +355,7 @@ async function loadedAgain() {
 
 (async () => {
   await quality();
+  await keysAndBars();
   await loadedAgain();
   await subtitleTiming();
   await otherServer();

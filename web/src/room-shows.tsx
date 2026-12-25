@@ -102,7 +102,6 @@ const parts: RoomShows = {
   wireShows() {
     const open = () => R.openSettings('shows');
     onClick('wp-showsbtn', open);
-    onClick('wp-dl', open);
     mount(el('wp-showsview'), <Shows view={view} acts={acts} />);
     let up = false;
     window.addEventListener('wp-settings', ({ detail }) => {

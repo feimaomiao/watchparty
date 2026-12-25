@@ -5,9 +5,9 @@
 // An element routed into it stays routed (createMediaElementSource is once per element, and a
 // routed element sounds only through the graph), so after that its gain does all of it.
 import { clipCurve } from '../../shared/clip-curve.ts';
-import { el, input } from '../dom.ts';
 import { clamp } from '../numbers.ts';
 import { duckSetting } from '../settings.ts';
+import { say } from '../shown.ts';
 import { duckGain } from '../tracks.ts';
 import { R, pref, setPref } from './from-room.ts';
 
@@ -75,7 +75,7 @@ export function unroute({ src, gain, duck, lim }: Boost): void {
 export function applyVolume(): void {
   const p = R.P,
     v = (volNow = volume());
-  renderVolume(v);
+  say(R.shown.bar, { volume: Math.round(v * 100) });
   if (!p?.v) return;
   const through = p.boost || v > 1 ? context() : null;
   if (through && through.state !== 'running') {
@@ -119,19 +119,6 @@ export function duckLease(): void {
   if (pushed.depth > 0 && Date.now() - pushed.at > DUCK_LEASE_MS) duckTo(0);
 }
 
-function renderVolume(v: number): void {
-  const pct = Math.round(v * 100),
-    slider = input('wp-vol'),
-    said = el('wp-volv'),
-    m = el('wp-mute');
-  if (document.activeElement !== slider) slider.value = String(pct);
-  said.textContent = pct + '%';
-  said.classList.toggle('wp-boost', pct > 100);
-  el('wp-volicon').textContent = pct === 0 ? 'volume_off' : pct < 50 ? 'volume_down' : 'volume_up';
-  m.setAttribute('aria-pressed', pct === 0 ? 'true' : 'false');
-  m.title = pct === 0 ? 'Unmute (m)' : 'Mute (m)';
-  m.setAttribute('aria-label', pct === 0 ? 'Unmute' : 'Mute');
-}
 // The bar's speaker button (and m): to 0, and back to what it was (the default after a reload muted)
 let unmuteTo: number | null = null;
 export function toggleMute(): void {
