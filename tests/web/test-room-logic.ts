@@ -1292,15 +1292,17 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
     let data: ArrayBuffer | undefined;
     class Base implements InstanceType<LoaderClass> {
       load: InstanceType<LoaderClass>['load'] = (ctx, _, cb) => {
-        if (fail) seen.push('error');
-        else cb.onSuccess({ data }, {}, ctx, null);
+        // (hls.js has more callbacks than trueTimeLoader's types name: they are to come through it)
+        if (!fail) cb.onSuccess({ data }, {}, ctx, null);
+        else if ('onError' in cb && typeof cb.onError === 'function') Reflect.apply(cb.onError, null, [{ code: 500 }]);
       };
     }
     const L = r.trueTimeLoader(Base);
     for (const p of parts) {
       let start = p.playlistOffset;
       data = p.data;
-      new L({}).load({ frag: { ...p, setStart: at => (start = at) } }, {}, { onSuccess: () => seen.push(start) });
+      const callbacks = { onSuccess: () => seen.push(start), onError: () => seen.push('error') };
+      new L({}).load({ frag: { ...p, setStart: at => (start = at) } }, {}, callbacks);
     }
     return seen;
   };

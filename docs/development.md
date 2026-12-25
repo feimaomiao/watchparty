@@ -10,7 +10,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ## Running locally
 
-Node 22.18 or newer builds the pages and runs their tests. Start the server directly from the checkout:
+Node 22.18 or newer (of 24, 24.2) builds the pages and runs their tests. Start the server directly from the checkout:
 
 ```bash
 .venv/bin/python watchparty_server.py --config /tmp/wp-dev/config.json --port 8770

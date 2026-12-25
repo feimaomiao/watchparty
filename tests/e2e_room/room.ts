@@ -1142,7 +1142,7 @@ try {
   const ctxE = await browser.newContext({ viewport: { width: 1300, height: 800 } });
   const E = await ctxE.newPage();
   E.on('dialog', d => d.accept());
-  await L.signIn(E, ta, srv.url + '/');
+  await L.signIn(E, ta, srv.url + '/', L.NO_SHARE);
   const homeList = await L.until(
     () =>
       E.evaluate(() => {
@@ -1296,7 +1296,7 @@ try {
   });
   const ctxF = await browser.newContext({ viewport: { width: 1200, height: 760 } });
   const F = await ctxF.newPage();
-  await L.signIn(F, bobTok.AccessToken, srv.url + '/');
+  await L.signIn(F, bobTok.AccessToken, srv.url + '/', L.NO_SHARE);
   const bobList = await L.until(
     () =>
       F.evaluate(() => {
