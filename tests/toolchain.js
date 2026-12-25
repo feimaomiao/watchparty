@@ -115,6 +115,8 @@ function watched(playwright) {
       const context = await newContext(options);
       context.on('weberror', e => {
         const err = e.error();
+        // (Firefox's own word on a socket that doesn't open, which Playwright hands on as an error: nothing threw)
+        if (/^Firefox can.t establish a connection to the server at ws/.test(err && err.message)) return;
         pageError(e.page() ? e.page().url() : '(a page that is gone)', String((err && err.stack) || err));
       });
       context.on('response', r => {
@@ -131,6 +133,15 @@ function watched(playwright) {
     }
   return playwright;
 }
+
+// Firefox's fake camera and microphone, sound without a click, and nothing out of the speakers: settings there, not
+// arguments as Chrome's are
+const FIREFOX = {
+  'media.navigator.streams.fake': true,
+  'media.navigator.permission.disabled': true,
+  'media.autoplay.default': 0,
+  'media.volume_scale': '0.0'
+};
 
 const COMMANDS = { tsc: ['typescript', 'bin/tsc'], eslint: ['eslint', 'bin/eslint.js'] };
 
@@ -154,6 +165,7 @@ function need(what, found, fix) {
 }
 
 module.exports = {
+  FIREFOX,
   python,
   chrome,
   modules,

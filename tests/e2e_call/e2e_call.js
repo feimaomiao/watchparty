@@ -8,6 +8,8 @@
 //     restart  the server restarted mid-call, a pair rebuilt, a page reloaded, a page without https
 //     big      one camera big, at 1080p: pure call, the call in a tab of its own, a free link
 //     photos   call photos
+//   --firefox: the third person is in the Firefox that is installed, not in WebKit (its fake camera keeps the size it
+//     was opened at: the other two are Chromes as ever, whose cameras the checks of 1080p look at)
 //   WP_E2E_TURN=1: the server hands out STUN/TURN (servers.py); checks each pair got it. With
 //   WP_E2E_TURN_URLS + WP_E2E_TURN_SECRET for a real coturn (use-auth-secret, listening on a LAN
 //   address: Chrome's host sockets can't reach one on 127.0.0.1), every page drops the remote
@@ -17,16 +19,17 @@
 const RELAY_ONLY = process.env.WP_E2E_TURN === '1' && !!process.env.WP_E2E_TURN_URLS;
 const FORCED = RELAY_ONLY && process.env.WP_E2E_TURN_FORCE === '1';
 //   needs: npm install; npx playwright install webkit (else WebKit is skipped, loudly).
-const { chromium, webkit } = require('../toolchain').playwright;
+const { chromium, webkit, firefox } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
-const { PY, CHROME } = require('../toolchain');
+const { PY, CHROME, FIREFOX } = require('../toolchain');
 const { BASE, SHELLS } = require('./addresses');
 const SRV = [PY, [path.join(__dirname, 'servers.py')]];
 const [ONLY, OUT = require('os').tmpdir()] = [
   (process.argv.find(a => a.startsWith('--part=')) || '').slice(7),
   process.argv.slice(2).find(a => !a.startsWith('--'))
 ];
+const THIRD = process.argv.includes('--firefox') ? 'Firefox' : 'WebKit';
 const PARTS = ['join', 'restart', 'big', 'photos'];
 if (ONLY && !PARTS.includes(ONLY)) throw new Error('--part is one of ' + PARTS.join(', '));
 const part = name => !ONLY || ONLY === name;
@@ -135,15 +138,19 @@ const ck = (n, c, info) => {
   const cr2 = await chromium.launch({ executablePath: CHROME, args: flags });
   let wk = null;
   try {
-    wk = await webkit.launch();
+    wk = await (THIRD === 'WebKit'
+      ? webkit.launch()
+      : firefox.launch({ channel: 'moz-firefox', firefoxUserPrefs: FIREFOX }));
   } catch (e) {
-    console.log('webkit unavailable:', e.message.split('\n')[0]);
+    console.log(THIRD + ' unavailable:', e.message.split('\n')[0]);
   }
   const A = await open(cr, 'Alice', 0),
     B = await open(cr2, 'Bob', 1);
   const C = wk ? await open(wk, 'Cara', 2) : null;
   if (!wk) {
-    console.log('SKIP WebKit (npx playwright install webkit) — running with 2 peers');
+    console.log(
+      `SKIP ${THIRD} (${THIRD === 'WebKit' ? 'npx playwright install webkit' : 'not installed'}) — running with 2 peers`
+    );
   }
   const all = [A, B].concat(C ? [C] : []),
     n = all.length;
@@ -1180,7 +1187,11 @@ const ck = (n, c, info) => {
     if (C) {
       await sleep(2200); // one request per photographer every 2 s
       const pc = await shoot('Cara').catch(e => ({ err: e.message }));
-      ck('photos: WebKit subject (no ImageCapture) answers with a JPEG', !!pc.size && pc.size.w > 0, pc);
+      ck(
+        'photos: a subject without ImageCapture (WebKit, Firefox) answers with a JPEG',
+        !!pc.size && pc.size.w > 0,
+        pc
+      );
     }
     let pev = [];
     for (let i = 0; i < 10; i++) {
@@ -1279,7 +1290,7 @@ const ck = (n, c, info) => {
     );
   }
   await A.screenshot({ path: path.join(OUT, 'e2e-A.png') });
-  if (C) await C.screenshot({ path: path.join(OUT, 'e2e-C-webkit.png') });
+  if (C) await C.screenshot({ path: path.join(OUT, `e2e-C-${THIRD.toLowerCase()}.png`) });
   await cr.close();
   await cr2.close();
   if (wk) await wk.close();

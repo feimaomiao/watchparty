@@ -151,6 +151,7 @@ Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-d
 `restart`, `big` or `photos` for a part of it, on a call of its own). It's
 the only check that runs the **real** server, overlay, `call.js` and UI together (every
 harness stubs one side):
+With `--firefox` the third person is in the Firefox that is installed, not in WebKit.
 
 - two Chrome pages and one WebKit page (a Safari stand-in; `npx playwright install webkit`)
   join through the real buttons and turn cameras on;

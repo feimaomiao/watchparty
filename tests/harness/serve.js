@@ -26,13 +26,6 @@ const asked = first.endsWith('.html') ? 'chrome' : first; // (run-realtime.js ta
 exports.BROWSER = asked === 'moz-firefox' ? 'firefox' : asked;
 /** The key that goes from button to button. */
 exports.TAB = exports.BROWSER === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Safari's own: Tab goes to fields alone)
-// Chrome's fake camera and microphone are arguments, Firefox's are settings
-const FIREFOX = {
-  'media.navigator.streams.fake': true,
-  'media.navigator.permission.disabled': true,
-  'media.autoplay.default': 0,
-  'media.volume_scale': '0.0'
-};
 // On a Mac Firefox wants a folder in the Library of whoever runs it, whatever its profile is, and ends where it can't have
 // it: it gets a home of its own. macOS lets nobody delete the folders it makes in a home, until that rule is taken off.
 function home() {
@@ -49,7 +42,7 @@ function home() {
   return { CFFIXED_USER_HOME: dir };
 }
 const firefox = () => ({
-  firefoxUserPrefs: FIREFOX,
+  firefoxUserPrefs: toolchain.FIREFOX,
   channel: asked === 'firefox' ? undefined : asked,
   env: { ...process.env, ...home() }
 });
