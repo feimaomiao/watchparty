@@ -92,6 +92,7 @@ MANUAL = {"tests/e2e_call/voicegate_check.ts": "its speech comes from macOS's `s
 # what the scripts are made of
 PARTS = {
     "tests/e2e_call/addresses.ts",
+    "tests/e2e_call/calls.ts",
     "tests/e2e_call/e2e.css",
     "tests/e2e_call/servers.py",
     "tests/e2e_jellyfin/instance.ts",

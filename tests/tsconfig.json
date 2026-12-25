@@ -6,20 +6,6 @@
     "tsBuildInfoFile": "../node_modules/.cache/tests.tsbuildinfo"
   },
   "include": [".", "../build-web.ts", "../eslint.config.ts"],
-  "exclude": [
-    "e2e_call/addresses.ts",
-    "e2e_call/admin_check.ts",
-    "e2e_call/devices_check.ts",
-    "e2e_call/e2e_call.ts",
-    "e2e_call/relayprobe_check.ts",
-    "e2e_call/voicegate_check.ts",
-    "e2e_call/weak_link.ts",
-    "e2e_hls/stream_restart.ts",
-    "harness/run-chat.ts",
-    "harness/run-dock-hover.ts",
-    "harness/run-room.ts",
-    "harness/run-safari.ts",
-    "on-commit.ts"
-  ],
+  "exclude": [],
   "references": [{ "path": "tsconfig.pages.json" }]
 }
