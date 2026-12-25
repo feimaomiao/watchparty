@@ -173,6 +173,10 @@ a.wp-helplink:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
 #wp-title { font: 15px/1.2 var(--wp-serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
 #wp-top .wp-sp { flex: 1 1 0; min-width: 0; }
 #wp-find { position: relative; flex: 0 1 220px; min-width: 110px; }
+@media (max-width: 700px) {     /* (its results have the header's width, not the field's place) */
+  #wp-top { position: relative; }
+  #wp-find { position: static; }
+}
 @media (max-width: 480px) {     /* (a phone: the arrow alone; what it says is still read out) */
   #wp-top { gap: 5px; padding: 6px 8px; }
   #wp-homelink-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

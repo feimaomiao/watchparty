@@ -111,7 +111,7 @@ export function Find() {
       <div
         id="wp-results"
         hidden={!up}
-        className="absolute top-[110%] right-0 z-(--wp-z-pop) max-h-[60vh] w-85 overflow-auto rounded-lg border border-solid border-line bg-elev shadow-pop max-[700px]:w-[80vw]"
+        className="absolute top-[110%] right-0 z-(--wp-z-pop) max-h-[60vh] w-85 overflow-auto rounded-lg border border-solid border-line bg-elev shadow-pop max-[700px]:inset-x-2 max-[700px]:w-auto"
       >
         {found.map(item => (
           <Found key={item.Id} item={item} pick={pick} />
