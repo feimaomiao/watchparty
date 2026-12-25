@@ -22,7 +22,7 @@ export const byId = (root: ParentNode, attr: string, id: string): HTMLElement | 
 
 export function callNotify(text: string, icon?: string): void {
   notice(text, null, icon);
-} // a pop-up (chat-overlay.js notice), not a chat line
+} // a pop-up (overlay/page/notices.ts), not a chat line
 
 // renderCall runs about once a second in a call: writes only what changed (an unchanged
 // textContent write still replaces the text node and dirties layout)

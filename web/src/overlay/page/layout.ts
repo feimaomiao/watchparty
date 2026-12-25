@@ -49,7 +49,6 @@ export function applyLayout(): void {
   b.classList.toggle('wp-chat-off', !eff.chat);
   b.classList.toggle('wp-chatfloat', eff.chatFloat);
   p.classList.toggle('wp-dark', eff.chatFloat); // (over the video: dark on a light page too)
-  b.classList.toggle('wp-video-float', inCall && eff.videoMode === 'float' && !eff.pure);
   // pure call: the stage covers the area over the movie (shown/hidden by this class, never
   // removed: a picture-in-picture tile inside it must not be detached)
   b.classList.toggle('wp-pure', eff.pure);

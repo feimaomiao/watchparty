@@ -2,7 +2,7 @@
 import type { At, Box } from './app.ts';
 import type { ChatMessage } from './messages.ts';
 
-// Mirrors the server's numbers (watchparty_server.py STICKER_*): the server decides, these
+// Mirrors the server's numbers (watchparty/chat/stickers.py): the server decides, these
 // only drive the drag preview.
 export const STICKER_BUDGET = 5,
   STICKER_S_MIN = 0.5,

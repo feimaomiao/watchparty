@@ -11,14 +11,6 @@ function found<T>(name: string, el: T | null): T {
 }
 export const get = (root: ParentNode, name: string): HTMLElement => found(name, find(root, name));
 
-export function input(root: ParentNode, name: string): HTMLInputElement {
-  const e = get(root, name);
-  return found(name, e instanceof HTMLInputElement ? e : null);
-}
-export function select(root: ParentNode, name: string): HTMLSelectElement {
-  const e = get(root, name);
-  return found(name, e instanceof HTMLSelectElement ? e : null);
-}
 /** Where a message is typed. */
 export function typed(panel: ParentNode): HTMLTextAreaElement {
   const e = get(panel, 'input');

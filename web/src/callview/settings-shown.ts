@@ -1,4 +1,4 @@
-// What Settings' Chat, Call and Devices show, as plain data. Pure: settings.ts asks for it, settings-view.tsx draws it.
+// What Settings' Chat, Call and Devices show, as plain data. Pure: settings-draw.ts asks for it, settings-view.tsx draws it.
 import type { DeviceList } from '../call/devices.ts';
 import type { DeviceKind } from '../call/types.ts';
 import type { Snapshot } from '../call/view.ts';

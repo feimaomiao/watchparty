@@ -20,7 +20,7 @@ export function shootTile(t: Tile, shutter: HTMLButtonElement): void {
     function (shot) {
       const name = shot.name || who,
         url = savePhoto(shot.blob, photoFileName(name, new Date()));
-      photoCard(url, 'Photo of ' + name + ' saved', shot.w + '×' + shot.h);
+      addShot(url, 'Photo of ' + name + ' saved', shot.w + '×' + shot.h);
       callNotify('Photo of ' + name + ' saved (' + shot.w + '×' + shot.h + ')', 'photo_camera');
     },
     (e: unknown) => callNotify(noPhoto(who, photoFailure(e)), 'photo_camera')
@@ -29,7 +29,7 @@ export function shootTile(t: Tile, shutter: HTMLButtonElement): void {
 // Someone took a photo of me: I see what they got (the subject always knows).
 export function onPhotoEvent(ev: PhotoOfMe): void {
   if (ev.kind !== 'of-me' || !ev.blob) return;
-  photoCard(keepUrl(URL.createObjectURL(ev.blob)), ev.by + ' took a photo of you', ev.w + '×' + ev.h);
+  addShot(keepUrl(URL.createObjectURL(ev.blob)), ev.by + ' took a photo of you', ev.w + '×' + ev.h);
   callNotify(ev.by + ' took a photo of you', 'photo_camera');
 }
 // blob: URLs of this session's photos, newest last; the oldest are released past a dozen.
@@ -48,7 +48,4 @@ function savePhoto(blob: Blob, filename: string): string {
   a.click();
   a.remove();
   return url;
-}
-function photoCard(url: string, text: string, size: string): void {
-  addShot(url, text, size);
 }

@@ -84,12 +84,6 @@ export function chatAlpha(): number {
 export function applyChatAlpha(): void {
   document.body.style.setProperty('--wp-chat-alpha', String(chatAlpha()));
 }
-// The dock keeps out of the movie: gone dockIdleMs() after the mouse stops, back when it moves or
-// a message arrives. One size whenever it shows (no small pill that grows on hover: at the right
-// and bottom edges the growth had to go left/up and pulled the pill out from under the mouse).
-// The delay (or never) is the viewer's pick in Settings > Hide these controls.
-// Held up while it's in use (hovered, settings / Call menu open, keyboard focus in it, dragging,
-// or the browser wants a click to enable call audio).
 // Settings > Hide these controls: '3' / '10' = hide after that many seconds, '0' = never
 export function dockIdleMs(): number {
   const v = prefGet('wp_dock_hide', '3');

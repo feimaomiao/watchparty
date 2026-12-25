@@ -71,7 +71,8 @@ function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
     if (row.id) sendReact(row.id, emoji);
     const keys = byKeys(e);
     shut(keys ? add.current : null);
-    if (!keys && matchMedia('(hover: hover)').matches) focusBox(); // (by touch, that would bring its keyboard up)
+    // (by touch, that would bring its keyboard up; and a floating chat with the focus in it never fades)
+    if (!keys && matchMedia('(hover: hover)').matches && !document.body.classList.contains('wp-chat-float')) focusBox();
   }
   const react = (emoji: string): void => void (row.id && sendReact(row.id, emoji));
   return (

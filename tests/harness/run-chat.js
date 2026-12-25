@@ -7,7 +7,8 @@
 //   3. what is in use stays: an open reaction picker, the focus and a selection, through messages, reactions and a new
 //      map; the call's cameras are never drawn again, nor when the chat breaks,
 //   4. all of it by keyboard, no key of which reaches the room's player,
-//   5. a reaction by mouse: its message stays under the pointer, and the focus is in the box after it,
+//   5. a reaction by mouse: its message stays under the pointer, and the focus is in the box after it, but not
+//      in a floating chat, which wouldn't fade then,
 //   6. a sticker dragged out of the tray, and one whose GIF is taken away meanwhile.
 // Usage: node tests/harness/run-chat.js [webkit]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
@@ -362,6 +363,18 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
     await p.evaluate(() => live('one more'));
     ok('and the end is still followed', (await gap(p)) <= 1, await gap(p));
     await p.click('.wp-msg:has([data-wp="picker"]) .wp-react-add'); // (shut)
+
+    at = 'by mouse, floating: ';
+    const over = await open('mode=float');
+    await over.evaluate(() => join(5));
+    await over.hover('.wp-msg:last-child');
+    await over.click('.wp-msg:last-child .wp-react-add');
+    await over.click('.wp-msg:last-child [data-wp="picker"] button >> nth=0');
+    ok('picked', (await sent(over, 'react')).length === 1 && !(await over.$('.wp-panel [data-wp="picker"]')));
+    ok('the chat has no focus, or it never fades', await over.evaluate(() => document.activeElement === document.body));
+    await over.keyboard.press('Space');
+    ok("Space is the player's", (await over.evaluate(() => window.outside.length)) === 1);
+    await over.close();
 
     // ---- 6. a sticker by mouse ----
     at = 'a sticker: ';

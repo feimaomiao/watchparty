@@ -62,7 +62,7 @@ export function makeTile(key: string, self: boolean): Tile {
 interface ButtonLook {
   name: string; // data-wp
   cls?: string;
-  icon?: string; // none: renderCall gives it one
+  icon?: string; // none: renderTile (look.ts) gives it one
   title?: string;
   label: string;
   hidden?: boolean;

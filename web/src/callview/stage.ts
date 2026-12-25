@@ -12,7 +12,6 @@ import { currentLayout, prefGet } from '../overlay/page/prefs.ts';
 import { FLOAT_MARGIN, floatPlace } from '../overlay/places.ts';
 import { host } from '../room/host.ts';
 import { movieVideo } from '../shared/movie-video.ts';
-import { reportDisplaySize } from './display-size.ts';
 import { byId, named, setText } from './page.ts';
 import { readSpot, spotKey, spotWidth } from './spots.ts';
 import type { Spot } from './spots.ts';
@@ -66,10 +65,7 @@ export function placeStage(): void {
     V.stageKey = key;
     V.stageRelayout ??= setTimeout(function () {
       V.stageRelayout = null;
-      if (state.callSnap?.inCall && currentLayout().pure) {
-        relayout();
-        reportDisplaySize();
-      }
+      if (state.callSnap?.inCall && currentLayout().pure) relayout();
     }, 0);
   }
 }
@@ -96,10 +92,7 @@ function makeSlotStage(): HTMLElement {
   new ResizeObserver(function () {
     V.slotRelayout ??= setTimeout(function () {
       V.slotRelayout = null;
-      if (slotEl()) {
-        relayout();
-        reportDisplaySize();
-      }
+      if (slotEl()) relayout();
     }, 0);
   }).observe(s);
   return s;

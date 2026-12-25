@@ -74,7 +74,6 @@ export interface State {
   chatIdleTimer: number | null;
   dockHover: boolean;
   dockAwake: boolean;
-  dockWakeWired: boolean;
   dockIdleTimer: number | null;
   dockShownAt: number; // when it came back last, 0: not yet
   dockWokeAt: number;
@@ -129,7 +128,6 @@ export const state: State = {
   chatIdleTimer: null,
   dockHover: false,
   dockAwake: false,
-  dockWakeWired: false,
   dockIdleTimer: null,
   dockShownAt: 0,
   dockWokeAt: 0,

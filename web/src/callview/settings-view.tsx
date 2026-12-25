@@ -170,7 +170,7 @@ const CAMERA = [
   ['pin', 'Pin'],
   ['hide', 'Hide']
 ] as const;
-/** The wheel over a volume moves it as well: settings.ts mountSettings. */
+/** The wheel over a volume moves it as well: mount.tsx. */
 const InCall = memo(function InCall({ person: p }: { person: Person }) {
   const loud = p.volume + '%';
   return (

@@ -1,6 +1,6 @@
 // Message pop-ups: bottom-LEFT of the picture (the room's subtitles are bottom-centre), only while the
-// chat isn't on screen: there the message is already (12-15). What happens in the party (chat-overlay.js
-// notice) is never in the chat, so it pops up either way.
+// chat isn't on screen: there the message is already (12-15). What happens in the party
+// (overlay/page/notices.ts) is never in the chat, so it pops up either way.
 import { tokenizeEmotes } from '../overlay/emotes.ts';
 import { state } from '../overlay/page/core.ts';
 import { myNames, picUrl } from '../overlay/page/draw.ts';

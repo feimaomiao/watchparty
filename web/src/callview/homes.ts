@@ -24,6 +24,8 @@ export function placeTiles(snap: Snapshot, h: Homes, grid: HTMLElement): number 
   const staged = h.pure || !!h.popW || !!h.slot,
     spk = h.speaker && h.tiles.length > 0 && !staged;
   if (!(spk && h.floatMode)) dropBox(SPK);
+  // where it was before set this too; left on, a tile came back into its window invisible (2026-10-10)
+  for (const t of h.tiles) t.el.classList.toggle('wp-tile--pip', t.pip);
   let stg: HTMLElement | null = null; // (the stage they are on, where they are on one)
   if (staged) {
     stg = (h.popW ? V.popStage : null) ?? (h.slot ? ensureSlotStage(h.slot) : ensureStage());
@@ -42,16 +44,12 @@ export function placeTiles(snap: Snapshot, h: Homes, grid: HTMLElement): number 
     grid.classList.remove('wp-call-grid--speaker');
     grid.classList.toggle('wp-call-grid--scroll', lay.scroll);
   }
-  grid.style.gridTemplateRows = '';
   return n;
 }
 // the stage (this page's, the video tab's, or the room's slot): every camera in it (rects from
 // stageRects), you as a corner inset
 function onStage(stg: HTMLElement, snap: Snapshot, { tiles, popW, speaker, noCams }: Homes): void {
-  for (const t of tiles) {
-    dropBox(t.key);
-    t.el.classList.toggle('wp-tile--pip', t.pip);
-  }
+  for (const t of tiles) dropBox(t.key);
   const vis = tiles.filter(t => t.key !== SELF && !t.pip);
   const rects = stageRects(
     vis.length,
@@ -85,7 +83,6 @@ function inOneGrid({ tiles, floatMode }: Homes, grid: HTMLElement): number {
     home = sb ? sb.inner : grid;
   tiles.forEach(function (t, i) {
     dropBox(t.key);
-    t.el.classList.toggle('wp-tile--pip', t.pip);
     homeTile(t, home, nextIn(home, tiles, i));
   });
   const n = tiles.filter(t => !t.pip).length;
@@ -103,15 +100,11 @@ function aPlaceEach({ tiles, floatMode }: Homes, grid: HTMLElement): number {
     if (floatMode) {
       const bx = tileBox(t, i);
       bx.el.classList.toggle('wp-box--hidden', t.pip);
-      // the stage or the column set this while it was popped out; left on, the tile came back
-      // into its window invisible until it was rebuilt (2026-10-10, pop-out across pure call)
-      t.el.classList.toggle('wp-tile--pip', t.pip);
       const fresh = t.el.parentNode !== bx.el;
       homeTile(t, bx.el, bx.grip);
       if (fresh && !t.pip) bx.place();
     } else {
       dropBox(t.key);
-      t.el.classList.toggle('wp-tile--pip', t.pip);
       homeTile(t, grid, nextIn(grid, tiles, i));
     }
   });
