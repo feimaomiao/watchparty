@@ -1,16 +1,17 @@
 // What the call's view on the page (web/src/callview/) decides and says, without the page. Run: node
 // tests/web/test-callview-logic.ts. How it looks and what it does on a page: tests/harness/render-test-call*.html.
-'use strict';
-const assert = require('assert');
-const { PhotoError, joinCancelled, joinFailure, noMedia, photoFailure } = require('../../web/src/call/errors.ts');
-const words = require('../../web/src/callview/words.ts');
-const { moreChips } = require('../../web/src/callview/chips.ts');
-const { FLY_MS, onScreen, setOff, step } = require('../../web/src/callview/flight.ts');
-const { readSpot, spotKey, spotText, spotWidth } = require('../../web/src/callview/spots.ts');
-const { isLive, judged, sayAgain, videoArriving } = require('../../web/src/callview/watch.ts');
+import assert from 'node:assert';
+import { PhotoError, joinCancelled, joinFailure, noMedia, photoFailure } from '../../web/src/call/errors.ts';
+import { moreChips } from '../../web/src/callview/chips.ts';
+import { FLY_MS, onScreen, setOff, step } from '../../web/src/callview/flight.ts';
+import { readSpot, spotKey, spotText, spotWidth } from '../../web/src/callview/spots.ts';
+import { isLive, judged, sayAgain, videoArriving, type Look } from '../../web/src/callview/watch.ts';
+import * as words from '../../web/src/callview/words.ts';
+import { dict } from '../../web/src/shared/dict.ts';
+import { person } from './call-snapshot.ts';
 
 // ---- who somebody is: shown by the nickname, kept by the account ----
-const bob = { name: 'Bobby', user: 'bob', level: 0 };
+const bob = person({ name: 'Bobby', user: 'bob' });
 assert.strictEqual(words.nameOf(bob), 'Bobby');
 assert.strictEqual(words.nameOf({ name: '', user: 'bob' }), 'bob');
 assert.strictEqual(words.nameOf({ name: '', user: '' }), 'guest');
@@ -21,17 +22,17 @@ assert.strictEqual(words.whoOf('c1', { name: '', user: '' }), 'c1');
 // ---- the Call button ----
 assert.strictEqual(words.callTitle({ state: 'idle', title: 'x' }), 'Start a call — voice or video');
 assert.strictEqual(words.callTitle({ state: 'live', title: 'Join Bob' }), 'Join Bob — voice or video');
-assert.strictEqual(words.callTitle({ state: 'busy', title: 'Joining…' }), 'Joining…');
+assert.strictEqual(words.callTitle({ state: 'in', title: 'In the call (2)' }), 'In the call (2)');
 
 // ---- a photo that wasn't taken, and a call that wasn't joined ----
-const photo = reason => words.noPhoto('Bob', reason);
+const photo = (reason: string) => words.noPhoto('Bob', reason);
 assert.strictEqual(photo('busy'), "Couldn't take a photo of Bob — their camera is busy.");
 assert.strictEqual(photo('new-reason'), "Couldn't take a photo of Bob — new-reason.");
 assert.strictEqual(photo(''), "Couldn't take a photo of Bob — it failed.");
 // the reason is another browser's word: never something of JavaScript's own
 assert.strictEqual(photo('constructor'), "Couldn't take a photo of Bob — constructor.");
 const page = { protocol: 'http:', host: 'example.test:8770' },
-  noJoin = name => words.noJoin(joinFailure({ name }), page);
+  noJoin = (name: string) => words.noJoin(joinFailure({ name }), page);
 assert.match(noJoin('InsecureContextError'), /browsers block the microphone on http:\/\/example\.test:8770\)/);
 assert.match(noJoin('NotSupportedError'), /no microphone access/);
 assert.match(noJoin('NotAllowedError'), /microphone permission is needed/);
@@ -61,9 +62,9 @@ assert.strictEqual(words.pureNote(true, { ...pure, on: false }), 'Bob ended pure
 
 // ---- voices back at 100%: said for a new name, not for one that went ----
 const voices = [
-  { name: 'Zoe', user: 'zoe', soundFallback: 'ctx' },
-  { name: '', user: 'ann', soundFallback: 'late' },
-  { name: 'Bob', user: 'bob', soundFallback: null }
+  person({ name: 'Zoe', user: 'zoe', soundFallback: 'ctx' }),
+  person({ name: '', user: 'ann', soundFallback: 'late' }),
+  person({ name: 'Bob', user: 'bob', soundFallback: null })
 ];
 assert.deepStrictEqual(words.fallbackNames('', voices), { key: 'Zoe,ann', names: 'Zoe, ann', fresh: true });
 assert.strictEqual(words.fallbackNames('Zoe,ann', voices).fresh, false);
@@ -85,8 +86,8 @@ assert.deepStrictEqual(words.deviceOptions('mic', mics, 'b'), [
 assert.deepStrictEqual(words.deviceOptions('mic', mics, 'gone').at(-1), ['gone', '(chosen device — not connected)']);
 
 // ---- "+N", and the cameras it lists ----
-const peers = { c1: { ...bob, level: 0.2 }, c2: { name: '', user: 'constructor', level: 0 } };
-const none = Object.create(null);
+const peers = { c1: { ...bob, level: 0.2 }, c2: person({ name: '', user: 'constructor' }) };
+const none = dict<string>();
 assert.deepStrictEqual(moreChips([], true, peers, none), []);
 assert.deepStrictEqual(
   moreChips(['c1'], false, peers, none).map(c => [c.key, c.text, c.title]),
@@ -112,7 +113,7 @@ assert.deepStrictEqual(
 );
 
 // ---- a camera's glide: it takes its time, waits for the picture, and never stays ----
-const fly = (every, readyAt) => {
+const fly = (every: number, readyAt: number) => {
   let way = setOff(1000);
   for (let now = 1000 + every; ; now += every) {
     const s = step(way, now, now - 1000 >= readyAt);
@@ -144,7 +145,7 @@ assert.strictEqual(spotWidth(NaN, 900, 12), 320);
 assert.strictEqual(spotWidth(300, 100, 12), 160, 'a tiny window');
 
 // ---- the watchdog: two bad looks in a row, then it counts anew ----
-let look = { frames: null, n: 0 };
+let look: Look = { frames: null, n: 0 };
 const heals = [['stuck'], [], ['stuck'], ['stuck'], ['stuck'], ['stuck']].map((flags, i) => {
   const j = judged(look, i, flags);
   look = j.look;
@@ -152,7 +153,7 @@ const heals = [['stuck'], [], ['stuck'], ['stuck'], ['stuck'], ['stuck']].map((f
 });
 assert.deepStrictEqual(heals, [false, false, false, true, false, true]);
 assert.deepStrictEqual(look, { frames: 5, n: 0 });
-const live = { hasVideo: true, state: 'connected', flowing: true, inTier: { height: 720, fps: 24 } };
+const live = person({ hasVideo: true, state: 'connected', flowing: true, inTier: { height: 720, fps: 24 } });
 assert.ok(isLive(live) && videoArriving(live));
 for (const off of [{ inTier: null }, { inTier: { height: 720, fps: 0 } }, { inTier: { height: 720, fps: null } }])
   assert.ok(!isLive({ ...live, ...off }) && !videoArriving({ ...live, ...off }));

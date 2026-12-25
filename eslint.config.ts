@@ -202,17 +202,6 @@ const ui: Linter.Config = {
 // Files that were .js until the last commit, and get their types in the next (docs/development.md -> Turning a script into
 // TypeScript). `exclude` in tests/tsconfig.json has them too, and on CI both are empty (test_web_lint.py)
 const MOVED: string[] = [
-  'tests/web/copies-page.ts',
-  'tests/web/test-stickers-logic.ts',
-  'tests/web/test-colors-logic.ts',
-  'tests/web/test-callview-logic.ts',
-  'tests/web/test-picker-logic.ts',
-  'tests/web/test-callview-dock.ts',
-  'tests/web/test-gifs-logic.ts',
-  'tests/web/test-localcopy-first.ts',
-  'tests/web/test-localcopy-index.ts',
-  'tests/web/test-localcopy-stop.ts',
-  'tests/web/test-callview-settings.ts',
   'tests/web/test-gifsearch-logic.ts',
   'tests/web/test-telemetry-logic.ts',
   'tests/web/test-relayprobe-logic.ts',

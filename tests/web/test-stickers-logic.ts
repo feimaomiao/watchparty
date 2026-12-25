@@ -1,12 +1,10 @@
 // What the stickers over the picture decide (web/src/stickers/) without a page: the cost and the cooldown a drag says,
 // and where the tray goes. The drag itself: tests/harness/render-test-fx.html. Run: node tests/web/test-stickers-logic.ts
-'use strict';
-const assert = require('assert');
-const { test } = require('node:test');
-const src = '../../web/src/stickers/';
-const { costText, over } = require(src + 'cost.ts'),
-  { coolLeft, ownDrops } = require(src + 'cooldown.ts'),
-  { placeBeside } = require(src + 'place-tray.ts');
+import assert from 'node:assert';
+import { test } from 'node:test';
+import { coolLeft, ownDrops } from '../../web/src/stickers/cooldown.ts';
+import { costText, over } from '../../web/src/stickers/cost.ts';
+import { placeBeside } from '../../web/src/stickers/place-tray.ts';
 
 test('the cost: its size, what the board would hold, and that the oldest goes', () => {
   assert.strictEqual(costText(1, 0, 0), '1× · 1/5');
@@ -28,7 +26,8 @@ test('three drops in ten seconds, then none until the first is ten seconds old',
 
 const WINDOW = { width: 1000, height: 700 },
   TRAY = { width: 300, height: 280 },
-  at = (left, top, width = 260, height = 40) => placeBeside({ left, top, width, height }, TRAY, WINDOW, 8);
+  at = (left: number, top: number, width = 260, height = 40) =>
+    placeBeside({ left, top, width, height }, TRAY, WINDOW, 8);
 test('the tray: above the dock or below it, their right edges in line, and always on the window', () => {
   assert.deepStrictEqual(at(400, 650), { left: 360, top: 362 });
   assert.deepStrictEqual(at(400, 10), { left: 360, top: 58 });
@@ -40,7 +39,7 @@ test('the tray: above the dock or below it, their right edges in line, and alway
   assert.strictEqual(at(400, 310, 260, 120).top, 22); // a tall one, with none below
 });
 test('a dock that has room at neither: beside it, on the side with more', () => {
-  const tall = (left, top) => at(left, top, 40, 300);
+  const tall = (left: number, top: number) => at(left, top, 40, 300);
   assert.deepStrictEqual(tall(950, 200), { left: 642, top: 220 });
   assert.deepStrictEqual(tall(10, 200), { left: 58, top: 220 });
   assert.strictEqual(
