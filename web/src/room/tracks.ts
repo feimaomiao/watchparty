@@ -199,9 +199,12 @@ export const trackName = (s: ItemStream): string => s.DisplayTitle || s.Language
 /** What the Subtitles list offers for a source, Off (-1) first, and which it is on. */
 export interface SubtitleChoices {
   offered: { index: number; name: string }[];
-  chosen: number; // (not among them: the source's default is of a kind this page can't show)
+  chosen: number;
 }
-/** pick: the subtitle that is on or asked for; none, or none of this source's: the source's default. */
+/**
+ * pick: the subtitle that is on or asked for. The source's default stands in for one that isn't offered, and Off for a
+ * default that isn't.
+ */
 export function subtitleChoices(ms: Source, pick: number | null | undefined): SubtitleChoices {
   const offered = [{ index: -1, name: 'Off' }],
     subs = streamsOf(ms, 'Subtitle');
@@ -209,6 +212,6 @@ export function subtitleChoices(ms: Source, pick: number | null | undefined): Su
     const kind = subtitleKind(s.Codec);
     if (kind) offered.push({ index: s.Index, name: trackName(s) + (kind === 'burn' ? ' (burned in)' : '') });
   }
-  const has = pick != null && (pick === -1 || subs.some(s => s.Index === pick));
-  return { offered, chosen: has ? pick : (ownSub(ms, ms?.DefaultSubtitleStreamIndex) ?? -1) };
+  const chosen = [pick, ownSub(ms, ms?.DefaultSubtitleStreamIndex)].find(i => offered.some(o => o.index === i));
+  return { offered, chosen: chosen ?? -1 };
 }

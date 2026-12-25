@@ -1630,6 +1630,17 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [5, 0, null, undefined, 2, 9].map(pick => r.subtitleChoices(ms, pick).chosen),
     [5, 0, 4, 4, 4, 4]
   );
+  const closed = { Index: 6, Type: 'Subtitle', Codec: 'eia_608' }; // (captions in the picture: this page draws none)
+  const withClosed = { MediaStreams: [...ms.MediaStreams, closed], DefaultSubtitleStreamIndex: 6 };
+  eq(
+    "subtitle choices: a track that can't be shown is never chosen: the default's place is Off, a pick's the default",
+    [
+      r.subtitleChoices(withClosed, null).chosen,
+      r.subtitleChoices(withClosed, 6).chosen,
+      r.subtitleChoices({ ...withClosed, DefaultSubtitleStreamIndex: 4 }, 6).chosen
+    ],
+    [-1, -1, 4]
+  );
   eq(
     'subtitle choices: no default, no source yet',
     [r.subtitleChoices({ MediaStreams: ms.MediaStreams }, null).chosen, r.subtitleChoices(undefined, 5)],
