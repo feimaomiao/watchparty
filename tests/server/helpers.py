@@ -50,9 +50,10 @@ def own_scripts() -> list[Path]:
 
 
 def node_scripts() -> list[Path]:
-    """What runs in Node and is TypeScript by now: the tests, the build and the lint's own settings."""
+    """What runs in Node: the tests, the build, the lint's own settings, the git guard and the screenshots' script."""
     root = Path(settings.ROOT)
-    return [root / "build-web.ts", root / "eslint.config.ts", *(root / "tests").rglob("*.ts")]
+    folders = (root / "tests", root / ".claude" / "hooks", root / "docs")
+    return [root / "build-web.ts", root / "eslint.config.ts", *(p for d in folders for p in d.rglob("*.ts"))]
 
 
 def admin_page(html: str) -> AdminPage:

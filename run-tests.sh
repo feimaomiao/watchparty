@@ -39,7 +39,7 @@ export NODE_PATH=${NODE_PATH:-$(node tests/toolchain.ts modules)}
 node tests/toolchain.ts build || exit 1
 if [ -n "$fast" ]; then
   node tests/toolchain.ts tsc -b tests || { echo "FAIL tsc"; fail=1; } # web/src/ too: tests/tsconfig.pages.json
-  node tests/toolchain.ts eslint web/src tests build-web.ts eslint.config.ts || { echo "FAIL eslint"; fail=1; }
+  node tests/toolchain.ts eslint web/src tests build-web.ts eslint.config.ts .claude/hooks docs/screenshots/staging || { echo "FAIL eslint"; fail=1; }
   "$PY" -m ty check --no-progress --python "$PY" || { echo "FAIL ty check"; fail=1; }
   # most of a server test is waiting: four at a time. (A .venv from before pytest-xdist runs them in turn)
   workers=()

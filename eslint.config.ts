@@ -149,7 +149,7 @@ const everywhere = {
 // What the pages alone have to keep to (popups, HTML, how a browser finds a package) isn't asked here.
 const inNode = {
   ...strict,
-  files: ['tests/**/*.ts', 'build-web.ts', 'eslint.config.ts'],
+  files: ['{tests,.claude/hooks,docs}/**/*.ts', 'build-web.ts', 'eslint.config.ts'],
   languageOptions: { parserOptions: { project: 'tests/tsconfig.json', tsconfigRootDir: import.meta.dirname } },
   rules: {
     ...strictRules,

@@ -5,7 +5,7 @@
     "types": ["node"],
     "tsBuildInfoFile": "../node_modules/.cache/tests.tsbuildinfo"
   },
-  "include": [".", "../build-web.ts", "../eslint.config.ts"],
+  "include": [".", "../build-web.ts", "../eslint.config.ts", "../.claude/hooks/*.ts", "../docs/screenshots/staging/*.ts"],
   "exclude": [],
   "references": [{ "path": "tsconfig.pages.json" }]
 }

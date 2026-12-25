@@ -8,6 +8,8 @@
             "type": "command",
             "command": "node",
             "args": [
+              "-e",
+              "import(require('url').pathToFileURL(process.argv[1])).catch(e => { if (/\\bgit\\b/.test(JSON.parse(require('fs').readFileSync(0, 'utf8')).tool_input.command)) { console.error('No git command runs without its guard, and that does not start (it needs Node 22.18 or newer, this is ' + process.version + '): ' + e.message); process.exitCode = 2; } })",
               "${CLAUDE_PROJECT_DIR}/.claude/hooks/git-guard.ts"
             ],
             "timeout": 10

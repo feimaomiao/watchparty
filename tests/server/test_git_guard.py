@@ -33,6 +33,7 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     (main / ".claude" / "hooks").mkdir(parents=True)
     with open(os.path.join(ROOT, GUARD), encoding="utf-8") as f:
         (main / GUARD).write_text(f.read(), encoding="utf-8")
+    (main / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     git(top, "init", "-q", "main")
     git(main, "add", ".")
     git(main, "commit", "-qm", "x")
@@ -41,10 +42,23 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return top
 
 
-def refused(repo: Path, command: str, at: str = "main") -> bool:
+def as_claude_starts_it(project: Path) -> list[str]:
+    with open(os.path.join(ROOT, ".claude", "settings.json"), encoding="utf-8") as f:
+        (entry,) = json.load(f)["hooks"]["PreToolUse"]
+    assert set(entry["matcher"].split("|")) == {"Bash", "PowerShell"}
+    (hook,) = entry["hooks"]
+    return [hook["command"], *(a.replace("${CLAUDE_PROJECT_DIR}", project.as_posix()) for a in hook["args"])]
+
+
+def refused(repo: Path, command: str, at: str = "main", node_options: str = "") -> bool:
     call = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repo / at)}
     got = subprocess.run(
-        ["node", str(repo / "main" / GUARD)], input=json.dumps(call), capture_output=True, text=True, encoding="utf-8"
+        as_claude_starts_it(repo / "main"),
+        input=json.dumps(call),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "NODE_OPTIONS": node_options},
     )
     assert got.returncode in (0, 2), got.stderr
     assert bool(got.stderr) == (got.returncode == 2), got.stderr
@@ -121,11 +135,11 @@ def test_a_branch_unrelated_to_main_is_not_pushed(repo: Path) -> None:
         assert not refused(repo, command, "tree"), command
 
 
-def test_claude_runs_it_on_both_shells() -> None:
-    with open(os.path.join(ROOT, ".claude", "settings.json"), encoding="utf-8") as f:
-        (entry,) = json.load(f)["hooks"]["PreToolUse"]
-    assert set(entry["matcher"].split("|")) == {"Bash", "PowerShell"}
-    assert entry["hooks"][0]["args"] == ["${CLAUDE_PROJECT_DIR}/" + GUARD.replace(os.sep, "/")]
+def test_no_git_command_runs_where_the_guard_does_not_start(repo: Path) -> None:
+    """Claude Code goes on after a hook that fails in any other way than with 2, so the guard would just be gone."""
+    before_ts = "--no-experimental-strip-types"  # what Node before 22.18 is without
+    assert refused(repo, "git status", node_options=before_ts)
+    assert not refused(repo, "node --version", node_options=before_ts)
 
 
 def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> None:
