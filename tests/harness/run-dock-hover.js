@@ -9,7 +9,8 @@
 //      click was aimed at the room page under the hidden dock),
 //   4. Leave still works when clicked on purpose.
 // And by a real keyboard and mouse: the Call menu (where it opens, what closes it, whose keys it hears, a press right
-// after the dock is back), where the focus is as the call starts, a key held down, and a photo's card.
+// after the dock is back), where the focus is as the call starts, a key held down, and a photo's card. And by finger: the
+// tap that brings the dock back (not in Firefox: Playwright's is no phone).
 // Usage: node tests/harness/run-dock-hover.js [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let harness;
@@ -19,7 +20,7 @@ try {
   console.log('SKIP dock hover: playwright not installed (npm install)');
   process.exit(2);
 }
-const { serve, launch, BROWSER } = harness;
+const { serve, launch, BROWSER, TAB } = harness;
 (async () => {
   const srv = await serve(),
     base = srv.url + '/pw-dock-hover.html';
@@ -175,9 +176,9 @@ const { serve, launch, BROWSER } = harness;
       }, sel);
     const MENU = '[data-wp=callmenu]';
     let p = await page('?idle&pos=0.5,0.2');
-    await p.keyboard.press('Tab');
+    await p.keyboard.press(TAB);
     ok('Tab goes to the chat button first', (await at(p)) === 'wp-btn', await at(p));
-    await p.keyboard.press('Tab');
+    await p.keyboard.press(TAB);
     ok('...then to Join', (await at(p)) === 'callbtn', await at(p));
     await p.keyboard.press('Enter');
     await p.waitForSelector(MENU);
@@ -248,10 +249,47 @@ const { serve, launch, BROWSER } = harness;
     await p.focus('.wp-shot button');
     await p.keyboard.press('Enter');
     ok('photo: Enter opens it', /^blob:/.test(await p.evaluate(() => window.__opened)));
-    await p.keyboard.press('Tab');
+    await p.keyboard.press(TAB);
     await p.keyboard.press('Enter');
     ok('photo: ...and dismisses it', (await cards()).length === 1, await cards());
     await p.close();
+
+    // ---- by finger: the tap that brings the dock back ----
+    if (BROWSER !== 'firefox') {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true });
+      p = await ctx.newPage();
+      await p.goto(base + '?pos=1,0.5');
+      await p.waitForSelector('.wp-dock');
+      await p.evaluate(() => {
+        document.body.insertAdjacentHTML(
+          'beforeend',
+          '<div id="wp-video" style="position:fixed;inset:0 0 auto;height:200px"><video style="width:100%;height:100%"></video></div>' +
+            '<button style="position:fixed;left:20px;top:600px">play</button>'
+        );
+        window.__tapped = [];
+        for (const sel of ['#wp-video video', 'body > button'])
+          document.querySelector(sel).addEventListener('click', () => window.__tapped.push(sel));
+      });
+      const tapped = () => p.evaluate(() => window.__tapped.splice(0).join()),
+        hidden = () => p.waitForSelector('.wp-dock--gone', { state: 'attached' });
+      await hidden();
+      await p.waitForTimeout(600); // (faded out)
+      const unseen = await p.evaluate(() => {
+        const { opacity, visibility } = getComputedStyle(document.querySelector('.wp-dock'));
+        return [+opacity, visibility];
+      });
+      // (an iPhone gives the button under the finger no click when that tap brings up something hidden or at opacity 0)
+      ok('finger: gone, but not for Safari', unseen[0] > 0 && unseen[0] < 0.004 && unseen[1] === 'visible', unseen);
+      await p.touchscreen.tap(100, 100);
+      ok('finger: a tap on the movie brings the dock back', !(await p.$('.wp-dock--gone')));
+      ok('finger: ...and does no more', (await tapped()) === '');
+      await p.touchscreen.tap(100, 100);
+      ok('finger: the next one is the movie’s', (await tapped()) === '#wp-video video');
+      await hidden();
+      await p.touchscreen.tap(35, 610);
+      ok('finger: a button hears the first tap', (await tapped()) === 'body > button');
+      await ctx.close();
+    }
   } catch (e) {
     fails.push('RUNNER_ERROR: ' + e.message);
   }

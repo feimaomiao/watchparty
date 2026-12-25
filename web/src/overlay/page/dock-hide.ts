@@ -95,6 +95,15 @@ export function wireDockHide(d: HTMLElement): void {
   };
   d.addEventListener('mousedown', tooSoon, true); // (the Call menu opens at this one)
   d.addEventListener('click', tooSoon, true);
+  // A finger has no way to bring it back but a tap, and one on the movie would pause it for everyone: that tap is
+  // the dock's alone. (asked at the press: Safari says 'mouse' of a finger's click)
+  let forDock = false;
+  document.addEventListener(
+    'pointerdown',
+    e => (forDock = e.pointerType === 'touch' && d.classList.contains('wp-dock--gone')),
+    { capture: true, passive: true }
+  );
+  document.addEventListener('click', e => forDock && within(e, '#wp-video') && e.stopPropagation(), true);
   for (const t of ['mousemove', 'pointerdown', 'touchstart', 'wheel'])
     document.addEventListener(t, wakeDock, { capture: true, passive: true });
   state.dockAwake = false;

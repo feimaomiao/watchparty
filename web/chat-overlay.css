@@ -600,6 +600,9 @@ button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
 /* auto-hide (renderDockLook): gone = faded out, unclickable; the dock never changes size */
 .wp-dock.wp-dock--gone { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .4s ease, visibility 0s linear .4s; }
 @media (prefers-reduced-motion: reduce) { .wp-dock.wp-dock--gone { transition: none; } }
+/* Safari takes a tap for a hover when something unseen comes up with it, and the button under the finger hears no click:
+   every tap with the dock gone was lost. Unseen is hidden or opacity 0, so on a touchscreen it is almost 0 */
+@media (hover: none) { .wp-dock.wp-dock--gone { opacity: .001; visibility: visible; transition: opacity .4s ease; } }
 .wp-dk-grip { color: var(--wp-faint); padding: 0 1px 0 0; }
 /* the six dots fill the middle of their square: only that middle is shown, so the pill stays as narrow as it was */
 .wp-dk-grip::before { font-size: 16px; width: 10px; text-indent: -3px; }
