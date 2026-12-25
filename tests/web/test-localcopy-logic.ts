@@ -1257,7 +1257,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     ]),
     '23+19:body:11.3:hn;50+2:connect:0:oex;61+45:stall:0.3:'
   );
-  eq('cutsNote: none', [h.cutsNote([]), h.cutsNote(undefined)], ['', '']);
+  eq('cutsNote: none', [h.cutsNote([]), Reflect.apply(h.cutsNote, undefined, [null])], ['', '']);
   {
     const worst: Parameters<typeof h.cutsNote>[0] = [];
     for (let i = 0; i < h.CUTS_MAX; i++)
@@ -1294,7 +1294,8 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   // a hidden tab's copy check on the server's word (2026-11-09: the queue waited behind it for the tab)
   const have = { ...conv, bytes: 5000 },
     ix: WholeWord = { ok: true, done: true, ver: 'abc123', init: 1355, whole: true, secs: 1440.2, size: 5000 };
-  const said = (o: object) => h.cacheVouches({ ...ix, ...o }, have, 1440);
+  const fine: object = { bad: null }; // (as the server says it)
+  const said = (o: object) => h.cacheVouches({ ...ix, ...fine, ...o }, have, 1440);
   eq(
     "cacheVouches: that file, whole, all here, the item's length",
     [said({}), h.cacheVouches(ix, have, 0)],
@@ -2047,10 +2048,10 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   H.roomSetting = () => false;
   // ---- 2026-11-11: what stopped a download, and every delete, reach /telemetry ----
   fresh(copy());
-  const stopped = (st.job = download());
+  st.job = download();
   T.stop('stream');
   T.stop('delete');
-  eq('stop: the cause is kept, the first one', [stopped.stopBy, stopped.ctrl.signal.aborted], ['stream', true]);
+  eq('stop: the cause is kept, the first one', [st.job.stopBy, st.job.ctrl.signal.aborted], ['stream', true]);
   const settle = () => new Promise(d => setTimeout(d, 120));
   const events = () =>
     posts.filter(r => r.type === 'copyevent').map(r => [r.action, r.reason, r.itemId, r.mb, r.auto, r.user]);

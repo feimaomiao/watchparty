@@ -429,7 +429,7 @@ assert.deepStrictEqual(groupEmoteStacks([EM(':)', 'a', 'smile')]), [
   { type: 'emoji', name: ':)', char: 'a', label: 'smile' }
 ]);
 // it must NOT fall through to the text branch (which reads `.value` and would emit '')
-assert.notStrictEqual(groupEmoteStacks([EM(':)', 'a', 'smile')])[0]?.type, 'text');
+assert.notStrictEqual(must(groupEmoteStacks([EM(':)', 'a', 'smile')])[0]).type, 'text');
 // a zero-width emote after an emoji starts a fresh stack rather than overlaying the emoji
 const _gz = groupEmoteStacks([EM('<3', 'h', 'heart'), W(), E('RainTime', true)]);
 assert.deepStrictEqual(

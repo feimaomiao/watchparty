@@ -95,7 +95,7 @@ eq('strip: caps length', stripQuery('a'.repeat(300)).length, 200);
 eq('drate: keeping up exactly', deltaRate(0, 20, 20000, 40), 1);
 eq('drate: banking hard', deltaRate(0, 0, 10000, 300), 30);
 eq('drate: frontier regressed (seek flush)', deltaRate(0, 100, 20000, 90), -0.5);
-eq('drate: no prev sample -> null', deltaRate(null, 0, 10000, 5), null);
+eq('drate: no prev sample -> null', Reflect.apply(deltaRate, undefined, [null, null, 10000, 5]), null);
 eq('drate: zero wall time -> null', deltaRate(5000, 1, 5000, 2), null);
 
 // srcKind

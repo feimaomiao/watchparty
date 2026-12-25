@@ -244,7 +244,7 @@ for (const when of ['write', 'close']) {
   const offs = ['a', 'b', 'c'].map(name =>
     p.lc.onChange(() => {
       calls.push(name);
-      if (name === 'a') offs[0]?.();
+      if (name === 'a') must(offs[0])();
     })
   );
   p.T.emit();

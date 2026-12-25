@@ -128,7 +128,9 @@ test('a message is a row, in a block with the ones before it', () => {
   onFrame(msg('3', 'much later', { ts: T0 + 900 }));
   onFrame(msg('4', 'hi', { user: 'carol', nick: '', ts: T0 + 901 }));
   assert.deepStrictEqual(
-    messages().map(r => [r.id, r.named, r.meta.name, said(r)]),
+    rows()
+      .map(r => message(r))
+      .map(r => [r.id, r.named, r.meta.name, said(r)]),
     [
       ['1', true, 'Bob', 'hello'],
       ['2', false, 'Bob', 'again'],
@@ -360,7 +362,7 @@ test('typing: said at most every 2 s, over 3 s after the last key, when it is se
   try {
     const states = () =>
       sent.flatMap(m =>
-        typeof m === 'object' && m && 'state' in m && 'type' in m && m.type === 'typing' ? [m.state] : []
+        typeof m === 'object' && m && 'type' in m && m.type === 'typing' ? ['state' in m ? m.state : undefined] : []
       );
     typedNow('h');
     mock.timers.tick(500);
