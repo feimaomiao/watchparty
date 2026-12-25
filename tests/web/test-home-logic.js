@@ -8,12 +8,14 @@ const { CodedError } = require('../../web/src/shared/errors.ts');
 const { HttpError, adminOf, apiOf, readRooms } = require('../../web/src/home/api.ts');
 const { createNewRoom } = require('../../web/src/home/create.ts');
 const { createGuests } = require('../../web/src/home/guests.ts');
-const { createPlacer } = require('../../web/src/home/picture.ts');
+const { cardLine, heroLines } = require('../../web/src/home/lines.ts');
+const { createPlacer, cropSquare } = require('../../web/src/home/picture.ts');
 const { createProfile } = require('../../web/src/home/profile.ts');
-const { fitOf, pagingOf, stepTo } = require('../../web/src/home/rail.ts');
+const { fitOf, pagingOf } = require('../../web/src/home/rail.ts');
 const { createLobby } = require('../../web/src/home/rooms.ts');
 const { createSheets, hasList } = require('../../web/src/home/sheets.ts');
 const { createThisRoom } = require('../../web/src/home/this-room.ts');
+const { stepTo } = require('../../web/src/ui/walk.ts');
 
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
 const eq = (name, got, want) => assert.deepStrictEqual(got, want, name);
@@ -213,6 +215,25 @@ async function you() {
   s.last().ok({ nick: '', gifs: [{ name: 'hi', id: 'g', ext: 'gif', w: 1, h: 1, size: 9 }] });
   await settled();
   eq('one’s GIFs go to who draws them', [gifs.length, now().note, now().user], [1, '', 'alice']);
+
+  const n = s.asked.length;
+  me.rename('Cy');
+  me.recolor('#ff0000');
+  s.asked[n + 1].ok({ nick: '', color: '#ff0000' });
+  await settled();
+  eq('two changes at once: the name still on its way stays', now().asked, 'Cy');
+  s.asked[n].ok({ nick: 'Cy', color: '' });
+  await settled();
+  eq('...answered the other way round: asked again how it is now', s.asked[n + 2]?.line, ['GET', '/profile']);
+  s.asked[n + 2].ok({ nick: 'Cy', color: '#ff0000' });
+  await settled();
+  eq('...and both are there', [now().nick, now().color, now().asked], ['Cy', '#ff0000', null]);
+  me.recolor('#00ff00');
+  me.load();
+  eq('Settings opened meanwhile: the change’s answer says it all', s.asked.length, n + 4);
+  s.last().ok({ nick: 'Cy', color: '#00ff00' });
+  await settled();
+  eq('...and does', now().color, '#00ff00');
 }
 
 // ---- a picture being placed ----
@@ -415,6 +436,85 @@ async function lobby() {
   void l.load();
   await answer(8, []);
   eq('asked for once', jf.length, 3);
+
+  void l.load();
+  await answer(9, [card('d', { item: 'm9' })]);
+  mock.timers.tick(15000);
+  void l.load();
+  jf.at(-1).ok({ Items: [{ Id: 'm9', Name: 'Slow', Type: 'Movie' }] });
+  await settled();
+  eq(
+    'Jellyfin slower than the next look: what it said shows all the same',
+    [now().rooms[0]?.id, now().items.get('m9')?.Name],
+    ['d', 'Slow']
+  );
+}
+
+// ---- what is said of a room ----
+{
+  const items = new Map([
+      ['m1', { Type: 'Movie', Name: 'Airplane!' }],
+      ['s1', { Type: 'Series', Name: 'Frasier' }],
+      ['s2', { Type: 'Series', Name: 'Cheers' }],
+      ['s3', { Type: 'Series', Name: 'Taxi' }]
+    ]),
+    room = (people, phase, active = 0, item = 'm1', shows) => ({ people, item, phase, active, shows });
+  [
+    ["people and what's on", room(['alice', 'bob'], 'playing'), 100, 'alice, bob here · watching Airplane!'],
+    ['paused', room(['alice'], 'paused'), 100, 'alice here · on Airplane!'],
+    ['empty', room([], undefined, 1000, null), 8200, 'Nothing on yet · used 2 h ago'],
+    ['empty, left at an item', room([], 'paused', 1000), 8200, 'Airplane! · used 2 h ago'],
+    [
+      'empty, its shows',
+      room([], undefined, 1000, null, [{ series: 's1' }, { movie: 'm1' }]),
+      8200,
+      'Frasier, Airplane! · used 2 h ago'
+    ],
+    [
+      'empty, many shows',
+      room([], undefined, 1000, null, [{ series: 's1' }, { series: 's2' }, { series: 's3' }, { movie: 'm1' }]),
+      1000,
+      'Frasier, Cheers and 2 more · used just now'
+    ],
+    ["empty, its shows' names not in yet", room([], undefined, 1000, null, [{ series: 'x9' }]), 1000, 'used just now']
+  ].forEach(([name, o, now, want]) => eq('card: ' + name, cardLine(o, items, now), want));
+  [
+    [
+      'two here, watching',
+      room(['alice', 'bob'], 'playing'),
+      100,
+      true,
+      'alice and bob are here',
+      'Watching Airplane!'
+    ],
+    ['three here, paused', room(['a', 'b', 'c'], 'paused'), 100, true, 'a, b and c are here', 'Paused on Airplane!'],
+    ['one here, paused', room(['alice'], 'paused'), 100, true, 'alice is here', 'Paused on Airplane!'],
+    ['empty', room([], 'paused', 1000), 8200, false, 'No one here · last used 2 h ago', 'Left off at Airplane!'],
+    ['waiting for someone', room(['a'], 'waiting'), 1, true, 'a is here', 'Starting Airplane!'],
+    ['nothing on', room([], undefined, 1000, null), 1000, false, 'No one here · last used just now', 'Nothing on yet'],
+    [
+      'its shows',
+      room([], undefined, 1000, null, [{ series: 's2' }]),
+      1000,
+      false,
+      'No one here · last used just now',
+      'Cheers'
+    ]
+  ].forEach(([name, o, now, live, who, on]) => eq('hero: ' + name, heroLines(o, items, now), { live, who, on }));
+}
+
+// ---- the square an account picture is ----
+{
+  const sq = (...a) => {
+    const s = cropSquare(...a);
+    return [s.x, s.y, s.side];
+  };
+  eq('cropSquare: the middle of a wide one', sq(400, 200, 1, 200, 100), [100, 0, 200]);
+  eq('cropSquare: the middle of a tall one', sq(200, 400, 1, 100, 200), [0, 100, 200]);
+  eq('cropSquare: never past an edge', sq(400, 200, 1, 9999, -50), [200, 0, 200]);
+  eq('cropSquare: zoomed in, around the point', sq(400, 200, 4, 300, 150), [275, 125, 50]);
+  eq('cropSquare: zoomed in, into the corner', sq(400, 200, 4, 0, 0), [0, 0, 50]);
+  eq('cropSquare: never wider than the picture', sq(400, 200, 0.2, 200, 100), [100, 0, 200]);
 }
 
 // ---- a row of cards ----

@@ -1863,48 +1863,6 @@ eq(
   [r.ago(30), r.ago(600), r.ago(3 * 3600), r.ago(5 * 86400)],
   ['just now', '10 min ago', '3 h ago', '5 days ago']
 );
-const items = new Map([
-    ['m1', { Type: 'Movie', Name: 'Airplane!' }],
-    ['s1', { Type: 'Series', Name: 'Frasier' }],
-    ['s2', { Type: 'Series', Name: 'Cheers' }],
-    ['s3', { Type: 'Series', Name: 'Taxi' }]
-  ]),
-  room = (people, phase, active = 0, item = 'm1', shows) => ({ people, item, phase, active, shows });
-[
-  ["people and what's on", room(['alice', 'bob'], 'playing'), 100, 'alice, bob here · watching Airplane!'],
-  ['paused', room(['alice'], 'paused'), 100, 'alice here · on Airplane!'],
-  ['empty', room([], undefined, 1000, null), 8200, 'Nothing on yet · used 2 h ago'],
-  ['empty, left at an item', room([], 'paused', 1000), 8200, 'Airplane! · used 2 h ago'],
-  [
-    'empty, its shows',
-    room([], undefined, 1000, null, [{ series: 's1' }, { movie: 'm1' }]),
-    8200,
-    'Frasier, Airplane! · used 2 h ago'
-  ],
-  [
-    'empty, many shows',
-    room([], undefined, 1000, null, [{ series: 's1' }, { series: 's2' }, { series: 's3' }, { movie: 'm1' }]),
-    1000,
-    'Frasier, Cheers and 2 more · used just now'
-  ],
-  ["empty, its shows' names not in yet", room([], undefined, 1000, null, [{ series: 'x9' }]), 1000, 'used just now']
-].forEach(([name, o, now, want]) => eq('card: ' + name, r.cardLine(o, items, now), want));
-[
-  ['two here, watching', room(['alice', 'bob'], 'playing'), 100, true, 'alice and bob are here', 'Watching Airplane!'],
-  ['three here, paused', room(['a', 'b', 'c'], 'paused'), 100, true, 'a, b and c are here', 'Paused on Airplane!'],
-  ['one here, paused', room(['alice'], 'paused'), 100, true, 'alice is here', 'Paused on Airplane!'],
-  ['empty', room([], 'paused', 1000), 8200, false, 'No one here · last used 2 h ago', 'Left off at Airplane!'],
-  ['waiting for someone', room(['a'], 'waiting'), 1, true, 'a is here', 'Starting Airplane!'],
-  ['nothing on', room([], undefined, 1000, null), 1000, false, 'No one here · last used just now', 'Nothing on yet'],
-  [
-    'its shows',
-    room([], undefined, 1000, null, [{ series: 's2' }]),
-    1000,
-    false,
-    'No one here · last used just now',
-    'Cheers'
-  ]
-].forEach(([name, o, now, live, who, on]) => eq('hero: ' + name, r.heroLines(o, items, now), { live, who, on }));
 
 // ---- the room info view: pictures, facts, who's here (shapes from a real Jellyfin 10.11 item) ----
 const sampleEp = {
@@ -3730,6 +3688,18 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     eq('style: on the subtitles too', set.includes('--wp-sub-size 1.5'), true);
     t.R.dropSubStyle();
     eq("style: let go of where it was: the room's again", look().size, 120);
+    t.R.trySubStyle({ size: 150 }); // (and nothing says it was let go of)
+    t.R.roomMeta = { subStyle: { size: 120, color: '#222222' } };
+    t.R.renderSubStyle();
+    eq("style: another's color shows while a hand is on the size", [look().size, look().color], [150, '#222222']);
+    t.R.setSubStyle({ pos: 20 });
+    eq(
+      'style: the next pick sends that color, and no size nobody let go of',
+      [t.sent.pop().subStyle, look().size].map(x => (x.color ? [x.size, x.pos, x.color] : x)),
+      [[120, 20, '#222222'], 120]
+    );
+    t.R.roomMeta = { subStyle: { size: 120 } };
+    t.R.renderSubStyle();
     t.R.trySubStyle({ bg: '#102030' });
     eq(
       'style: a background picked while there is none is one that shows',
@@ -4944,16 +4914,6 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   eq('whoOf: names alone', r.whoOf(undefined, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
   eq('whoOf: a list of another kind', r.whoOf({}, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
   eq('whoOf: nobody', r.whoOf(undefined, undefined), []);
-  const sq = (...a) => {
-    const s = r.cropSquare(...a);
-    return [s.x, s.y, s.side, s.cx, s.cy];
-  };
-  eq('cropSquare: the middle of a wide one', sq(400, 200, 1, 200, 100), [100, 0, 200, 200, 100]);
-  eq('cropSquare: the middle of a tall one', sq(200, 400, 1, 100, 200), [0, 100, 200, 100, 200]);
-  eq('cropSquare: never past an edge', sq(400, 200, 1, 9999, -50), [200, 0, 200, 300, 100]);
-  eq('cropSquare: zoomed in, around the point', sq(400, 200, 4, 300, 150), [275, 125, 50, 300, 150]);
-  eq('cropSquare: zoomed in, into the corner', sq(400, 200, 4, 0, 0), [0, 0, 50, 25, 25]);
-  eq('cropSquare: never wider than the picture', sq(400, 200, 0.2, 200, 100), [100, 0, 200, 200, 100]);
   eq(
     'you: no color picked is a hue from the account name',
     /^hsl\(\d+, 70%, 66%\)$/.test(r.colorForUser('alice')),

@@ -594,7 +594,7 @@ web/                            # what the browser loads; nothing else lives her
     room-home.tsx               # a part of the room page: the homepage, the side panel, New room, and Settings' shell with
                                 #   You and This room
     home/                       # its modules. Without React: sheets.ts (which of panel and Settings is up, at which part;
-                                #   sheets-page.ts: the page around them), rooms.ts, rail.ts (the homepage's), create.ts
+                                #   sheets-page.ts: the page around them), rooms.ts, rail.ts and lines.ts (the homepage's), create.ts
                                 #   (New room), profile.ts, picture.ts, picture-file.ts (You), this-room.ts, guests.ts,
                                 #   api.ts (what is asked). Components: side.tsx, you.tsx, room-part.tsx, homepage.tsx,
                                 #   rail-view.tsx, new-room.tsx, watch-settings.tsx, guest-picker.tsx, text-setting.tsx, face.tsx

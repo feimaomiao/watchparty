@@ -1,15 +1,16 @@
 // The homepage: one screen, never scrolled. The featured room over its show's picture, and beside it every room as a line
 // of a listing; with no rooms, an invitation to make one, and a row of what it could begin with.
 import { cn } from 'cn';
-import { memo, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { cardLine, heroLines, whoOf } from '../room/home.ts';
+import { memo, useMemo, useState, type ReactNode } from 'react';
+import { whoOf } from '../room/home.ts';
 import { imageUrl, infoArt } from '../room/info.ts';
 import type { Item } from '../shared/jellyfin.ts';
 import { Icon } from '../ui/icon.tsx';
 import { useStore } from '../ui/use-store.ts';
+import { walkList } from '../ui/walk.ts';
 import type { Card } from './api.ts';
 import { Face } from './face.tsx';
-import { stepTo } from './rail.ts';
+import { cardLine, heroLines } from './lines.ts';
 import { Rail } from './rail-view.tsx';
 import { artOf, type Lobby, type LobbyState } from './rooms.ts';
 import type { Profile } from './profile.ts';
@@ -170,23 +171,12 @@ const pointing = (lobby: Lobby, id: string) => ({
 
 function Listing({ lobby, base }: { lobby: Lobby; base: string }) {
   const { rooms, items, now, featured } = useStore(lobby.store, s => s);
-  function walk(e: KeyboardEvent<HTMLElement>) {
-    const all = [...e.currentTarget.querySelectorAll('a')],
-      to = stepTo(
-        e.key,
-        all.findIndex(a => a === e.target),
-        all.length
-      );
-    if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
-    e.preventDefault();
-    all[to]?.focus();
-  }
   return (
     <section className="wp-prog" aria-label="Rooms">
       <h2 className="wp-prog-h">
         Rooms<span className="wp-rail-n">{rooms.length}</span>
       </h2>
-      <ul className="wp-prog-list" onKeyDown={walk} onScroll={lobby.slid}>
+      <ul className="wp-prog-list" onKeyDown={e => walkList(e, 'a')} onScroll={lobby.slid}>
         {rooms.map(card => (
           <li key={card.id} className="wp-prog-item">
             <RoomRow

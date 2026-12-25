@@ -1,12 +1,14 @@
 // A row of cards, a page of them at a time: as many side by side as fit (room.css --wp-card-min), in one row, or two on
 // a tall narrow screen (--wp-rows). ‹ ›, the arrow keys and a swipe turn it. The pages out of view are out of the
 // keyboard's reach.
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from '../ui/icon.tsx';
 import { drawNow } from '../ui/page.tsx';
-import { fitOf, pagingOf, stepTo, type Fit } from './rail.ts';
+import { isPlain, stepTo } from '../ui/walk.ts';
+import { fitOf, pagingOf, type Fit } from './rail.ts';
 
 const SWIPE_PX = 40;
+const ONE: Fit = { cols: 1, rows: 1 };
 
 export function Rail({
   heading,
@@ -22,8 +24,8 @@ export function Rail({
     track = useRef<HTMLDivElement>(null),
     pager = useRef<HTMLDivElement>(null),
     touch = useRef<{ x: number; y: number } | null>(null),
-    refocus = useRef(false);
-  const [fit, setFit] = useState<Fit>({ cols: 1, rows: 1 }),
+    refocus = useRef<number | null>(null); // the card with the keyboard, while the pages are made again
+  const [fit, setFit] = useState<Fit>(ONE),
     [gap, setGap] = useState(0),
     [at, setAt] = useState(0); // the card that has to be in view
   const { page, pages, per } = pagingOf(cards.length, fit, at);
@@ -32,6 +34,7 @@ export function Rail({
   useLayoutEffect(() => {
     const box = view.current;
     if (!box) return;
+    let had = ONE;
     function measure() {
       if (!box?.clientWidth || !track.current) return;
       const css = getComputedStyle(track.current),
@@ -39,22 +42,25 @@ export function Rail({
         min = parseFloat(css.getPropertyValue('--wp-card-min')) || 220,
         next = fitOf(box.clientWidth, min, between, parseInt(css.getPropertyValue('--wp-rows'), 10) || 1);
       setGap(between);
-      setFit(now => {
-        if (now.cols === next.cols && now.rows === next.rows) return now;
-        refocus.current = !!track.current?.contains(document.activeElement);
-        return next;
-      });
+      if (next.cols === had.cols && next.rows === had.rows) return;
+      had = next;
+      const held = links().findIndex(a => a === document.activeElement);
+      if (held >= 0) {
+        refocus.current = held;
+        setAt(held);
+      }
+      setFit(next);
     }
     measure();
     const resized = new ResizeObserver(measure);
     resized.observe(box);
     return () => resized.disconnect();
   }, []);
-  // (another number a page: the pages are made again, and the card with the keyboard has it back)
+  // (other pages now: the card with the keyboard has it back)
   useLayoutEffect(() => {
-    if (refocus.current) links()[at]?.focus({ preventScroll: true });
-    refocus.current = false;
-  }, [per, at]);
+    if (refocus.current !== null) links()[refocus.current]?.focus({ preventScroll: true });
+    refocus.current = null;
+  }, [fit]);
 
   function turn(to: number) {
     const next = Math.max(0, Math.min(pages - 1, to));
@@ -76,7 +82,7 @@ export function Rail({
         all.length,
         fit.cols
       );
-    if (!along || to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!along || to === undefined || !isPlain(e)) return;
     e.preventDefault();
     if (Math.floor(to / per) !== page) slid();
     setAt(to);
@@ -140,7 +146,7 @@ export function Rail({
           {Array.from({ length: pages }, (_, i) => (
             <div key={i} className="wp-rail-page" inert={i !== page}>
               {cards.slice(i * per, (i + 1) * per).map(({ key, card }) => (
-                <CardOf key={key}>{card}</CardOf>
+                <Fragment key={key}>{card}</Fragment>
               ))}
             </div>
           ))}
@@ -149,4 +155,3 @@ export function Rail({
     </section>
   );
 }
-const CardOf = ({ children }: { children: ReactNode }) => children;

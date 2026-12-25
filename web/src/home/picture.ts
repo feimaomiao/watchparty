@@ -1,6 +1,5 @@
 // An account picture being placed: a file the viewer picks, moved and zoomed in a circle, then saved as the small square
 // that shows. The file itself never leaves the browser (nor where a phone's photo was taken, which is written in it).
-import { cropSquare } from '../room/home.ts';
 import { clamp } from '../room/numbers.ts';
 import { createStore, type Readable } from '../ui/store.ts';
 
@@ -29,6 +28,19 @@ export interface PicturePlacer<Src> {
   readonly drop: () => void;
   /** Saves the square, as a JPEG; null: no picture again. */
   readonly save: (jpeg: Blob | null) => Promise<void>;
+}
+
+/** The square of a w x h picture around (x, y), 1/zoom of its short side, kept inside it. */
+export function cropSquare(
+  w: number,
+  h: number,
+  zoom: number,
+  x: number,
+  y: number
+): Record<'x' | 'y' | 'side', number> {
+  const side = Math.min(w, h) / Math.max(1, zoom || 1),
+    half = side / 2;
+  return { x: clamp(x, half, w - half) - half, y: clamp(y, half, h - half) - half, side };
 }
 
 export function createPlacer<Src extends { readonly width: number; readonly height: number }>({

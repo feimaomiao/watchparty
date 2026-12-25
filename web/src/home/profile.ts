@@ -42,7 +42,9 @@ export function createProfile({
   signedOut: () => void;
 }): Profile & { readonly start: (account: string) => void } {
   const store = createStore<ProfileState>({ user: '', nick: '', color: '', pic: '', asked: null, note: '' });
-  let seq = 0; // an answer that a later request overtook is dropped: it may be from before that one's change
+  let seq = 0, // a look that a change overtook is dropped: it may be from before it
+    sending = 0, // changes on their way
+    crossed = false; // more than one at once: which the server had first, no answer says
 
   function got(p: ProfileAnswer) {
     store.set({
@@ -62,21 +64,34 @@ export function createProfile({
     return true;
   }
   async function load() {
+    if (sending) return; // (what it answers is the whole profile)
     const my = ++seq;
     try {
       const p = profileOf(await api('GET', '/profile'));
       if (my === seq) got(p);
-    } catch {} // (the account's name stays shown; opening Settings asks again)
-  }
-  async function save(change: { nick: string } | { color: string }, what: string) {
-    seq++;
-    try {
-      got(profileOf(await api('POST', '/profile', change)));
-    } catch (e) {
-      if (wasAuth(e)) return;
-      store.set({ asked: null, note: `Can't reach the server: your ${what} was not changed.` });
+    } catch {
+      if (my === seq) store.set({ asked: null }); // (what was shown stays; opening Settings asks again)
     }
   }
+  /** A change. `failed`: what is said when it didn't get there. -> whether the server has it */
+  async function send(change: Promise<unknown>, failed: (e: unknown) => string): Promise<boolean> {
+    seq++;
+    crossed = sending++ > 0 || crossed;
+    let answer: ProfileAnswer | null = null;
+    try {
+      answer = profileOf(await change);
+    } catch (e) {
+      if (!wasAuth(e)) store.set({ note: failed(e) });
+    }
+    if (--sending) return !!answer; // (the last one says how it is)
+    if (crossed) {
+      crossed = false;
+      void load();
+    } else if (answer) got(answer);
+    else store.set({ asked: null });
+    return !!answer;
+  }
+  const unreached = (what: string) => `Can't reach the server: your ${what} was not changed.`;
   return {
     store,
     /** `account`: the name until the server says who it takes this sign-in for. */
@@ -90,28 +105,16 @@ export function createProfile({
         now = store.get();
       if (nick === (now.asked ?? now.nick)) return;
       store.set({ asked: nick });
-      void save({ nick }, 'name');
+      void send(api('POST', '/profile', { nick }), () => unreached('name'));
     },
     recolor(hex) {
       const color = validColor(hex).toLowerCase();
-      if (color !== store.get().color) void save({ color }, 'color');
+      if (color !== store.get().color) void send(api('POST', '/profile', { color }), () => unreached('color'));
     },
-    async sendPicture(jpeg) {
-      seq++;
-      try {
-        got(profileOf(await api(jpeg ? 'POST' : 'DELETE', '/profile/picture', jpeg ?? undefined)));
-        return true;
-      } catch (e) {
-        if (!wasAuth(e))
-          store.set({
-            note:
-              codeOf(e) === 'http'
-                ? "The server couldn't save that: your picture was not changed."
-                : "Can't reach the server: your picture was not changed."
-          });
-        return false;
-      }
-    },
+    sendPicture: jpeg =>
+      send(api(jpeg ? 'POST' : 'DELETE', '/profile/picture', jpeg ?? undefined), e =>
+        codeOf(e) === 'http' ? "The server couldn't save that: your picture was not changed." : unreached('picture')
+      ),
     say: note => store.set({ note })
   };
 }

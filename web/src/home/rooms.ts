@@ -71,7 +71,8 @@ export function createLobby({
     suggest: null,
     featured: null
   });
-  let asked = 0, // (a slower older answer never paints over a newer one)
+  let asked = 0,
+    seen = 0, // the look whose answer is up: a slower older one never paints over it
     suggesting = false,
     drawn: string | undefined, // the colors the page is in
     hovering: ReturnType<typeof setTimeout> | undefined,
@@ -130,16 +131,18 @@ export function createLobby({
     let rooms: readonly Card[];
     try {
       const got = readRooms(await api('GET', '/rooms.json'));
-      if (my !== asked) return;
+      if (my < seen) return;
       admin(got?.admin === true);
       rooms = got?.rooms ?? [];
     } catch (e) {
-      if (my !== asked) return;
+      if (my < seen) return;
+      seen = my;
       if (codeOf(e) === 'auth') return signedOut();
       return show({ kind: 'failed' });
     }
     const items = await learn(rooms);
-    if (my !== asked) return;
+    if (my < seen) return; // (not "a later one is asked": Jellyfin may take longer than the next look)
+    seen = my;
     const invited = !rooms.length && !store.get().suggest; // (it is drawn once its picks are in)
     show({ kind: rooms.length ? 'rooms' : invited ? 'wait' : 'invite', rooms, items, now: Date.now() / 1000 });
     if (invited) void suggest();

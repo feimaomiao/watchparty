@@ -295,7 +295,7 @@
     var said = srv.empty && srv.empty.test(url) ? { Items: [] } : library(url);
     return srv.failing && srv.failing.test(url) ? answer(500, {}) : answer(200, said);
   };
-  // Jellyfin's library: two shows and a movie, nothing to suggest. ids are 'show', 'show-1' (a season), 'show-1-2' (its episode)
+  // Jellyfin's library: two shows and a movie, and twelve episodes next up for the first room. ids are 'show', 'show-1' (a season), 'show-1-2' (its episode)
   srv.users = []; srv.asked = [];
   function anEpisode(id) {
     var p = id.split('-');
@@ -312,6 +312,7 @@
     if ((m = /seasonId=([\w-]+)/.exec(url))) return { Items: [1, 2, 3].map(function (n) { return anEpisode(m[1] + '-' + n); }) };
     if ((m = /startItemId=([\w-]+)/.exec(url))) return { Items: [anEpisode(m[1])] };
     if ((m = /NextUp.*seriesId=(\w+)/.exec(url))) return { Items: [anEpisode(m[1] + '-1-2')] };
+    if (/NextUp/.test(url)) return { Items: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (n) { return anEpisode('next' + n + '-1-1'); }) };
     if ((m = /\/Users\/\w+\/Items\/([\w-]+)/.exec(url))) return anItem(m[1]);
     if ((m = /[?&]Ids=([\w,-]+)/.exec(url))) return { Items: m[1].split(',').map(anItem) };
     if ((m = /searchTerm=(\w+)/.exec(url))) return { Items: ['alpha', 'beta', 'gamma', 'delta'].filter(function (id) { return id.indexOf(m[1]) === 0; }).map(anItem) };
@@ -321,6 +322,7 @@
     var el = function (id) { return document.getElementById(id); };
     var q = function (name) { return el('wp-you').querySelector('[data-wp="' + name + '"]'); };
     var sw = function (name) { return el('wp-you').querySelector('.wp-swatch[title="' + name + '"]'); };
+    var rail = function () { return el('wp-roomlist').querySelector('.wp-rail'); };
     var shown = function (e) { return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; };
     var navOpen = function () { return el('wp-nav').classList.contains('wp-nav-in') && el('wp-navbtn').getAttribute('aria-expanded') === 'true' && !el('wp-nav').inert; };
     var navShut = function () { return !el('wp-nav').classList.contains('wp-nav-in') && el('wp-navbtn').getAttribute('aria-expanded') === 'false' && el('wp-nav').inert; };
@@ -994,7 +996,24 @@
       { until: goneNow, fn: function () {
         ck('New room: Escape closes it, back on the button', !shown(el('wp-edit')) && !el('wp-editor') && el('wp-home').inert === false &&
           document.activeElement === el('wp-newroom'), document.activeElement.id);
-        // no rooms, nothing to suggest: the invitation's own button opens it too
+        // no rooms: what a first one could begin with, a page of cards at a time. A card reached with Tab keeps the keyboard
+        // when the window becomes another width
+        rail().style.width = '700px';
+      } },
+      { until: function () { return rail().querySelectorAll('.wp-rail-page').length === 6; }, fn: function () {
+        var cards = el('wp-roomlist').querySelectorAll('.wp-rail-track a');
+        ck('no rooms: a row of cards, the page after it out of the keyboard\'s reach', cards.length === 12 && cards[1].closest('[inert]') === null && !!cards[11].closest('[inert]'), cards.length);
+        cards[1].focus();
+        rail().style.width = '300px';
+      } },
+      { until: function () { return rail().querySelectorAll('.wp-rail-page').length === 12; }, fn: function () {
+        var cards = el('wp-roomlist').querySelectorAll('.wp-rail-track a');
+        ck('no rooms: narrower: the card with the keyboard is in view and has it still', cards[2].closest('.wp-rail-page') !== cards[1].closest('.wp-rail-page') &&
+          document.activeElement === cards[1] && !cards[1].closest('[inert]'), [document.activeElement.className, document.activeElement === cards[0], rail().querySelector('.wp-pager-pos').textContent, rail().querySelector('.wp-rail-view').clientWidth]);
+        rail().style.width = '';
+      } },
+      { wait: 100, fn: function () {
+        // the invitation's own button opens New room too
         var set = el('wp-roomlist').querySelector('button.wp-hero-go');
         ck('no rooms: the invitation to set one up', !!set && /Set up a room/.test(set.textContent));
         if (set) set.click();

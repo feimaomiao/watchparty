@@ -6,9 +6,9 @@ import { Fragment, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from '../ui/icon.tsx';
 import { emptiesSearch, isIme } from '../ui/keys.ts';
 import { useStore } from '../ui/use-store.ts';
+import { walkList } from '../ui/walk.ts';
 import { Face } from './face.tsx';
 import type { Profile } from './profile.ts';
-import { stepTo } from './rail.ts';
 import { RoomPart } from './room-part.tsx';
 import { hasList, type Sheets } from './sheets.ts';
 import type { ThisRoom } from './this-room.ts';
@@ -96,19 +96,13 @@ function Panel({
 
 function PartList({ sheets }: { sheets: Sheets }) {
   const { parts, part } = useStore(sheets.store, s => s);
-  function walk(e: KeyboardEvent<HTMLElement>) {
-    const all = [...e.currentTarget.querySelectorAll('button')],
-      to = stepTo(
-        e.key,
-        all.findIndex(b => b === e.target),
-        all.length
-      );
-    if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
-    e.preventDefault();
-    all[to]?.focus();
-  }
   return (
-    <nav id="wp-set-jump" aria-label="Parts of Settings" hidden={parts.length < 2} onKeyDown={walk}>
+    <nav
+      id="wp-set-jump"
+      aria-label="Parts of Settings"
+      hidden={parts.length < 2}
+      onKeyDown={e => walkList(e, 'button')}
+    >
       {parts.map(({ id, name, icon, group }, i) => (
         <Fragment key={id}>
           {group && group !== parts[i - 1]?.group && <div className="wp-set-whose">{group}</div>}

@@ -37,7 +37,7 @@ export function sheetsPage(R: Pick<RoomApp, 'appName'>): SheetsPage {
     reach(!up);
     classList.toggle('wp-nav-open', up);
     classList.toggle('wp-settings-open', now.settings);
-    menuButton().setAttribute('aria-expanded', String(now.nav));
+    if (inRoom) menuButton().setAttribute('aria-expanded', String(now.nav)); // (the homepage's says so itself)
     if (!inRoom && shown?.settings !== now.settings) document.title = (now.settings ? 'Settings · ' : '') + R.appName;
     // (by hand: some of them are other scripts')
     for (const s of sections()) s.classList.toggle('wp-set-on', partOf(s).id === now.part);

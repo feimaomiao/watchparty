@@ -2,44 +2,47 @@
 // A control moved shows here at once, and goes to the room when it's let go of: the server's
 // answer then sets it for everyone.
 import { el } from '../dom.ts';
-import { subStyle, subStyleVars } from '../settings.ts';
+import { SUB_STYLE, subStyle, subStyleVars } from '../settings.ts';
 import type { Look } from '../settings.ts';
 import { say } from '../shown.ts';
 import { R, send } from './from-room.ts';
 
 const BG_SHOWS = 75;
-let draft = false; // a control is being moved: a frame from the room meanwhile doesn't pull it from under the hand
+let set = SUB_STYLE, // the room's, or what was just sent to it
+  held: Partial<Look> = {}; // what a hand is moving: the rest goes on following the room
 
-function apply(look: Look): void {
-  const box = el('wp-subbox');
+function apply(): void {
+  const box = el('wp-subbox'),
+    look = { ...set, ...held };
   for (const [k, v] of Object.entries(subStyleVars(look))) box.style.setProperty('--wp-sub-' + k, String(v)); // ('' takes it off)
   box.classList.toggle('wp-boxed', look.opacity > 0);
   say(R.shown.bar, { look });
 }
 export function renderSubStyle(): void {
-  if (!draft) apply(subStyle(R.roomMeta));
+  set = subStyle(R.roomMeta);
+  apply();
 }
+// a background picked while there is none: one that shows
+const shows = (change: Partial<Look>): Partial<Look> =>
+  change.bg !== undefined && !set.opacity ? { ...change, opacity: BG_SHOWS } : change;
 /** What a hand moves, while it does. */
 export function trySubStyle(change: Partial<Look>): void {
-  draft = true;
-  const look = { ...R.shown.bar.get().look, ...change };
-  // a background picked while there is none: one that shows
-  if (change.bg !== undefined && !look.opacity) look.opacity = BG_SHOWS;
-  apply(subStyle({ subStyle: look }));
+  held = shows(change);
+  apply();
 }
 /** Let go of there: for everyone. */
 export function setSubStyle(change: Partial<Look>): void {
-  trySubStyle(change);
-  draft = false;
-  send({ type: 'room-meta', subStyle: R.shown.bar.get().look });
+  set = { ...set, ...shows(change) };
+  held = {};
+  apply();
+  send({ type: 'room-meta', subStyle: set });
 }
 /** Let go of where it was. */
 export function dropSubStyle(): void {
-  if (!draft) return;
-  draft = false;
-  renderSubStyle();
+  held = {};
+  apply();
 }
 export function resetSubStyle(): void {
-  draft = false;
+  held = {};
   send({ type: 'room-meta', subStyle: null });
 }

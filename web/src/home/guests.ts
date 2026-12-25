@@ -52,20 +52,21 @@ export function createGuests({
   const withNames = (more: Iterable<string>) => [
     ...new Set([...store.get().names, ...[...more].filter(n => n !== me)])
   ];
-  function change(to: Partial<Pick<GuestsState, 'only' | 'ticked'>>) {
+  function change(to: Partial<Pick<GuestsState, 'only' | 'ticked'>>, saved = false) {
     const now = { ...store.get(), ...to };
     store.set({
       ...to,
       names: looked ? withNames(now.ticked) : now.names,
       dirty: JSON.stringify(accessOf(now)) !== had,
-      saved: false
+      saved
     });
   }
+  /** What the room has now. `saved`: it was picked here (said on, as long as the room has the same). */
   function take({ access, allowed = [] }: { access?: string; allowed?: readonly string[] }, saved: boolean) {
-    const now = { only: access === 'list', ticked: new Set(allowed) };
+    const now = { only: access === 'list', ticked: new Set(allowed) },
+      was = had;
     had = JSON.stringify(accessOf(now));
-    change(now);
-    store.set({ saved });
+    change(now, saved && (had === was || store.get().dirty));
   }
   async function look() {
     const all = await accounts().catch(() => []);
@@ -94,10 +95,7 @@ export function createGuests({
     },
     follow(room) {
       const { dirty, saved } = store.get();
-      if (dirty) return;
-      const was = had;
-      take(room, saved);
-      if (had !== was) store.set({ saved: false });
+      if (!dirty) take(room, saved);
     },
     keep: () => take(get(), true)
   };

@@ -234,7 +234,6 @@ export function createSheets({
       look();
       const { part } = store.get();
       if (want !== null ? there(want) : part !== null && !there(part)) openAt();
-      else page.draw(store.get());
     }
   };
 }
