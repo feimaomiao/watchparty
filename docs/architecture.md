@@ -308,8 +308,9 @@ and the tests hear it as one nobody caught.
      seen, whose modules import each other in one direction. `web/src/chat-overlay.ts` starts it, in the order written
      there; until its dock is up, `__wpOverlay`'s buttons do nothing. It loads `call.js` (`window.__wpCall`): the call,
      its photos and the relay probe, idle until somebody joins, takes a photo, or the server offers the probe.
-   - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` (the copies' window and their settings) and
-     `local-copy-roll.js` (`window.__wpLocalCopyApp`) when first needed.
+   - `local-copy.js` (`window.__wpLocalCopy`): party copies, movies in pieces, the copies' window and their settings.
+     `web/src/local-copy.ts` starts it, in the order written there. The window and the settings are made when they are
+     first asked for: a room where nobody does draws nothing of them.
 
 ### A room's colors and the `wp-theme` event
 
@@ -388,7 +389,7 @@ can stub it cleanly:
   play to override a dropped-viewer hold.
 - **Single server-wide conversion slot + rolling 32 MiB pieces**: Jellyfin writes a whole converted
   movie into its transcode cache (~50–80 GB for 4K), so `/copies/slot` serializes conversions,
-  `CopyCache` fetches once for all viewers, and `local-copy-roll.js` + `fmp4.py` fetch movies in
+  `CopyCache` fetches once for all viewers, and `web/src/copies/pieces/` + `fmp4.py` fetch movies in
   rolling 32 MiB byte-range windows so viewers don't wait for multi-GB downloads before pressing
   play.
 - **Jellyfin fMP4 `tfhd` `base-data-offset` vs. Chrome MSE**: Jellyfin's converted fragments carry

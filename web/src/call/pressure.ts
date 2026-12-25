@@ -19,7 +19,7 @@ export function linkFree(h: Health, job: unknown, now: number): boolean {
   if (job) return false;
   return !!h && typeof h.t === 'number' && now - h.t <= STALE_MS && (h.srcKind === 'copy' || piecesSafe(h));
 }
-// A movie in pieces (a party room; local-copy-roll.js) with PIECES_SAFE_S on disk past the room: hls.js
+// A movie in pieces (a party room; copies/pieces/) with PIECES_SAFE_S on disk past the room: hls.js
 // keeps only ~60 s of it buffered, at 1.0x, which alone would read as a drain. Under this the roll
 // fetches at full speed: then it is a stream like any other.
 export function piecesSafe(h: Health): boolean {

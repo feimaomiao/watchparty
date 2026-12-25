@@ -1,8 +1,6 @@
-// What the copies' scripts share on the page, and what the rest of it asks of them.
+// What the page's other scripts ask of the copies: window.__wpLocalCopy.
 import type { HlsLoaders } from './pieces/read.ts';
 import type { ItemSource, Item } from '../shared/jellyfin.ts';
-import type { Core } from './core.ts';
-import type { RollRecord } from './index-file.ts';
 
 /** An item of the room's Up next list. pos: where the room is in a movie, s. */
 export type ListItem = Item & { pos?: number };
@@ -134,53 +132,13 @@ export interface RollAs {
   pos?: number;
 }
 
-/** What the two parts put on LC, once each has loaded. */
-export interface Parts {
-  parts?: { dialog?: boolean; roll?: boolean };
-  // the dialog's (local-copy-dialog.tsx)
-  openManager?(): void;
-  settingsInto?(box: HTMLElement): void;
-  // the movies in pieces' (local-copy-roll.ts)
-  rollOpen?(itemId: string, o: RollAs): Promise<RollSession | null>;
-  rollWhy?: string;
-  /** Downloads a movie of the list ahead; true while one is coming in. */
-  rollPrefetch?(item: Item, pos: number): boolean;
-  /** Download now: null, or the code of what stopped it. */
-  rollNow?(item: Item, pos: number): Promise<string | number | null>;
-  /** What was wanted of it came in lately. */
-  rollFilled?(id: string): boolean;
-  /** What was tried is tried again (all of them, or that movie). */
-  rollForget?(id?: string): void;
-  rollSettle?(id: string): Promise<void>;
-  /** The server has no room to keep its conversion. */
-  rollNoCache?(id: string): boolean;
-  /** The movie the player has. */
-  rollPlaying?(): string | null;
-  /** The movie coming in without the player. */
-  rollFill?(): { itemId: string; now: boolean } | null;
-  rollStatus?(itemId: string): RollStatus | null;
-  rollRemove?(itemId: string): Promise<void>;
-  rollBusy?(): boolean;
-  rollYield?(): boolean;
-  /** The record this tab writes to. */
-  liveRoll?(): RollRecord | null;
-}
-
-/**
- * window.__wpLocalCopyApp, LC: local-copy.ts makes it, with what core.ts lists, and each part adds its own. On a page
- * that was open through an update a part is of a newer build than the core: it can't count on what core.ts lists since
- * then, and what it gives the core itself (Parts) keeps its names.
- */
-export type CopiesApp = Parts & Core;
-
 declare global {
   interface Window {
-    __wpLocalCopyApp?: CopiesApp;
     /** There once local-copy.js is: the room goes on without it. */
     __wpLocalCopy?: LocalCopy;
     /** A download shares the connection with the stream now, or did a moment ago. */
     __wpLcShare?: () => boolean;
-    /** For the end-to-end scripts. */
-    __WP_LC_TEST__?: Pick<Core, 'st' | 'share'>;
+    /** For the tests. */
+    __WP_LC_TEST__?: object;
   }
 }

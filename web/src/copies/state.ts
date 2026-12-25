@@ -1,19 +1,17 @@
-// What the copies' engine holds, for this tab. The dialog and the movies in pieces are scripts of their own
-// (local-copy-dialog.js, local-copy-roll.js), loaded the first time they're needed: they reach it as LC.st and LC.share.
+// What the copies' engine holds, for this tab. The movie held in pieces: pieces/state.ts. What an open window shows is
+// not here: that is in the stores of window/.
 import { host } from '../room/host.ts';
 import { dict } from '../shared/dict.ts';
 import { CodedError } from '../shared/errors.ts';
 import type { Item } from '../shared/jellyfin.ts';
 import { serverPath } from '../shared/page.ts';
-import type { ListItem, Parts } from './app.ts';
+import type { ListItem } from './app.ts';
 import type { CopyIndex } from './index-file.ts';
 import type { Job } from './job.ts';
 import type { Plan } from './plans.ts';
 import type { Depth } from './spare.ts';
 import type { Busy } from './words.ts';
 
-/** window.__wpLocalCopyApp, as the core sees it: what the two parts put there. (Its own side of it: core.ts.) */
-export const LC: Parts = {};
 export const BASE = serverPath();
 
 export const err = (code: string, msg?: string) => new CodedError(code, msg);

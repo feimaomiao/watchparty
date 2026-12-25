@@ -2,9 +2,9 @@
 // it says of itself. Some are this viewer's for this room (every room keeps its own, and everyone in it picks their
 // own), the rest this browser's.
 import { createStore, type Readable } from '../../ui/store.ts';
-import type { CopiesApp } from '../app.ts';
 import type { StoreKind } from '../settings.ts';
 import { fmtBytes, fmtRate } from '../words.ts';
+import type { Engine } from './engine.ts';
 
 declare global {
   interface Window {
@@ -81,17 +81,17 @@ const choice = (value: string, options: readonly Option[]): Choice => ({
   options: options.some(o => o.value === value) ? options : [...options, { value: value, label: value }]
 });
 
-export function createDownloads(LC: CopiesApp): Downloads {
-  const { st } = LC;
-  let free = { text: '', at: 0, kind: LC.storeKind() };
+export function createDownloads(engine: Engine): Downloads {
+  const { st } = engine;
+  let free = { text: '', at: 0, kind: engine.storeKind() };
 
   function freeText(): string {
-    const kind = LC.storeKind();
+    const kind = engine.storeKind();
     if (free.kind !== kind) free = { text: '', at: 0, kind: kind }; // (a folder says none)
     if (Date.now() - free.at >= FREE_MS) {
       const asked = free;
       asked.at = Date.now();
-      void LC.freeSpace().then(bytes => {
+      void engine.freeSpace().then(bytes => {
         const text = bytes != null ? fmtBytes(bytes) + ' free in this browser' : '';
         if (asked.text === text) return;
         asked.text = text;
@@ -102,7 +102,7 @@ export function createDownloads(LC: CopiesApp): Downloads {
   }
 
   function linkText(pick: number | 'auto', over: boolean): string {
-    const link = LC.link();
+    const link = engine.link();
     if (link && over)
       return `More than your connection usually carries (${fmtRate(link.fits)} fits): a movie in parts may stop to load.`;
     if (pick === 0) return 'Exactly as on the server: a 4K movie is often 20–80 GB.';
@@ -111,47 +111,48 @@ export function createDownloads(LC: CopiesApp): Downloads {
   }
 
   function whereText(): string {
-    if (!LC.supports('folder')) return 'A folder needs desktop Chrome or Edge.';
-    if (LC.storeKind() !== 'folder') return '';
+    if (!engine.supports('folder')) return 'A folder needs desktop Chrome or Edge.';
+    if (engine.storeKind() !== 'folder') return '';
     // (one whose access is lost: asked for at the top of the window)
     return (st.folderName ? `“${st.folderName}”. ` : '') + 'The browser may ask for access again after a restart.';
   }
 
   function now(): DownloadsShown {
-    const pick = LC.levelPick(),
-      fits = LC.link()?.fits ?? 0,
+    const pick = engine.levelPick(),
+      fits = engine.link()?.fits ?? 0,
       over = pick !== 'auto' && fits > 0 && (pick === 0 || pick > fits),
-      limit = String(LC.budgetSet()),
+      limit = String(engine.budgetSet()),
       left = freeText();
     const limits = [...new Set([...LIMITS_GB, limit])].sort((a, b) => +a - +b);
     return {
-      on: !LC.streamOnly(),
+      on: !engine.streamOnly(),
       quality: choice(String(pick), [
-        { value: 'auto', label: 'Auto: ' + fmtRate(LC.autoLevel()) },
+        { value: 'auto', label: 'Auto: ' + fmtRate(engine.autoLevel()) },
         { value: '0', label: 'Original' },
-        ...LC.host()
+        ...engine
+          .host()
           .levels()
           .map(bps => ({ value: String(bps), label: fmtRate(bps) }))
       ]),
       link: linkText(pick, over),
       over: over,
-      play: LC.playCopies(),
-      ahead: choice(String(LC.ahead()), AHEAD),
-      share: LC.shareOn(),
+      play: engine.playCopies(),
+      ahead: choice(String(engine.ahead()), AHEAD),
+      share: engine.shareOn(),
       limit: choice(
         limit,
         limits.map(gb => ({ value: gb, label: gb + ' GB' }))
       ),
-      used: fmtBytes(LC.usedBytes()) + ' used' + (left ? ', ' + left : '') + '.',
-      kind: LC.storeKind(),
-      inBrowser: LC.supports('browser'),
-      inFolder: LC.supports('folder'),
+      used: fmtBytes(engine.usedBytes()) + ' used' + (left ? ', ' + left : '') + '.',
+      kind: engine.storeKind(),
+      inBrowser: engine.supports('browser'),
+      inFolder: engine.supports('folder'),
       where: whereText(),
-      episodes: choice(LC.cleanOn() ? 'on' : 'off', [
-        { value: 'on', label: `Delete after ${Math.round(LC.GRACE_MS / 60000)} minutes` },
+      episodes: choice(engine.cleanOn() ? 'on' : 'off', [
+        { value: 'on', label: `Delete after ${Math.round(engine.GRACE_MS / 60000)} minutes` },
         { value: 'off', label: 'Keep' }
       ]),
-      movies: choice(LC.pref('wp_lc_movie_days', '0'), MOVIES)
+      movies: choice(engine.pref('wp_lc_movie_days', '0'), MOVIES)
     };
   }
   const store = createStore(now());
@@ -161,19 +162,19 @@ export function createDownloads(LC: CopiesApp): Downloads {
   /** `change`, told to the engine, and shown: what one is set to changes what the others say. */
   const set = (change: () => void) => {
     change();
-    LC.emit();
+    engine.emit();
     look();
   };
-  const put = (key: string) => (value: string) => set(() => LC.setPref(key, value));
+  const put = (key: string) => (value: string) => set(() => engine.setPref(key, value));
 
   // where copies are kept: this browser's private storage, or a folder (the one picked before, else asked for)
   function moveTo(kind: StoreKind, interactive: boolean): void {
-    LC.setPref('wp_lc_store', kind);
-    if (st.job) LC.stop('store');
-    for (const id of Object.keys(st.urls)) LC.revoke(id);
+    engine.setPref('wp_lc_store', kind);
+    if (st.job) engine.stop('store');
+    for (const id of Object.keys(st.urls)) engine.revoke(id);
     st.idx = null;
     st.idxErr = null;
-    void LC.loadIndex(interactive); // (says that it did)
+    void engine.loadIndex(interactive); // (says that it did)
     look();
   }
   async function pickFolder(): Promise<void> {
@@ -181,9 +182,9 @@ export function createDownloads(LC: CopiesApp): Downloads {
     const folder = await asked?.catch(() => null);
     if (!folder) return look(); // (none was picked)
     try {
-      await LC.idbDo('readwrite', s => s.put(folder, 'folder'));
+      await engine.idbDo('readwrite', s => s.put(folder, 'folder'));
     } catch (e) {
-      LC.toast("Can't keep copies in that folder: " + LC.explain(e));
+      engine.toast("Can't keep copies in that folder: " + engine.explain(e));
       return look();
     }
     st.folderName = folder.name;
@@ -195,7 +196,7 @@ export function createDownloads(LC: CopiesApp): Downloads {
     store: store,
     show(up) {
       if (up) {
-        stop ??= LC.onChange(look);
+        stop ??= engine.onChange(look);
         return look();
       }
       stop?.();
@@ -204,26 +205,26 @@ export function createDownloads(LC: CopiesApp): Downloads {
     download: on =>
       set(() => {
         st.note = '';
-        LC.setStreamOnly(!on); // (off: stops a download under way)
+        engine.setStreamOnly(!on); // (off: stops a download under way)
       }),
     quality: put('wp_lc_quality'),
     play: on => put('wp_lc_play')(on ? 'copy' : 'stream'),
     ahead: put('wp_lc_ahead'),
     share: on =>
       set(() => {
-        LC.setPref('wp_lc_stream_share', on ? 'on' : 'off');
-        LC.share.retryAt = 0;
+        engine.setPref('wp_lc_stream_share', on ? 'on' : 'off');
+        engine.share.retryAt = 0;
       }),
     limit(gb) {
-      LC.setPref('wp_lc_budget_gb', gb);
-      LC.budgetChanged();
+      engine.setPref('wp_lc_budget_gb', gb);
+      engine.budgetChanged();
       look();
     },
     keepIn(kind) {
-      if (kind === LC.storeKind()) return;
+      if (kind === engine.storeKind()) return;
       if (kind === 'browser') moveTo(kind, false);
       else
-        LC.folderHandle().then(had => {
+        engine.folderHandle().then(had => {
           if (had) moveTo(kind, false);
           else pick();
         }, pick);

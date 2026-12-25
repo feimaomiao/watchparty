@@ -1,5 +1,5 @@
-// Who asks for a movie's record first: the player's clock or the player opening it in pieces. The real local-copy.js
-// and local-copy-roll.js, as built, on a stub page. Run: node tests/web/test-localcopy-first.js
+// Who asks for a movie's record first: the player's clock or the player opening it in pieces. The real local-copy.js,
+// as built, on a stub page. Run: node tests/web/test-localcopy-first.js
 //
 // What the room says is on (nowItem()) is a few names, no record: no Type, no MediaSources. The clock that looks at the
 // player every 2 s kept it as the item's record, and when it came round before the player had opened the movie, that
@@ -9,6 +9,7 @@ const fs = require('fs'),
   path = require('path'),
   vm = require('vm');
 const { WEB_DIST } = require('../toolchain');
+const { nothing } = require('./no-react.js');
 
 let failures = 0;
 function eq(name, got, want) {
@@ -26,8 +27,9 @@ process.on('exit', () => {
 });
 
 const MOVIE = 'f'.repeat(32);
-const code = name => new vm.Script(fs.readFileSync(path.join(WEB_DIST, name), 'utf8'), { filename: name });
-const scripts = { 'local-copy.js': code('local-copy.js'), 'local-copy-roll.js': code('local-copy-roll.js') };
+const script = new vm.Script(fs.readFileSync(path.join(WEB_DIST, 'local-copy.js'), 'utf8'), {
+  filename: 'local-copy.js'
+});
 
 // a disk that remembers names only
 function dir() {
@@ -71,6 +73,7 @@ async function page() {
   }
   const win = {
     __WATCHPARTY_BASE: '',
+    __wpUiBase: nothing,
     __wpNotice: { show() {} },
     addEventListener() {},
     __wpHost: {
@@ -113,13 +116,7 @@ async function page() {
       readyState: 'complete',
       addEventListener() {},
       createElement: () => ({ canPlayType: () => '' }),
-      querySelectorAll: () => [],
-      head: {
-        appendChild: s => {
-          scripts[s.src.slice(1)].runInContext(context);
-          s.onload();
-        }
-      }
+      querySelectorAll: () => []
     },
     navigator: { storage: { getDirectory: async () => disk } },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -136,7 +133,7 @@ async function page() {
     Blob,
     AbortController
   });
-  scripts['local-copy.js'].runInContext(context);
+  script.runInContext(context);
   const turns = async () => {
     for (let i = 0; i < 50; i++) await new Promise(r => setImmediate(r));
   };

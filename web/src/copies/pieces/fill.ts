@@ -1,16 +1,20 @@
 import { codeOf } from '../../shared/errors.ts';
 import type { Item } from '../../shared/jellyfin.ts';
 import type { RollStatus } from '../app.ts';
+import { emit, toast } from '../page.ts';
 import { rollBytes } from '../record.ts';
 import { allHere } from '../roll-plan.ts';
+import { playCopies, streamOnly, wantWhole } from '../settings.ts';
+import { st } from '../state.ts';
+import { root, saveIndex } from '../store.ts';
+import { explain } from '../words.ts';
 import { close, settle } from './end.ts';
 import { loop } from './fetch.ts';
 import { info, open } from './open.ts';
-import { core, openNow, pieces, rolls, shareOf } from './state.ts';
+import { noCache, openNow, pieces, rolls, shareOf } from './state.ts';
 
-// What was asked for lately and didn't come (when), and the movies the server has no room for.
+// What was asked for lately and didn't come (when).
 const tried = new Map<string, number>();
-export const noCache = new Set<string>();
 
 // The room's list (room.js), its movies: each one's first window downloaded ahead while this
 // page is quiet, one at a time (roomTick asks). Its booking is held until the server has the whole
@@ -22,13 +26,12 @@ export const noCache = new Set<string>();
 const PREFETCH_RETRY_MS = 10 * 60000,
   PREFETCH_AGAIN_MS = 60 * 60000;
 export function prefetch(item: Item, pos: number): boolean {
-  const LC = core(),
-    cur = openNow();
+  const cur = openNow();
   if (cur) return !!cur.fetch || cur.bursting;
-  if (item?.Type !== 'Movie' || !LC.playCopies() || LC.streamOnly()) return false;
+  if (item?.Type !== 'Movie' || !playCopies() || streamOnly()) return false;
   const id = String(item.Id).toLowerCase(),
     now = Date.now();
-  if ((LC.st.idx?.done?.[id] ?? 0) > 0) return false; // (deleted here: not by itself again)
+  if ((st.idx?.done?.[id] ?? 0) > 0) return false; // (deleted here: not by itself again)
   if (settle(id)) return true;
   if (filled(id)) return false;
   if (now - (tried.get(id) ?? 0) < PREFETCH_RETRY_MS) return false;
@@ -40,7 +43,7 @@ export function prefetch(item: Item, pos: number): boolean {
 export function filled(id: string): boolean {
   const r = rolls()[id];
   if (!r?.full) return false;
-  if (core().wantWhole(id) && !allHere(r, pieces.part)) return (r.nofit ?? 0) > shareOf(r);
+  if (wantWhole(id) && !allHere(r, pieces.part)) return (r.nofit ?? 0) > shareOf(r);
   return Date.now() - r.full < PREFETCH_AGAIN_MS;
 }
 // -> null once it's coming in, or the code of what stopped it
@@ -54,7 +57,7 @@ function fill(id: string, pos: number, now: boolean): Promise<string | number | 
         code = codeOf(e) || 'error';
       if (code === 'nocache') noCache.add(id);
       if (now && code !== 'slot')
-        core().toast("This movie can't download now: " + (e ? core().explain(e) : 'try again in a moment.'));
+        toast("This movie can't download now: " + (e ? explain(e) : 'try again in a moment.'));
       return code;
     }
     tried.delete(id);
@@ -81,7 +84,7 @@ function watchFill(id: string): void {
     } // (no more comes: not left open, holding every other movie off)
     if (cur.ix?.done && cur.last && !cur.last.want.length && cur.rec?.init && !cur.fetch) {
       cur.rec.full = Date.now();
-      if (core().wantWhole(id) && !cur.last.whole) cur.rec.nofit = cur.last.need;
+      if (wantWhole(id) && !cur.last.whole) cur.rec.nofit = cur.last.need;
       else delete cur.rec.nofit;
       clearInterval(fillT);
       close(cur);
@@ -95,7 +98,7 @@ export function fillNow(item: Item, pos: number): Promise<string | number | null
   if (cur?.itemId === id) {
     cur.now = true;
     loop(cur);
-    core().emit();
+    emit();
     return Promise.resolve(null);
   }
   if (settle(id)) return Promise.resolve(null);
@@ -112,7 +115,7 @@ export function forget(id?: string): void {
       delete r.nofit;
       n++;
     }
-  if (n) void core().saveIndex();
+  if (n) void saveIndex();
   if (id) settle(id);
 }
 // the movie's state for Settings, Shows
@@ -130,7 +133,7 @@ export function status(itemId: string): RollStatus | null {
       fetching: i.fetching,
       size: cur.ix?.size ?? 0,
       need: last ? last.need : 0,
-      nofit: !!last && core().wantWhole(id) && !last.whole,
+      nofit: !!last && wantWhole(id) && !last.whole,
       all: allHere(cur.rec, pieces.part)
     };
   }
@@ -148,42 +151,48 @@ export function status(itemId: string): RollStatus | null {
     : null;
 }
 // Rolling copies of movies not opened for ROLL_KEEP_DAYS go (a movie half-watched long ago).
-const ROLL_KEEP_MS = 14 * 86400000;
-export function sweep(): void {
-  const LC = core();
-  if (!LC.st.idx) return;
+const ROLL_KEEP_MS = 14 * 86400000,
+  SWEEP_MS = 30000;
+let sweeping = false;
+/** Looked at once a page, a while after the first need of a movie in pieces: a room that has none deletes none. */
+export function sweepSoon(): void {
+  if (sweeping) return;
+  sweeping = true;
+  setTimeout(sweep, SWEEP_MS);
+}
+function sweep(): void {
+  if (!st.idx) return;
   const gone = Object.entries(rolls()).filter(
     ([k, r]) => pieces.cur?.itemId !== k && Date.now() - (r.used || r.added || 0) > ROLL_KEEP_MS
   );
   if (!gone.length) return;
-  LC.root(false).then(
+  root(false).then(
     dir => {
       for (const [k, r] of gone) {
         dir.removeEntry(r.dir, { recursive: true }).catch(() => {});
         delete rolls()[k];
       }
-      void LC.saveIndex();
-      LC.emit();
+      void saveIndex();
+      emit();
     },
     () => {}
   );
 }
-// a movie in pieces deleted here (the copies dialog's Delete: LC.removeRoll)
-export function removeRoll(itemId: string): Promise<void> {
-  const LC = core(),
-    id = String(itemId || '').toLowerCase(),
+// a movie in pieces deleted here (room-list.ts, the window's Delete)
+export function removePieces(itemId: string): Promise<void> {
+  const id = String(itemId || '').toLowerCase(),
     r = rolls()[id];
   if (pieces.cur?.itemId === id) close(pieces.cur, 'stopped');
-  if (!r || !LC.st.idx) return Promise.resolve();
-  LC.st.idx.done[id] = Date.now(); // (not downloaded ahead again by itself)
-  return LC.root(false)
+  if (!r || !st.idx) return Promise.resolve();
+  st.idx.done[id] = Date.now(); // (not downloaded ahead again by itself)
+  return root(false)
     .then(
       dir => dir.removeEntry(r.dir, { recursive: true }).catch(() => {}),
       () => {}
     )
     .then(() => {
       delete rolls()[id];
-      void LC.saveIndex();
-      LC.emit();
+      void saveIndex();
+      emit();
     });
 }

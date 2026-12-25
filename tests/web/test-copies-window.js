@@ -34,7 +34,7 @@ const now = (more = {}) => ({
   ...more
 });
 
-/** The engine, as much of it as the window asks: LC, with what was called on it. */
+/** The engine, as much of it as the window asks, with what was called on it. */
 function engine(over = {}) {
   const heard = new Set(),
     prefs = {},

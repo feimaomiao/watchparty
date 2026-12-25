@@ -1,9 +1,11 @@
-// Party copies (web/src/copies/): the pure helpers, and local-copy.js and local-copy-roll.js as built, each on a
+// Party copies (web/src/copies/): the pure helpers, and local-copy.js as built, each case on a
 // stub page. Run: node tests/web/test-localcopy-logic.js
 'use strict';
 const fs = require('fs'),
   path = require('path');
 const { WEB_DIST } = require('../toolchain');
+const { ID: MOVIE, MB, page: moviePage, until } = require('./copies-page.js');
+const { nothing } = require('./no-react.js');
 const { directSound, fallbackProfile } = require('../../web/src/shared/jellyfin.ts');
 const h = {
   ...require('../../web/src/copies/check.ts'),
@@ -871,7 +873,7 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     h.mergeIndex({ copies: {}, done: { e1: 12 } }, { copies: {}, done: { e1: -8 } }, {}).done.e1,
     12
   );
-  // movies in pieces (idx.rolls, local-copy-roll.js): the same rules, their own base keys, apart from copies
+  // movies in pieces (idx.rolls): the same rules, their own base keys, apart from copies
   const r1 = { itemId: 'm1', parts: { 0: 5 } },
     r2 = { itemId: 'm2', parts: {} };
   const rb = { a: J(a), 'roll:m1': J(r1), 'roll:m2': J(r2) };
@@ -1349,208 +1351,132 @@ function fakeDir() {
     h.freshSession(orig);
     eq('freshSession: an original has none', orig.url, '/Items/x/Download');
   }
-  // open() twice for one movie (a fill ahead, then Play): both get the session's API
+  // movies in pieces, each case on a page of its own (copies-page.js): the server and Jellyfin say what they say there
   {
-    const vm = require('vm');
-    const ix = {
-      ok: true,
-      ver: 'v1',
-      init: 100,
-      frags: [[100, 10, 0, 1000]],
-      from: 0,
-      end: 1e9,
-      size: 1e9,
-      done: false
-    };
-    const LC = {
-      BASE: '',
-      bookSlot: job => {
-        job.file = 't'.repeat(20);
-        job.ver = 'v1';
-        return Promise.resolve();
-      },
-      callOn: () => false,
-      emit() {},
-      err: c => Object.assign(new Error(c), { code: c }),
-      explain: String,
-      fmtBytes: String,
-      freeSpace: () => Promise.resolve(null),
-      budget: () => 1e10,
-      getItem: () => Promise.resolve({ Type: 'Movie', RunTimeTicks: 1e10, Name: 'M', Id: 'a'.repeat(32) }),
-      getPlan: () => Promise.resolve({ how: 'convert', cap: null }),
-      itemName: i => i.Name,
-      paceRate: () => 1,
-      partSize: () => 32 * 1048576,
-      playCopies: () => true,
-      releaseSlot() {},
-      resolved: v => Promise.resolve(v),
-      rollDir: i => i.Name,
-      root: () =>
-        Promise.resolve({ getDirectoryHandle: () => Promise.resolve({}), removeEntry: () => Promise.resolve() }),
-      saveIndex() {},
-      st: { enabled: true, idx: { rolls: {}, copies: {} } },
-      streamOnly: () => false,
-      toast() {},
-      usedBytes: () => 0,
-      wantWhole: () => false,
-      roomStreaming: () => false,
-      storageReport() {}
-    };
-    // local-copy-roll.js loaded on an LC, on a stub page (over: the page's own, for one case)
-    const rollSrc = built('local-copy-roll.js');
-    const sandbox = (app, over) =>
-      vm.runInNewContext(
-        rollSrc,
-        Object.assign(
-          {
-            window: { __wpLocalCopyApp: app },
-            navigator: {},
-            setTimeout: () => 0,
-            setInterval: () => 0,
-            clearInterval() {},
-            clearTimeout() {},
-            console,
-            Promise,
-            fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(ix) }),
-            Blob: function () {},
-            AbortController,
-            performance: { now: () => 0 }
-          },
-          over
-        )
-      );
-    sandbox(LC);
-    const id = 'a'.repeat(32),
-      fill = LC.rollOpen(id, { pos: 0 }),
-      play = LC.rollOpen(id, { play: true, pos: 0 });
-    const got = await Promise.all([fill, play]);
+    const movie = o => moviePage({ kind: 'cached', type: 'Movie', ...o }),
+      OTHER = 'b'.repeat(32),
+      play = { play: true, pos: 0 };
+    // open() twice for one movie (a fill ahead, then Play): both get the session's API
+    const p = await movie();
+    const got = await Promise.all([p.T.openPieces(MOVIE, { pos: 0 }), p.T.openPieces(MOVIE, play)]);
     eq(
-      'rollOpen: Play over a fill ahead gets the same API',
+      'openPieces: Play over a fill ahead gets the same API',
       [typeof got[1].loaders, typeof got[1].close, got[0] === got[1]],
       ['function', 'function', true]
     );
-    // why open() gave the player nothing (LC.rollWhy, the room's play row), each exit
-    eq('rollWhy: a session given: none', LC.rollWhy, '');
-    eq("rollYield: the player's movie stays", LC.rollYield(), false);
-    // a fresh LC (an empty index; over: its own stubs) with the module loaded on it (page: the sandbox's)
-    const open = (over, page) => {
-      const fresh = Object.assign({}, LC, { st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }) }, over),
-        s = fresh.st;
-      sandbox(fresh, page);
-      fresh.st = s;
-      return fresh;
+    // why open() gave the player nothing (the room's play row), each exit
+    eq('rollWhy: a session given: none', p.lc.rollWhy(), '');
+    eq("standAside: the player's movie stays", p.T.standAside(), false);
+    const why = async (o, set) => {
+      const x = await movie(o);
+      set?.(x);
+      x.T.pieces.why = "previous item's";
+      return [(await x.lc.roll(MOVIE, { pos: 0 })) === null, x.lc.rollWhy()];
     };
-    const why = async (over, st) => {
-      const x = open(Object.assign({ st: Object.assign({}, LC.st, { idx: { rolls: {}, copies: {} } }, st) }, over));
-      x.rollWhy = "previous item's";
-      const got2 = await x.rollOpen(id, { play: true, pos: 0 });
-      return [got2 === null, x.rollWhy];
-    };
-    const thrown = code => () => Promise.reject(LC.err(code));
-    eq('rollWhy: plays as is', await why({ getPlan: () => Promise.resolve({ how: 'original' }) }), [true, 'as-is']);
-    eq('rollWhy: slot busy', await why({ bookSlot: thrown('slot') }), [true, 'slot-busy']);
-    eq('rollWhy: slot down', await why({ bookSlot: thrown('slotdown') }), [true, 'slot-error']);
-    eq('rollWhy: no cache', await why({ bookSlot: () => Promise.resolve() }), [true, 'no-cache']);
-    eq('rollWhy: anything else', await why({ getPlan: thrown('http500') }), [true, 'error']);
-    eq('rollWhy: off', await why({}, { enabled: false }), [true, 'off']);
-    eq('rollWhy: no index yet', await why({}, { idx: null }), [true, 'not-ready']);
-    eq('rollWhy: streaming only', await why({ streamOnly: () => true }), [true, 'streaming-only']);
-    eq('rollWhy: play off', await why({ playCopies: () => false }), [true, 'play-off']);
+    eq('rollWhy: plays as is', await why({ kind: 'original' }), [true, 'as-is']);
+    eq('rollWhy: slot busy', await why({}, x => (x.slot = { ok: false, busy: { user: 'bob' } })), [true, 'slot-busy']);
+    eq('rollWhy: slot down', await why({}, x => (x.slot = { status: 500 })), [true, 'slot-error']);
+    eq('rollWhy: no cache', await why({ kind: 'direct' }), [true, 'no-cache']);
+    eq('rollWhy: anything else', await why({}, x => (x.planned = 500)), [true, 'error']);
+    eq('rollWhy: off', await why({ on: false }), [true, 'off']);
+    eq('rollWhy: no index yet', await why({}, x => (x.st.idx = null)), [true, 'not-ready']);
+    eq('rollWhy: streaming only', await why({}, x => (x.streamOnly = true)), [true, 'streaming-only']);
+    eq('rollWhy: play off', await why({}, x => x.kept.set('wp_lc_play', 'stream')), [true, 'play-off']);
     {
-      const x = open();
-      await x.rollOpen(id, { play: true, pos: 0 });
+      const x = await movie();
+      await x.lc.roll(MOVIE, { pos: 0 });
       eq(
         'rollWhy: another movie is playing in pieces',
-        [await x.rollOpen('b'.repeat(32), { play: true, pos: 0 }), x.rollWhy],
+        [await x.lc.roll(OTHER, { pos: 0 }), x.lc.rollWhy()],
         [null, 'roll-busy']
       );
-      x.rollWhy = 'kept';
-      await x.rollOpen('b'.repeat(32), { pos: 0 });
-      eq('rollWhy: a fill ahead never writes it', x.rollWhy, 'kept');
+      x.T.pieces.why = 'kept';
+      await x.T.openPieces(OTHER, { pos: 0 });
+      eq('rollWhy: a fill ahead never writes it', x.lc.rollWhy(), 'kept');
     }
     // not at the conversion yet: the player's wait runs out
     {
-      const realNow = Date.now,
-        t0 = realNow();
-      const late = Object.assign({}, ix, { frags: [], done: false });
-      const freed = [],
-        lingers = [];
-      const x = open(
-        {
-          bookSlot: job => {
-            job.file = 't'.repeat(20);
-            job.ver = 'v1';
-            job.lease = 'L1';
-            return Promise.resolve();
-          },
-          releaseSlot: (job, how) => {
-            freed.push(how);
-          }
-        },
-        {
-          setTimeout: (f, ms) => {
-            if (ms <= 1000) setImmediate(f);
-            return 0;
-          },
-          setInterval: (f, ms) => {
-            if (ms === 15000) lingers.push(f);
-            return 0;
-          }, // (frontWait's 1 s steps at once; the open's own deadline and the index's, both longer than its whole wait, never)
-          fetch: () => Promise.resolve({ status: 200, json: () => Promise.resolve(late) }),
-          Date: { now: () => realNow() + (realNow() - t0) * 1000 }
-        }
-      );
+      const x = await movie({ kind: 'fetching' }),
+        { ix } = x;
+      x.ix = { ...ix, frags: [], done: false };
+      x.asks = () => (x.skew += 5000); // (between two looks at it)
+      x.lc.setRoomList([]); // (nothing books it again to download it ahead)
       eq(
         'rollWhy: not converted that far',
-        [await x.rollOpen(id, { play: true, pos: 0 }), x.rollWhy],
+        [await x.lc.roll(MOVIE, { pos: 0 }), x.lc.rollWhy()],
         [null, 'not-converted']
       );
+      await x.tick();
       eq(
         '...the booking is kept: the conversion goes on for the download (2026-11-25: it was stopped)',
-        [freed, lingers.length],
-        [[], 1]
+        [...x.leases],
+        ['L']
       );
+      x.ix = ix;
+      await x.tick();
+      eq('...until the server has all of it', [[...x.leases], x.takes], [[], 1]);
     }
     // a step of the player's open that went quiet (2026-11-10 review): the player isn't held, nor the session left open
     {
-      const x = open(
-        { getPlan: () => new Promise(() => {}) },
-        {
-          setTimeout: (f, ms) => {
-            if (ms >= 30000) setImmediate(f);
-            return 0;
-          }
-        }
-      );
-      eq(
-        'rollOpen: a quiet step: the movie streams',
-        [await x.rollOpen(id, { play: true, pos: 0 }), x.rollWhy],
-        [null, 'slow']
-      );
-      eq(
-        "rollOpen: and the next movie isn't held off as busy",
-        [await x.rollOpen('b'.repeat(32), { play: true, pos: 0 }), x.rollWhy],
-        [null, 'slow']
-      );
+      const x = await movie();
+      const quiet = async id => {
+        x.hold = 'plan';
+        const opening = x.lc.roll(id, { pos: 0 });
+        await until('its deadline', () => x.later.some(([, ms]) => ms === 30000));
+        for (const [f] of x.later.splice(0).filter(([, ms]) => ms === 30000)) f();
+        return [await opening, x.lc.rollWhy()];
+      };
+      eq('openPieces: a quiet step: the movie streams', await quiet(MOVIE), [null, 'slow']);
+      eq("openPieces: and the next movie isn't held off as busy", await quiet(OTHER), [null, 'slow']);
     }
     // an episode due and a movie filling ahead: it stops only once the server holds the whole conversion
     {
-      const x = open();
-      const fill = await x.rollOpen(id, { pos: 0 });
+      const x = await movie();
+      x.ix = { ...x.ix, done: false };
+      const fill = await x.T.openPieces(MOVIE, { pos: 0 });
       eq(
-        'rollYield: still converting (the slot is taken anyway, and the parts would go)',
-        [x.rollYield(), fill.done()],
+        'standAside: still converting (the slot is taken anyway, and the parts would go)',
+        [x.T.standAside(), fill.done()],
         [false, false]
       );
-      const done = open(
-        {},
-        {
-          fetch: () =>
-            Promise.resolve({ status: 200, json: () => Promise.resolve(Object.assign({}, ix, { done: true })) })
-        }
+      const done = await movie();
+      const f2 = await done.T.openPieces(MOVIE, { pos: 0 });
+      eq(
+        'standAside: converted: it stops, once',
+        [f2.done(), done.T.standAside(), done.T.standAside()],
+        [true, true, false]
       );
-      const f2 = await done.rollOpen(id, { pos: 0 });
-      eq('rollYield: converted: it stops, once', [f2.done(), done.rollYield(), done.rollYield()], [true, true, false]);
+    }
+    // the movies nobody opened for two weeks go half a minute after the first need of one in pieces, not before
+    {
+      const DAY = 86400000,
+        roll = (id, days) => ({
+          itemId: id,
+          dir: id[0],
+          parts: { 0: MB },
+          init: 9,
+          ver: 'v1',
+          used: Date.now() - days * DAY
+        });
+      const rolls = { [OTHER]: roll(OTHER, 15), ['c'.repeat(32)]: roll('c'.repeat(32), 13) };
+      const x = await movie({
+        index: { v: 1, copies: {}, done: {}, rolls },
+        files: [
+          ['b', 'p0', 'x'],
+          ['c', 'p0', 'x']
+        ]
+      });
+      const sweeps = () => x.later.filter(([, ms]) => ms === 30000).length;
+      x.lc.setRoomList([]);
+      await x.quiet();
+      eq('sweep: none on a page that needs no movie in pieces', sweeps(), 0);
+      await x.lc.roll(MOVIE, { pos: 0 });
+      await x.lc.roll(MOVIE, { pos: 0 });
+      for (const [f] of x.later.splice(0)) f();
+      await x.tick();
+      const left = Object.keys((await x.index()).rolls).map(id => id[0]);
+      eq('sweep: what is two weeks old goes, and its folder', left.sort(), ['c', MOVIE[0]]);
+      eq('...the other one stays', [await x.file('b', 'p0'), await x.file('c', 'p0')], [undefined, 1]);
     }
   }
   // ---- the room's player: what plays, and why not (pure) ----
@@ -1621,6 +1547,7 @@ function fakeDir() {
     const win = {
       addEventListener() {},
       __WATCHPARTY_BASE: '',
+      __wpUiBase: nothing,
       location: { href: 'http://x/', hash: '', pathname: '/room/x' },
       __wpNotice: { show() {} },
       __wpHost: {
@@ -1633,7 +1560,7 @@ function fakeDir() {
         userId: () => 'u',
         deviceId: () => 'd',
         jellyfinUrl: path => 'http://jf/' + path,
-        item: id => Promise.resolve({ Id: id, Type: 'Episode', Name: 'E' })
+        item: id => Promise.resolve({ Id: id, Type: id[0] === 'c' ? 'Movie' : 'Episode', Name: 'E' })
       }
     };
     class Clock extends Date {
@@ -1658,6 +1585,7 @@ function fakeDir() {
         return 0;
       },
       clearInterval() {},
+      queueMicrotask,
       document: {
         readyState: 'complete',
         addEventListener() {},
@@ -1812,13 +1740,30 @@ function fakeDir() {
     eq('soundPick: no language, no track: it stays', store['wp_lc_lang:s1'], 'jpn');
     eq('getItem: a queued id', (await lc.getItem(id.toUpperCase())).Type, 'Episode');
     // roomTick: the episodes on the list before its movies, through the real tick
-    const LC = win.__wpLocalCopyApp,
+    const T = win.__WP_LC_TEST__,
       opened = [],
       mv = { Id: 'c'.repeat(32), Type: 'Movie', pos: 0 },
       ep = { Id: 'b'.repeat(32), Type: 'Episode', Name: 'E' };
-    LC.rollPrefetch = m => {
-      opened.push(m.Id);
-      return true;
+    // (a movie opened in pieces ends at once too, on the stub; a fill() of ours stays)
+    let cur = null;
+    Object.defineProperty(T.pieces, 'cur', {
+      get: () => cur,
+      set: s => {
+        cur = s;
+        if (s) opened.push(s.itemId);
+      }
+    });
+    const fill = o => {
+      cur = {
+        itemId: mv.Id,
+        job: {},
+        play: false,
+        now: false,
+        closed: false,
+        fetch: { ctrl: new AbortController() },
+        ...o
+      };
+      return cur;
     };
     // (a download started here ends at once, on the stub: the job is seen as it starts)
     let job = null;
@@ -1843,7 +1788,7 @@ function fakeDir() {
     };
     planned(mv.Id, 'convert');
     const tick = async () => {
-      page.skew += 60000;
+      page.skew += 11 * 60000; // (a movie that didn't come is tried again after ten)
       page.drive();
       for (let i = 0; i < 20; i++) await new Promise(d => setImmediate(d));
     };
@@ -1860,26 +1805,21 @@ function fakeDir() {
     // a fill ahead under way: it stays while it can't yield, and an episode due stops it when it can
     opened.length = 0;
     fresh();
-    LC.rollBusy = () => true;
-    let yields = false,
-      asked = 0;
-    LC.rollYield = () => {
-      asked++;
-      return yields;
-    };
+    const under = fill({ ix: { done: false } });
     lc.setRoomList([mv, ep]);
+    jobs.length = 0;
     await tick();
-    eq("roomTick: the fill can't stop yet", [asked, jobs], [1, []]);
-    yields = true;
+    eq("roomTick: the fill can't stop yet", [under.closed, jobs], [false, []]);
+    under.ix.done = true;
     await tick();
-    eq('roomTick: it stopped: the episode comes', [asked, jobs], [2, [ep.Id]]);
+    eq('roomTick: it stopped: the episode comes', [under.closed, jobs], [true, [ep.Id]]);
     fresh();
     st.idx.copies[ep.Id] = copy({ itemId: ep.Id });
-    asked = 0;
+    const alone = fill({ ix: { done: true } });
     await tick();
-    eq("roomTick: no episode due: the fill isn't stopped", [asked, opened.length], [0, 0]);
+    eq("roomTick: no episode due: the fill isn't stopped", [alone.closed, opened.length], [false, 0]);
     // ---- 2026-11-24: a room's movies: not held by Episodes ahead, whole where they play as they are ----
-    LC.rollBusy = () => false;
+    cur = null;
     fresh();
     store.wp_lc_ahead = '0';
     opened.length = jobs.length = 0;
@@ -1908,18 +1848,17 @@ function fakeDir() {
     await tick();
     eq("roomTick: one saved whole isn't opened again", [opened, lc.nowState().why], [[], 'none']);
     planned(mv.Id, 'convert');
-    LC.rollFilled = () => false;
     fresh();
     lc.setRoomList([mv]);
     eq('nowState: a movie in pieces not filled: Download now', lc.nowState().can, true);
-    LC.rollFilled = () => true;
+    st.idx.rolls[mv.Id] = { itemId: mv.Id, parts: {}, init: 9, full: Date.now() + page.skew };
     eq('nowState: filled: none', lc.nowState().why, 'none');
-    LC.rollFilled = () => false;
-    LC.rollFill = () => ({ itemId: mv.Id, now: false });
+    delete st.idx.rolls[mv.Id];
+    fill({ now: false });
     eq('nowState: filling ahead: can be made now', lc.nowState(), { can: true, why: 'downloading' });
-    LC.rollFill = () => ({ itemId: mv.Id, now: true });
+    fill({ now: true });
     eq('nowState: filling now', lc.nowState(), { can: false, why: 'downloading' });
-    LC.rollFill = () => null;
+    cur = null;
     // the room's settings: the page's, when it says a key is the room's; another room's page has its own
     delete store.wp_lc_ahead;
     const rooms = { A: {}, B: {} };
@@ -1931,15 +1870,15 @@ function fakeDir() {
       rooms[now][k] = v;
     };
     H.group = () => 'room:' + now;
-    LC.setPref('wp_lc_ahead', '5');
-    LC.setPref('wp_lc_budget_gb', '40');
-    LC.setPref('wp_lc_quality', 'full');
+    T.setPref('wp_lc_ahead', '5');
+    T.setPref('wp_lc_budget_gb', '40');
+    T.setPref('wp_lc_quality', 'full');
     lc.setWhole(mv.Id, true);
-    eq("room A's", [LC.ahead(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)], [5, 40, 'full', true]);
+    eq("room A's", [T.ahead(), lc.budgetSet(), T.quality(), lc.whole(mv.Id)], [5, 40, 'full', true]);
     now = 'B';
     eq(
       'room B has its own (the defaults); the storage is one for all',
-      [LC.ahead(), lc.budgetSet(), LC.quality(), lc.whole(mv.Id)],
+      [T.ahead(), lc.budgetSet(), T.quality(), lc.whole(mv.Id)],
       [2, 40, 'small', false]
     );
     eq(
@@ -1985,15 +1924,15 @@ function fakeDir() {
     const est = { quota: 10e9, usage: 1e9 };
     page.nav.storage.estimate = () => Promise.resolve(est);
     const rows = () => posts.filter(x => x.type === 'storage').map(x => [x.reason, x.quotaMb, x.usedMb, x.user]);
-    await LC.storageReport('start');
-    await LC.storageReport('used');
+    await T.storageReport('start');
+    await T.storageReport('used');
     eq('storage: at start; nothing moved, nothing more', rows(), [['start', 10000, 1000, 'carol']]);
     est.usage = 1.2e9;
-    await LC.storageReport('used');
+    await T.storageReport('used');
     page.skew += 2 * 3600000;
-    await LC.storageReport('used');
-    await LC.storageReport('full');
-    await LC.storageReport('full');
+    await T.storageReport('used');
+    await T.storageReport('full');
+    await T.storageReport('full');
     eq('storage: it moved; an hour on; full (once a minute)', rows().slice(1), [
       ['used', 10000, 1200, 'carol'],
       ['used', 10000, 1200, 'carol'],
@@ -2014,33 +1953,32 @@ function fakeDir() {
     eq(
       'rollDir: not the folder a whole copy of it kept',
       [
-        LC.rollDir({ Id: id, Name: 'M', Type: 'Movie' }).indexOf('(in pieces) ') > 0,
-        ((st.idx.copies[id].dir = LC.rollDir({ Id: id, Name: 'M', Type: 'Movie' })),
-        LC.rollDir({ Id: id, Name: 'M', Type: 'Movie' }).indexOf('(in pieces 2) ') > 0)
+        T.rollDir({ Id: id, Name: 'M', Type: 'Movie' }).indexOf('(in pieces) ') > 0,
+        ((st.idx.copies[id].dir = T.rollDir({ Id: id, Name: 'M', Type: 'Movie' })),
+        T.rollDir({ Id: id, Name: 'M', Type: 'Movie' }).indexOf('(in pieces 2) ') > 0)
       ],
       [true, true]
     );
     H.roomSetting = () => false;
-    LC.rollBusy = LC.rollFill = LC.rollFilled = null;
     // ---- 2026-11-11: what stopped a download, and every delete, reach /telemetry ----
     fresh(copy());
     st.job = { itemId: id, ctrl: new AbortController() };
-    LC.stop('stream');
-    LC.stop('delete');
+    T.stop('stream');
+    T.stop('delete');
     eq('stop: the cause is kept, the first one', [st.job.stopBy, st.job.ctrl.signal.aborted], ['stream', true]);
     const settle = () => new Promise(d => setTimeout(d, 120));
     const events = () =>
       posts.filter(r => r.type === 'copyevent').map(r => [r.action, r.reason, r.itemId, r.mb, r.auto, r.user]);
     fresh(copy({ name: 'Show A S2E4', bytes: 385.9e6 }));
     posts.length = 0;
-    await LC.removeMany([id]);
+    await T.removeMany([id]);
     await settle();
     eq('delete by hand: a copyevent row', events(), [['deleted', 'hand', id, 385.9, false, 'carol']]);
     fresh(copy({ name: 'Show A S2E4', bytes: 1e6 }));
     st.idx.copies['b'.repeat(32)] = copy({ itemId: 'b'.repeat(32), bytes: 2e6 });
     posts.length = 0;
     page.rm = 'NotAllowedError';
-    await LC.removeMany([id, 'b'.repeat(32)], 's1');
+    await T.removeMany([id, 'b'.repeat(32)], 's1');
     await settle();
     page.rm = null;
     eq(
@@ -2055,7 +1993,7 @@ function fakeDir() {
     fresh(copy({ name: 'Show A S2E4' }));
     posts.length = 0;
     page.rm = 'NotFoundError';
-    await LC.removeMany([id]);
+    await T.removeMany([id]);
     await settle();
     page.rm = null;
     eq(
@@ -2065,8 +2003,8 @@ function fakeDir() {
     );
     fresh(copy({ name: 'Show A S2E4' }));
     posts.length = 0;
-    LC.markWatched(id, true);
-    LC.markWatched(id, false);
+    T.markWatched(id, true);
+    T.markWatched(id, false);
     await settle();
     eq(
       'marked watched and back by hand',

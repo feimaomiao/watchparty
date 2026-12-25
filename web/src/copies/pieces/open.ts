@@ -1,40 +1,46 @@
 import { dict } from '../../shared/dict.ts';
 import { codeOf } from '../../shared/errors.ts';
 import type { RollAs, RollInfo, RollSession } from '../app.ts';
-import { rollBytes } from '../record.ts';
+import { brings } from '../feed.ts';
+import { emit, toast } from '../page.ts';
+import { getItem, getPlan } from '../plans.ts';
+import { itemName, rollBytes } from '../record.ts';
 import { ROLL_FRONT_S, ROLL_FRONT_WAIT_MS, rollWhyOf } from '../roll-plan.ts';
 import type { RollRecord } from '../index-file.ts';
+import { budget, playCopies, streamOnly } from '../settings.ts';
+import { bookSlot, releaseSlot } from '../slot.ts';
+import { err, st } from '../state.ts';
+import { rollDir, root, saveIndex } from '../store.ts';
+import { explain } from '../words.ts';
 import { close, handOver } from './end.ts';
 import { at, loop, plan, refreshIx } from './fetch.ts';
 import { loaders } from './read.ts';
-import { FAKE_URL, core, isLive, isPlaced, openNow, pieces, rolls } from './state.ts';
+import { FAKE_URL, isLive, isPlaced, openNow, pieces, rolls } from './state.ts';
 import type { Placed, Session } from './state.ts';
 
 // Open itemId (a movie) in pieces, for the player (o.play) or to fill its window ahead (o.pos: where
 // it starts). -> the session, or null: not a movie, copies off here, Jellyfin plays the file as is (no
 // conversion to cut), the server's slot busy, or its cache full (then nothing can come in pieces).
 export function open(itemId: string, o: RollAs = {}): Promise<RollSession | null> {
-  const LC = core(),
-    { st } = LC,
-    id = String(itemId || '').toLowerCase();
-  if (o.play) LC.rollWhy = ''; // (only the player's: a fill ahead has no play row)
+  const id = String(itemId || '').toLowerCase();
+  if (o.play) pieces.why = ''; // (only the player's: a fill ahead has no play row)
   function none(why: string): Promise<null> {
-    if (o.play) LC.rollWhy = why;
+    if (o.play) pieces.why = why;
     return Promise.resolve(null);
   }
   const off = !st.enabled
     ? 'off'
     : !st.idx
       ? 'not-ready'
-      : LC.streamOnly()
+      : streamOnly()
         ? 'streaming-only'
-        : !LC.playCopies()
+        : !playCopies()
           ? 'play-off'
           : '';
   if (off) return none(off);
   const given = (s: Session): Promise<RollSession | null> =>
     inTime(s, o).then(x => {
-      if (!x && o.play && !LC.rollWhy) LC.rollWhy = 'error';
+      if (!x && o.play && !pieces.why) pieces.why = 'error';
       return x ? sessionApi(x) : null;
     });
   const cur = openNow();
@@ -63,55 +69,53 @@ export function open(itemId: string, o: RollAs = {}): Promise<RollSession | null
   pieces.cur = s;
   s.ready = begin(s).then(null, (e: unknown) => {
     const code = codeOf(e);
-    if (s.play && !s.late) LC.rollWhy = rollWhyOf(code);
+    if (s.play && !s.late) pieces.why = rollWhyOf(code);
     s.error = e;
     // not converted far enough yet: the player streams, but the conversion goes on (the booking kept),
     // so the movie's download picks it up from the server instead of Jellyfin starting over (2026-11-25)
     if (!s.closed) close(s, code, code === 'front');
     if (s.play && code && !/^(notmovie|asis|nocache|front|stopped)$/.test(String(code)))
-      LC.toast("Your copy of this movie can't come in pieces: " + LC.explain(e));
+      toast("Your copy of this movie can't come in pieces: " + explain(e));
     return null;
   });
   return given(s);
 }
 // each step of an open; null: closed meanwhile, or the index didn't come
 function begin(s: Session): Promise<Session | null> {
-  const LC = core(),
-    { err } = LC,
-    id = s.itemId;
-  return LC.getItem(id)
+  const id = s.itemId;
+  return getItem(id)
     .then(item => {
       if (s.closed) return null;
       if (item.Type !== 'Movie') throw err('notmovie');
       s.item = item;
-      return LC.getPlan(id);
+      return getPlan(id);
     })
     .then(plan => {
       if (!plan || s.closed) return null;
       if (plan.how !== 'convert') throw err('asis');
       s.plan = plan;
       handOver(id);
-      return LC.bookSlot(s.job, plan).then(() => {
+      return bookSlot(s.job, plan).then(() => {
         // closed while the booking was asked for (the player displaced this fill): free what came back
         if (s.closed) {
-          LC.releaseSlot(s.job, 'stopped');
+          releaseSlot(s.job, 'stopped');
           return null;
         }
         if (!s.job.file) throw err('nocache');
-        return LC.root(false);
+        return root(false);
       });
     })
-    .then(root => {
-      if (!root || s.closed) return null;
-      s.root = root;
-      return lockRoll(s).then(() => root);
+    .then(top => {
+      if (!top || s.closed) return null;
+      s.root = top;
+      return lockRoll(s).then(() => top);
     })
-    .then(root => {
-      if (!root || s.closed) return null;
-      const rec = recordOf(s, root);
+    .then(top => {
+      if (!top || s.closed) return null;
+      const rec = recordOf(s, top);
       if (!rec) return null;
       s.rec = rec;
-      return root.getDirectoryHandle(rec.dir, { create: !!s.owner });
+      return top.getDirectoryHandle(rec.dir, { create: !!s.owner });
     })
     .then(dir => {
       if (!dir || s.closed) return null;
@@ -128,8 +132,8 @@ function begin(s: Session): Promise<Session | null> {
       } // (the index didn't come: not left open, holding every other movie off as "busy")
       const live = s;
       if (s.play && behind(s)) throw err('front'); // nowhere near converted yet: it streams
-      void LC.saveIndex();
-      LC.emit();
+      void saveIndex();
+      emit();
       s.tick = setInterval(() => loop(live), 1000);
       s.ixT = setInterval(() => {
         if (!live.ix.done) refreshIx(live).then(null, () => {});
@@ -139,23 +143,22 @@ function begin(s: Session): Promise<Session | null> {
     });
 }
 // its record: the one there is, unless its bytes are another fetch's of the conversion
-function recordOf(s: Session, root: FileSystemDirectoryHandle): RollRecord | null {
-  const LC = core(),
-    { item, plan: p } = s,
+function recordOf(s: Session, top: FileSystemDirectoryHandle): RollRecord | null {
+  const { item, plan: p } = s,
     id = s.itemId;
   if (!item || !p) return null;
   const ver = s.job.ver;
   let prev: RollRecord | null = rolls()[id] ?? null;
   if (s.owner && prev && prev.ver !== ver) {
-    root.removeEntry(prev.dir, { recursive: true }).catch(() => {});
+    top.removeEntry(prev.dir, { recursive: true }).catch(() => {});
     prev = null;
   }
   // (another tab holding it keeps the record: this one only reads the parts, as that tab saves them)
   const rec: RollRecord = prev ?? {
     itemId: id,
-    name: LC.itemName(item),
+    name: itemName(item),
     ver: ver,
-    dir: LC.rollDir(item),
+    dir: rollDir(item),
     parts: dict(),
     init: 0,
     runTicks: item.RunTimeTicks || 0,
@@ -174,7 +177,7 @@ function recordOf(s: Session, root: FileSystemDirectoryHandle): RollRecord | nul
       sourceSize: p.sourceSize || null
     };
     rolls()[id] = rec;
-    void LC.saveIndex(); // (before its folder: another tab's start-up sweep spares only listed ones)
+    void saveIndex(); // (before its folder: another tab's start-up sweep spares only listed ones)
   }
   return rec;
 }
@@ -189,7 +192,7 @@ function inTime(s: Session, o: RollAs): Promise<Session | null> {
   return new Promise(res => {
     const t = setTimeout(() => {
       s.late = true;
-      core().rollWhy = 'slow';
+      pieces.why = 'slow';
       close(s, 'slow', true);
       res(null);
     }, ROLL_OPEN_MS);
@@ -239,14 +242,13 @@ function lockRoll(s: Session): Promise<void> {
 
 // what the room reports and shows
 export function info(s: Session): RollInfo {
-  const LC = core(),
-    p = s.last ?? (isLive(s) ? plan(s) : null);
+  const p = s.last ?? (isLive(s) ? plan(s) : null);
   return {
     item: s.itemId,
     aheadS: p ? Math.round(p.aheadS) : 0,
-    link: Math.round(LC.linkNow()),
+    link: Math.round(brings.now),
     held: s.rec ? rollBytes(s.rec) : 0,
-    budget: LC.budget(),
+    budget: budget(),
     frontS: s.ix ? s.ix.frontS : 0,
     done: !!s.ix?.done,
     fetching: !!s.fetch && s.fetch.i >= 0,

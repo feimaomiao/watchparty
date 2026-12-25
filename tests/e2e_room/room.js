@@ -1015,7 +1015,7 @@ async function signIn(page, token, url) {
     // a copy deleted here by hand isn't fetched ahead again, but Download now fetches it (10-31: the
     // room's episodes, deleted while not wanting copies, stayed blocked and the button said "all downloaded")
     const del9 = await B.evaluate(
-      id => window.__wpLocalCopyApp.remove(id).then(() => window.__wpLocalCopy.nowState()),
+      id => window.__WP_LC_TEST__.remove(id).then(() => window.__wpLocalCopy.nowState()),
       nextId
     );
     ck('9b B deletes its copy: Download now can fetch it again', del9 && del9.can === true, del9);
@@ -1033,8 +1033,8 @@ async function signIn(page, token, url) {
     // with Streaming only on, Download now still downloads: a first click warns it turns Streaming only
     // off (nothing changes), the second does that and downloads
     const so9 = await B.evaluate(id => {
-      window.__wpLocalCopyApp.setStreamOnly(true);
-      return window.__wpLocalCopyApp.remove(id).then(() => window.__wpLocalCopy.nowState());
+      window.__WP_LC_TEST__.setStreamOnly(true);
+      return window.__WP_LC_TEST__.remove(id).then(() => window.__wpLocalCopy.nowState());
     }, nextId);
     ck('9b Streaming only on: Download now is still offered', so9 && so9.can === true && so9.why === 'streamonly', so9);
     await B.click('#wp-dlnow');

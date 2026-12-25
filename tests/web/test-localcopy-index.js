@@ -5,6 +5,7 @@ const fs = require('fs'),
   path = require('path'),
   vm = require('vm');
 const { WEB_DIST } = require('../toolchain');
+const { nothing } = require('./no-react.js');
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -70,6 +71,7 @@ async function page(text) {
   const bytes = () => ({ done: false, value: new Uint8Array(4) });
   const win = {
     __WATCHPARTY_BASE: '',
+    __wpUiBase: nothing,
     addEventListener() {},
     __wpHost: {
       config: async () => ({ partyCopies: true }),
@@ -127,8 +129,8 @@ async function page(text) {
   };
   await p.settled();
   p.copies = win.__wpLocalCopy;
-  p.app = win.__wpLocalCopyApp;
-  p.st = win.__WP_LC_TEST__.st;
+  p.T = win.__WP_LC_TEST__;
+  p.st = p.T.st;
   p.saved = () => Object.keys(JSON.parse(p.text).copies).map(k => k[0]);
   p.downloadNew = async () => {
     p.copies.setRoomList([{ Id: id('e'), Type: 'Episode', Name: 'New' }]);
@@ -143,7 +145,7 @@ async function page(text) {
   {
     const p = await page(index(...GOOD));
     p.text = ODD; // (another tab's save since)
-    p.app.markWatched(id('a'), true);
+    p.T.markWatched(id('a'), true);
     await p.settled();
     eq("a save where another tab's record can't be read: the file stays as it is", p.text, ODD);
   }
@@ -180,7 +182,7 @@ async function page(text) {
   {
     const p = await page(index(...GOOD));
     p.text = '{"v":1,"cop';
-    p.app.markWatched(id('a'), true);
+    p.T.markWatched(id('a'), true);
     await p.settled();
     eq("a file cut off half-way: this tab's index is written", p.saved(), ['a', 'b', 'c']);
   }

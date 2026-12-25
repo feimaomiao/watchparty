@@ -1,19 +1,24 @@
 import { codeOf } from '../../shared/errors.ts';
 import { noRoom } from '../cuts.ts';
 import { readIndexAnswer } from '../index-file.ts';
+import { brings, callOn, feed, paceRate } from '../feed.ts';
 import type { FeedOptions } from '../feed.ts';
+import { emit, roomStreaming, toast } from '../page.ts';
+import { storageReport } from '../report.ts';
+import { linkSample, wantWhole } from '../settings.ts';
+import { err } from '../state.ts';
+import { freeSpace, saveIndex } from '../store.ts';
 import { READ_QUIET_MS, quietRead } from '../quiet-read.ts';
 import { ROLL_BACK_S, rollGo, rollPace, rollPlan } from '../roll-plan.ts';
 import type { RollPlan } from '../roll-plan.ts';
 import { close } from './end.ts';
-import { core, isLive, pieces, rangeUrl, shareOf, ticketUrl } from './state.ts';
+import { isLive, pieces, rangeUrl, shareOf, ticketUrl } from './state.ts';
 import type { Live, PartFetch, Placed, Session } from './state.ts';
 
 // the server's index, what's new of it (one ask at a time: the playlist's reloads and the timer share it)
 export function refreshIx(s: Placed): Promise<void> {
   if (s.ixP) return s.ixP;
-  const { err } = core(),
-    n = s.ix ? s.ix.frags.length : 0;
+  const n = s.ix ? s.ix.frags.length : 0;
   // (stopped when it goes quiet: s.ixP would stand for every later ask, and the index never move again)
   const ctrl = new AbortController(),
     quietT = setTimeout(() => ctrl.abort(), READ_QUIET_MS);
@@ -66,8 +71,7 @@ export function at(s: Session, t: number, seek?: boolean): void {
   if (seek) loop(s, true);
 }
 export function plan(s: Live): RollPlan {
-  const { wantWhole } = core(),
-    share = shareOf(s.rec),
+  const share = shareOf(s.rec),
     p = rollPlan({
       pos: s.pos,
       ix: s.ix,
@@ -112,7 +116,7 @@ export function loop(s: Session, seeked?: boolean): void {
 }
 // a fill ahead waits while this page streams (that link is the stream's), unless it was asked for now
 function held(s: Session): boolean {
-  if (s.play || s.now || !core().roomStreaming()) return false;
+  if (s.play || s.now || !roomStreaming()) return false;
   s.bursting = false;
   return true;
 }
@@ -120,8 +124,8 @@ function dropPart(s: Live, i: number): void {
   delete s.rec.parts[i];
   s.files.delete(i);
   s.dir.removeEntry('p' + i).catch(() => {});
-  void core().saveIndex();
-  core().emit();
+  void saveIndex();
+  emit();
 }
 function fetchInit(s: Live, size: number): void {
   const ctrl = new AbortController();
@@ -131,7 +135,7 @@ function fetchInit(s: Live, size: number): void {
       writeFile(s, 'init', [new Uint8Array(b)]).then(() => {
         s.rec.init = b.byteLength;
         s.files.delete('init');
-        void core().saveIndex();
+        void saveIndex();
       })
     )
     .then(null, (e: unknown) => failed(s, e))
@@ -147,8 +151,7 @@ function writeFile(s: Live, name: string, chunks: BlobPart[]): Promise<void> {
 }
 // part i, whole, written to its file (p<i>) as it comes, committed only when all of it is here
 function fetchPart(s: Live, i: number): void {
-  const { err, feed, paceRate, callOn, linkNow, linkSample, emit } = core(),
-    PART = pieces.part,
+  const PART = pieces.part,
     ctrl = new AbortController(),
     a = i * PART,
     b = s.ix.done ? Math.min((i + 1) * PART, s.ix.size ?? 0) : (i + 1) * PART;
@@ -245,11 +248,11 @@ function fetchPart(s: Live, i: number): void {
         ms: Date.now() - job.t0,
         paced: !!job.paced,
         lim: job.lim || 0,
-        link: Math.round(linkNow()),
+        link: Math.round(brings.now),
         ahead0: Math.floor(job.ahead0)
       };
       s.fails = 0;
-      void core().saveIndex();
+      void saveIndex();
       emit();
     })
     .then(null, (e: unknown) => {
@@ -279,8 +282,8 @@ function failed(s: Session, e: unknown): void {
   if (noRoom(e)) {
     s.full = true;
     s.bursting = false;
-    void core().storageReport('full');
-    core().toast("This browser's storage is full: the rest of the movie streams.");
+    void storageReport('full');
+    toast("This browser's storage is full: the rest of the movie streams.");
     return;
   }
   s.fails = (s.fails || 0) + 1;
@@ -297,15 +300,13 @@ let freeAt = 0,
 function freeHere(): Promise<number | null> {
   if (Date.now() - freeAt < 30000) return Promise.resolve(freeLast);
   freeAt = Date.now();
-  return core()
-    .freeSpace()
-    .then(
-      f => {
-        freeLast = f;
-        return f;
-      },
-      () => null
-    );
+  return freeSpace().then(
+    f => {
+      freeLast = f;
+      return f;
+    },
+    () => null
+  );
 }
 function speed(s: Session, n: number): void {
   const now = Date.now();

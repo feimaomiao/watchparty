@@ -1,29 +1,4 @@
-import type { Parts } from './app.ts';
-import { BASE, LC, st } from './state.ts';
-
-type PartName = keyof NonNullable<Parts['parts']>;
-const partLoads = new Map<PartName, Promise<void>>();
-function script(name: PartName): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = BASE + '/local-copy-' + name + '.js';
-    s.onload = () => {
-      if (LC.parts?.[name]) resolve();
-      else reject(new Error(name));
-    };
-    s.onerror = () => reject(new Error(name));
-    (document.head || document.documentElement).appendChild(s);
-  });
-}
-/** A part of this script, loaded once. */
-export function part(name: PartName): Promise<void> {
-  const under = partLoads.get(name);
-  if (under) return under;
-  const load = script(name);
-  partLoads.set(name, load);
-  load.then(null, () => partLoads.delete(name)); // (a later open tries again)
-  return load;
-}
+import { st } from './state.ts';
 
 const notOurs = (v: Element): boolean => !v.closest('.wp-panel, .wp-float'); // (a call's tiles are ours)
 // the room's player: the page's <video> that plays something (not a call's tile)
@@ -35,6 +10,12 @@ export function playerVideo(): HTMLVideoElement | null {
 export function isCopyUrl(u: string | null | undefined): boolean {
   const bare = (u || '').split('#')[0];
   return Object.values(st.urls).some(x => x.url === bare);
+}
+
+/** The room's player plays a stream now: the connection is that one's. */
+export function roomStreaming(): boolean {
+  const v = playerVideo();
+  return !!(v && !v.paused && !isCopyUrl(v.currentSrc || v.src));
 }
 
 // a movie's <video> (not one of the call's tiles), of what a media event came from
@@ -98,20 +79,4 @@ export function toast(msg: string, icon?: string): void {
   toastT = setTimeout(() => {
     t.style.opacity = '0';
   }, 5000);
-}
-
-// the manager dialog is local-copy-dialog.js, loaded at its first open
-export function open(): void {
-  part('dialog').then(
-    () => LC.openManager?.(),
-    () => {}
-  );
-}
-// the download settings drawn into the page's Settings (web/src/home/side.tsx), kept up to date from then on;
-// the dialog's part draws them, loaded here if it isn't yet
-export function settingsInto(box: HTMLElement): void {
-  part('dialog').then(
-    () => LC.settingsInto?.(box),
-    () => {}
-  );
 }

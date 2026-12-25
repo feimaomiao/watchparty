@@ -2,8 +2,9 @@ import { codeOf, thrown } from '../../shared/errors.ts';
 import { mseFix } from '../mse.ts';
 import { quietRead } from '../quiet-read.ts';
 import { playlist, rangeHere } from '../roll-plan.ts';
+import { err } from '../state.ts';
 import { refreshIx } from './fetch.ts';
-import { FAKE_URL, core, isLive, pieces, rangeUrl, rolls } from './state.ts';
+import { FAKE_URL, isLive, pieces, rangeUrl, rolls } from './state.ts';
 import type { Live, Session } from './state.ts';
 
 // -- reading for the player --
@@ -31,14 +32,14 @@ function readRange(s: Live, a: number, b: number, signal: AbortSignal): Promise<
     rd = Promise.all(
       ps.map(j => partFile(s, j).then(f => f.slice(Math.max(0, a - j * P), Math.min(P, b - j * P))))
     ).then(sl => new Blob(sl).arrayBuffer());
-  } else rd = Promise.reject(core().err('here'));
+  } else rd = Promise.reject(err('here'));
   return rd.then(
     buf => {
       s.hits = (s.hits || 0) + 1;
       return buf;
     },
     () => {
-      if (signal.aborted) throw core().err('stopped');
+      if (signal.aborted) throw err('stopped');
       s.misses = (s.misses || 0) + 1;
       return quietRead(rangeUrl(s, rec, a, b), signal);
     }
@@ -102,7 +103,7 @@ export interface HlsLoaders {
 const said = (e: unknown): string => thrown(e).message || 'undefined';
 // hls.js's loaders: the playlist from the index, fragments by range
 export function loaders(session: Session): HlsLoaders {
-  if (!isLive(session)) throw core().err('noindex'); // (open() gave it to nobody yet)
+  if (!isLive(session)) throw err('noindex'); // (open() gave it to nobody yet)
   const s = session;
   class PLoader extends Loader {
     load(ctx: LoadContext, _cfg: unknown, cb: LoadCallbacks): void {

@@ -306,6 +306,7 @@ OWNERS = {
     r"room/.+/": "room.ts",
     r"(overlay/page|callview|stickers)/": "chat-overlay.ts",
     r"call/(?!errors\.ts)": "call.ts",  # (how a join fails, for whoever asked for it)
+    r"copies/": "local-copy.ts",
 }
 
 
@@ -333,7 +334,7 @@ def in_a_circle(src: Path) -> list[str]:
 
 # What the tests take of a script, and the lines that may name it: the one that sets it, and its type. Before the
 # scripts were one each, their files shared such a name on window.
-HOOK = re.compile(r"__wp(?:Room|Overlay|Call)App\b|__W\w+_TEST__")
+HOOK = re.compile(r"__wp(?:Room|Overlay|Call|LocalCopy)App\b|__W\w+_TEST__")
 SETS_A_HOOK = re.compile(
     r"window\.__wpRoomApp = R;|\s+__wpRoomApp\?: RoomApp;|Object\.assign\(\(window\.__WATCHPARTY_TEST__ \?\?= \{\}\), \{"
     r"|\s+const T = window\.__WATCHPARTY_TEST__;|window\.__WP_\w+_TEST__ = |\s+__W\w+_TEST__\?: "
@@ -416,7 +417,7 @@ def test_an_entrys_own_folder_is_its_alone(tmp_path: Path) -> None:
     (src / "room/timeline.ts").write_text(text, encoding="utf-8")
     (src / "room-new.ts").write_text("import type { RoomApp } from './room/page/core.ts';\n", encoding="utf-8")
     assert not from_anothers_folder(src)
-    for name in ("overlay/page/core.ts", "stickers/state.ts", "callview/types.ts", "call/state.ts"):
+    for name in ("overlay/page/core.ts", "stickers/state.ts", "callview/types.ts", "call/state.ts", "copies/state.ts"):
         (src / "room-new.ts").write_text(f"import './{name}';\n", encoding="utf-8")
         assert f"room-new.ts: {name}" in from_anothers_folder(src)
 
@@ -452,6 +453,7 @@ def test_nothing_of_ours_reads_what_is_there_for_the_tests(tmp_path: Path) -> No
         ("callview/dock.ts", "window.__wpOverlayApp = {};"),
         ("call/photos.ts", "const C = window.__wpCallApp;"),
         ("copies/ahead.ts", "const { st } = window.__WP_LC_TEST__;"),
+        ("copies/pieces/open.ts", "const LC = window.__wpLocalCopyApp;"),
     ):
         text = (src / name).read_text(encoding="utf-8")
         (src / name).write_text(f"{text}\n{line}\n", encoding="utf-8")

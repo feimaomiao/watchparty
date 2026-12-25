@@ -26,8 +26,6 @@ WEB_ASSETS = (
     "stall-telemetry.js",
     "call.js",
     "local-copy.js",
-    "local-copy-dialog.js",
-    "local-copy-roll.js",
     # voice isolation (RNNoise; vendored, see web/rnnoise-NOTICE.txt)
     "rnnoise-worklet.js",
     "rnnoise.wasm",

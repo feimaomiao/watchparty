@@ -76,7 +76,7 @@ export function shareOn(): boolean {
   return pref('wp_lc_stream_share', 'on') !== 'off';
 }
 // What party copies may use (wp_lc_budget_gb, the copies dialog and the room's panel; 10 GB by
-// default): all of this browser's, every party room's together (shared browser storage). A movie held in pieces (local-copy-roll.js) keeps as much of itself
+// default): all of this browser's, every party room's together (shared browser storage). A movie held in pieces (pieces/) keeps as much of itself
 // as the rest leaves, and downloading ahead stops short of it once the viewer has picked a size. Never more than ~80% of what the
 // browser lets this site keep (navigator.storage.estimate, a folder store aside).
 const BUDGET_GB_DEFAULT = 10,
@@ -108,7 +108,7 @@ export function usedBytes(): number {
     t += st.job?.itemId === r.itemId && st.job.sink ? st.job.sink.bytes() : r.bytes || 0;
   return t + rollHeld();
 }
-// bytes the movies in pieces hold (idx.rolls: local-copy-roll.js), whether or not that part is loaded
+// bytes the movies in pieces hold (idx.rolls: pieces/)
 function rollHeld(): number {
   let t = 0;
   for (const r of valuesOf(st.idx?.rolls)) t += rollBytes(r);

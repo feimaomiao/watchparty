@@ -182,7 +182,7 @@ export type IndexLike = Pick<CopyIndex, 'copies'> & Partial<CopyIndex>;
 // fetched again by themselves; -when: cleared, fetched by hand since) keeps the latest entry of
 // both -- so an entry is never removed, only overtaken. -> {copies, rolls, done, base}: base for
 // what this tab hasn't written yet keeps its old value, so its own changes still count next time.
-// rolls (movies in pieces, local-copy-roll.js) merge the same way, their base under 'roll:' + id.
+// rolls (movies in pieces: pieces/) merge the same way, their base under 'roll:' + id.
 export function mergeIndex(disk: IndexLike | null, mem: IndexLike, base: Record<string, string>) {
   const left = dict<string>(),
     done = dict<number>();

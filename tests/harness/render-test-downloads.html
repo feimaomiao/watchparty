@@ -2,8 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <!-- The window of the party copies and the download settings (the real local-copy.js, which loads
-     local-copy-dialog.js itself), changing again and again under somebody using them: what is
+    <!-- The window of the party copies and the download settings (the real local-copy.js), changing again and again under somebody using them: what is
      in use stays (a select, a click on a button, the focus, the scroll), what goes with the focus in it passes it
      on, and the keys pressed in them are none of the player's. And whether a call is on, which slows downloads
      down: known at once. -->
@@ -22,6 +21,15 @@
       const rs = window.__wpHost,
         prefs = {},
         heard = []; // the keys the room's player would hear (room/page/keys.ts)
+      const told = []; // the rows it tells the server
+      navigator.sendBeacon = (_, body) => told.push(JSON.parse(body));
+      // the browser's storage doesn't answer under virtual time: an empty disk, and a database that knows no folder
+      const none = () => Promise.reject(new DOMException('empty', 'NotFoundError')),
+        disk = { getDirectoryHandle: async () => disk, getFileHandle: none, removeEntry: none };
+      navigator.storage.getDirectory = async () => disk;
+      const soon = (request, says) => (setTimeout(() => request[says]()), request);
+      indexedDB.open = () => soon({ result: { transaction, close() {} } }, 'onsuccess');
+      const transaction = () => soon({ objectStore: () => ({ get: () => ({}) }) }, 'oncomplete');
       let streamOnly = false;
       rs.roomSetting = () => true;
       rs.pref = (k, d) => prefs[k] ?? d;
@@ -53,7 +61,7 @@
         }
         throw new Error('waited in vain for ' + what);
       }
-      const LC = window.__wpLocalCopyApp,
+      const LC = window.__WP_LC_TEST__,
         st = LC.st,
         one = q => document.querySelector(q),
         all = q => [...document.querySelectorAll(q)],
@@ -102,9 +110,11 @@
 
         // ---- the window ----
         await wait(500);
+        const drawn = [...document.body.children].filter(e => e.tagName !== 'SCRIPT').map(e => e.id);
         check(
-          'a room that never opens it loads nothing for it',
-          ![...document.scripts].some(e => /local-copy-dialog/.test(e.src))
+          'a room that never opens it draws nothing of it',
+          String(drawn) === 'wp-showsbtn,wp-copies,wp-settings' && !document.getElementById('settings').firstChild,
+          drawn
         );
         const opener = document.getElementById('wp-copies'),
           shows = document.getElementById('wp-showsbtn');
@@ -191,25 +201,30 @@
         check('the last movie in parts: on Close', on() === one('[data-lc="close"]'), on().outerHTML);
 
         // a series: a second click deletes it
-        const asked = [];
-        LC.removeMany = (ids, seriesId) => (asked.push([ids.length, seriesId]), Promise.resolve());
         const episode = n =>
           rec(n, { type: 'Episode', series: 'Show', seriesId: 's1', season: n > 41 ? 2 : 1, episode: n, title: 'T' });
         put(episode(41), episode(42), episode(43));
         await wait(50);
         const group = () => one('[data-group="series:show"] button');
+        const deleted = () => told.filter(row => row.action === 'deleted');
+        const here = () => Object.keys(st.idx.copies).length;
         check('a series: its row', group().textContent === 'Delete all', group().textContent);
         click(group());
         await wait(50);
-        check('...once asks', group().textContent === 'Delete 3 copies?' && !asked.length, group().textContent);
+        check('...once asks', group().textContent === 'Delete 3 copies?' && here() === 3, group().textContent);
         check('...in the colors for it', getComputedStyle(group()).backgroundColor === 'rgb(179, 64, 47)');
         await wait(4100);
         check('...for a moment', group().textContent === 'Delete all', group().textContent);
         click(group());
         await wait(50);
         click(group());
-        await wait(50);
-        check('...twice does it', JSON.stringify(asked) === '[[3,"s1"]]', asked);
+        await until(() => deleted().length === 3);
+        check('...twice does it', !here() && [41, 42, 43].every(n => st.idx.done[rec(n).itemId] > 0), st.idx);
+        check(
+          '...as a series',
+          deleted().every(row => row.reason === 'series'),
+          told
+        );
 
         // ---- the keys, and where the focus goes ----
         const quiet = press('k').concat(press(' '), press('ArrowLeft'));
@@ -222,7 +237,7 @@
         check('...than close it: the focus is back', on() === opener, on().outerHTML);
         check('the page hears its keys again', press('k').length === 3);
         const open = async () => {
-          LC.openManager();
+          window.__wpLocalCopy.open();
           await until(() => box()?.contains(on()));
         };
         await open();
@@ -274,7 +289,6 @@
         check('settings: ...and what hangs on it says so', named('wp-lc-stream-share').disabled);
         // where copies are kept
         let asks = 0;
-        LC.folderHandle = () => Promise.resolve(null); // (none picked before)
         window.showDirectoryPicker = () => (asks++, Promise.reject(new Error('none picked')));
         const [browser, folder] = slot.querySelectorAll('[type="radio"]');
         click(folder);

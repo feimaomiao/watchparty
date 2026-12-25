@@ -4,10 +4,11 @@ import type { Item } from '../shared/jellyfin.ts';
 import { mergeIndex, noCopies, readIndexFile } from './index-file.ts';
 import type { CopyIndex, CopyRecord, Merged } from './index-file.ts';
 import { emit } from './page.ts';
-import { dirName, mimeOf, recPart } from './record.ts';
+import { liveRecord } from './pieces/state.ts';
+import { dirName, mimeOf, recPart, recState } from './record.ts';
 import { canEstimate, storeKind } from './settings.ts';
 import type { StoreKind } from './settings.ts';
-import { LC, err, resolved, st } from './state.ts';
+import { err, resolved, st } from './state.ts';
 
 type Folder = FileSystemDirectoryHandle;
 /** One the viewer picked: Chrome asks for access to it again after a restart. */
@@ -120,10 +121,12 @@ function takeMerged(idx: CopyIndex, m: Merged): void {
   idx.rolls = m.rolls;
   const j = st.job; // a download under way keeps writing to its own record
   if (j?.rec && m.copies[j.itemId]) m.copies[j.itemId] = j.rec;
-  const r = LC.liveRoll?.(); // (and so does the movie held in pieces now)
+  const r = liveRecord(); // (and so does the movie held in pieces now)
   if (r) m.rolls[r.itemId] = r;
   for (const [k, at] of Object.entries(idx.done)) if (Date.now() - Math.abs(at) > 180 * 86400000) delete idx.done[k];
 }
+/** A whole copy of it is here. */
+export const savedHere = (id: string): boolean => recState(st.idx?.copies[String(id).toLowerCase()]) === 'done';
 export function saveIndex(): Promise<void> {
   const kind = storeKind();
   idxWrites = idxWrites

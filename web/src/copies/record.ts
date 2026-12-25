@@ -12,7 +12,7 @@ function pad3(n: number): string {
 export function partName(i: number): string {
   return 'part-' + pad3(i) + '.bin';
 }
-// a copy's own: one that came in pieces (local-copy-roll.js settle) keeps their names (rec.pre)
+// a copy's own: one that came in pieces (pieces/end.ts: settle) keeps their names (rec.pre)
 export function recPart(rec: Pick<CopyRecord, 'pre'>, i: number): string {
   return rec.pre ? rec.pre + i : partName(i);
 }

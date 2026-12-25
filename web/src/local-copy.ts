@@ -6,7 +6,7 @@
  * How the player is pointed at the file: the room's player (room-player.js) asks copyFor() what it
  * plays of an item; when this browser holds a complete copy of it, that is a blob URL of the copy,
  * and the player plays it as a plain file (no hls.js, no server stream). Movies can also come in
- * pieces (local-copy-roll.js) and play through hls.js from what's here.
+ * pieces (below) and play through hls.js from what's here.
  *
  * What gets downloaded is the server's decision for THIS browser: a device profile of what it can
  * decode (fallbackProfile, per canPlayType) with its HLS video target swapped for one
@@ -31,12 +31,37 @@
  * episodes kept ahead (wp_lc_ahead; alongside a stream that can spare it, wp_lc_stream_share), what
  * goes once watched (wp_lc_clean for episodes, wp_lc_movie_days for movies).
  * Several tabs share one index file (mergeIndex). On unless the server's config.json says partyCopies
- * false (/admin). Spike + measurements: 2026-10-13. What it is made of is in copies/. */
+ * false (/admin). Spike + measurements: 2026-10-13.
+ *
+ * Movies in pieces (copies/pieces/). A whole copy plays only once it's all here: ~4.4 GB of a two-hour movie before the
+ * first frame. So a movie's copy is a ROLLING one instead: the server's conversion (its copy cache) cut into the
+ * same 32 MiB parts, each fetched on its own (/copies/file &from= &to=), as many ahead of where the
+ * room is as this browser's storage budget allows (wp_lc_budget_gb), and each one deleted once the
+ * room is well past it. Played through hls.js from a byte-range playlist the server's index gives
+ * (/copies/index: fmp4.py): a fragment held here is read from disk, one that isn't (a seek out of
+ * the window, a part not in yet) straight from the server's cache, as a stream would be.
+ * Fetched in bursts: the window is filled while the link allows, then nothing until a quarter of it
+ * has played -- the link stays the call's. In a call the burst is paced like downloading ahead, unless
+ * the movie is nearly out of what's here (ROLL_URGENT_S): then the movie comes first.
+ * A viewer can have all of a movie instead (wp_lc_whole, per room): nothing is dropped while it fits
+ * the storage, it plays from what's here all along, and once every part is in it becomes a whole copy
+ * (settle): it needs no server from then on.
+ * Rolling copies live in their own map (idx.rolls), apart from idx.copies: no whole-copy path (the
+ * window's list, the start-up cleanup, verify) ever sees one.
+ *
+ * One script: its modules are in copies/. What the engine holds is in copies/state.ts and copies/pieces/state.ts; the
+ * window that lists the copies and the download settings (copies/window/) keep what they show in stores of their own,
+ * and are drawn when they are first asked for. A module does nothing as it loads but make what is its own. The rest is
+ * called from here, in the order it is written in. */
 import { NEXT_TRIES, pauseAuto } from './copies/ahead.ts';
 import type { CopyAnswer, LocalCopy } from './copies/app.ts';
-import { core } from './copies/core.ts';
+import { brings, callOn } from './copies/feed.ts';
 import { loadIndex } from './copies/opening.ts';
-import { isCopyUrl, movieOf, onChange, open, part, settingsInto } from './copies/page.ts';
+import { isCopyUrl, movieOf, onChange } from './copies/page.ts';
+import { settled, standAside } from './copies/pieces/end.ts';
+import { status as rollStatus, sweepSoon } from './copies/pieces/fill.ts';
+import { open as openPieces } from './copies/pieces/open.ts';
+import { fetching, pieces } from './copies/pieces/state.ts';
 import { audioTracks, byIndex, fixOwnSound, realLang } from './copies/plan.ts';
 import { getItem, getPlan, movieHow } from './copies/plans.ts';
 import { copyGone, copyWhy, soundFits, sourceDiff } from './copies/play.ts';
@@ -56,6 +81,7 @@ import {
   budget,
   budgetSet,
   pref,
+  quality,
   setPref,
   storeKind,
   streamOnly,
@@ -63,51 +89,17 @@ import {
   wantWhole
 } from './copies/settings.ts';
 import { SHARE_EVERY_MS, SHARE_TAG_MS, makeWay, shareCalm, shareJob, shareStop, shareTick } from './copies/share.ts';
-import { LC, deletedHere, ready, readyResolve, resolved, room, share, st, triesOf } from './copies/state.ts';
-import { copyUrl, folderHandle, hearOthers, markStale, saveIndex, supports } from './copies/store.ts';
+import { deletedHere, ready, readyResolve, resolved, room, share, st, triesOf } from './copies/state.ts';
+import { copyUrl, folderHandle, hearOthers, markStale, rollDir, saveIndex, supports } from './copies/store.ts';
 import { netEvent } from './copies/transfer.ts';
 import { WATCH_TICK_MS, watchTick } from './copies/watched.ts';
+import { engine } from './copies/window/engine.ts';
+import { open, settingsInto } from './copies/window/mount.tsx';
 import { jobProgress } from './copies/words.ts';
 import { host } from './room/host.ts';
 import { bufferAhead } from './shared/buffer.ts';
 import { readConfig } from './shared/config.ts';
 import type { ItemSource } from './shared/jellyfin.ts';
-
-window.__WP_LC_TEST__ = { st: st, share: share };
-setTimeout(() => readyResolve(), 4000); // never hold playback up for long
-try {
-  window.addEventListener('online', netEvent);
-  window.addEventListener('offline', netEvent);
-} catch {}
-// media events don't bubble: capture
-document.addEventListener(
-  'playing',
-  e => {
-    const v = movieOf(e);
-    // a stream again: the bandwidth goes back to it (a copy plays from disk: keep going), unless
-    // the download is one alongside the stream (shareTick decides: a group resume isn't a reason)
-    if (v && !isCopyUrl(v.currentSrc || v.src) && !shareJob()) pauseAuto();
-  },
-  true
-);
-// room-player.js: a fragment loading now shares the connection with a download (or did moments ago)
-window.__wpLcShare = () => !!shareJob() || Date.now() - share.endedAt < SHARE_TAG_MS;
-for (const k of ['waiting', 'seeking']) {
-  // (media events don't bubble: capture)
-  document.addEventListener(
-    k,
-    e => {
-      const v = movieOf(e);
-      if (!v || isCopyUrl(v.currentSrc || v.src)) return;
-      if (k === 'seeking' && bufferAhead(v.buffered, v.currentTime) > 0) return; // inside the bank: nothing to load
-      shareCalm();
-      shareStop(k === 'waiting' ? 'stall' : 'seek');
-    },
-    true
-  );
-}
-
-window.__wpLocalCopyApp = Object.assign(LC, core);
 
 const api: LocalCopy = {
   enabled: () => !!st.enabled,
@@ -149,16 +141,11 @@ const api: LocalCopy = {
   nowState: nowState,
   downloadNow: downloadNow,
   roll: (itemId, o) =>
-    ready
-      .then(() => part('roll'))
-      .then(
-        () => LC.rollOpen?.(itemId, { play: true, pos: o?.pos }) ?? null,
-        () => {
-          LC.rollWhy = 'error';
-          return null;
-        }
-      ),
-  rollWhy: () => LC.rollWhy || '',
+    ready.then(() => {
+      sweepSoon();
+      return openPieces(itemId, { play: true, pos: o?.pos });
+    }),
+  rollWhy: () => pieces.why,
   // (its plan's: the same getPlan it opens with)
   rollSound: itemId =>
     ready
@@ -167,8 +154,8 @@ const api: LocalCopy = {
         plan => (plan.how !== 'refuse' && plan.audio ? plan.audio.index : null),
         () => null
       ),
-  rollStatus: itemId => LC.rollStatus?.(itemId) ?? null,
-  rollBusy: () => !!LC.rollBusy?.(),
+  rollStatus: rollStatus,
+  rollBusy: fetching,
   budget: budget,
   budgetSet: budgetSet,
   usedBytes: usedBytes,
@@ -178,13 +165,13 @@ const api: LocalCopy = {
     const id = String(itemId || '').toLowerCase();
     return ready
       .then(() => {
-        // all of it here in pieces, wanted whole: a whole copy before it plays (local-copy-roll.js settle)
+        // all of it here in pieces, wanted whole: a whole copy before it plays (settle)
         const size = st.idx?.rolls[id]?.size ?? 0;
         if (early || !(size > 0) || !wantWhole(id)) return resolved();
-        return part('roll')
-          .then(() => LC.rollSettle?.(id))
-          .then(null, () => {});
+        sweepSoon();
+        return settled(id);
       })
+      .then(null, () => {}) // (what is here plays, whatever stopped that)
       .then(() => copyOf(id, ms, audio, !!early));
   },
   // the room's player: this copy won't decode. It goes as an outdated one does
@@ -201,7 +188,6 @@ const api: LocalCopy = {
   // a queued item, as Jellyfin knows it (the room's queue has only ids)
   getItem: itemId => getItem(String(itemId || '').toLowerCase())
 };
-window.__wpLocalCopy = api;
 
 // a whole copy of the item, or why there's none to play
 function copyOf(id: string, ms: ItemSource, audio: number | null | undefined, early: boolean): Promise<CopyAnswer> {
@@ -266,6 +252,39 @@ function drive(sources: Source[]): void {
   }
 }
 
+/** The room's player and the connection: what stops a download, and what a stream waits for. */
+function listen(): void {
+  try {
+    window.addEventListener('online', netEvent);
+    window.addEventListener('offline', netEvent);
+  } catch {}
+  // media events don't bubble: capture
+  document.addEventListener(
+    'playing',
+    e => {
+      const v = movieOf(e);
+      // a stream again: the bandwidth goes back to it (a copy plays from disk: keep going), unless
+      // the download is one alongside the stream (shareTick decides: a group resume isn't a reason)
+      if (v && !isCopyUrl(v.currentSrc || v.src) && !shareJob()) pauseAuto();
+    },
+    true
+  );
+  for (const k of ['waiting', 'seeking']) {
+    // (media events don't bubble: capture)
+    document.addEventListener(
+      k,
+      e => {
+        const v = movieOf(e);
+        if (!v || isCopyUrl(v.currentSrc || v.src)) return;
+        if (k === 'seeking' && bufferAhead(v.buffered, v.currentTime) > 0) return; // inside the bank: nothing to load
+        shareCalm();
+        shareStop(k === 'waiting' ? 'stall' : 'seek');
+      },
+      true
+    );
+  }
+}
+
 function start(): void {
   void host()
     .config()
@@ -303,5 +322,26 @@ function start(): void {
       hearOthers();
     });
 }
+// 1. for the tests: the engine, and what else they read or call of it
+window.__WP_LC_TEST__ = {
+  ...engine,
+  brings,
+  callOn,
+  getPlan,
+  openPieces,
+  pieces,
+  quality,
+  rollDir,
+  standAside,
+  storageReport
+};
+// 2. playback waits for the index, but never long
+setTimeout(() => readyResolve(), 4000);
+listen();
+// 3. what the page's other scripts have of it
+// room-player.js: a fragment loading now shares the connection with a download (or did moments ago)
+window.__wpLcShare = () => !!shareJob() || Date.now() - share.endedAt < SHARE_TAG_MS;
+window.__wpLocalCopy = api;
+// 4. whether copies are on here, then the index, and what goes by itself
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
 else start();

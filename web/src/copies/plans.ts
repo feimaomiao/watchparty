@@ -2,13 +2,14 @@ import { host } from '../room/host.ts';
 import { fallbackProfile, readPlaybackInfo } from '../shared/jellyfin.ts';
 import type { Can, Item, ItemSource } from '../shared/jellyfin.ts';
 import { emit } from './page.ts';
+import { noCache } from './pieces/state.ts';
 import { audioTracks, byIndex, pickAudio, planDownload } from './plan.ts';
 import type { Conversion, HowTo } from './plan.ts';
 import { capFor, downloadProfile } from './profile.ts';
 import type { Quality } from './profile.ts';
 import { langKey } from './record.ts';
 import { levelPick, pref, quality, smallBps, wantWhole } from './settings.ts';
-import { LC, err, jfAuth, resolved, st } from './state.ts';
+import { err, jfAuth, resolved, st } from './state.ts';
 
 /** What a plan was made of: when one of these has changed since, it's made again. */
 export interface Asked {
@@ -175,5 +176,5 @@ export function movieHow(itemId: string): '' | Plan['how'] {
 export function wholeOnly(itemId: string): boolean {
   const id = String(itemId).toLowerCase(),
     how = movieHow(id);
-  return how === 'original' || (how === 'convert' && wantWhole(id) && !!LC.rollNoCache?.(id));
+  return how === 'original' || (how === 'convert' && wantWhole(id) && noCache.has(id));
 }

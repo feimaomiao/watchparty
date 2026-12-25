@@ -244,7 +244,7 @@ what they check.
 | Ids                                                         | `#wp-pp`, `#wp-signin`, `#wp-video`; without `wp-` on `/admin` and its sign-in page: `#adminForm`, `#page-rooms`, `#qc`                                                                                                                                                 |
 | Classes, also those that say a state                        | `.wp-tile--self`, `.wp-ed-row`, `body.wp-callslot`, `body.wp-pure`                                                                                                                                                                                                      |
 | Attributes, with the values the tests select by             | `[data-wp="callbtn"]`, `[data-k="play"]`, `[data-mode="float"]`, `[data-for="klipyKey"]`, `data-lc`, `data-name`, `data-user`, `data-wp-help`                                                                                                                           |
-| Hooks on `window`, with the members the tests use           | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WATCHPARTY_TEST__`, `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
+| Hooks on `window`, with the members the tests use           | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpLocalCopy`, `__wpPlayHealth`, `__wpOverlay`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WATCHPARTY_TEST__`, `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
 | Keys in `localStorage`, which tests set before a page loads | `wp_room_auth`, `wp_room_sets_at`, `wp_lc_partsize`, `wp_lc_room_quiet_ms`                                                                                                                                                                                              |
 
 `node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 490) and the tests that use it.
@@ -285,7 +285,7 @@ measure anything.
     measured, so 26.8% isn't the whole picture of the browser code's testing. Several files at 0%
     here, such as `web/src/callview/stage.ts`, are exercised by those harnesses.
   - Code a test loads with `vm.runInNewContext` and no filename isn't credited to its file. That is how
-    `test-localcopy-logic.js` runs `local-copy.js` and `local-copy-roll.js` as built, so what of
+    `test-localcopy-logic.js` runs `local-copy.js` as built for a part of its cases, so what of
     `web/src/copies/` only a page reaches reads low.
 - Coverage output (`.coverage`, `htmlcov/`, `coverage/`) is gitignored and stays out of the Docker
   image (`.dockerignore`).
@@ -426,10 +426,9 @@ rename, since every line lost its indentation.
 
 What to know while typing:
 
-- **Two entries that import a module each hold a copy of it.** The copies' three files are such entries: state
-  they share stays on the namespace (`LC`), never in a module. An entry's own modules, bound
-  to its state, get a folder: `overlay/page/`, `callview/` and `stickers/` are `chat-overlay.ts`'s, `call/` is
-  `call.ts`'s (but for `errors.ts`, which keeps nothing), and every folder of `room/` is `room.ts`'s.
+- **Two entries that import a module each hold a copy of it.** An entry's own modules, bound to its state, get a
+  folder: `overlay/page/`, `callview/` and `stickers/` are `chat-overlay.ts`'s, `call/` is `call.ts`'s (but for
+  `errors.ts`, which keeps nothing), `copies/` is `local-copy.ts`'s, and every folder of `room/` is `room.ts`'s.
   `test_web_lint.py` refuses another entry there, by whatever way it came to the module, and finds the plain cases of state elsewhere; a
   constant object, array or `Map` that two entries import has a `Readonly` type.
 - **Modules import in one direction** (`test_web_lint.py`). When a lower one needs something of one that stands on it, move
@@ -588,8 +587,6 @@ web/                            # what the browser loads; nothing else lives her
   src/                          # TypeScript: each file directly in it is an entry, built into the .js of its name
     call.ts                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
     local-copy.ts               # party copies: download ahead, play the copy (OPFS/folder store)
-    local-copy-roll.ts          # its movies in pieces: parts within a storage budget, hls.js loaders
-    local-copy-dialog.tsx       # another: the window that lists the copies, and their settings, loaded when first needed
     stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
     css.d.ts                    # lets an entry import a stylesheet
     inline/                     # the scripts in room.html and help.html themselves: room-head.ts, help-head.ts (before the
@@ -634,10 +631,11 @@ web/                            # what the browser loads; nothing else lives her
                                 #   Besides: join.ts, said.ts (what it says as things change), watchdog.ts, photos.ts, mic.ts,
                                 #   mic-test.ts, devices.ts, bridge.ts (to call.js), state.ts (V, what they keep),
                                 #   display-size.ts. Pure: words, chips, flight, spots, watch
-    copies/                     # the party copies': app.ts (what others ask them), core.ts (what it puts on the namespace),
-                                #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
-                                #   alone: its parts import only what keeps nothing), pieces/ (local-copy-roll.js's), window/
-                                #   (local-copy-dialog.js's: rows.ts, list.ts, settings.ts, opener.ts, and the views)
+    copies/                     # the party copies': app.ts (what others ask them), index-file.ts (index.json, which every
+                                #   version must read), state.ts (what they keep). pieces/: movies in pieces, within a storage
+                                #   budget, and their loaders for hls.js. window/: the window that lists the copies and their
+                                #   settings: engine.ts (what the two know of the rest), rows.ts, list.ts, settings.ts,
+                                #   opener.ts, the views, mount.tsx (puts them on the page)
     room.ts                     # the party room page and the homepage (served at /room/<id> and /): puts R together, draws
                                 #   what is there from the start, signs in and opens the room
     room/                       # its modules, no other entry's: app.ts (what they share, R), host.ts (window.__wpHost)

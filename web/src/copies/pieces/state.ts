@@ -1,21 +1,15 @@
-// The movie held in pieces, and the core it is a part of (window.__wpLocalCopyApp: local-copy.ts, loaded before this
-// one). What a module of the core keeps for the tab is there alone: this script would have a copy of its own, so it
-// imports only what keeps nothing, and asks the core for the rest.
+// The movie held in pieces, and what the rest of the copies ask about it.
 import { rollBudget } from '../roll-plan.ts';
 import type { Pieces, RollPlan } from '../roll-plan.ts';
 import { dict } from '../../shared/dict.ts';
-import type { CopiesApp, RollInfo, RollSession } from '../app.ts';
+import type { RollInfo, RollSession } from '../app.ts';
 import type { RollRecord } from '../index-file.ts';
 import type { Booking, Feeding } from '../job.ts';
 import type { ConversionPlan } from '../plans.ts';
 import { rollBytes } from '../record.ts';
+import { budget, partSize, usedBytes } from '../settings.ts';
+import { BASE, st } from '../state.ts';
 import type { Item } from '../../shared/jellyfin.ts';
-
-// ---- browser half ----
-export function core(): CopiesApp {
-  if (!window.__wpLocalCopyApp) throw new Error('local-copy.js comes first');
-  return window.__wpLocalCopyApp;
-}
 
 export const FAKE_URL = 'https://wp-copy.invalid/movie.mp4';
 
@@ -79,17 +73,46 @@ export type Live = Placed & { ix: Index };
 export const isPlaced = (s: Session): s is Placed => !!s.dir && !!s.rec;
 export const isLive = (s: Session): s is Live => isPlaced(s) && !!s.ix;
 
-/** cur: the movie held in pieces now (one at a time): see open(). part: bytes of each of its parts. */
-export const pieces: { cur: Session | null; part: number } = { cur: null, part: 0 };
+/**
+ * cur: the movie held in pieces now (one at a time): see open(). part: bytes of each of its parts, one size for as long as
+ * the page is open. why: what open() had for the player last, when it gave it nothing (the room's play row).
+ */
+export const pieces: { cur: Session | null; readonly part: number; why: string } = {
+  cur: null,
+  part: partSize(),
+  why: ''
+};
 /** The one that is open now, asked anew. */
 export const openNow = (): Session | null => (pieces.cur && !pieces.cur.closed ? pieces.cur : null);
+/** Parts of one are coming in. */
+export function fetching(): boolean {
+  const cur = openNow();
+  return !!cur?.fetch || !!cur?.bursting;
+}
+/** The movie the player has in pieces. */
+export function playingPieces(): string | null {
+  const cur = openNow();
+  return cur?.play ? cur.itemId : null;
+}
+/** The movie coming in without the player. */
+export function filling(): { itemId: string; now: boolean } | null {
+  const cur = openNow();
+  return cur && !cur.play && (cur.fetch || cur.bursting || !cur.tick) ? { itemId: cur.itemId, now: cur.now } : null;
+}
+/** The record this tab writes to. */
+export function liveRecord(): RollRecord | null {
+  const cur = openNow();
+  return cur?.owner && cur.rec ? cur.rec : null;
+}
+/** The movies the server has no room to keep a conversion of. */
+export const noCache = new Set<string>();
 
 export function rolls(): Record<string, RollRecord> {
-  const idx = core().st.idx;
+  const idx = st.idx;
   return idx ? (idx.rolls = idx.rolls ?? dict()) : dict();
 }
 export function ticketUrl(s: Session, path: string): string {
-  return core().BASE + path + '?t=' + encodeURIComponent(s.job.file ?? '');
+  return BASE + path + '?t=' + encodeURIComponent(s.job.file ?? '');
 }
 /** Bytes of the conversion, up to b (exclusive). */
 export function rangeUrl(s: Session, rec: RollRecord, a: number, b: number): string {
@@ -97,5 +120,5 @@ export function rangeUrl(s: Session, rec: RollRecord, a: number, b: number): str
 }
 // the bytes this movie may hold: what the other copies leave of the budget
 export function shareOf(rec: RollRecord): number {
-  return rollBudget(core().budget(), core().usedBytes() - rollBytes(rec), pieces.part);
+  return rollBudget(budget(), usedBytes() - rollBytes(rec), pieces.part);
 }

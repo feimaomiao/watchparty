@@ -10,14 +10,9 @@ const fs = require('fs'),
   vm = require('vm');
 
 const { WEB_DIST } = require('../toolchain');
+const { nothing } = require('./no-react.js');
 const ROOM = path.join(WEB_DIST, 'room.js'),
   room = new vm.Script(fs.readFileSync(ROOM, 'utf8'), { filename: ROOM });
-// all of ui-base.js: whatever is taken from it, called or made is this again
-const nothing = new Proxy(function () {}, {
-  get: (f, key) => (key === 'prototype' ? f.prototype : nothing),
-  apply: () => nothing,
-  construct: () => ({})
-});
 
 function storage(kept = new Map()) {
   return {

@@ -159,7 +159,7 @@ const disk = p =>
     }
     return out;
   });
-// this browser's download settings: Settings at its Downloads (web/src/home/side.tsx; local-copy-dialog.tsx draws
+// this browser's download settings: Settings at its Downloads (web/src/home/side.tsx; copies/window/ draws
 // them), opened, read or changed, and closed again (the sheet would lie over the room)
 // (or left up at Shows, if it was)
 const withDownloads = async (p, use) => {
@@ -436,7 +436,7 @@ const shot = async (p, n) => {
       500
     );
     ck("4b the room's player has the whole copy ready", !!p4b, p4b || (await player(A)));
-    await A.evaluate(m => window.__wpLocalCopyApp.removeMany([m]), movieC);
+    await A.evaluate(m => window.__WP_LC_TEST__.removeMany([m]), movieC);
     const g4b = await until(
       async () => {
         const x = await player(A);
@@ -529,7 +529,7 @@ const shot = async (p, n) => {
     );
 
     // 6. deleted here: not by itself again; Download now brings it
-    await C.evaluate(m => window.__wpLocalCopyApp.removeMany([m]), movieC);
+    await C.evaluate(m => window.__WP_LC_TEST__.removeMany([m]), movieC);
     await sleep(12000);
     const g6 = await status(C, movieC);
     ck("6 deleted here: it doesn't come back by itself", g6.copy.state === 'none' && !g6.roll, g6);
@@ -652,7 +652,7 @@ const shot = async (p, n) => {
     await signIn(F, ta, WP + '/');
     await create(F, 'Smaller', [['WP Test C', true]]);
     const est = await F.evaluate(
-      m => window.__wpLocalCopyApp.getPlan(m).then(p => ({ how: p.how, cap: p.cap, estimate: p.estimate })),
+      m => window.__WP_LC_TEST__.getPlan(m).then(p => ({ how: p.how, cap: p.cap, estimate: p.estimate })),
       movieC
     );
     ck('8 it is a re-encode, with an estimate', est.how === 'convert' && est.cap && est.estimate > 0, est);
