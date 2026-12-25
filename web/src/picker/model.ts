@@ -6,6 +6,8 @@ import { allCells, fewCells, firstFound, gifCells, type Cell, type Few, type ToP
 
 const SEARCH_MS = 80; // typing in the search: one drawing once it pauses, not one a key
 
+/** What of it is up: what there is to pick, the GIF search in its place, or the form that adds a GIF. */
+export type View = 'list' | 'search' | 'form';
 export interface PickerShown extends Few {
   readonly opened: boolean; // once: until then there is nothing to draw
   readonly typed: string; // in the search box
@@ -13,9 +15,8 @@ export interface PickerShown extends Few {
   readonly room: readonly Cell[]; // the room's GIFs
   readonly mine: readonly Cell[];
   readonly all: readonly Cell[]; // every emote
-  readonly searching: boolean; // the GIF search has the place of the rest
-  readonly words: string; // in its box
-  readonly adding: boolean; // the form that adds a GIF has it
+  readonly view: View;
+  readonly words: string; // in the GIF search's box
 }
 export interface PickerModel {
   readonly store: Readable<PickerShown>;
@@ -26,10 +27,8 @@ export interface PickerModel {
   type: (text: string) => void;
   /** What Enter takes, for what is typed. */
   first: () => What | null;
-  /** The GIF search, there or not. */
-  search: (on: boolean) => void;
+  go: (view: View) => void;
   setWords: (words: string) => void;
-  add: (on: boolean) => void;
 }
 
 export function createPicker(from: () => ToPick, gifs: Pick<Readable<SearchShown>, 'get'>, once: boolean): PickerModel {
@@ -43,9 +42,8 @@ export function createPicker(from: () => ToPick, gifs: Pick<Readable<SearchShown
     reactions: [],
     emoticons: [],
     all: [],
-    searching: false,
-    words: '',
-    adding: false
+    view: 'list',
+    words: ''
   });
   let recent: readonly string[] | null = null, // as it opened: no cell moves under the pointer; null: not opened yet
     map: EmoteMap | null = null, // what `all` was made of
@@ -75,7 +73,8 @@ export function createPicker(from: () => ToPick, gifs: Pick<Readable<SearchShown
       clearTimeout(timer);
       ({ recent } = from());
       // (a search that was turned off while nobody looked is just not there any more)
-      show('', { opened: true, typed: '', searching: store.get().searching && gifs.get().on });
+      const { view } = store.get();
+      show('', { opened: true, typed: '', view: view === 'search' && !gifs.get().on ? 'list' : view });
     },
     look: () => show(store.get().q),
     type(typed) {
@@ -83,13 +82,12 @@ export function createPicker(from: () => ToPick, gifs: Pick<Readable<SearchShown
       clearTimeout(timer);
       timer = setTimeout(() => show(typed), SEARCH_MS);
     },
-    first: () => firstFound(from(), store.get().typed),
-    search(on) {
-      const { typed, searching } = store.get();
-      // (what the list here didn't have, or what was searched for last)
-      store.set(on && !searching ? { searching: true, words: typed || gifs.get().q } : { searching: on });
+    first: () => firstFound(store.get(), store.get().typed),
+    go(view) {
+      const { typed, view: was } = store.get();
+      // (the GIF search begins with what the list here didn't have, or what was searched for last)
+      store.set(view === 'search' && was !== view ? { view, words: typed || gifs.get().q } : { view });
     },
-    setWords: words => store.set({ words }),
-    add: adding => store.set({ adding })
+    setWords: words => store.set({ words })
   };
 }

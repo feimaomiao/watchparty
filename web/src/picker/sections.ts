@@ -121,12 +121,12 @@ export function fewCells({ map, recent, reactions }: ToPick, q: string, once: bo
 /**
  * What Enter takes for a search: the first that shows. With nothing searched it is no GIF, which would be sent at once.
  */
-export function firstFound(from: ToPick, q: string): What | null {
-  const lq = q.toLowerCase(),
-    gif = q ? [...from.gifs, ...from.mine].find(g => gifPath(g) && g.name.toLowerCase().includes(lq)) : null;
-  if (gif) return { gif };
-  const [emoticon] = emoticonList(q, 1);
-  if (emoticon) return { emoticon };
-  const [emote] = filterEmotes(from.map, q);
-  return emote ? { emote: emote.name } : null;
+export function firstFound(
+  { room, mine, all }: Record<'room' | 'mine' | 'all', readonly Cell[]>,
+  q: string
+): What | null {
+  const first = (cells: readonly Cell[]) => cells.find(c => finds(c, q))?.what,
+    gif = q ? (first(room) ?? first(mine)) : undefined,
+    [emoticon] = emoticonList(q, 1); // (as typed: the ones drawn are still those of the search before)
+  return gif ?? (emoticon ? { emoticon } : (first(all) ?? null));
 }

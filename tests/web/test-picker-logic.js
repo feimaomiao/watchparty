@@ -60,11 +60,13 @@ test('the tray has nothing twice, the chat has its emoticons whole', () => {
 });
 
 test('Enter takes the first that shows, and no GIF unless one was searched for', () => {
-  assert.strictEqual(firstFound(all(), 'CAT').gif.name, 'party_cat');
-  assert.strictEqual(firstFound(all(), 'my_').gif.name, 'my_cat');
-  assert.ok('emoticon' in firstFound(all(), ''));
-  assert.deepStrictEqual(firstFound(all(), 'kapp'), { emote: 'Kappa' });
-  assert.strictEqual(firstFound(all(), 'zzzz'), null);
+  const from = all(),
+    cells = { room: gifCells(from.gifs, ''), mine: gifCells(from.mine, ''), all: allCells(from.map) };
+  assert.strictEqual(firstFound(cells, 'CAT').gif.name, 'party_cat');
+  assert.strictEqual(firstFound(cells, 'my_').gif.name, 'my_cat');
+  assert.ok('emoticon' in firstFound(cells, ''));
+  assert.deepStrictEqual(firstFound(cells, 'kapp'), { emote: 'Kappa' });
+  assert.strictEqual(firstFound(cells, 'zzzz'), null);
 });
 
 /** A picker over `from`, which a test changes, with a clock it moves by hand. */
@@ -126,20 +128,20 @@ test('the emote map arriving keeps the search and the cells there were', t => {
 test('the GIF search starts with what was typed, or was searched for last, and outlives a closing', t => {
   const { p, search } = made(t, all(), { q: 'last' });
   p.open();
-  p.search(true);
+  p.go('search');
   assert.strictEqual(p.store.get().words, 'last');
   p.setWords('mine');
-  p.search(true); // there already: what is in its box stays
+  p.go('search'); // there already: what is in its box stays
   assert.strictEqual(p.store.get().words, 'mine');
   p.open();
-  assert.strictEqual(p.store.get().searching, true);
-  p.search(false);
+  assert.strictEqual(p.store.get().view, 'search');
+  p.go('list');
   p.type('dog');
-  p.search(true);
+  p.go('search');
   assert.strictEqual(p.store.get().words, 'dog');
   search.set({ on: false }); // the host turned it off
   p.open();
-  assert.strictEqual(p.store.get().searching, false);
+  assert.strictEqual(p.store.get().view, 'list');
 });
 
 // Two GIFs over a row of five emotes and one of two:   A   B

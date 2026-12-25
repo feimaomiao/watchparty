@@ -129,18 +129,20 @@ const Sections = memo(function Sections({ model, hand }: { model: PickerModel; h
 
 export function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearch; at: PickerPlace }) {
   const typed = useStore(model.store, s => s.typed),
-    away = useStore(model.store, s => s.searching || s.adding),
-    adding = useStore(model.store, s => s.adding),
+    view = useStore(model.store, s => s.view),
+    away = view !== 'list',
     search = useRef<HTMLInputElement>(null),
     scroll = useRef<HTMLDivElement>(null),
     names = NAMES[at.place],
     chat = at.place === 'chat';
   // (the form that adds a GIF is no part of this: it goes with its place)
   useLayoutEffect(() => {
-    return () => model.add(false);
+    return () => {
+      if (model.store.get().view === 'form') model.go('list');
+    };
   }, [model]);
   const back = () => {
-    model.search(false);
+    model.go('list');
     drawNow();
     search.current?.focus();
   };
@@ -186,7 +188,7 @@ export function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearc
         <Sections model={model} hand={at.hand} />
       </div>
       <GifSearchView gifs={gifs} model={model} hand={at.hand} chat={chat} back={back} />
-      {chat && <div data-wp="gifform" hidden={!adding} />}
+      {chat && <div data-wp="gifform" hidden={view !== 'form'} />}
     </div>
   );
 }
@@ -199,7 +201,7 @@ export function openPicker(node: Element, model: PickerModel): void {
 }
 /** The form that adds a GIF is done, and the rest is back. */
 export function leaveForm(node: Element, model: PickerModel): void {
-  model.add(false);
+  model.go('list');
   drawNow();
   focusPicker(node);
 }

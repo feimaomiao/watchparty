@@ -18,7 +18,7 @@ const close = (): void => show({ picker: false });
 function pick(what: What): void {
   if ('gif' in what) {
     sendGif(what.gif);
-    picker.search(false);
+    picker.go('list');
     return;
   }
   // (Recent has pictures only: it finds a name in the emote map, and an emoticon is in none)
@@ -30,7 +30,7 @@ function pick(what: What): void {
 function add(mine: boolean): void {
   if (!state.panel) return;
   const node = get(state.panel, 'emotepicker');
-  picker.add(true);
+  picker.go('form');
   host().gifForm(get(node, 'gifform'), mine, () => leaveForm(node, picker));
 }
 const HERE: PickerPlace = {

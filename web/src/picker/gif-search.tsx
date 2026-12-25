@@ -30,7 +30,7 @@ export function MoreGifs({ gifs, model }: { gifs: GifSearch; model: PickerModel 
       hidden={!on}
       title="Search KLIPY for a GIF"
       data-wp-icon="search"
-      onClick={() => model.search(true)}
+      onClick={() => model.go('search')}
     >
       More GIFs
     </Button>
@@ -61,7 +61,7 @@ export function GifSearchView({
   back: () => void;
 }) {
   const now = useStore(gifs.store, s => s),
-    up = useStore(model.store, s => s.searching),
+    up = useStore(model.store, s => s.view === 'search'),
     words = useStore(model.store, s => s.words),
     { items, run } = now;
   const box = useRef<HTMLInputElement>(null),
