@@ -5,7 +5,7 @@ const fs = require('fs'),
   path = require('path'),
   vm = require('vm');
 const { WEB_DIST } = require('../toolchain.ts');
-const { nothing } = require('./no-react.js');
+const { nothing } = require('./no-react.ts');
 
 const MB = 1048576,
   ID = 'e'.repeat(32),

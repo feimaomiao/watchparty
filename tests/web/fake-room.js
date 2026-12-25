@@ -10,7 +10,7 @@ const fs = require('fs'),
   vm = require('vm');
 
 const { WEB_DIST } = require('../toolchain.ts');
-const { nothing } = require('./no-react.js');
+const { nothing } = require('./no-react.ts');
 const ROOM = path.join(WEB_DIST, 'room.js'),
   room = new vm.Script(fs.readFileSync(ROOM, 'utf8'), { filename: ROOM });
 

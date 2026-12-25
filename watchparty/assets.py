@@ -63,7 +63,7 @@ WEB_ASSETS = (
 
 
 class Built(TypedDict):
-    """web/dist/.built, which build-web.js writes last."""
+    """web/dist/.built, which build-web.ts writes last."""
 
     inputs: dict[str, str]  # what web/dist/ is made from: a path from the repo's root -> its SHA-256
     compiled: list[str]  # the names in web/dist/ that come from web/src/

@@ -10,7 +10,7 @@ import argparse
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repo; /app in the image
-WEB_DIR = os.path.join(ROOT, "web", "dist")  # made from web/ by `npm run build` (build-web.js)
+WEB_DIR = os.path.join(ROOT, "web", "dist")  # made from web/ by `npm run build` (build-web.ts)
 PORT = 8770
 HOST = "127.0.0.1"  # the Docker image passes --host 0.0.0.0
 CONFIG_PATH = os.path.join(ROOT, "config.json")

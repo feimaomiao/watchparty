@@ -19,7 +19,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 
-// Written last, as JSON. `inputs`: what the output is made from, each file's path and SHA-256, which
+// Written last, as JSON. `inputs`: what the output is made from, [path, SHA-256] of each file, which
 // assets.web_trouble() compares (not file times: a copy, a checkout or `npm install` sets those as it likes).
 // `compiled`: the names that were not copied.
 const STAMP = '.built';
@@ -294,9 +294,9 @@ export async function buildWeb(root = import.meta.dirname): Promise<void> {
   }
   fs.mkdirSync(dist, { recursive: true });
   const stamp = (from: Map<string, string>) => {
-    // eslint-disable-next-line wp/no-plain-map -- JSON has no Map, and nobody chooses these keys: they are files of ours
-    const inputs = Object.fromEntries(from);
-    const bytes = Buffer.from(JSON.stringify({ inputs, compiled: compiled.map(f => f.name) }, null, 1) + '\n');
+    const bytes = Buffer.from(
+      JSON.stringify({ inputs: [...from], compiled: compiled.map(f => f.name) }, null, 1) + '\n'
+    );
     const f = { name: STAMP, bytes, time: started };
     if (differs(dist, f)) put(dist, f);
   };
