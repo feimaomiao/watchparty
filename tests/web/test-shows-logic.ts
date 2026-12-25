@@ -1,6 +1,6 @@
 // What a list of shows is made of (web/src/shows/), for New room and for Settings, Shows: the search, and the lists a
 // show's episode is picked in. Then the room's list (web/src/room/shows/), on a stub of what room.js shares.
-// Run: node tests/web/test-shows-logic.js
+// Run: node tests/web/test-shows-logic.ts
 'use strict';
 const assert = require('assert');
 const { mock } = require('node:test');

@@ -1,5 +1,5 @@
 // The Colors block, what the page is drawn in, and light or dark (web/src/colors/): what is shown, sent and kept. How the
-// colors are made readable is in test-room-logic.js. Run: node tests/web/test-colors-logic.js
+// colors are made readable is in test-room-logic.ts. Run: node tests/web/test-colors-logic.js
 'use strict';
 const assert = require('assert');
 const { mock } = require('node:test');

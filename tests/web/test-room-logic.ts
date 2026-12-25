@@ -1,10 +1,10 @@
 // Tests of the party room's logic (web/src/room/), and of its parts, in the built room.js on a page of the tests' own
-// (fake-room.js).
-// Run: node tests/web/test-room-logic.js
+// (fake-room.ts).
+// Run: node tests/web/test-room-logic.ts
 'use strict';
 const fs = require('fs'),
   path = require('path');
-const { quiet, roomPage, inline, head } = require('./fake-room.js');
+const { quiet, roomPage, inline, head } = require('./fake-room.ts');
 const from = (dir, names) =>
   Object.assign({}, ...names.split(' ').map(name => require(`../../web/src/${dir}/${name}.ts`)));
 // the room's pure modules

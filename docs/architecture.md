@@ -334,7 +334,7 @@ changes. `room.css` alone has the light colors.
 What lies over the picture is always dark: the stage, the dock, call pictures, the floating chat, stickers and pop-ups.
 Such an area has the class `wp-dark`, on which both stylesheets declare the dark palette again (a custom property is
 worked out where it is declared, so the area would otherwise inherit the light page's). Two rules keep both modes right,
-checked by `test-room-logic.js`: a rule takes its colors from the palette's variables, never written out, unless it is
+checked by `test-room-logic.ts`: a rule takes its colors from the palette's variables, never written out, unless it is
 for an area that is always dark; and what light mode changes is declared on `.wp-dark` too. A person's name in their
 color has the class `wp-named` and the color in `--wp-name`: a light page darkens it to be read.
 

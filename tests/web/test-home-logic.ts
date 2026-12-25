@@ -1,6 +1,6 @@
 // What the homepage, the side panel, Settings and New room decide (web/src/home/): which is up and at which part, what
 // is asked and sent, and what an answer that comes late does. What only a drawn page shows is in
-// tests/harness/render-test-room-home.html. Run: node tests/web/test-home-logic.js
+// tests/harness/render-test-room-home.html. Run: node tests/web/test-home-logic.ts
 'use strict';
 const assert = require('assert');
 const { mock } = require('node:test');

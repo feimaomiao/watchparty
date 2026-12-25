@@ -1,4 +1,4 @@
-// web/src/shared/: what several scripts have in common. Run: node tests/web/test-shared-logic.js
+// web/src/shared/: what several scripts have in common. Run: node tests/web/test-shared-logic.ts
 // A script still in web/ can't import it: one that keeps a copy of its own has a test that holds it to these.
 'use strict';
 const shared = name => require(`../../web/src/shared/${name}.ts`);

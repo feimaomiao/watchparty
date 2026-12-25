@@ -1,4 +1,4 @@
-// web/src/ui/ without its components: the store. Run: node tests/web/test-ui-logic.js
+// web/src/ui/ without its components: the store. Run: node tests/web/test-ui-logic.ts
 // What they look like and do on a page: tests/harness/render-test-ui.html.
 'use strict';
 const assert = require('assert');

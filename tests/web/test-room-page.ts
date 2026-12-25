@@ -1,8 +1,8 @@
-// room.js as it is served, on a page of its own (fake-room.js): what its controls do.
-// Run: node tests/web/test-room-page.js
+// room.js as it is served, on a page of its own (fake-room.ts): what its controls do.
+// Run: node tests/web/test-room-page.ts
 'use strict';
 const assert = require('assert');
-const { quiet, roomPage } = require('./fake-room.js');
+const { quiet, roomPage } = require('./fake-room.ts');
 
 // what the page calls of its parts as it starts, and here has no use for
 const NO_PARTS = quiet(

@@ -120,8 +120,8 @@ The layers, individually:
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
 - **Node** (`tests/web/test-*-logic.js`) — the pure helpers of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
   downloads). Node runs the `.ts` files themselves, types stripped. It runs no `.tsx`, and no `.ts` that imports one or a stylesheet.
-  `node tests/web/test-overlay-logic.js` etc. `test-room-page.js` runs the served `room.js` whole, on a page made
-  for it (`fake-room.js`: its elements, clock, storage and socket): for what only shows once the parts work together.
+  `node tests/web/test-overlay-logic.js` etc. `test-room-page.ts` runs the served `room.js` whole, on a page made
+  for it (`fake-room.ts`: its elements, clock, storage and socket): for what only shows once the parts work together.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
   driven by timers, the loaders. Each loads `room-host-stub.js` first: a stub `window.__wpHost` (the
   room page's contract), no server (a dead socket, `fetch` answering `{}`; `fakeSocket()` for a
@@ -402,7 +402,7 @@ Node read every `.js` as a module, `.claude/hooks/git-guard.js` too, and a hook 
   Lengths are px (`p-4` is 16 px). A shade that isn't there gets a variable in `room.css`'s palette and a token.
   `room.css`'s rules for a bare `button` or `input` leave what has a `data-slot` alone. `hidden` is the attribute, not a class, and
   in a view it wins over any `flex`. A class Tailwind doesn't know (`text-white`, `shadow-lg`: not our tokens) draws nothing, and
-  `tests/web/test-view-classes.js` names it. A name for the tests alone goes on its short list.
+  `tests/web/test-view-classes.ts` names it. A name for the tests alone goes on its short list.
 - **What the room page has in common** (a row of Settings, a face, a swatch) is a `wp-` class of `room.css` in a view too, as long as
   scripts in `web/` draw it as well. The same test knows those. What only a view draws has Tailwind's.
 - **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those
@@ -446,7 +446,7 @@ Node read every `.js` as a module, `.claude/hooks/git-guard.js` too, and a hook 
   in a component (`nav-${page}`) is listed in `test_page_names.py`, with what must be in the source instead.
 
 It is tested in three places. **Node** (`tests/web/test-admin-logic.js`) has what the `.ts` modules decide: what is sent, what
-an answer changes. `test-ui-logic.js` has the store of `web/src/ui/`. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
+an answer changes. `test-ui-logic.ts` has the store of `web/src/ui/`. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
 are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.js`) has it with the
 server, a mouse, a finger and the keyboard. `tests/harness/render-test-ui.html` is for `web/src/ui/` itself: the tokens, `room.css` beside
 the utilities, where a popup goes, a dialog's keys, `hidden`. In a harness:
@@ -482,7 +482,7 @@ the utilities, where a popup goes, a dialog's keys, `hidden`. In a harness:
   module's top level. What a part draws or listens to is a call that `room.ts` makes. Import `jf`, `send`, `pref` and
   the rest of `room/page/` from their modules; a call goes through `R` where the import would make a cycle, or where a test
   puts a function of its own there.
-- **A Node test of the room** has the built `room.js` whole on a page of stand-ins (`tests/web/fake-room.js`), and writes
+- **A Node test of the room** has the built `room.js` whole on a page of stand-ins (`tests/web/fake-room.ts`), and writes
   its functions over `R`'s before the page starts. One of a few modules gives them an `R` with `setRoom()`.
 - **An object somebody sends as JSON stays an object**: a `Map` is written as `{}`.
 - **`instanceof` fails on what a `vm` test made**: ask for the field instead (`'code' in e`, `codeOf(e)`).

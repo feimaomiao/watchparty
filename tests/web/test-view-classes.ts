@@ -2,7 +2,7 @@
 // takes most of its own colors, shadows and radii away: text-white or shadow-lg would draw nothing. A wp- class may be
 // room.css's or chat-overlay.css's instead: what the page is laid out by, and what a view has in common with the scripts
 // still in web/.
-// Run: node tests/web/test-view-classes.js
+// Run: node tests/web/test-view-classes.ts
 'use strict';
 const assert = require('assert'),
   fs = require('fs'),

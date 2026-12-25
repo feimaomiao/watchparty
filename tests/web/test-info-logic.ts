@@ -1,6 +1,6 @@
 // The room's info view (web/src/room/info/): which of its pages is up, what each one says, and who has the right half
 // of the stage. R (web/src/room/page/core.ts) has here only what the view asks of it, and the page a few elements.
-// Run: node tests/web/test-info-logic.js
+// Run: node tests/web/test-info-logic.ts
 'use strict';
 const assert = require('assert');
 const { mock } = require('node:test');

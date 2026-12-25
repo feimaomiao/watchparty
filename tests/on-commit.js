@@ -3,7 +3,7 @@
 // (.claude/hooks/git-guard.js refuses that).
 //   node tests/on-commit.js HEAD -- python -m pytest -q tests/server/test_call.py
 //   node tests/on-commit.js origin/main --with tests/server/test_new.py -- python -m pytest -q tests/server/test_new.py
-//   node tests/on-commit.js HEAD~1 --with tests/web/test-room-logic.js -- node tests/web/test-room-logic.js
+//   node tests/on-commit.js HEAD~1 --with tests/web/test-room-logic.ts -- node tests/web/test-room-logic.ts
 // --with copies a file from this checkout over the old one; `python` is the .venv's. web/dist/ is built there
 // first, if that commit has a build. Its node_modules/ holds links to this checkout's packages. Exits as the
 // command does.
