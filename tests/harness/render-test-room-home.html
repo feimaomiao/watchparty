@@ -621,9 +621,9 @@
       { wait: 100, fn: function () {
         var save = el('wp-guests-save');
         ck('guests: its creator has the list, and Delete', people() === 'bob+carol+dave' && on() === 'bob+dave' && shown(el('wp-delroom')), [people(), on()]);
-        ck('guests: nothing to save yet', off(save) && !el('wp-guests-note').textContent);
+        ck('guests: nothing to save yet, and no Save', off(save) && !shown(save) && !el('wp-guests-note').textContent);
         guest('bob').click(); guest('carol').click();
-        ck('guests: a tick is not sent', !toRoom.length && !off(save) && /Not saved/.test(el('wp-guests-note').textContent));
+        ck('guests: a tick is not sent, and Save is there', !toRoom.length && !off(save) && shown(save) && /not saved/.test(el('wp-guests-note').textContent));
         H.roomMeta = Object.assign({}, H.roomMeta, { name: 'Renamed', access: 'anyone', allowed: [] }); H.renderRoomSet();
         el('wp-settings-close').click(); H.openSettings('room'); H.renderRoomSet(true);  // (at once: before the step back is done)
       } },
@@ -635,7 +635,7 @@
         ck('guests: Save sends who can join, alone', sentNow() === '{"type":"room-meta","access":"list","allowed":["carol","dave"]}');
         ck('guests: ...once, and keeps the keyboard', off(save) && el('wp-guests-note').textContent === 'Saved' && document.activeElement === save);
         guest('carol').click(); guest('carol').click();
-        ck('guests: ticked back: nothing to save', off(save));
+        ck('guests: ticked back: nothing to save', off(save) && !shown(save));
         // someone else's (another tab of hers): the same fields, one in use too
         got.box = guest('bob'); got.box.focus();
         H.roomMeta = Object.assign({}, H.roomMeta, { access: 'list', allowed: ['bob', 'erin'] }); H.renderRoomSet();

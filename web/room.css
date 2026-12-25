@@ -494,7 +494,12 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 #wp-roomguests .wp-ed-addp { padding: 7px 9px; }
 #wp-roomguests .wp-ed-note { margin-top: 6px; font-size: 12.5px; }
 .wp-guests-save { display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 10px 0; }
+.wp-guests-same { display: none; }
 #wp-guests-note { color: var(--dim); font-size: 13px; }
+/* something to save: along the foot of Settings while any of Who can join is in sight */
+.wp-guests-dirty { position: sticky; z-index: 1; bottom: -40px; margin: 0 -24px; padding: 12px 24px; border-top: 1px solid var(--line); background: var(--panel); }
+.wp-guests-dirty #wp-guests-note { color: var(--text); }
+#wp-settings .wp-guests-dirty .wp-set-btn { background: var(--wp-fill); border-color: var(--accent); }
 .wp-set-del { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 #wp-settings .wp-danger { color: var(--wp-alert); }
 
@@ -533,6 +538,7 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
   #wp-settings h3 { height: 44px; margin: 0 -16px; padding: 6px 16px 0; }
   #wp-settings #wp-set-roomname { height: 40px; }
   #wp-set-room .wp-set-btn { min-height: 40px; }
+  .wp-guests-dirty { bottom: -32px; margin: 0 -16px; padding: 12px 16px; }
 }
 /* a narrow phone: what a row can't hold beside its name goes under it */
 @media (max-width: 480px) {

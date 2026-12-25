@@ -1,4 +1,5 @@
 // Settings, This room. Its colors and GIFs are drawn by others, in the places they have here.
+import { cn } from 'cn';
 import { useStore } from '../ui/use-store.ts';
 import { GuestPicker } from './guest-picker.tsx';
 import type { Guests } from './guests.ts';
@@ -15,11 +16,18 @@ function WhoCanJoin({ guests, save }: { guests: Guests; save: () => void }) {
       <div id="wp-roomguests">
         <GuestPicker guests={guests} />
       </div>
-      <div className="wp-guests-save">
+      {/* (the one setting here with a Save: it comes with the first change, and stays in sight until it is pressed) */}
+      <div className={cn('wp-guests-save', dirty && 'wp-guests-dirty', !dirty && !saved && 'wp-guests-same')}>
         <span id="wp-guests-note" role="status">
-          {dirty ? 'Not saved yet' : saved ? 'Saved' : ''}
+          {dirty ? 'Who can join is not saved yet' : saved ? 'Saved' : ''}
         </span>
-        <Button id="wp-guests-save" className="wp-set-btn" disabled={!dirty} onClick={save}>
+        <Button
+          id="wp-guests-save"
+          variant={dirty ? 'primary' : 'plain'}
+          className="wp-set-btn"
+          disabled={!dirty}
+          onClick={save}
+        >
           Save
         </Button>
       </div>
