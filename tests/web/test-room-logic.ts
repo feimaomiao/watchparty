@@ -1,25 +1,82 @@
 // Tests of the party room's logic (web/src/room/), and of its parts, in the built room.js on a page of the tests' own
 // (fake-room.ts).
 // Run: node tests/web/test-room-logic.ts
-'use strict';
-const fs = require('fs'),
-  path = require('path');
-const { quiet, roomPage, inline, head } = require('./fake-room.ts');
-const from = (dir, names) =>
-  Object.assign({}, ...names.split(' ').map(name => require(`../../web/src/${dir}/${name}.ts`)));
+import fs from 'node:fs';
+import path from 'node:path';
+import * as colors from '../../web/src/colors/math.ts';
+import * as gifNames from '../../web/src/gifs/names.ts';
+import { parseColor } from '../../web/src/overlay/words.ts';
+import type { CopyJob, ListItem, RollInfo, RollStatus } from '../../web/src/copies/app.ts';
+import type { LoadOptions, Player, Timeline } from '../../web/src/room/app.ts';
+import { createShown, say } from '../../web/src/room/shown.ts';
+import * as barView from '../../web/src/room/bar-view.ts';
+import * as home from '../../web/src/room/home.ts';
+import * as info from '../../web/src/room/info.ts';
+import * as jellyfinAddress from '../../web/src/room/jellyfin-address.ts';
+import * as kept from '../../web/src/room/kept.ts';
+import * as link from '../../web/src/room/link.ts';
+import type { Sample } from '../../web/src/room/link.ts';
+import * as loading from '../../web/src/room/loading.ts';
+import * as numbers from '../../web/src/room/numbers.ts';
+import * as playRow from '../../web/src/room/play-row.ts';
+import * as playerHealth from '../../web/src/room/player-health.ts';
+import * as settings from '../../web/src/room/settings.ts';
+import * as shows from '../../web/src/room/shows.ts';
+import * as socketHealth from '../../web/src/room/socket-health.ts';
+import * as statusLine from '../../web/src/room/status-line.ts';
+import * as subtitles from '../../web/src/room/subtitles.ts';
+import * as clock from '../../web/src/room/timeline.ts';
+import * as tracks from '../../web/src/room/tracks.ts';
+import * as trueTime from '../../web/src/room/true-time.ts';
+import * as upNext from '../../web/src/room/up-next.ts';
+import type { Span } from '../../web/src/room/up-next.ts';
+import * as words from '../../web/src/room/words.ts';
+import * as buffer from '../../web/src/shared/buffer.ts';
+import * as clipCurve from '../../web/src/shared/clip-curve.ts';
+import * as connection from '../../web/src/shared/connection.ts';
+import * as jellyfin from '../../web/src/shared/jellyfin.ts';
+import * as person from '../../web/src/shared/person.ts';
+import * as roomSettings from '../../web/src/shared/room-settings.ts';
+import * as wheel from '../../web/src/shared/wheel.ts';
+import type { LoaderClass } from '../../web/src/room/true-time.ts';
+import type { Item, ItemSource, ItemStream } from '../../web/src/shared/jellyfin.ts';
+import type { CopyUser, ShowWire } from '../../web/src/shared/protocol.gen.ts';
+import { fake, head, inline, quiet, roomPage, type Stubs } from './fake-room.ts';
+import { loosely, there } from './typed.ts';
+
 // the room's pure modules
 const r = {
-  ...from('shared', 'buffer clip-curve connection jellyfin person room-settings wheel'),
-  ...from(
-    'room',
-    'bar-view home info jellyfin-address kept link loading numbers play-row player-health settings shows'
-  ),
-  ...from('room', 'socket-health status-line subtitles timeline tracks true-time up-next words')
+  ...buffer,
+  ...clipCurve,
+  ...connection,
+  ...jellyfin,
+  ...person,
+  ...roomSettings,
+  ...wheel,
+  ...barView,
+  ...home,
+  ...info,
+  ...jellyfinAddress,
+  ...kept,
+  ...link,
+  ...loading,
+  ...numbers,
+  ...playRow,
+  ...playerHealth,
+  ...settings,
+  ...shows,
+  ...socketHealth,
+  ...statusLine,
+  ...subtitles,
+  ...clock,
+  ...tracks,
+  ...trueTime,
+  ...upNext,
+  ...words
 };
 const { PIECES_SAFE_S } = r;
-const colors = from('colors', 'math');
 let failures = 0;
-function eq(name, got, want) {
+function eq(name: string, got: unknown, want: unknown) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (!ok) {
     failures++;
@@ -44,9 +101,54 @@ function finish() {
   }
   console.log('all room helper tests passed');
 }
+const REPO = path.join(import.meta.dirname, '../..');
+const read = (file: string) => fs.readFileSync(path.join(REPO, file), 'utf8');
+/** An object with nothing in it. */
+const bare: object = {};
+/** An object from outside, by its fields. */
+type Fields = Readonly<Record<string, unknown>>;
+const isFields = (x: unknown): x is Fields => typeof x === 'object' && x !== null;
+function fields(x: unknown): Fields {
+  if (isFields(x)) return x;
+  throw new Error('no object: ' + String(x));
+}
+/** What the brackets of a pattern hold where it is in a text. */
+const found = (re: RegExp, text: string) => there(re.exec(text)?.[1]);
+/** A browser's storage, with these in it. */
+const mk = (init: [key: string, value: string][] = []) => {
+  const m = new Map(init);
+  return {
+    get length() {
+      return m.size;
+    },
+    key: (i: number) => [...m.keys()][i] ?? null,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+    m
+  };
+};
+/** What the room's timeline says, the rest of it as a room that has done nothing yet. */
+const timeline = (o: Partial<Timeline>): Timeline => ({
+  item: null,
+  pos: 0,
+  at: 0,
+  phase: 'idle',
+  rev: 0,
+  posRev: 0,
+  by: '',
+  byNick: '',
+  why: '',
+  audio: null,
+  sub: null,
+  queue: [],
+  nextAt: null,
+  stay: '',
+  waitingFor: [],
+  ...o
+});
 // ---- the room's GIFs (gifs/names.ts) ----
 {
-  const g = require('../../web/src/gifs/names.ts');
   eq(
     'gifName: what a name can have, out of the file name',
     [
@@ -59,42 +161,44 @@ function finish() {
       '',
       'n'.repeat(40) + '.gif',
       'm'.repeat(31) + ' end.gif'
-    ].map(g.gifName),
+    ].map(gifNames.gifName),
     ['party_cat', 'Party-Cat_2', 'a_b_c', '1_funny', '', '', '', 'n'.repeat(32), 'm'.repeat(31)]
   );
   const gif = { by: 'bob' };
   eq(
     'mayRemove: who added it, and who made the room',
     [
-      g.mayRemove(gif, 'bob', { by: 'alice' }),
-      g.mayRemove(gif, 'alice', { by: 'alice' }),
-      g.mayRemove(gif, 'carol', { by: 'alice' }),
-      g.mayRemove(gif, 'carol', {}),
-      g.mayRemove({ by: '' }, '', {})
+      gifNames.mayRemove(gif, 'bob', { by: 'alice' }),
+      gifNames.mayRemove(gif, 'alice', { by: 'alice' }),
+      gifNames.mayRemove(gif, 'carol', { by: 'alice' }),
+      gifNames.mayRemove(gif, 'carol', {}),
+      gifNames.mayRemove({ by: '' }, '', {})
     ],
     [true, true, false, false, false]
   );
-  const py = require('fs').readFileSync(require('path').join(__dirname, '../../watchparty/chat/gifs.py'), 'utf8');
-  eq("GIF_MAX is the server's", eval(/^GIF_MAX = ([\d *]+)/m.exec(py)[1]), g.GIF_MAX);
+  const max = found(/^GIF_MAX = ([\d *]+)/m, read('watchparty/chat/gifs.py'));
+  eq(
+    "GIF_MAX is the server's",
+    max.split('*').reduce((all, n) => all * Number(n), 1),
+    gifNames.GIF_MAX
+  );
 }
 // ---- the room's colors ----
 {
-  const fs = require('fs'),
-    path = require('path');
-  const read = p => fs.readFileSync(path.join(__dirname, '../..', p), 'utf8');
-  const nums = c => c.split(', ').map(Number);
-  const hex = rgb => '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+  const nums = (c: string) => c.split(', ').map(Number);
+  const hex = (rgb: number[]) => '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
   // WCAG's contrast, of [r, g, b]
-  const light = rgb =>
+  const light = (rgb: number[]) =>
     rgb
       .map(v => v / 255)
       .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-  const contrast = (a, b) => {
-    const [hi, lo] = [light(a) + 0.05, light(b) + 0.05].sort((x, y) => y - x);
-    return hi / lo;
+      .reduce((sum, v, i) => sum + v * there([0.2126, 0.7152, 0.0722][i]), 0);
+  const contrast = (a: number[], b: number[]) => {
+    const [x, y] = [light(a) + 0.05, light(b) + 0.05];
+    return Math.max(x, y) / Math.min(x, y);
   };
-  const mix = (top, under, share) => under.map((v, i) => Math.round(v + (top[i] - v) * share));
+  const mix = (top: number[], under: number[], share: number) =>
+    under.map((v, i) => Math.round(v + (there(top[i]) - v) * share));
 
   const amber = {
     accent: '255, 180, 84',
@@ -103,7 +207,7 @@ function finish() {
   };
   eq(
     'themeColors: nothing picked, or amber: exactly the default',
-    [null, undefined, {}, { accent: '#ffb454' }, { accent: 'red', bg: 7 }].map(colors.themeColors),
+    [null, undefined, bare, { accent: '#ffb454' }, { accent: 'red', bg: 7 }].map(x => loosely(colors.themeColors, x)),
     [amber, amber, amber, amber, amber]
   );
   eq(
@@ -121,13 +225,14 @@ function finish() {
     [true, true]
   );
   // 216 colors over the whole cube: each as the accent alone, and with each as the background
-  const grid = [];
+  const grid: string[] = [];
   for (const R of [0, 51, 102, 153, 204, 255])
     for (const G of [0, 51, 102, 153, 204, 255]) for (const B of [0, 51, 102, 153, 204, 255]) grid.push(hex([R, G, B]));
   // [what, on what, at least]: --wp-raised is the background with 8% white, --wp-dim is --wp-text at 55%
   const TEXT = [233, 233, 239];
-  const least = { accent: 99, accentRaised: 99, text: 99, dim: 99 };
-  const see = (k, c) => (least[k] = Math.min(least[k], c));
+  const atLeast = (min: number) => ({ min, got: 99 }); // (the lowest seen)
+  const least = { accent: atLeast(7), accentRaised: atLeast(5), text: atLeast(9), dim: atLeast(4.5) };
+  const see = (k: keyof typeof least, c: number) => (least[k].got = Math.min(least[k].got, c));
   for (const accent of grid)
     for (const bg of [undefined, ...grid]) {
       const c = colors.themeColors({ accent, bg }),
@@ -139,8 +244,8 @@ function finish() {
       see('text', contrast(TEXT, raised));
       see('dim', contrast(mix(TEXT, b, 0.55), b));
     }
-  for (const [k, min] of Object.entries({ accent: 7, accentRaised: 5, text: 9, dim: 4.5 }))
-    eq(`themeColors: any picks stay readable: ${k} at least ${min}:1 (${least[k].toFixed(2)})`, least[k] >= min, true);
+  for (const [k, { min, got }] of Object.entries(least))
+    eq(`themeColors: any picks stay readable: ${k} at least ${min}:1 (${got.toFixed(2)})`, got >= min, true);
 
   // ...and in light mode. The page as room.css mixes it: raised shades are 5% black, popovers 60% white; dim and
   // faint text --wp-text at 72% and 66%; a chosen row, and a line that
@@ -151,9 +256,9 @@ function finish() {
       [8, 107, 60],
       [181, 18, 47]
     ];
-  const nameInk = rgb => {
+  const nameInk = (rgb: number[]) => {
     const lin = rgb.map(v => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-    const by = (m, v) => m.map(row => row.reduce((sum, k, i) => sum + k * v[i], 0));
+    const by = (m: number[][], v: number[]) => m.map(row => row.reduce((sum, k, i) => sum + k * there(v[i]), 0));
     const lms = by(
       [
         [0.4122214708, 0.5363325363, 0.0514459929],
@@ -162,7 +267,7 @@ function finish() {
       ],
       lin
     ).map(Math.cbrt);
-    const [L, a, b] = by(
+    const [L = 0, a = 0, b = 0] = by(
       [
         [0.2104542553, 0.793617785, -0.0040720468],
         [1.9779984951, -2.428592205, 0.4505937099],
@@ -193,28 +298,29 @@ function finish() {
   const names = [...grid, ...r.colorSwatches().map(c => c.hex)].map(h =>
     nameInk([1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)))
   );
-  // [at least, the lowest seen]
   const lit = {
-    'accent on the page': [6, 99],
-    'accent on its soft tint': [4.5, 99],
-    'your name on a line that mentions you': [4.5, 99],
-    'accent on raised': [4.5, 99],
-    'words on a solid button': [6, 99],
-    'dim on raised': [4.5, 99],
-    'faint on the page': [4.5, 99],
-    'faint on raised': [4.5, 99],
-    'live on raised': [4.5, 99],
-    'alert on raised': [4.5, 99],
-    'names on the page': [4.5, 99],
-    'names on raised': [4.5, 99],
-    "others' names on that line": [4.5, 99]
+    'accent on the page': atLeast(6),
+    'accent on its soft tint': atLeast(4.5),
+    'your name on a line that mentions you': atLeast(4.5),
+    'accent on raised': atLeast(4.5),
+    'words on a solid button': atLeast(6),
+    'dim on raised': atLeast(4.5),
+    'faint on the page': atLeast(4.5),
+    'faint on raised': atLeast(4.5),
+    'live on raised': atLeast(4.5),
+    'alert on raised': atLeast(4.5),
+    'names on the page': atLeast(4.5),
+    'names on raised': atLeast(4.5),
+    "others' names on that line": atLeast(4.5)
   };
-  const saw = (k, a, b) => (lit[k][1] = Math.min(lit[k][1], contrast(a, b)));
-  const pages = new Map(); // (a name is checked on each different page once: many pairs share one)
+  const saw = (k: keyof typeof lit, a: number[], b: number[]) => (lit[k].got = Math.min(lit[k].got, contrast(a, b)));
+  const pages = new Map<string, [page: number[], raised: number[], soft: number[]]>(); // (a name is checked on each different page once: many pairs share one)
   for (const accent of grid)
     for (const bg of [undefined, ...grid]) {
       const c = colors.themeColors({ accent, bg }).light,
-        [a, b, fill] = [c.accent, c.base, c.fill].map(nums),
+        a = nums(c.accent),
+        b = nums(c.base),
+        fill = nums(c.fill),
         raised = mix([0, 0, 0], b, 0.05),
         soft = mix(fill, b, 0.18);
       saw('accent on the page', a, b);
@@ -227,7 +333,7 @@ function finish() {
       saw('faint on raised', mix(DARK_TEXT, raised, 0.66), raised);
       saw('live on raised', LIVE, raised);
       saw('alert on raised', ALERT, raised);
-      if (!bg) pages.set(c.base + '|' + soft, [b, raised, soft]);
+      if (!bg) pages.set(`${c.base}|${soft.join()}`, [b, raised, soft]);
       else if (!pages.has(c.base)) pages.set(c.base, [b, raised, soft]);
     }
   for (const [b, raised, soft] of pages.values())
@@ -236,7 +342,7 @@ function finish() {
       saw('names on raised', n, raised);
       saw("others' names on that line", n, soft);
     }
-  for (const [k, [min, got]] of Object.entries(lit))
+  for (const [k, { min, got }] of Object.entries(lit))
     eq(`light mode: any picks stay readable: ${k} at least ${min}:1 (${got.toFixed(2)})`, got >= min, true);
 
   eq(
@@ -252,25 +358,26 @@ function finish() {
     [{ accent: '#93b5ff' }, { accent: '#93b5ff', bg: '#101820' }, { bg: '#101820' }, { accent: '#93b5ff' }, null, null]
   );
   // room.html's first script, before the first paint, in the room at `path`: [property, value]s it sets
-  const early = (at, store) => head('room.html', { at, get: k => store[k] ?? null }).set;
-  const kept = {};
-  const ls = { getItem: k => kept[k] ?? null, setItem: (k, v) => (kept[k] = v), key: i => Object.keys(kept)[i] };
+  const early = (at: string, store: Map<string, string>) =>
+    head('room.html', { at, get: k => store.get(k) ?? null }).set;
+  const ls = mk(),
+    kept = ls.m;
   r.roomSettingPut(ls, 'abc123', 'wp_room_theme', colors.keptColors({ accent: '#93b5ff' }), 1);
-  const auth = JSON.stringify({ user: 'u1', name: 'alice', token: 't' });
+  const signedIn = new Map([...kept, ['wp_room_auth', JSON.stringify({ user: 'u1', name: 'alice', token: 't' })]]);
   eq(
     'a reload: the kept colors before anything is painted; none signed out, in another room, on the homepage',
     [
-      early('/wp/room/abc123', { ...kept, wp_room_auth: auth }),
+      early('/wp/room/abc123', signedIn),
       early('/room/abc123', kept),
-      early('/room/other1', { ...kept, wp_room_auth: auth }),
-      early('/', { ...kept, wp_room_auth: auth }),
+      early('/room/other1', signedIn),
+      early('/', signedIn),
       colors.keptColors(null)
     ],
     [
       [
         ['--wp-dark-accent-rgb', '147, 181, 255'],
         ['--wp-dark-base-rgb', colors.themeColors({ accent: '#93b5ff' }).base],
-        ...['accent', 'base', 'fill'].map(k => [
+        ...(['accent', 'base', 'fill'] as const).map(k => [
           `--wp-light-${k}-rgb`,
           colors.themeColors({ accent: '#93b5ff' }).light[k]
         ])
@@ -281,9 +388,10 @@ function finish() {
       null
     ]
   );
-  const has = (...names) =>
-    names.map(n => ({ theme: n ? { accent: colors.ACCENTS.find(a => a[0] === n)[1] } : undefined }));
-  const next = rooms => colors.ACCENTS.find(a => a[1] === colors.leastUsedAccent(rooms))[0];
+  const has = (...names: string[]) =>
+    names.map(n => ({ theme: n ? { accent: there(colors.ACCENTS.find(a => a[0] === n))[1] } : undefined }));
+  const next = (rooms?: Parameters<typeof colors.leastUsedAccent>[0]) =>
+    there(colors.ACCENTS.find(a => a[1] === colors.leastUsedAccent(rooms)))[0];
   eq(
     'leastUsedAccent: the first nobody uses; the fewest; a tie: the first; no rooms: amber',
     [
@@ -294,38 +402,40 @@ function finish() {
       next(has('Blue')),
       next([{ theme: { bg: '#101820' } }, { theme: { accent: '#123456' } }]),
       next([]),
-      next(undefined)
+      next()
     ],
     ['Blue', 'Rose', 'Rose', 'Amber', 'Amber', 'Blue', 'Amber', 'Amber']
   );
 
   // The page (room.css) and the chat (chat-overlay.css) are one palette, each with its own copy of it
-  const css = ['web/room.css', 'web/chat-overlay.css'].map(read);
-  const tokens = text =>
-    Object.fromEntries([...text.matchAll(/^\s*(--wp-[\w-]+):\s*([^;]+);/gm)].map(m => [m[1], m[2]]));
+  const roomCss = read('web/room.css'),
+    chatCss = read('web/chat-overlay.css');
+  const tokens = (text: string) =>
+    new Map([...text.matchAll(/^\s*(--wp-[\w-]+):\s*([^;]+);/gm)].map(([, k = '', v = '']) => [k, v]));
   // (the room's two colors, and what is made of them: the latter on whatever stays dark on a light page too)
-  const roots = css.map(text =>
-    tokens([...text.matchAll(/^:root(?:, \.wp-dark)? \{([^}]*)\}/gm)].map(m => m[1]).join(''))
-  );
-  const shared = Object.keys(roots[0]).filter(k => k in roots[1]);
-  const only = (own, keys) => Object.fromEntries(keys.map(k => [k, own[k]]));
-  eq('palette: the same :root colors in both files', only(roots[0], shared), only(roots[1], shared));
+  const rootOf = (text: string) =>
+    tokens([...text.matchAll(/^:root(?:, \.wp-dark)? \{([^}]*)\}/gm)].map(m => m[1]).join(''));
+  const onPage = rootOf(roomCss),
+    inChat = rootOf(chatCss);
+  const shared = [...onPage.keys()].filter(k => inChat.has(k));
+  const only = (own: Map<string, string>) => shared.map(k => [k, own.get(k)]);
+  eq('palette: the same :root colors in both files', only(onPage), only(inChat));
   eq(
     'palette: ...none missing on the page',
-    Object.keys(roots[1]).filter(k => !(k in roots[0])),
+    [...inChat.keys()].filter(k => !onPage.has(k)),
     []
   );
-  const shades = css.map(text =>
-    tokens(/^@supports \(color: color-mix[^{]*\{\s*:root, \.wp-dark \{([^}]*)\}/m.exec(text)[1])
-  );
-  eq('palette: the same shades made from them', shades[0], shades[1]);
-  eq('palette: ...eight of them', Object.keys(shades[0]).length, 8);
+  const shadesOf = (text: string) => [
+    ...tokens(found(/^@supports \(color: color-mix[^{]*\{\s*:root, \.wp-dark \{([^}]*)\}/m, text))
+  ];
+  eq('palette: the same shades made from them', shadesOf(roomCss), shadesOf(chatCss));
+  eq('palette: ...eight of them', shadesOf(roomCss).length, 8);
   eq(
     'palette: no colors picked = the two in the files, and where the homepage fade starts',
     [
-      ['dark-accent', 'dark-base', 'light-accent', 'light-base', 'light-fill'].map(k => roots[0][`--wp-${k}-rgb`]),
-      ['accent', 'bg'].map(
-        k => new RegExp(`@property --wp-${k} \\{[^}]*initial-value: rgb\\(([^)]*)\\)`).exec(css[0])[1]
+      ['dark-accent', 'dark-base', 'light-accent', 'light-base', 'light-fill'].map(k => onPage.get(`--wp-${k}-rgb`)),
+      ['accent', 'bg'].map(k =>
+        found(new RegExp(`@property --wp-${k} \\{[^}]*initial-value: rgb\\(([^)]*)\\)`), roomCss)
       )
     ],
     [
@@ -335,17 +445,17 @@ function finish() {
   );
   // Light mode changes the colors of <html>. An area that stays dark has its own (.wp-dark), so each one light mode
   // changes must be there too; and a color written out in numbers there would stay as it is on a light page.
-  const block = (text, head) => new RegExp('^' + head + ' \\{([^}]*)\\}', 'm').exec(text)[1];
-  const inDark = tokens(block(css[0], ':root, \\.wp-dark'));
-  const inLight = tokens(block(css[0], ':root\\[data-wp-mode="light"\\]'));
+  const block = (head: string) => tokens(found(new RegExp('^' + head + ' \\{([^}]*)\\}', 'm'), roomCss));
+  const inDark = block(':root, \\.wp-dark');
+  const inLight = block(':root\\[data-wp-mode="light"\\]');
   eq(
     'light mode: each color it changes, the areas that stay dark have of their own',
-    Object.keys(inLight).filter(k => !(k in inDark)),
+    [...inLight.keys()].filter(k => !inDark.has(k)),
     []
   );
   eq(
     'light mode: ...and it changes each one that is written out',
-    Object.keys(inDark).filter(k => /^(#|rgba?\(\d|\d+, \d+, \d+$)/.test(inDark[k]) && !(k in inLight)),
+    [...inDark].filter(([k, v]) => /^(#|rgba?\(\d|\d+, \d+, \d+$)/.test(v) && !inLight.has(k)).map(([k]) => k),
     []
   );
   // Every other rule takes its colors from those: one written out would be the same on a light page and a dark one.
@@ -353,19 +463,19 @@ function finish() {
   // behind a dialog that light mode makes fainter.
   const ALWAYS_DARK =
     /^(?:body[.\w-]* )?(?:#wp-(?:stage|video|mini|subbox|status)\b|\.wp-(?:info|btn|tile|call-leave|dock|camcol|vbox|callmenu|stk|stktray|toast|fly|pop|stage|shot|lc-toast)(?![a-z]))|^body\.wp-chat-?float\b/;
-  const FIXED = {
-    '.wp-badge': 'color: #fff', // on red
-    '.wp-newbar': 'color: #fff',
-    '.wp-swatch': 'box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25)', // the edge of a color to pick
-    '.wp-swatch-own': 'background: conic-gradient(' // any color
-  };
-  const written = text => {
-    const out = [],
-      open = [];
+  const FIXED = new Map([
+    ['.wp-badge', 'color: #fff'], // on red
+    ['.wp-newbar', 'color: #fff'],
+    ['.wp-swatch', 'box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25)'], // the edge of a color to pick
+    ['.wp-swatch-own', 'background: conic-gradient('] // any color
+  ]);
+  const written = (css: string) => {
+    const out: string[] = [],
+      open: string[] = [],
+      text = css.replace(/\/\*[\s\S]*?\*\//g, '');
     let from = 0;
-    text = text.replace(/\/\*[\s\S]*?\*\//g, '');
     for (let i = 0; i < text.length; i++) {
-      if (!'{};'.includes(text[i])) continue;
+      if (!'{};'.includes(text.charAt(i))) continue;
       const bit = text.slice(from, i).trim().replace(/\s+/g, ' ');
       from = i + 1;
       if (text[i] === '{') {
@@ -377,14 +487,17 @@ function finish() {
       if (!/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(\s*\d|[:\s,(](?:white|black)\b(?!-)/i.test(bit)) continue;
       if (/^(?:-webkit-)?mask-image:|var\(--wp-(?:shadow|scrim)\)/.test(bit)) continue;
       if (/^--wp-/.test(bit) ? /^:root/.test(rule) : /^@property/.test(rule)) continue;
-      if (rule.split(/, ?/).every(sel => ALWAYS_DARK.test(sel) || (sel in FIXED && bit.startsWith(FIXED[sel]))))
-        continue;
+      const fixed = (sel: string) => {
+        const start = FIXED.get(sel);
+        return !!start && bit.startsWith(start);
+      };
+      if (rule.split(/, ?/).every(sel => ALWAYS_DARK.test(sel) || fixed(sel))) continue;
       out.push(`${rule} { ${bit} }`);
     }
     return out;
   };
-  eq('light mode: no rule of the page has a color written out', written(css[0]), []);
-  eq('light mode: ...nor one of the chat', written(css[1]), []);
+  eq('light mode: no rule of the page has a color written out', written(roomCss), []);
+  eq('light mode: ...nor one of the chat', written(chatCss), []);
   eq('light mode: ...nor one of the guide', written(read('web/help.css')), []);
   eq(
     '(what that finds: words, a background, a shadow)',
@@ -396,11 +509,14 @@ function finish() {
 
   // Who chooses it: the first script of room.html, and the same in the guide
   const PAGES = ['room.html', 'help.html'],
-    modeScripts = PAGES.map(p => /\tfunction followMode\(\) \{[\s\S]*?\n\t\}/.exec(inline(p, 0))[0]);
+    modeScripts = PAGES.map(p => found(/(\tfunction followMode\(\) \{[\s\S]*?\n\t\})/, inline(p, 0)));
   eq('light or dark: one script, the same in every page', new Set(modeScripts).size, 1);
   // a page opened with `kept` in the browser's storage, on a device set to light or not (null: it can't say)
-  const opened = (kept, device) => {
-    const get = kept instanceof Error ? () => { throw kept; } : k => k === 'wp_mode' ? kept : null; // prettier-ignore
+  const opened = (kept: string | null | Error, device: boolean | null) => {
+    const get = (k: string) => {
+      if (kept instanceof Error) throw kept;
+      return k === 'wp_mode' ? kept : null;
+    };
     const [room, help] = PAGES.map(p => {
       const { attr, heard } = head(p, { get, device });
       return [attr.get('data-wp-mode') || 'dark', [...heard].sort().join()];
@@ -433,13 +549,13 @@ function finish() {
   );
   eq(
     "palette: the default accent is the server's",
-    /^ACCENT = "(#[0-9a-f]{6})"/m.exec(read('watchparty/room/party.py'))[1],
-    colors.ACCENTS[0][1]
+    found(/^ACCENT = "(#[0-9a-f]{6})"/m, read('watchparty/room/party.py')),
+    colors.ACCENTS[0]?.[1]
   );
 }
 // ---- the room page's base address: never another host's ----
 {
-  const base = address => {
+  const base = (address: string) => {
     const { pathname } = new URL(address);
     return head('room.html', { at: pathname }).window.__WATCHPARTY_BASE;
   };
@@ -455,27 +571,14 @@ function finish() {
     ['', '', '/wp', '/evil.example/..%2fwp', '/evil.example']
   );
 }
-const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i][1] });
+const ranges = (rs: [start: number, end: number][]): TimeRanges => ({
+  length: rs.length,
+  start: i => there(rs[i])[0],
+  end: i => there(rs[i])[1]
+});
 
 // ---- a viewer's settings for a room are that room's only (2026-11-24) ----
 {
-  const mk = init => {
-    const m = new Map(Object.entries(init || {}));
-    return {
-      get length() {
-        return m.size;
-      },
-      key: i => [...m.keys()][i],
-      getItem: k => (m.has(k) ? m.get(k) : null),
-      setItem: (k, v) => {
-        m.set(k, String(v));
-      },
-      removeItem: k => {
-        m.delete(k);
-      },
-      m
-    };
-  };
   eq(
     "room settings: the room's, the browser's own, a longer key",
     ['wp_lc_ahead', 'wp_lc_lang:x', 'wp_room_vol', 'wp_lc_budget_gb', 'wp_lc_ahead2'].map(r.roomSetting),
@@ -506,7 +609,12 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
   ls.setItem('wp_room_set:bad', '{');
   eq('room settings: unreadable ones are the defaults', r.roomSettingGet(ls, 'bad', 'wp_lc_ahead', 'd'), 'd');
   // before: one value for every room. A room from then keeps it, a room made since doesn't get it
-  const old = mk({ wp_lc_quality: 'full', wp_lc_ahead: '0', wp_room_vol: '1', wp_room_auth: 'x' });
+  const old = mk([
+    ['wp_lc_quality', 'full'],
+    ['wp_lc_ahead', '0'],
+    ['wp_room_vol', '1'],
+    ['wp_room_auth', 'x']
+  ]);
   eq(
     'seed: a room made since: the defaults',
     [r.seedRoomSettings(old, 'newone', 2000, 1500000, 9), r.roomSettingGet(old, 'newone', 'wp_lc_quality', 'small')],
@@ -545,8 +653,19 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
 {
   const L = r.movieLine,
     GB = 1073741824;
-  [
-    ['whole, here', { copy: { state: 'done' } }, 'The whole movie is downloaded here'],
+  const roll = (o: Partial<RollStatus>): RollStatus => ({
+    held: 0,
+    aheadS: 0,
+    open: false,
+    fetching: false,
+    size: 0,
+    need: 0,
+    nofit: false,
+    all: false,
+    ...o
+  });
+  const lines: [name: string, o: Parameters<typeof r.movieLine>[0], want: string][] = [
+    ['whole, here', { copy: { state: 'done', pct: null } }, 'The whole movie is downloaded here'],
     [
       'whole, as a file',
       { copy: { state: 'downloading', pct: 40 }, how: 'original' },
@@ -554,28 +673,29 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
     ],
     [
       'whole, in pieces so far',
-      { want: true, copy: { state: 'none' }, roll: { held: 2 * GB, size: 4 * GB, fetching: true } },
+      { want: true, copy: { state: 'none', pct: null }, roll: roll({ held: 2 * GB, size: 4 * GB, fetching: true }) },
       'Whole movie · 2.0 GB of 4.0 GB here · downloading'
     ],
     [
       "whole doesn't fit",
-      { want: true, roll: { held: GB, need: 22 * GB, nofit: true } },
+      { want: true, roll: roll({ held: GB, need: 22 * GB, nofit: true }) },
       'Whole movie needs 22.0 GB: more than Storage for copies leaves, so it comes in parts · 1.0 GB here'
     ],
     [
       'in parts',
-      { roll: { held: GB, open: true, aheadS: 600 } },
+      { roll: roll({ held: GB, open: true, aheadS: 600 }) },
       'In parts · 1.0 GB of it here, 10:00 ahead of the room'
     ],
     [
       'plays as it is',
-      { how: 'original', copy: { state: 'none' } },
+      { how: 'original', copy: { state: 'none', pct: null } },
       'Plays as it is, so it downloads whole · not here yet'
     ],
     ['nothing yet', {}, 'In parts · not downloaded here yet'],
     ['nothing yet, whole', { want: true }, 'Whole movie · not downloaded here yet'],
     ['nothing yet, Streaming only', { streamOnly: true }, 'Not downloaded here yet (Streaming only)']
-  ].forEach(([name, o, want]) => eq('movie: ' + name, L(o), want));
+  ];
+  for (const [name, o, want] of lines) eq('movie: ' + name, L(o), want);
 }
 
 // ---- the shared clock: the shortest round trip wins ----
@@ -593,7 +713,7 @@ eq('clock: empty', r.clockOffset([]), null);
 
 // ---- the page's own check of its socket (2026-11-09: one dead in both directions went unnoticed) ----
 {
-  const run = heards => {
+  const run = (heards: boolean[]) => {
     const live = { asked: 0 };
     return heards.map(h => r.liveCheck(live, h));
   };
@@ -657,13 +777,13 @@ eq('clock: empty', r.clockOffset([]), null);
     'lost: one that never opened, given up or closed',
     [
       r.lostNote({ openAt: 0, heardAt: 0 }, null, true, 5000, true, false).how,
-      r.lostNote({ openAt: 0, heardAt: 0 }, { code: 1006 }, false, 5000, true, false).how
+      r.lostNote({ openAt: 0, heardAt: 0 }, { code: 1006, wasClean: false }, false, 5000, true, false).how
     ],
     ['connect', 'connect']
   );
-  const lost = r.lostNote(open, { code: 1001, wasClean: true }, false, 63000, undefined, false);
-  lost.tries = 3;
-  eq('back: what the next hello carries', r.backNote(lost, 65600), {
+  const closed = { code: 1001, wasClean: true };
+  const lost = loosely(r.lostNote, open, closed, false, 63000, undefined, false); // (a browser that doesn't say)
+  eq('back: what the next hello carries', loosely(r.backNote, Object.assign({}, lost, { tries: 3 }), 65600), {
     how: 'close',
     code: 1001,
     clean: true,
@@ -674,14 +794,19 @@ eq('clock: empty', r.clockOffset([]), null);
     online: true,
     hidden: false
   });
-  eq('back: a clock that went backwards', r.backNote(lost, 100).awayMs, 0);
+  eq(
+    'back: a clock that went backwards',
+    r.backNote(r.lostNote(open, closed, false, 63000, true, false), 100).awayMs,
+    0
+  );
   // where the player is, for a drop's reconcile (timeline.py back)
-  const P = (v, o) =>
+  const P = (v?: object, o?: object) =>
     Object.assign(
       { item: 'a'.repeat(32), meta: {}, v: Object.assign({ currentTime: 61.23456, paused: false, readyState: 4 }, v) },
       o
     );
-  eq('play: a moving picture', r.playNote(P(), 1700000000000.4), {
+  const note = (p: object | null, at = 1) => loosely(r.playNote, p, at);
+  eq('play: a moving picture', note(P(), 1700000000000.4), {
     item: 'a'.repeat(32),
     pos: 61.235,
     at: 1700000000000,
@@ -690,26 +815,21 @@ eq('clock: empty', r.clockOffset([]), null);
   eq(
     'play: paused, starved or waiting on a click is not playing',
     [
-      r.playNote(P({ paused: true }), 1).playing,
-      r.playNote(P({ readyState: 2 }), 1).playing,
-      r.playNote(P({}, { needGesture: true }), 1).playing
+      fields(note(P({ paused: true }))).playing,
+      fields(note(P({ readyState: 2 }))).playing,
+      fields(note(P({}, { needGesture: true }))).playing
     ],
     [false, false, false]
   );
   eq(
     'play: no player to speak of',
-    [
-      r.playNote(null, 1),
-      r.playNote(P({}, { v: null }), 1),
-      r.playNote(P({}, { meta: null }), 1),
-      r.playNote(P({ currentTime: NaN }), 1)
-    ],
+    [note(null), note(P({}, { v: null })), note(P({}, { meta: null })), note(P({ currentTime: NaN }))],
     [undefined, undefined, undefined, undefined]
   );
 }
 
 // ---- where the room is ----
-const playing = { phase: 'playing', pos: 100, at: 50000 };
+const playing: Pick<Timeline, 'phase' | 'pos' | 'at'> = { phase: 'playing', pos: 100, at: 50000 };
 eq('target: before the start instant', r.targetPos(playing, 49000), 100);
 eq('target: moving after it', r.targetPos(playing, 52500), 102.5);
 eq('target: paused stays put', r.targetPos({ phase: 'paused', pos: 7, at: 0 }, 99999), 7);
@@ -725,8 +845,8 @@ eq('drift: HLS tolerates 2.5 s (a seek costs a segment)', r.driftAction(-2.0, 'h
 eq('drift: HLS seeks past 2.5 s', r.driftAction(-2.6, 'hls'), { seek: true, rate: 1 });
 
 // ---- ready for the start gate ----
-eq('ready: a file is always', r.readyEnough(0, true), true);
-eq('ready: a stream needs 2 s ahead', [r.readyEnough(1.9, false), r.readyEnough(2, false)], [false, true]);
+eq('ready: a file is always', r.readyEnough(0, true, 0), true);
+eq('ready: a stream needs 2 s ahead', [r.readyEnough(1.9, false, 0), r.readyEnough(2, false, 0)], [false, true]);
 eq(
   'ready: the tail of an item needs only what is left',
   [r.readyEnough(0.8, false, 1), r.readyEnough(0.8, false, 3), r.readyEnough(0, false, 0.2)],
@@ -764,7 +884,7 @@ eq(
 );
 // ---- how each player is doing, and what the others are told ----
 {
-  const rate = (...ends) => r.fillRate(ends.map((end, i) => ({ t: i * 5000, end })));
+  const rate = (...ends: number[]) => r.fillRate(ends.map((end, i) => ({ t: i * 5000, end })));
   eq(
     'fillRate: seconds in per second, once there is enough to go by',
     [
@@ -778,7 +898,10 @@ eq(
     ],
     [null, null, 0.5, 1]
   );
-  const ok = {
+  type Doing = Parameters<typeof r.playerState>[0];
+  const ok: Doing = {
+    failed: false,
+    click: false,
     ready: true,
     loaded: true,
     usualMs: 3000,
@@ -793,11 +916,11 @@ eq(
     left: 900,
     was: 'ok'
   };
-  const st = o => {
-    const a = r.playerState(Object.assign({}, ok, o));
+  const st = (o: Partial<Doing>) => {
+    const a = r.playerState({ ...ok, ...o });
     return a.state + (a.eta === null ? '' : ' ' + a.eta);
   };
-  [
+  const states: [name: string, o: Partial<Doing>, want: string][] = [
     ['playing well', {}, 'ok'],
     ['gave up', { failed: true, stalled: true }, 'failed'],
     ['waits for a click', { click: true, ready: false }, 'click'],
@@ -822,9 +945,10 @@ eq(
     ['little here, but that is all there is', { ahead: 6, rate: 0, left: 6 }, 'ok'],
     ['low stays low until it is well clear', { ahead: 14, rate: 0.7, was: 'low' }, 'low 47'],
     ['a copy is never low', { ahead: 6, rate: 0.5, stream: false }, 'ok']
-  ].forEach(([n, o, want]) => eq('playerState: ' + n, st(o), want));
+  ];
+  for (const [n, o, want] of states) eq('playerState: ' + n, st(o), want);
 
-  const S = (state, eta) => ({ state, eta: eta === undefined ? null : eta });
+  const S = (state: string, eta: number | null = null, name = '') => ({ state, eta, name });
   eq(
     'stateDue: a change, or an estimate well off',
     [
@@ -839,35 +963,38 @@ eq(
     ],
     [false, true, true, false, true, false, true, false]
   );
-  const users = [
-    { user: 'bob', name: 'Bob', state: 'stalled', eta: 10 },
-    { user: 'cat', name: 'Cat', state: 'failed', eta: null },
-    { user: 'cat', name: 'Cat', state: 'ok', eta: null },
-    { user: 'old', name: 'Old' }
+  const older = { item: null, mode: '' };
+  const users: CopyUser[] = [
+    { ...older, user: 'bob', name: 'Bob', state: 'stalled', eta: 10 },
+    { ...older, user: 'cat', name: 'Cat', state: 'failed', eta: null },
+    { ...older, user: 'cat', name: 'Cat', state: 'ok', eta: null },
+    { ...older, user: 'old', name: 'Old', state: '', eta: null }
   ];
   eq(
     'stateOf: run down since it came; the tab that plays counts; none from an older page',
     [
       r.stateOf(users, 'bob', 1000, 5000),
-      r.stateOf(users, 'bob', 1000, 20000).eta,
-      r.stateOf(users, 'cat', 0, 0).state,
+      r.stateOf(users, 'bob', 1000, 20000)?.eta,
+      r.stateOf(users, 'cat', 0, 0)?.state,
       r.stateOf(users, 'old', 0, 0)
     ],
     [{ state: 'stalled', eta: 6, name: 'Bob' }, null, 'ok', null]
   );
 
-  const W = (states, sinceMs) => ({ states: new Map(Object.entries(states)), sinceMs: sinceMs || 0 });
-  const wait = { item: 'i', phase: 'waiting', why: 'buffering', by: 'bob', byNick: 'Bob' };
-  const start = { item: 'i', phase: 'starting', waitingFor: [{ user: 'bob', name: 'Bob' }] };
-  const both = Object.assign({}, start, {
+  type States = Readonly<Record<string, ReturnType<typeof S>>>;
+  const W = (states: States, sinceMs = 0) => ({ states: new Map(Object.entries(states)), sinceMs });
+  const wait = timeline({ item: 'i', phase: 'waiting', why: 'buffering', by: 'bob', byNick: 'Bob' });
+  const start = timeline({ item: 'i', phase: 'starting', waitingFor: [{ user: 'bob', name: 'Bob' }] });
+  const both = {
+    ...start,
     waitingFor: [
       { user: 'alice', name: 'Al' },
       { user: 'bob', name: 'Bob' }
     ]
-  });
-  const drop = Object.assign({}, wait, { why: 'dropped' });
-  const bob = (state, eta) => ({ bob: Object.assign(S(state, eta), { name: 'Bob' }) });
-  [
+  };
+  const drop = { ...wait, why: 'dropped' };
+  const bob = (state: string, eta?: number) => ({ bob: S(state, eta, 'Bob') });
+  const lines: [name: string, tl: Timeline, w: ReturnType<typeof W> | undefined, want: string][] = [
     ['a stall says how long', wait, W(bob('stalled', 6.4)), 'Waiting for Bob (buffering)… about 6 s'],
     ['a long one, rounded', wait, W(bob('stalled', 43)), 'Waiting for Bob (buffering)… about 45 s'],
     ['no estimate: nothing at first', wait, W(bob('stalled'), 3000), 'Waiting for Bob (buffering)…'],
@@ -877,16 +1004,17 @@ eq(
     [
       'a start waiting for two: the slower',
       both,
-      W(Object.assign({ alice: S('loading', 7) }, bob('loading', 3))),
+      W({ alice: S('loading', 7), ...bob('loading', 3) }),
       'Starting when you and Bob are ready… about 7 s'
     ],
     ['...one of them unknown', both, W(bob('loading', 3)), 'Starting when you and Bob are ready…'],
     ['a click is needed there', start, W(bob('click')), 'Starting when Bob has clicked on their page…'],
     ['from an older page: as before', start, undefined, 'Starting when Bob is ready…']
-  ].forEach(([n, tl, w, want]) => eq('statusLine: ' + n, r.statusLine(tl, 'alice', w), want));
+  ];
+  for (const [n, tl, w, want] of lines) eq('statusLine: ' + n, r.statusLine(tl, 'alice', w), want);
 
-  const T = (states, ms) =>
-    r.troubleLine(new Map(Object.entries(states)), 'alice', new Map([['bob', ms === undefined ? 5000 : ms]]));
+  const T = (states: States, ms = 5000) =>
+    r.troubleLine(new Map(Object.entries(states)), 'alice', new Map([['bob', ms]]));
   eq(
     'troubleLine: while the room plays',
     [
@@ -898,7 +1026,7 @@ eq(
       T(bob('failed')),
       T(bob('failed'), 40000),
       T(bob('away'), 4200),
-      T(Object.assign({ alice: S('low', 22) }, bob('low', 12))),
+      T({ alice: S('low', 22), ...bob('low', 12) }),
       T({ alice: S('loading', 3) })
     ],
     [
@@ -917,28 +1045,38 @@ eq(
   eq('usualLoad: a running average', [r.usualLoad(0, 2000), r.usualLoad(2000, 4000)], [2000, 2600]);
 }
 // ---- the call's half of the info view: never for an item coming on or changing (2026-12-15: over and back) ----
-eq(
-  'slot: the lobby, and a card the room sits paused on',
-  [
-    { mode: 'lobby', was: false },
-    { mode: null, was: true },
-    { mode: 'card', was: false, phase: 'starting', heldMs: 0 },
-    { mode: 'card', was: false, phase: 'playing', heldMs: 0 },
-    { mode: 'card', was: false, phase: 'paused', heldMs: 500 },
-    { mode: 'card', was: false, phase: 'paused', heldMs: 2000 },
-    { mode: 'card', was: true, phase: 'starting', heldMs: 0 }
-  ].map(r.slotTakes),
-  [true, false, false, false, false, true, true]
-);
+const slots: Parameters<typeof r.slotTakes>[0][] = [
+  { mode: 'lobby', was: false, phase: '', heldMs: 0 },
+  { mode: null, was: true, phase: '', heldMs: 0 },
+  { mode: 'card', was: false, phase: 'starting', heldMs: 0 },
+  { mode: 'card', was: false, phase: 'playing', heldMs: 0 },
+  { mode: 'card', was: false, phase: 'paused', heldMs: 500 },
+  { mode: 'card', was: false, phase: 'paused', heldMs: 2000 },
+  { mode: 'card', was: true, phase: 'starting', heldMs: 0 }
+];
+eq('slot: the lobby, and a card the room sits paused on', slots.map(r.slotTakes), [
+  true,
+  false,
+  false,
+  false,
+  false,
+  true,
+  true
+]);
 {
-  const tl = { phase: 'playing', queue: ['j'] };
+  const tl = timeline({ phase: 'playing', queue: ['j'] });
   eq(
     'ahead: due a minute before the countdown can start, with something next',
-    [r.aheadDue(tl, 29, 90), r.aheadDue(tl, 30, 90), r.aheadDue({ queue: [] }, 80, 90), r.aheadDue(tl, 80, null)],
+    [
+      r.aheadDue(tl, 29, 90),
+      r.aheadDue(tl, 30, 90),
+      r.aheadDue(timeline({ queue: [] }), 80, 90),
+      r.aheadDue(tl, 80, null)
+    ],
     [false, true, false, false]
   );
   const o = { here: false, left: 60, ahead: 10, link: 40e6, now: 0, need: 8e6 };
-  const fits = over => r.aheadFits(Object.assign({}, o, over));
+  const fits = (over: Partial<typeof o>) => r.aheadFits({ ...o, ...over });
   eq('ahead: a fast link carries the next file beside this one', fits({}), true);
   eq('ahead: never on a link that barely carries this one', [fits({ link: 20e6 }), fits({ now: 9e6 })], [false, false]);
   eq(
@@ -998,8 +1136,15 @@ eq(
 
 // ---- a player the browser paused while the room plays ----
 {
-  const tl = { phase: 'playing', pos: 0, at: 1000 },
-    s = o => Object.assign({ paused: true, ended: false, nearEnd: false, needGesture: false, failed: false }, o);
+  const tl = timeline({ phase: 'playing', pos: 0, at: 1000 }),
+    s = (o?: Partial<Parameters<typeof r.resumeDue>[2]>) => ({
+      paused: true,
+      ended: false,
+      nearEnd: false,
+      needGesture: false,
+      failed: false,
+      ...o
+    });
   eq('resume: paused while the room plays', r.resumeDue(tl, 5000, s()), true);
   eq('resume: not one that plays', r.resumeDue(tl, 5000, s({ paused: false })), false);
   eq('resume: not before the start instant (apply holds it there)', r.resumeDue(tl, 900, s()), false);
@@ -1015,7 +1160,7 @@ eq(
   );
   eq(
     'resume: not while the room is paused or waiting',
-    ['paused', 'waiting', 'starting', 'loading'].map(phase => r.resumeDue({ phase, pos: 0, at: 0 }, 5000, s())),
+    (['paused', 'waiting', 'starting', 'loading'] as const).map(phase => r.resumeDue(timeline({ phase }), 5000, s())),
     [false, false, false, false]
   );
   eq('resume: no timeline', r.resumeDue(null, 5000, s()), false);
@@ -1088,14 +1233,14 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
 
 // ---- a Jellyfin stream's pieces at their real time ----
 {
-  const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
-  const box = (t, ...b) => {
+  const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const box = (t: string, ...b: number[][]): number[] => {
     const body = b.flat();
     return [...u32(body.length + 8), ...[...t].map(c => c.charCodeAt(0)), ...body];
   };
-  const ab = bytes => new Uint8Array(bytes).buffer;
-  const zeros = n => Array(n).fill(0);
-  const trak = (id, scale, kind, v1) =>
+  const ab = (bytes: number[]) => new Uint8Array(bytes).buffer;
+  const zeros = (n: number): number[] => Array.from({ length: n }, () => 0);
+  const trak = (id: number, scale: number, kind: string, v1 = false) =>
     box(
       'trak',
       box('tkhd', v1 ? [1, 0, 0, 0, ...zeros(16)] : zeros(12), u32(id), zeros(8)),
@@ -1111,13 +1256,20 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
       )
     );
   const init = ab([...box('ftyp', zeros(8)), ...box('moov', trak(1, 24000, 'vide'), trak(2, 48000, 'soun', true))]);
-  const traf = (id, at) => {
+  const traf = (id: number, at: number) => {
     const hi = Math.floor(at / 4294967296);
     return box('traf', box('tfhd', zeros(4), u32(id)), box('tfdt', [1, 0, 0, 0], u32(hi), u32(at - hi * 4294967296)));
   };
-  const piece = (...t) => ab([...box('moof', ...t), ...box('mdat', zeros(4))]);
-  const tracks = r.pieceTracks(init);
-  eq('pieceTracks', Object.fromEntries(tracks), { 1: 24000, 2: 48000 });
+  const piece = (...t: number[][]) => ab([...box('moof', ...t), ...box('mdat', zeros(4))]);
+  const tracks = there(r.pieceTracks(init));
+  eq(
+    'pieceTracks',
+    [...tracks],
+    [
+      [1, 24000],
+      [2, 48000]
+    ]
+  );
   eq('pieceTracks: not an init', [r.pieceTracks(ab(zeros(4))), r.pieceTracks(piece())], [null, null]);
   eq('pieceTime: its sound first', r.pieceTime(piece(traf(1, 24000 * 2891), traf(2, 48000 * 2890.5)), tracks), 2890.5);
   eq('pieceTime: its picture first', r.pieceTime(piece(traf(1, 24000 * 90), traf(2, 48000 * 90.5)), tracks), 90);
@@ -1131,33 +1283,30 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('pieceStart: no time', r.pieceStart(null, 0, 12), null);
 
   // the loader: the init, then each piece placed before hls.js hears of it
-  const run = (frags, fail) => {
-    const seen = [];
-    const Base = function () {
-      this.stats = {};
-      this.load = function (ctx, conf, cb) {
-        if (fail) cb.onError({ code: 500 });
-        else cb.onSuccess({ data: ctx.data }, this.stats, ctx);
+  interface Part {
+    sn: number | 'initSegment';
+    playlistOffset: number;
+    data: ArrayBuffer;
+  }
+  const run = (parts: Part[], fail = false) => {
+    const seen: (number | 'error')[] = [];
+    let data: ArrayBuffer | undefined;
+    class Base implements InstanceType<LoaderClass> {
+      load: InstanceType<LoaderClass>['load'] = (ctx, _, cb) => {
+        if (fail) seen.push('error');
+        else cb.onSuccess({ data }, {}, ctx, null);
       };
-    };
+    }
     const L = r.trueTimeLoader(Base);
-    frags.forEach(f => {
-      f.start = f.playlistOffset;
-      f.setStart = at => (f.start = at);
-      const l = new L({});
-      l.load(
-        { frag: f, data: f.data },
-        {},
-        {
-          onSuccess: () => seen.push(f.start),
-          onError: () => seen.push('error')
-        }
-      );
-    });
+    for (const p of parts) {
+      let start = p.playlistOffset;
+      data = p.data;
+      new L({}).load({ frag: { ...p, setStart: at => (start = at) } }, {}, { onSuccess: () => seen.push(start) });
+    }
     return seen;
   };
-  const I = { sn: 'initSegment', data: init, playlistOffset: 0 };
-  const P = (sn, at, data) => ({ sn, playlistOffset: sn * 3, data: data || piece(traf(2, 48000 * at)) });
+  const I: Part = { sn: 'initSegment', data: init, playlistOffset: 0 };
+  const P = (sn: number, at: number, data = piece(traf(2, 48000 * at))): Part => ({ sn, playlistOffset: sn * 3, data });
   eq('trueTimeLoader: joined mid-movie', run([I, P(965, 2889), P(966, 2892)]).slice(1), [2889, 2892]);
   // (Jellyfin 12.0 to 12.4: an encode's first piece has its sound from 0.5 s after its picture)
   eq(
@@ -1173,13 +1322,17 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
 
 // ---- a Jellyfin stream that never gets ready: loaded again, once (2026-12-09) ----
 {
-  const s = o =>
-    r.readyStuck(
-      Object.assign(
-        { phase: 'starting', sent: false, stuck: true, stream: true, needGesture: false, failed: false, ms: 25000 },
-        o
-      )
-    );
+  const s = (o: Partial<Parameters<typeof r.readyStuck>[0]>) =>
+    r.readyStuck({
+      phase: 'starting',
+      sent: false,
+      stuck: true,
+      stream: true,
+      needGesture: false,
+      failed: false,
+      ms: 25000,
+      ...o
+    });
   eq('readyStuck: stuck 25 s of looked-at time while the room waits', [s({}), s({ phase: 'loading' })], [true, true]);
   eq('readyStuck: not before', s({ ms: 24999 }), false);
   eq('readyStuck: not once ready was sent', s({ sent: true }), false);
@@ -1196,9 +1349,9 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
 
 // ---- hls.js fatal errors: a recovery that held is forgotten ----
 {
-  const run = errs => {
+  const run = (errs: [kind: string, pos: number][]) => {
     const st = { net: 0, media: 0, pos: null };
-    return errs.map(e => r.hlsRecovery(st, e[0], e[1]));
+    return errs.map(([kind, pos]) => r.hlsRecovery(st, kind, pos));
   };
   eq(
     'hls: five network recoveries at one place, then it fails',
@@ -1224,7 +1377,7 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   );
   eq(
     'hls: blips far apart over a long movie never add up',
-    run([0, 1, 2, 3, 4, 5, 6, 7].map(i => ['net', 600 * i])),
+    run([0, 1, 2, 3, 4, 5, 6, 7].map((i): [string, number] => ['net', 600 * i])),
     [0, 1, 2, 3, 4, 5, 6, 7].map(() => 'net')
   );
   eq(
@@ -1252,16 +1405,26 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
 }
 
 // ---- a movie in pieces: seconds on disk, for call.js ----
-eq('pieces: what is here, unbroken', r.piecesHere({ aheadS: 340, done: true }, 100, 7200), 340);
-eq('pieces: still short of the end of a finished conversion', r.piecesHere({ aheadS: 30, done: true }, 7100, 7200), 30);
-eq('pieces: all that is left is here -> the safe line', r.piecesHere({ aheadS: 30, done: true }, 7170, 7200), 120);
-eq('pieces: rounded down a second short still counts', r.piecesHere({ aheadS: 29, done: true }, 7170, 7200), 120);
-eq(
-  'pieces: still converting, the end of what is here is no end',
-  r.piecesHere({ aheadS: 30, done: false }, 7170, 7200),
-  30
-);
-eq('pieces: unknown end', r.piecesHere({ aheadS: 30, done: true }, 7170, 0), 30);
+const here = (aheadS: number, done: boolean): RollInfo => ({
+  item: 'i',
+  aheadS,
+  done,
+  link: 0,
+  held: 0,
+  budget: 0,
+  frontS: 0,
+  fetching: false,
+  speed: 0,
+  owner: true,
+  last: null,
+  win: null
+});
+eq('pieces: what is here, unbroken', r.piecesHere(here(340, true), 100, 7200), 340);
+eq('pieces: still short of the end of a finished conversion', r.piecesHere(here(30, true), 7100, 7200), 30);
+eq('pieces: all that is left is here -> the safe line', r.piecesHere(here(30, true), 7170, 7200), 120);
+eq('pieces: rounded down a second short still counts', r.piecesHere(here(29, true), 7170, 7200), 120);
+eq('pieces: still converting, the end of what is here is no end', r.piecesHere(here(30, false), 7170, 7200), 30);
+eq('pieces: unknown end', r.piecesHere(here(30, true), 7170, 0), 30);
 eq('pieces: no info yet', r.piecesHere(null, 0, 7200), 0);
 eq('pieces: the line is the one every script has', r.PIECES_SAFE_S, PIECES_SAFE_S);
 
@@ -1288,7 +1451,7 @@ eq(
   r.cuesAt(r.parseVtt('WEBVTT\n\n00:00.000 --> 00:05.000\nA\n\n00:01.000 --> 00:02.000\nB\n'), 1.5),
   'A\nB'
 );
-eq('vtt: hours', r.parseVtt('WEBVTT\n\n01:00:00.000 --> 01:00:01.000\nH\n')[0].start, 3600);
+eq('vtt: hours', r.parseVtt('WEBVTT\n\n01:00:00.000 --> 01:00:01.000\nH\n')[0]?.start, 3600);
 
 // ---- the device profile ----
 const can = { hevc: true, vp9: true, av1: false, mkv: true };
@@ -1304,7 +1467,7 @@ eq(
 // ---- the volume boost's soft clipper: linear below 0.6, bounded by ±1, odd ----
 {
   const c = r.clipCurve(1.5, 4097),
-    at = x => c[Math.round(((x / 1.5 + 1) / 2) * 4096)]; // the curve at sound level x
+    at = (x: number) => there(c[Math.round(((x / 1.5 + 1) / 2) * 4096)]); // the curve at sound level x
   eq(
     'clip: linear below 0.6',
     [at(0), at(0.3), at(-0.5)].map(x => +x.toFixed(3)),
@@ -1322,6 +1485,7 @@ eq(
 {
   // Show A's file: an external subtitle numbered first, then eng + jpn sound (production numbering)
   const showB = {
+    Id: 'm1',
     MediaStreams: [
       { Index: 0, Type: 'Subtitle', IsExternal: true },
       { Index: 1, Type: 'Video' },
@@ -1354,19 +1518,23 @@ eq(
   }
   eq('sync: no -0', Object.is(r.toRoomOffset(0), 0), true);
   // what the timing row says
-  const done = (offset, scale, key) => ({ state: 'done', offset, scale, key: key || 'k'.repeat(24), fmt: 'srt' });
+  const done = (offset: number, scale: number) => ({ state: 'done', offset, scale, key: 'k'.repeat(24), fmt: 'srt' });
   eq('sync view: nothing asked', r.syncView(null, 0, null, null), null);
-  eq('sync view: checking', r.syncView({ state: 'running' }, 0, null, null).act, null);
+  eq('sync view: checking', r.syncView({ state: 'running' }, 0, null, null)?.act, null);
   eq(
     'sync view: failed says why',
-    r.syncView({ state: 'failed', error: 'sound' }, 0, null, null).text,
+    r.syncView({ state: 'failed', error: 'sound' }, 0, null, null)?.text,
     "Couldn't check the subtitles against the sound (sound)."
   );
-  eq("sync view: another episode's lines: nothing to apply", r.syncView({ state: 'failed', error: 'mismatch' }, 0), {
-    text: "These subtitles don't match what's said: they may be another episode's. Try another track.",
-    act: null,
-    hint: true
-  });
+  eq(
+    "sync view: another episode's lines: nothing to apply",
+    r.syncView({ state: 'failed', error: 'mismatch' }, 0, null, null),
+    {
+      text: "These subtitles don't match what's said: they may be another episode's. Try another track.",
+      act: null,
+      hint: true
+    }
+  );
   eq('sync view: late by the sound', r.syncView(done(-2.34, 1), 0, null, null), {
     text: 'The subtitles are 2.3 s late for this sound.',
     act: 'apply',
@@ -1375,7 +1543,7 @@ eq(
   });
   eq(
     'sync view: counts the offset already set',
-    r.syncView(done(-2.34, 1), 3, null, null).text,
+    r.syncView(done(-2.34, 1), 3, null, null)?.text,
     'The subtitles are 0.7 s early for this sound.'
   );
   eq('sync view: in step, nothing to do', r.syncView(done(-2.34, 1), 2.3, null, null), {
@@ -1383,7 +1551,7 @@ eq(
     act: null,
     hint: false
   });
-  eq('sync view: in step after an Apply here: Undo', r.syncView(done(-2.34, 1), 2.34, null, 0).act, 'undo');
+  eq('sync view: in step after an Apply here: Undo', r.syncView(done(-2.34, 1), 2.34, null, 0)?.act, 'undo');
   eq('sync view: a drift wants the synced file', r.syncView(done(1.1, 1.0427), 0, null, null), {
     text: 'The subtitles drift against this sound (×1.043).',
     act: 'apply',
@@ -1399,29 +1567,33 @@ eq(
 
 // ---- will Jellyfin's offer sound here (production 2026-10-31: an E-AC3 MKV offered for direct play) ----
 const eac3 = {
+  Id: 'm1',
   MediaStreams: [
     { Index: 0, Type: 'Video', Codec: 'hevc' },
     { Index: 1, Type: 'Audio', Codec: 'eac3', IsDefault: true }
   ]
 };
 const twoA = {
+  Id: 'm1',
   MediaStreams: [
     { Index: 1, Type: 'Audio', Codec: 'aac' },
     { Index: 2, Type: 'Audio', Codec: 'ac3', IsDefault: true },
     { Index: 3, Type: 'Audio', Codec: 'flac', IsExternal: true, IsDefault: true }
   ]
 };
-const aud = codec => ({ MediaStreams: [{ Index: 1, Type: 'Audio', Codec: codec }] });
-[
+const aud = (codec: string): ItemSource => ({ Id: 'm1', MediaStreams: [{ Index: 1, Type: 'Audio', Codec: codec }] });
+const asIs: [name: string, ms: ItemSource, want: boolean][] = [
   ['direct play of E-AC3 is silent', eac3, false],
   ["a file whose default track isn't its first: what it plays isn't known, so not direct", twoA, false],
   ['direct play of AAC', aud('AAC'), true],
   ['direct play of Opus', aud('opus'), true],
-  ['direct play of no sound at all', { MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'h264' }] }, true]
-].forEach(([name, ms, want]) => eq('sound: ' + name, r.directSoundOk(ms, p), want));
-const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
-  tu = q => withUrl(eac3, '/videos/x/master.m3u8?VideoCodec=h264&' + q + '&TranscodeReasons=AudioCodecNotSupported');
-[
+  ['direct play of no sound at all', { Id: 'm1', MediaStreams: [{ Index: 0, Type: 'Video', Codec: 'h264' }] }, true]
+];
+for (const [name, ms, want] of asIs) eq('sound: ' + name, r.directSoundOk(ms, p), want);
+const withUrl = (ms: ItemSource, u: string) => ({ ...ms, TranscodingUrl: u }),
+  tu = (q: string) =>
+    withUrl(eac3, '/videos/x/master.m3u8?VideoCodec=h264&' + q + '&TranscodeReasons=AudioCodecNotSupported');
+const converted: [name: string, ms: ItemSource, want: boolean][] = [
   ['a stream that makes AAC', tu('AudioCodec=aac&AudioStreamIndex=1'), true],
   ['a stream that would copy the E-AC3', tu('AudioCodec=eac3,aac&AudioStreamIndex=1'), false],
   ['a stream that would make E-AC3', tu('AudioCodec=eac3'), false],
@@ -1431,11 +1603,13 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     true
   ],
   ['no AudioCodec in the URL: Jellyfin decides', withUrl(eac3, '/m.m3u8?x=1'), true]
-].forEach(([name, ms, want]) => eq('sound: ' + name, r.streamSoundOk(ms, p), want));
+];
+for (const [name, ms, want] of converted) eq('sound: ' + name, r.streamSoundOk(ms, p), want);
 // ---- which track a direct-played file sounds like (production 2026-11-10: Show A S2 played Japanese under "English - Default") ----
 {
   const v = { Index: 0, Type: 'Video', Codec: 'hevc' };
   const mixed = {
+    Id: 'm1',
     MediaStreams: [
       v,
       { Index: 1, Type: 'Audio', Codec: 'opus', Language: 'jpn' },
@@ -1444,6 +1618,7 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     ]
   };
   const agree = {
+    Id: 'm1',
     MediaStreams: [
       v,
       { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'eng', IsDefault: true },
@@ -1451,6 +1626,7 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     ]
   };
   const none = {
+    Id: 'm1',
     MediaStreams: [
       v,
       { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'jpn' },
@@ -1458,6 +1634,7 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     ]
   };
   const one = {
+    Id: 'm1',
     MediaStreams: [
       { Index: 0, Type: 'Subtitle', IsExternal: true },
       v,
@@ -1465,13 +1642,14 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     ]
   };
   const ext = {
+    Id: 'm1',
     MediaStreams: [
       v,
       { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'jpn' },
       { Index: 2, Type: 'Audio', Codec: 'flac', IsExternal: true, IsDefault: true }
     ]
   };
-  const idx = ms => {
+  const idx = (ms: ItemSource) => {
     const t = r.directSound(ms);
     return t ? t.Index : null;
   };
@@ -1485,7 +1663,7 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [idx(agree), idx(none), idx(one), idx(ext)],
     [1, 1, 2, 1]
   );
-  eq('direct sound: no sound at all', [idx({ MediaStreams: [v] }), idx({})], [null, null]);
+  eq('direct sound: no sound at all', [idx({ Id: 'm1', MediaStreams: [v] }), idx({ Id: 'm1' })], [null, null]);
   eq("direct sound: the dual-audio file isn't played as is", r.directSoundOk(mixed, p), false);
   eq(
     "profile: Jellyfin streams a file's other sound tracks (jellyfin-web's rule)",
@@ -1496,6 +1674,7 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
   );
   // a show's sound, saved by language: Show A numbers its tracks differently by season
   const s1 = {
+    Id: 'm1',
     MediaStreams: [
       v,
       { Index: 2, Type: 'Audio', Language: 'eng' },
@@ -1533,17 +1712,22 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [
       r.roomSoundSave(mixed, 1),
       r.roomSoundSave(mixed, 2),
-      r.roomSoundSave({ MediaStreams: [{ Index: 4, Type: 'Audio', Language: 'und' }] }, 4),
+      r.roomSoundSave({ Id: 'm1', MediaStreams: [{ Index: 4, Type: 'Audio', Language: 'und' }] }, 4),
       r.roomSoundSave(null, 5)
     ],
     ['jpn', 'eng', '4', '5']
   );
   // a show's subtitles, saved as what the track is (a multi-part series: downloads first, own tracks after)
-  const sub = (Index, Language, o) => Object.assign({ Index, Type: 'Subtitle', Language }, o);
-  const dl = i => sub(i, 'eng', { IsExternal: true, IsHearingImpaired: true });
-  const own = (i, l, c) => sub(i, l, { Title: l.slice(0, 2), Codec: c || 'subrip' });
-  const e16 = { MediaStreams: [dl(0), dl(1), own(4, 'eng'), own(5, 'ger')] };
-  const e17 = { MediaStreams: [dl(0), own(3, 'eng'), own(4, 'ger')] };
+  const sub = (Index: number, Language: string, o?: Partial<ItemStream>): ItemStream => ({
+    Index,
+    Type: 'Subtitle',
+    Language,
+    ...o
+  });
+  const dl = (i: number) => sub(i, 'eng', { IsExternal: true, IsHearingImpaired: true });
+  const own = (i: number, l: string, Codec = 'subrip') => sub(i, l, { Title: l.slice(0, 2), Codec });
+  const e16 = { Id: 'm1', MediaStreams: [dl(0), dl(1), own(4, 'eng'), own(5, 'ger')] };
+  const e17 = { Id: 'm1', MediaStreams: [dl(0), own(3, 'eng'), own(4, 'ger')] };
   const picked = r.roomSubSave(e16, 4);
   eq(
     "show subtitles: the file's own English, whatever its number",
@@ -1554,8 +1738,8 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
   eq(
     "show subtitles: the same language when it's the only one; none in it: the default",
     [
-      r.roomSubPick({ MediaStreams: [dl(0)] }, picked),
-      r.roomSubPick({ MediaStreams: [own(2, 'ger')] }, picked),
+      r.roomSubPick({ Id: 'm1', MediaStreams: [dl(0)] }, picked),
+      r.roomSubPick({ Id: 'm1', MediaStreams: [own(2, 'ger')] }, picked),
       r.roomSubPick(null, picked)
     ],
     [0, null, null]
@@ -1567,8 +1751,11 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
   );
   eq('show subtitles: off and a track with no language save as they are', r.roomSubSave(e16, -1), '-1');
   const signs = sub(2, 'eng', { Title: 'Signs', IsForced: true });
-  const epA = { MediaStreams: [signs, sub(3, 'eng', { Title: 'Full' })] };
-  const epB = { MediaStreams: [sub(2, 'eng', { Title: 'Full' }), sub(3, 'eng', { Title: 'Signs', IsForced: true })] };
+  const epA = { Id: 'm1', MediaStreams: [signs, sub(3, 'eng', { Title: 'Full' })] };
+  const epB = {
+    Id: 'm1',
+    MediaStreams: [sub(2, 'eng', { Title: 'Full' }), sub(3, 'eng', { Title: 'Signs', IsForced: true })]
+  };
   eq(
     'show subtitles: full or signs',
     [2, 3].map(i => r.roomSubPick(epB, r.roomSubSave(epA, i))),
@@ -1587,13 +1774,14 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
       own(3, 'eng', 'dvdsub'),
       sub(3, 'eng', { Codec: 'ass', Title: 'Signs & Songs' }),
       sub(3, 'eng', { Codec: 'subrip', IsForced: true })
-    ].map(t => r.ownSub({ MediaStreams: [dl(0), t] }, 0)),
+    ].map(t => r.ownSub({ Id: 'm1', MediaStreams: [dl(0), t] }, 0)),
     [0, 0, 0, 0, 0]
   );
 }
 // ---- the Subtitles list ----
 {
-  const ms = {
+  const ms: ItemSource = {
+    Id: 'm1',
     DefaultSubtitleStreamIndex: 0,
     MediaStreams: [
       { Index: 0, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English - SRT', IsExternal: true },
@@ -1619,7 +1807,7 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [5, 0, 4, 4, 4, 4]
   );
   const closed = { Index: 6, Type: 'Subtitle', Codec: 'eia_608' }; // (captions in the picture: this page draws none)
-  const withClosed = { MediaStreams: [...ms.MediaStreams, closed], DefaultSubtitleStreamIndex: 6 };
+  const withClosed = { Id: 'm1', MediaStreams: [...there(ms.MediaStreams), closed], DefaultSubtitleStreamIndex: 6 };
   eq(
     "subtitle choices: a track that can't be shown is never chosen: the default's place is Off, a pick's the default",
     [
@@ -1631,13 +1819,14 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
   );
   eq(
     'subtitle choices: no default, no source yet',
-    [r.subtitleChoices({ MediaStreams: ms.MediaStreams }, null).chosen, r.subtitleChoices(undefined, 5)],
+    [r.subtitleChoices({ Id: 'm1', MediaStreams: ms.MediaStreams }, null).chosen, r.subtitleChoices(undefined, 5)],
     [-1, { offered: [{ index: -1, name: 'Off' }], chosen: -1 }]
   );
 }
 // ---- the lists in the bar ----
 {
-  const ms = {
+  const ms: ItemSource = {
+    Id: 'm1',
     DefaultAudioStreamIndex: 1,
     MediaStreams: [
       { Index: 1, Type: 'Audio', DisplayTitle: 'Japanese' },
@@ -1648,7 +1837,14 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
   };
   const on = { item: 'i1', loading: false, ms, sound: 2, audioPick: 1, subPick: 3 },
     was = r.tracksOf(on, r.NO_TRACKS);
-  const look = t => [t.item, t.sounds.length, t.sound, t.subs.map(s => s.kind), t.sub, r.kindOn(t)];
+  const look = (t: ReturnType<typeof r.tracksOf>) => [
+    t.item,
+    t.sounds.length,
+    t.sound,
+    t.subs.map(s => s.kind),
+    t.sub,
+    r.kindOn(t)
+  ];
   eq('lists: the sound that plays, not the one asked for, and the subtitle to start with', look(was), [
     'i1',
     2,
@@ -1688,7 +1884,6 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
 }
 // ---- what the page says to what it shows ----
 {
-  const { createShown, say } = require('../../web/src/room/shown.ts');
   const { bar } = createShown();
   let heard = 0;
   bar.subscribe(() => heard++);
@@ -1704,8 +1899,10 @@ eq(
   p.SubtitleProfiles.map(s => s.Format + ':' + s.Method),
   ['vtt:External', 'ass:External', 'ssa:External', 'pgssub:External', 'dvdsub:Encode', 'dvbsub:Encode']
 );
-eq('profile: no cap: above every level', r.roomProfile(can, false).MaxStreamingBitrate > r.LEVELS[0], true);
-const fakeVideo = yes => ({ canPlayType: t => (yes.some(y => t.indexOf(y) !== -1) ? 'probably' : '') });
+eq('profile: no cap: above every level', r.roomProfile(can, false).MaxStreamingBitrate > there(r.LEVELS[0]), true);
+const fakeVideo = (yes: string[]) => ({
+  canPlayType: (t: string) => (yes.some(y => t.indexOf(y) !== -1) ? 'probably' : '')
+});
 eq('probe: canPlayType', r.probeCan(fakeVideo(['hvc1', 'matroska'])), {
   hevc: true,
   vp9: false,
@@ -1728,10 +1925,10 @@ eq(
   ['k3x9q2m7pa', 'k3x9q2m7pa', null, null, null]
 );
 eq('time', [r.fmtTime(0), r.fmtTime(65.9), r.fmtTime(3725), r.fmtTime(-3)], ['0:00', '1:05', '1:02:05', '0:00']);
-const tl = o =>
-  Object.assign({ item: 'a'.repeat(32), pos: 754, phase: 'paused', by: 'bob', byNick: 'Bob', why: 'pause' }, o);
-const wf = (...u) => u.map(x => ({ user: x, name: x === 'cara' ? 'Cara' : x }));
-[
+const tl = (o: Partial<Timeline>) =>
+  timeline({ item: 'a'.repeat(32), pos: 754, phase: 'paused', by: 'bob', byNick: 'Bob', why: 'pause', ...o });
+const wf = (...u: string[]) => u.map(x => ({ user: x, name: x === 'cara' ? 'Cara' : x }));
+const statuses: [name: string, o: Partial<Timeline>, want: string, me?: string][] = [
   ['someone paused', {}, 'Bob paused at 12:34'],
   ['you', {}, 'You paused at 12:34', 'bob'],
   ['buffering', { phase: 'waiting', why: 'buffering' }, 'Waiting for Bob (buffering)…'],
@@ -1751,13 +1948,15 @@ const wf = (...u) => u.map(x => ({ user: x, name: x === 'cara' ? 'Cara' : x }));
   ['ended', { why: 'ended' }, 'Finished.'],
   ['playing says nothing', { phase: 'playing', why: 'play' }, ''],
   ['nothing loaded', { item: null, phase: 'idle' }, 'Nothing playing. Search above to start something.']
-].forEach(([name, o, want, me = 'alice']) => eq('status: ' + name, r.statusLine(tl(o), me), want));
+];
+for (const [name, o, want, me = 'alice'] of statuses) eq('status: ' + name, r.statusLine(tl(o), me), want);
 
 // ---- chat lines for the room's timeline ----
 // (a note is plain text and the name of the Material icon its pop-up shows: never an emoji)
-const n = (o, me, title) => r.timelineNote(tl(o), me || 'alice', title);
-const ni = (o, me, title) => [n(o, me, title).icon, n(o, me, title).text];
-[
+type Note = [o: Partial<Timeline>, me?: string, title?: string];
+const n = (...[o, me = 'alice', title]: Note) => r.timelineNote(tl(o), me, title);
+const ni = (...[o, me, title]: Note) => [n(o, me, title).icon, n(o, me, title).text];
+const notes: [name: string, o: Partial<Timeline>, icon: string, text: string | null, me?: string, title?: string][] = [
   ['pause', { why: 'pause' }, 'pause', 'Bob paused at 12:34'],
   ['my own', { why: 'pause', by: 'alice', byNick: 'Ali' }, 'pause', 'You paused at 12:34'],
   ['seek', { why: 'seek', pos: 90 }, 'fast_forward', 'Bob jumped to 1:30'],
@@ -1771,26 +1970,34 @@ const ni = (o, me, title) => [n(o, me, title).icon, n(o, me, title).text];
   ['a drop', { phase: 'waiting', why: 'dropped' }, 'wifi_off', 'Bob dropped'],
   ['my own drop', { phase: 'waiting', why: 'dropped' }, 'wifi_off', 'You dropped', 'bob'],
   ['nothing for resume', { why: 'resume' }, '', null]
-].forEach(([name, o, icon, text, me, title]) => eq('note: ' + name, ni(o, me, title), [icon, text]));
+];
+for (const [name, o, icon, text, me, title] of notes) eq('note: ' + name, ni(o, me, title), [icon, text]);
 eq('note: a load waits for its title', [n({ why: 'load' }).text, n({ why: 'load' }).needsTitle], [null, true]);
 eq(
   'note: the gate around one action is one line (same key)',
   n({ why: 'play', phase: 'starting' }).key,
   n({ why: 'play', phase: 'playing' }).key
 );
-eq('note: nothing loaded', r.timelineNote({ item: null }, 'a').text, null);
+eq('note: nothing loaded', r.timelineNote(timeline({ item: null }), 'a', null).text, null);
 eq(
   'title',
   [
-    r.itemTitle({ Type: 'Episode', SeriesName: 'Show A', ParentIndexNumber: 2, IndexNumber: 1, Name: 'Pilot' }),
-    r.itemTitle({ Type: 'Movie', Name: 'Airplane!' }),
+    r.itemTitle({
+      Id: 'x',
+      Type: 'Episode',
+      SeriesName: 'Show A',
+      ParentIndexNumber: 2,
+      IndexNumber: 1,
+      Name: 'Pilot'
+    }),
+    r.itemTitle({ Id: 'x', Type: 'Movie', Name: 'Airplane!' }),
     r.itemTitle(null)
   ],
   ['Show A — S2E1 Pilot', 'Airplane!', '']
 );
 
 // ---- the room's shows: what downloads ----
-const ep = (id, s, e) => ({ Id: id, ParentIndexNumber: s, IndexNumber: e, Name: 'N' + id });
+const ep = (id: string, s?: number, e?: number) => ({ Id: id, ParentIndexNumber: s, IndexNumber: e, Name: 'N' + id });
 eq(
   "plan: every show's next episode first, then the seconds",
   r.downloadPlan([[ep('a1', 1, 1), ep('a2', 1, 2)], [ep('b1', 2, 4), ep('b2', 2, 5)], []], 2).map(x => x.Id),
@@ -1803,25 +2010,22 @@ eq(
 );
 eq('plan: none', r.downloadPlan([], 3), []);
 eq('episode label', [r.epLabel(ep('x', 2, 4)), r.epLabel(null)], ['S2E4 Nx', '']);
-eq(
-  'badges',
-  [
-    { state: 'done' },
-    { state: 'downloading', pct: 40 },
-    { state: 'downloading', pct: null },
-    { state: 'partial', pct: 12 },
-    { state: 'stale' },
-    { state: 'none' },
-    null
-  ].map(r.copyBadge),
-  ['✓', '40%↓', '↓', '12%', '!', '·', '']
-);
+const copies: Parameters<typeof r.copyBadge>[0][] = [
+  { state: 'done', pct: null },
+  { state: 'downloading', pct: 40 },
+  { state: 'downloading', pct: null },
+  { state: 'partial', pct: 12 },
+  { state: 'stale', pct: null },
+  { state: 'none', pct: null },
+  null
+];
+eq('badges', copies.map(r.copyBadge), ['✓', '40%↓', '↓', '12%', '!', '·', '']);
 
 // ---- the stream's speed and the bar's download line ----
 const smp = [
-  { t: 5, bps: 9e6 },
+  { t: 5, bps: 9e6, shared: false },
   { t: 10, bps: 1e6, shared: true },
-  { t: 20, bps: 4e6 },
+  { t: 20, bps: 4e6, shared: false },
   { t: 30, bps: 0.5e6, shared: true }
 ];
 eq(
@@ -1830,13 +2034,21 @@ eq(
   [[4e6], [9e6, 4e6], []]
 );
 eq('median', [[3, 1, 2], [], [5, 1]].map(r.median), [2, null, 5]);
+const job = (name: string, pct: number | null, share = false): CopyJob => ({
+  itemId: 'i',
+  name,
+  pct,
+  text: '',
+  share,
+  mode: null
+});
 eq(
   'download line',
   [
     r.dlText(null),
-    r.dlText({ name: 'WP Show — S1E4 Four', pct: 37 }),
-    r.dlText({ name: 'WP Show — S1E5', pct: null, share: true }),
-    r.dlText({ name: 'Airplane!', pct: 3 })
+    r.dlText(job('WP Show — S1E4 Four', 37)),
+    r.dlText(job('WP Show — S1E5', null, true)),
+    r.dlText(job('Airplane!', 3))
   ],
   ['', '↓ S1E4 37%', '↓ S1E5 (alongside)', '↓ Airplane! 3%']
 );
@@ -1906,8 +2118,8 @@ eq(
   [r.runtimeText(14520830000), r.runtimeText(67200000000), r.runtimeText(72000000000), r.runtimeText(0)],
   ['24 min', '1 h 52 min', '2 h', '']
 );
-const meta = o => r.infoMeta(o).map(x => x.k + ' ' + x.t),
-  show = (y, o) => Object.assign({ Type: 'Series', ProductionYear: y }, o);
+const meta = (o: Item) => r.infoMeta(o).map(x => x.k + ' ' + x.t),
+  show = (y: number, o: Partial<Item>) => ({ Id: 'x', Type: 'Series', ProductionYear: y, ...o });
 eq('meta: an episode', meta(sampleEp), [
   'year 2017',
   'rating TV-MA',
@@ -1921,7 +2133,7 @@ eq(
     meta(show(2013, { Status: 'Ended', EndDate: '2022-04-04T07:00:00Z', RunTimeTicks: 1e10 })),
     meta(show(2022, { Status: 'Continuing' })),
     meta(show(2019, { Status: 'Ended', EndDate: '2019-12-01' })),
-    meta({ Type: 'Movie', PremiereDate: '1980-07-02T00:00:00Z' })
+    meta({ Id: 'x', Type: 'Movie', PremiereDate: '1980-07-02T00:00:00Z' })
   ],
   [['year 2013–2022'], ['year 2022–'], ['year 2019'], ['year 1980']]
 );
@@ -1929,19 +2141,20 @@ eq(
   'episode place',
   [
     r.episodePlace(sampleEp),
-    r.episodePlace({ Type: 'Episode', ParentIndexNumber: 0, IndexNumber: 2 }),
-    r.episodePlace({ Type: 'Movie' })
+    r.episodePlace({ Id: 'x', Type: 'Episode', ParentIndexNumber: 0, IndexNumber: 2 }),
+    r.episodePlace({ Id: 'x', Type: 'Movie' })
   ],
   ['Season 2, episode 3', 'Special 2', '']
 );
-[
+const people: [names: string[], want: string][] = [
   [['Alice'], 'Just you here so far'],
   [['Alice', 'Bob'], 'You and Bob are here'],
   [['Bob', 'Alice', 'Carol'], 'You, Bob and Carol are here'],
   [['Alice', 'Bob', 'Carol', 'Dan'], 'You, Bob, Carol and Dan are here'],
   [['Alice', 'Bob', 'Carol', 'Dan', 'Eve'], 'You, Bob, Carol and 2 others are here'],
   [[], 'Just you here so far']
-].forEach(([names, want]) => eq('here: ' + names.length + ' names', r.hereLine(names, 'Alice'), want));
+];
+for (const [names, want] of people) eq('here: ' + names.length + ' names', r.hereLine(names, 'Alice'), want);
 eq(
   'call line',
   [
@@ -1967,57 +2180,76 @@ const APART = quiet(
     'dropFrame feedCopies sendCopyState'
 );
 {
-  /**
-   * `over`: what R has besides, and what is asked of the page: `jf`, Jellyfin's answers; `msg`, hears what the stage
-   * says; `world`, `hidden`. R.up: the socket takes what is sent. later(ms): the next look at the player, that much on.
-   */
-  const load = ({ jf = () => ({}), msg, world, hidden = false, ...over }) => {
+  /** What R has besides, and what is asked of the page. */
+  type Over = Omit<Stubs, 'jf'> & {
+    jf?: (url: string) => unknown; // Jellyfin's answers
+    msg?: (text: string) => void; // hears what the stage says
+    world?: object;
+    hidden?: boolean;
+    up?: boolean; // the socket takes what is sent
+  };
+  /** later(ms): the next look at the player, that much on. */
+  const load = ({ jf = () => ({}), msg, world, hidden = false, up = true, ...over }: Over) => {
     const page = roomPage({ now: 100000, world, answers: url => (url.endsWith('/Users/Me') ? {} : jf(url)) }),
-      { R, document } = page;
+      { R, document, stub } = page;
     void page.start({ ...APART, usualLoadMs: () => 0, infoShown: () => false, itemInfo: () => null });
     document.hidden = hidden;
-    const [ws] = page.sockets;
+    const ws = there(page.sockets[0]);
     ws.open();
     ws.sent.length = 0; // (the hello)
-    Object.defineProperty(R, 'up', { set: on => (ws.readyState = on ? 1 : 3) });
-    R.shown.stage.subscribe(
-      (was => () => {
-        const { said } = R.shown.stage.get();
-        if (said !== was) msg?.(said?.text ?? '');
-        was = said;
-      })(null)
-    );
-    Object.assign(R, { me: 'alice', HOLDERS: [] }, over);
-    const later = ms => {
+    const setUp = (on: boolean) => void (ws.readyState = on ? 1 : 3);
+    let was: ReturnType<typeof R.shown.stage.get>['said'] = null;
+    R.shown.stage.subscribe(() => {
+      const { said } = R.shown.stage.get();
+      if (said !== was) msg?.(said?.text ?? '');
+      was = said;
+    });
+    stub({ me: 'alice', HOLDERS: [], ...over });
+    setUp(up);
+    const later = (ms: number) => {
       page.now += ms;
       R.tick();
     };
-    return { R, page, later, sent: ws.sent, focus: () => page.window.fire('focus') };
+    return {
+      R,
+      get P() {
+        return there(R.P);
+      },
+      get TL() {
+        return there(R.TL);
+      },
+      page,
+      stub,
+      setUp,
+      later,
+      sent: ws.sent,
+      focus: () => page.window.fire('focus')
+    };
   };
   const stalled = () => ({ currentTime: 50, duration: 100, readyState: 2, paused: false, buffered: ranges([]) });
   const TL = { item: 'i', phase: 'playing', pos: 0, at: 1000, rev: 7 };
 
   // Played: the room moving on counts as watched only for a player that was watching
   {
-    const moved = { item: 'j', phase: 'starting', pos: 0, at: 0, rev: 8, why: 'next', queue: [] };
+    const moved = timeline({ item: 'j', phase: 'starting', pos: 0, at: 0, rev: 8, why: 'next', queue: [] });
     const live = load({ TL, P: { item: 'i', v: stalled(), meta: true }, loadItem() {}, stopItem() {} });
-    const was = live.R.P;
-    live.R.onTimeline(Object.assign({}, moved), false);
+    const was = live.P;
+    live.R.onTimeline({ ...moved }, false);
     eq('Played: a live frame marks the player that was on', was.done, true);
     const gave = load({ TL, P: { item: 'i', v: stalled(), meta: true }, failed: true, loadItem() {}, stopItem() {} });
-    const had = gave.R.P;
-    gave.R.onTimeline(Object.assign({}, moved), false);
+    const had = gave.P;
+    gave.R.onTimeline({ ...moved }, false);
     eq('Played: a player that gave up is not', !!had.done, false);
     const back = load({ TL, P: { item: 'i', v: stalled(), meta: true }, loadItem() {}, stopItem() {} });
-    const old = back.R.P;
-    back.R.onTimeline(Object.assign({}, moved), true);
+    const old = back.P;
+    back.R.onTimeline({ ...moved }, true);
     eq('Played: nor one that was away (a joined frame)', !!old.done, false);
   }
 
   // the status line, redrawn twice a second as the waits count: what it must not wipe, and who it names
   {
     const v = { currentTime: 50, duration: 900, readyState: 4, paused: false, buffered: ranges([[0, 200]]) };
-    const told = [];
+    const told: string[] = [];
     {
       const { R, page, later } = load({
         TL,
@@ -2028,12 +2260,12 @@ const APART = quiet(
         }
       });
       const line = () => R.shown.stage.get().status;
-      const run = ms => {
+      const run = (ms: number) => {
         for (const end = page.now + ms; page.now < end;) later(250);
       };
       run(2000);
       eq('line: all well: nothing said, nothing sent', [line(), told], ['', []]);
-      R.HOLDERS = [{ user: 'bob', name: 'Bob', state: 'stalled', eta: 9 }];
+      R.HOLDERS = [{ user: 'bob', name: 'Bob', state: 'stalled', eta: 9, item: null, mode: '' }];
       R.holdersAt = page.now;
       R.heardStates();
       run(1000);
@@ -2072,17 +2304,17 @@ const APART = quiet(
         TL: Object.assign({}, TL, { phase: 'waiting', why: 'buffering', by: 'alice', pos: 50 }),
         P: { item: 'i', v, meta: true, kind: 'hls', hadPicture: true, t0: 0 }
       });
-      const over = ms => {
+      const over = (ms: number) => {
         for (const end = x.page.now + ms; x.page.now < end;) x.later(250);
         return !x.R.waitOn;
       };
       const dry = () => {
         x.R.waitOn = false;
-        x.R.TL.phase = 'playing';
+        x.TL.phase = 'playing';
         v.readyState = 2;
-        x.R.sayStalled(v);
+        loosely(x.R.sayStalled, v);
         v.readyState = 4;
-        x.R.TL.phase = 'waiting';
+        x.TL.phase = 'waiting';
       };
       dry();
       eq('bank: the first stall is over with a second here', [x.sent.length > 0, over(500)], [true, true]);
@@ -2200,8 +2432,8 @@ const APART = quiet(
   // so does a short one back out of what's loaded (2026-12-15); one inside it, or a copy, stays a seek
   {
     // at: a load that hasn't jumped to its place yet, else one that stands in the film
-    const mk = (P, target, at) => {
-      const reloads = [];
+    const mk = (P: object, target: number, at?: object) => {
+      const reloads: [t: number, why: string][] = [];
       const v = {
         currentTime: 264.3,
         duration: 6000,
@@ -2246,14 +2478,14 @@ const APART = quiet(
     ]);
     // (0 is a place too, not only where a load's <video> begins)
     const v = { currentTime: 0, duration: 6000, readyState: 4, paused: true, buffered: ranges([[0, 8]]), pause() {} };
-    const reloads = [];
-    const { R } = load({
+    const reloads: number[] = [];
+    const { R, TL } = load({
       TL: { item: 'i', phase: 'paused', pos: 5, at: 0, rev: 1 },
       P: { v, meta: true, duration: 6000, kind: 'hls', jf: true, ptsShift: 0, startAt: 5 },
       reloadAt: t => reloads.push(t)
     });
     for (const pos of [5, 0, 14.5]) {
-      R.TL.pos = pos;
+      TL.pos = pos;
       R.apply();
     }
     eq('loaded for 5 s, back to 0, on to 14.5: loaded again there', [reloads, v.currentTime], [[14.5], 0]);
@@ -2261,8 +2493,8 @@ const APART = quiet(
   // 2026-12-09: a Jellyfin stream paused in a hole short of the start, 25 s looked at: loaded again where
   // the room is; a copy never
   {
-    const mk = (P, ms) => {
-      const reloads = [];
+    const mk = (P: object, ms: number) => {
+      const reloads: [t: number, why: string][] = [];
       const v = {
         currentTime: 0,
         duration: 6000,
@@ -2285,8 +2517,8 @@ const APART = quiet(
   }
   // 2026-12-15: the room waiting for this player, which stands in a hole: loaded again there, once
   {
-    const mk = (P, ms, o) => {
-      const reloads = [];
+    const mk = (P: object, ms: number, o?: object) => {
+      const reloads: string[] = [];
       const v = Object.assign(
         {
           currentTime: 2938.1,
@@ -2304,7 +2536,7 @@ const APART = quiet(
       const { R } = load({
         TL: { item: 'i', phase: 'waiting', pos: 2938.1, at: 0, rev: 5 },
         P: Object.assign({ v, item: 'i', meta: true, duration: 6000, holeFor: { ms, at: 0 } }, P),
-        reloadAt: (t, why) => reloads.push(why)
+        reloadAt: (_, why) => reloads.push(why)
       });
       R.tick();
       R.tick();
@@ -2319,22 +2551,22 @@ const APART = quiet(
   }
   // #26: a frame the socket never carried latches nothing
   {
-    const { R, sent } = load({ TL, P: { v: stalled(), meta: true, duration: 100 }, up: false });
+    const { R, sent, setUp } = load({ TL, P: { v: stalled(), meta: true, duration: 100 }, up: false });
     R.sendEnded();
     eq('#26: tl-ended that was not sent stays unsaid', [R.sentEndedRev, sent.length], [-1, 0]);
-    R.up = true;
+    setUp(true);
     R.sendEnded();
     R.sendEnded();
     eq('#26: tl-ended goes once the socket is back, once', [R.sentEndedRev, sent.map(f => f.type)], [7, ['tl-ended']]);
   }
   {
     const v = stalled(),
-      { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, up: false });
-    R.sayStalled(v);
+      { R, sent, setUp } = load({ TL, P: { v, meta: true, duration: 100 }, up: false });
+    loosely(R.sayStalled, v);
     eq('#26: tl-wait on that was not sent does not latch', [R.waitOn, sent.length], [false, 0]);
-    R.up = true;
-    R.sayStalled(v);
-    R.sayStalled(v);
+    setUp(true);
+    loosely(R.sayStalled, v);
+    loosely(R.sayStalled, v);
     eq(
       '#26: tl-wait on is sent once when it can be',
       [R.waitOn, sent],
@@ -2366,9 +2598,9 @@ const APART = quiet(
     eq('#26: recovered meanwhile, nothing to say', sent, []);
   }
   {
-    const { R, sent, later } = load({ TL, P: null });
+    const { R, sent, later, stub } = load({ TL, P: null });
     R.rejoined();
-    R.P = { v: stalled(), meta: true, duration: 100 };
+    stub({ P: { v: stalled(), meta: true, duration: 100 } });
     later(1000);
     eq('#26: no player at the reconnect, nothing to check later', sent, []);
   }
@@ -2386,29 +2618,38 @@ const APART = quiet(
     });
     const START = { item: 'i', phase: 'starting', pos: 0, at: 0, rev: 9 };
     // (the browser's answer as a thenable that answers at once: the test stays in one turn)
-    const answer = (ok, name) => () => ({
-        then(yes, no) {
-          if (ok) yes();
-          else no(Object.assign(new Error('no'), { name }));
-        }
-      }),
+    const answer =
+        (ok: boolean, name = '') =>
+        () => ({
+          then(yes: () => void, no: (e: Error) => void) {
+            if (ok) yes();
+            else no(Object.assign(new Error('no'), { name }));
+          }
+        }),
       silent = () => ({ then() {} });
     // a page: who has clicked in it, and what its browser says to a sound started by itself
-    const page = o => {
-      const said = [],
-        marks = [];
+    interface Asks {
+      clicked?: boolean;
+      play: () => object;
+      hidden?: boolean;
+      v?: object;
+      tl?: object;
+    }
+    const page = (o: Asks) => {
+      const said: string[] = [],
+        marks: string[] = [];
       const t = load({
         TL: Object.assign({}, o.tl || START),
         P: { item: 'i', v: Object.assign(ready(), o.v), meta: true, kind: 'file', duration: 100 },
-        loadAgain: (p, { trigger }) => marks.push('load: ' + trigger),
+        loadAgain: (_, { trigger }) => marks.push('load: ' + trigger),
         msg: m => said.push(m),
         tel: op => marks.push(op),
         hidden: !!o.hidden,
         world: {
           navigator: { userAgent: '', onLine: true, userActivation: { hasBeenActive: !!o.clicked } },
-          Audio: function () {
-            this.play = () => o.play();
-            this.pause = () => {};
+          Audio: class {
+            play = () => o.play();
+            pause() {}
           }
         }
       });
@@ -2416,7 +2657,7 @@ const APART = quiet(
       return Object.assign(t, {
         said,
         marks,
-        press: type => {
+        press: (type: string) => {
           let stopped = false;
           document.fire(type, {
             stopPropagation() {
@@ -2428,7 +2669,7 @@ const APART = quiet(
       });
     };
     const refuse = answer(false, 'NotAllowedError');
-    const types = t => t.sent.map(f => f.type);
+    const types = (t: ReturnType<typeof page>) => t.sent.map(f => f.type);
     {
       let t = page({ clicked: true, play: refuse });
       t.R.tick();
@@ -2443,7 +2684,7 @@ const APART = quiet(
       t.R.tick();
       eq(
         'sound: refused: not ready, and the page says what it needs',
-        [types(t), t.said, t.R.P.needGesture, t.marks],
+        [types(t), t.said, t.P.needGesture, t.marks],
         [[], ['Click anywhere to join. The room is waiting for you.'], true, ['needclick']]
       );
       t.R.tick();
@@ -2452,7 +2693,7 @@ const APART = quiet(
       const swallowed = t.press('click');
       eq(
         'sound: the click lets it in: ready, the message gone, and never also a room command',
-        [types(t), t.said[t.said.length - 1], t.R.P.needGesture, swallowed, t.press('click')],
+        [types(t), t.said.at(-1), t.P.needGesture, swallowed, t.press('click')],
         [['tl-ready'], '', false, true, false]
       );
 
@@ -2460,20 +2701,20 @@ const APART = quiet(
       t.R.tick();
       t.R.tick();
       t.press('keydown');
-      eq('sound: a key does too', [types(t), t.R.P.needGesture], [['tl-ready'], false]);
+      eq('sound: a key does too', [types(t), t.P.needGesture], [['tl-ready'], false]);
 
-      t = page({ play: refuse, tl: Object.assign({}, START, { phase: 'paused' }) });
+      t = page({ play: refuse, tl: { ...START, phase: 'paused' } });
       t.R.tick();
       eq(
         'sound: a click while nothing is starting is just a click',
         [t.press('click'), t.said, types(t)],
         [false, [], []]
       );
-      t.R.TL = Object.assign({}, START, { rev: 10 });
+      t.stub({ TL: { ...START, rev: 10 } });
       t.R.tick();
       eq('sound: ...and the start then finds it ready', [types(t), t.said], [['tl-ready'], []]);
 
-      t = page({ play: refuse, tl: Object.assign({}, START, { phase: 'loading' }) });
+      t = page({ play: refuse, tl: { ...START, phase: 'loading' } });
       t.R.tick();
       t.R.tick();
       eq('sound: a paused load needs no sound: ready', [types(t), t.said], [['tl-ready'], []]);
@@ -2481,18 +2722,18 @@ const APART = quiet(
       t = page({ play: refuse });
       t.R.tick();
       t.R.tick();
-      t.R.TL = Object.assign({}, START, { phase: 'paused', rev: 10 });
+      t.stub({ TL: { ...START, phase: 'paused', rev: 10 } });
       t.R.tick();
       eq(
         'sound: the start called off: the message goes, the page is free again',
-        [t.said[t.said.length - 1], t.R.P.needGesture, types(t)],
+        [t.said.at(-1), t.P.needGesture, types(t)],
         ['', false, []]
       );
-      t.R.TL = Object.assign({}, START, { rev: 11 });
+      t.stub({ TL: { ...START, rev: 11 } });
       t.R.tick();
       eq(
         'sound: the next start asks for the click again',
-        [t.said.length, t.said[t.said.length - 1] !== '', t.R.P.needGesture],
+        [t.said.length, t.said.at(-1) !== '', t.P.needGesture],
         [3, true, true]
       );
 
@@ -2517,7 +2758,7 @@ const APART = quiet(
       // viewer wasn't told
       const held = { readyState: 1, networkState: 1 };
       for (const phase of ['starting', 'loading']) {
-        t = page({ clicked: true, play: silent, v: held, tl: Object.assign({}, START, { phase }) });
+        t = page({ clicked: true, play: silent, v: held, tl: { ...START, phase } });
         t.R.tick();
         const first = t.said.length;
         t.later(1000);
@@ -2552,7 +2793,7 @@ const APART = quiet(
       play() {}
     });
     const end = { Items: [{ Type: 'Outro', StartTicks: 85e7, EndTicks: 100e7 }] };
-    const at90 = {
+    const at90: Partial<Timeline> = {
       item: 'i',
       phase: 'playing',
       pos: 90,
@@ -2564,13 +2805,11 @@ const APART = quiet(
       stay: '',
       why: 'load'
     };
-    const tlv = o => Object.assign({}, at90, o);
-    const open = async (tl, over) => {
-      const x = load(
-        Object.assign({ TL: tl, P: { item: 'i', v: v(), meta: true, duration: 100 }, jf: () => end }, over)
-      );
+    const tlv = (o?: Partial<Timeline>) => timeline({ ...at90, ...o });
+    const open = async (TL: Timeline, over?: Over) => {
+      const x = load({ TL, P: { item: 'i', v: v(), meta: true, duration: 100 }, jf: () => end, ...over });
       x.R.loadItem = () => {};
-      x.R.onTimeline(tl, true);
+      x.R.onTimeline(TL, true);
       await new Promise(res => setImmediate(res));
       return x;
     };
@@ -2578,14 +2817,14 @@ const APART = quiet(
 
     (async () => {
       {
-        const { R, sent } = await open(tlv(), { up: false });
+        const { R, sent, setUp } = await open(tlv(), { up: false });
         R.tick();
         eq(
           'up next: an arm that was not sent does not latch',
           [R.sentNextRev, sent.filter(f => f.type === 'tl-next').length],
           [-1, 0]
         );
-        R.up = true;
+        setUp(true);
         R.tick();
         R.tick();
         eq(
@@ -2598,12 +2837,9 @@ const APART = quiet(
         eq('up next: a new socket arms again', sent.filter(f => f.op === 'arm').length, 2);
       }
       {
-        let answer;
+        const answers: ((segments: object) => void)[] = [];
         const { R, sent } = await open(tlv(), {
-          jf: () =>
-            new Promise(res => {
-              answer = res;
-            })
+          jf: () => new Promise(res => answers.push(res))
         });
         R.tick();
         eq(
@@ -2611,7 +2847,7 @@ const APART = quiet(
           sent.filter(f => f.type === 'tl-next'),
           []
         );
-        answer(end);
+        there(answers[0])(end);
         await new Promise(res => setImmediate(res));
         R.tick();
         eq(
@@ -2637,8 +2873,7 @@ const APART = quiet(
         );
       }
       {
-        const { R, sent } = await open(tlv({ nextAt: 95, pos: 96 }));
-        const P = R.P;
+        const { R, P, TL, sent } = await open(tlv({ nextAt: 95, pos: 96 }));
         R.tick();
         R.tick();
         eq(
@@ -2648,7 +2883,7 @@ const APART = quiet(
         );
         R.playNext();
         R.failed = true;
-        R.TL.rev = 8;
+        TL.rev = 8;
         R.tick();
         eq(
           'up next: a failed page says nothing',
@@ -2662,10 +2897,9 @@ const APART = quiet(
         eq('Played: the room moving on marks the leaving player done', P.done, true);
       }
       {
-        const p = { item: 'i', v: v(), meta: true, duration: 100 };
-        const { R } = await open(tlv(), { P: p });
+        const { R, P } = await open(tlv());
         R.onTimeline(tlv({ item: 'n', why: 'load', pos: 0 }), false);
-        eq('Played: another load is not that', p.done, undefined);
+        eq('Played: another load is not that', P.done, undefined);
       }
       {
         const { R, sent } = await open(tlv({ nextAt: 95, pos: 96, why: 'dropped', phase: 'waiting' }));
@@ -2677,8 +2911,8 @@ const APART = quiet(
         );
       }
       {
-        const { R, sent } = await open(tlv({ nextAt: 100, pos: 96 }));
-        R.TL.pos = 99.9;
+        const { R, TL, sent } = await open(tlv({ nextAt: 100, pos: 96 }));
+        TL.pos = 99.9;
         R.tick();
         eq(
           'up next: a deadline at the end leaves it to tl-ended',
@@ -2687,7 +2921,7 @@ const APART = quiet(
         );
       }
       {
-        const { R, sent } = await open(tlv({ pos: 70, nextAt: null }));
+        const { R, TL, sent } = await open(tlv({ pos: 70, nextAt: null }));
         R.pressSkip();
         R.skipKey();
         eq(
@@ -2695,14 +2929,14 @@ const APART = quiet(
           sent.filter(f => f.type !== 'tl-ready'),
           []
         );
-        R.TL.pos = 90;
+        TL.pos = 90;
         R.pressSkip();
         eq('Skip Credits: the tail moves the room on', sent.filter(f => f.op === 'go').length, 1);
-        R.TL.stay = 'Bob';
+        TL.stay = 'Bob';
         R.pressSkip();
         eq(
           'Skip Credits: after a Cancel it plays out, no go',
-          [sent.filter(f => f.op === 'go').length, sent[sent.length - 1].op, sent[sent.length - 1].pos],
+          [sent.filter(f => f.op === 'go').length, sent.at(-1)?.op, sent.at(-1)?.pos],
           [1, 'seek', 99]
         );
       }
@@ -2728,7 +2962,7 @@ const APART = quiet(
         );
       }
       finish();
-    })().catch(e => {
+    })().catch((e: unknown) => {
       console.error(e);
       process.exit(1);
     });
@@ -2767,10 +3001,10 @@ const APART = quiet(
     m.R.togglePlay();
     eq('togglePlay: paused mid-way just plays', m.sent, [{ type: 'tl-cmd', op: 'play', via: 'button' }]);
     // a media key says which: play never pauses (2026-12-15: both were the toggle)
-    const media = (phase, op, why) => {
+    const media = (phase: string, op: string, why?: string) => {
       const x = load({ TL: Object.assign({}, TL, { phase, why }), P: { item: 'i', v: stalled(), meta: true } });
       x.R.mediaKey(op);
-      return x.sent.map(f => f.op + ' ' + f.via).join();
+      return x.sent.map(f => [f.op, f.via].join(' ')).join();
     };
     eq(
       'mediaKey: does what it says, or nothing',
@@ -2784,11 +3018,11 @@ const APART = quiet(
       ],
       ['', 'pause media', 'play media', '', 'pause media', 'play media']
     );
-    const clicked = focuses => {
+    const clicked = (focuses: boolean) => {
       const x = load({ TL, P: { item: 'i', v: stalled(), meta: true } });
       if (focuses) x.focus();
-      x.R.togglePlay({ currentTarget: { tagName: 'VIDEO' } });
-      return x.sent[0].via;
+      loosely(x.R.togglePlay, { currentTarget: { tagName: 'VIDEO' } });
+      return x.sent[0]?.via;
     };
     eq(
       'togglePlay: says a click that also focused the window',
@@ -2801,11 +3035,11 @@ const APART = quiet(
   eq(
     '#23: host.pause covers a buffering wait',
     [
-      r.hostPauses({ phase: 'playing' }),
-      r.hostPauses({ phase: 'starting' }),
-      r.hostPauses({ phase: 'waiting' }),
-      r.hostPauses({ phase: 'paused' }),
-      r.hostPauses({ phase: 'loading' }),
+      r.hostPauses(timeline({ phase: 'playing' })),
+      r.hostPauses(timeline({ phase: 'starting' })),
+      r.hostPauses(timeline({ phase: 'waiting' })),
+      r.hostPauses(timeline({ phase: 'paused' })),
+      r.hostPauses(timeline({ phase: 'loading' })),
       r.hostPauses(null)
     ],
     [true, true, true, false, false, false]
@@ -2816,12 +3050,11 @@ const APART = quiet(
 {
   eq(
     'dropPauseOn: absent means on, stored only as false',
-    [{}, null, { dropPause: true }, { dropPause: false }].map(m => r.dropPauseOn(m)),
+    [bare, null, { dropPause: true }, { dropPause: false }].map(m => r.dropPauseOn(m)),
     [true, true, true, false]
   );
-  const dk = (on, db) => ({ on, db }),
-    D = dk(true, 12);
-  [
+  const D = { on: true, db: 12 };
+  const ducks: [name: string, meta: unknown, want: object][] = [
     ['absent means on at 12 dB', {}, D],
     ['absent: null', null, D],
     ['absent: undefined', undefined, D],
@@ -2832,7 +3065,8 @@ const APART = quiet(
     ['junk db', { duck: { db: 'x' } }, D],
     ['junk on and db', { duck: { on: 0, db: NaN } }, D],
     ['junk db, on', { duck: { on: true, db: 'x' } }, D]
-  ].forEach(([name, m, want]) => eq('duckSetting: ' + name, r.duckSetting(m), want));
+  ];
+  for (const [name, m, want] of ducks) eq('duckSetting: ' + name, loosely(r.duckSetting, m), want);
   // a page left open while its server changes hears settings it doesn't know, or of another kind
   eq(
     'readRoomMeta: what is not of its kind is as if nobody had set it',
@@ -2847,18 +3081,18 @@ const APART = quiet(
       subStyle: { font: 3, size: '120', color: 'red', bg: '#123456', opacity: null },
       theme: { accent: 'url(x)', bg: '#101014' }
     }),
-    { allowed: ['bob'], duck: {}, subStyle: { bg: '#123456' }, theme: { bg: '#101014' } }
+    { allowed: ['bob'], duck: bare, subStyle: { bg: '#123456' }, theme: { bg: '#101014' } }
   );
   eq(
     "readRoomMeta: what this page doesn't know stays: a newer server's setting, access or filter",
     r.readRoomMeta({ access: 'friends', gifFilter: 'pg-13', lights: { on: true }, duck: { db: 9, curve: 'log' } }),
     { access: 'friends', gifFilter: 'pg-13', lights: { on: true }, duck: { db: 9, curve: 'log' } }
   );
-  eq('readRoomMeta: no settings at all', [null, undefined, 'x', []].map(r.readRoomMeta), [{}, {}, {}, {}]);
+  eq('readRoomMeta: no settings at all', [null, undefined, 'x', []].map(r.readRoomMeta), [bare, bare, bare, bare]);
   // the subtitles' look: party.py stores only what differs, so the two sides' defaults have to agree
-  const py = require('fs').readFileSync(require('path').join(__dirname, '../../watchparty/room/party.py'), 'utf8');
-  const num = k => +new RegExp('"' + k + '": \\((\\d+), ').exec(py)[1],
-    hex = k => new RegExp('"' + k + '": "(#[0-9a-f]{6})"').exec(py)[1];
+  const py = read('watchparty/room/party.py');
+  const num = (k: string) => Number(found(new RegExp('"' + k + '": \\((\\d+), '), py)),
+    hex = (k: string) => found(new RegExp('"' + k + '": "(#[0-9a-f]{6})"'), py);
   eq("subStyle: party.py's defaults", r.subStyle({}), {
     font: 'sans',
     size: num('size'),
@@ -2870,16 +3104,17 @@ const APART = quiet(
   eq(
     "subStyle: party.py's fonts",
     Object.keys(r.SUB_FONTS),
-    /SUB_FONTS = \((.*)\)/
-      .exec(py)[1]
+    found(/SUB_FONTS = \((.*)\)/, py)
       .split(', ')
       .map(x => x.replace(/"/g, ''))
   );
   eq(
     "gifFilter: party.py's, and its default",
-    [r.GIF_FILTERS.map(f => f[0]), [{}, null, { gifFilter: 'off' }].map(m => r.gifFilter(m))],
+    [r.GIF_FILTERS.map(f => f[0]), [bare, null, { gifFilter: 'off' }].map(m => r.gifFilter(m))],
     [
-      /GIF_FILTERS, GIF_FILTER = \(("[a-z", ]+)\), "medium"/.exec(py)[1].split(', ').map(JSON.parse),
+      found(/GIF_FILTERS, GIF_FILTER = \(("[a-z", ]+)\), "medium"/, py)
+        .split(', ')
+        .map(x => x.replace(/"/g, '')),
       ['medium', 'medium', 'off']
     ]
   );
@@ -2921,16 +3156,17 @@ const APART = quiet(
 // ---- the Jellyfin key on a URL: Jellyfin's only ----
 {
   const JF = 'https://jf.example';
-  [
+  const urls: [name: string, url: string, want: string][] = [
     ["a path is Jellyfin's", '/Videos/i/Subtitles/2/Stream.vtt', JF + '/Videos/i/Subtitles/2/Stream.vtt?ApiKey=tok'],
     ["Jellyfin's own URL, with a query", JF + '/Videos/i/x.vtt?a=1', JF + '/Videos/i/x.vtt?a=1&ApiKey=tok'],
     ['a key already on it', JF + '/x?api_key=old', JF + '/x?api_key=old'],
     ['another host gets no key', 'https://subs.example/x.vtt', 'https://subs.example/x.vtt'],
     ['a look-alike host gets no key', 'https://jf.example.evil/x.vtt', 'https://jf.example.evil/x.vtt']
-  ].forEach(([name, u, want]) => eq('keyedUrl: ' + name, r.keyedUrl(u, JF, 'tok'), want));
+  ];
+  for (const [name, u, want] of urls) eq('keyedUrl: ' + name, r.keyedUrl(u, JF, 'tok'), want);
   eq(
     'subtitlePath: the file Jellyfin has of a track, by how it is drawn',
-    ['text', 'ass', 'pgs'].map(kind => r.subtitlePath('i', 'm', 2, kind)),
+    (['text', 'ass', 'pgs'] as const).map(kind => r.subtitlePath('i', 'm', 2, kind)),
     ['vtt', 'ass', 'pgssub'].map(ext => '/Videos/i/m/Subtitles/2/0/Stream.' + ext)
   );
   const stream = '/videos/i/master.m3u8?DeviceId=d&AudioStreamIndex=1';
@@ -2946,7 +3182,7 @@ const APART = quiet(
 }
 
 // ---- a Jellyfin below the oldest that works ----
-[
+const versions: [version: string | undefined, want: boolean][] = [
   ['10.8.13', true],
   ['9.99.0', true],
   ['10.9.11', true],
@@ -2954,43 +3190,44 @@ const APART = quiet(
   ['12.4.0', false],
   ['', false],
   [undefined, false]
-].forEach(([v, want]) => eq('tooOld: ' + v, r.tooOld(v, '10.10'), want));
+];
+for (const [v, want] of versions) eq('tooOld: ' + v, r.tooOld(v, '10.10'), want);
 eq('tooOld: no minimum known', r.tooOld('10.8.13', undefined), false);
 
 // ---- a viewer who dropped ----
 {
-  const held = { item: 'i', phase: 'waiting', why: 'dropped', by: 'bob', byNick: 'Bob', pos: 61 };
+  const held = timeline({ item: 'i', phase: 'waiting', why: 'dropped', by: 'bob', byNick: 'Bob', pos: 61 });
   eq(
     'dropHeld',
     [
       r.dropHeld(held),
-      r.dropHeld(Object.assign({}, held, { why: 'buffering' })),
-      r.dropHeld(Object.assign({}, held, { phase: 'starting' })),
+      r.dropHeld({ ...held, why: 'buffering' }),
+      r.dropHeld({ ...held, phase: 'starting' }),
       r.dropHeld(null)
     ],
     [true, false, false, false]
   );
   eq('statusLine: who the room waits for', r.statusLine(held, 'alice'), 'Waiting for Bob to come back…');
-  eq(
-    'statusLine: no nick',
-    r.statusLine(Object.assign({}, held, { byNick: '' }), 'alice'),
-    'Waiting for bob to come back…'
-  );
+  eq('statusLine: no nick', r.statusLine({ ...held, byNick: '' }, 'alice'), 'Waiting for bob to come back…');
 }
 
 // ---- the duck: how far down, and the room's setting ----
-const rnd4 = x => Math.round(x * 1e4) / 1e4;
+const rnd4 = (x: number) => Math.round(x * 1e4) / 1e4;
 eq('duckGain: no depth is the movie as it was', r.duckGain(0, 12), 1);
 eq('duckGain: all the way down is the amount', [rnd4(r.duckGain(1, 12)), rnd4(r.duckGain(1, 20))], [0.2512, 0.1]);
 eq('duckGain: linear in dB', rnd4(r.duckGain(0.5, 12)), rnd4(Math.pow(10, -6 / 20)));
-eq('duckGain: NaN gives 1', [r.duckGain(NaN, 12), r.duckGain(1, NaN), r.duckGain(undefined, undefined)], [1, 1, 1]);
+eq(
+  'duckGain: NaN gives 1',
+  [r.duckGain(NaN, 12), r.duckGain(1, NaN), loosely(r.duckGain, undefined, undefined)],
+  [1, 1, 1]
+);
 eq('duckGain: never above 1', [r.duckGain(-1, 12), r.duckGain(1, -12), r.duckGain(-1, -12)], [1, 1, 1]);
 eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
 
 // ---- what goes on the room's download list ----
 {
-  const ep = i => ({ Id: 'e' + i, Type: 'Episode' }),
-    mv = { Id: 'm1', Type: 'Movie', pos: 0 };
+  const ep = (i: number): ListItem => ({ Id: 'e' + i, Type: 'Episode' }),
+    mv: ListItem = { Id: 'm1', Type: 'Movie', pos: 0 };
   // the show's own list starts at the episode on now, so 2 from it is one ahead; the queue is what's truly next
   const season = [2, 3, 4, 5, 6, 7].map(ep),
     own = [ep(1), ep(2)];
@@ -3019,14 +3256,15 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
 
 // ---- why a load asks for no copy, and what the row says it played ----
 {
-  [
+  const gates: [name: string, o: LoadOptions, lcIn: boolean, want: string][] = [
     ['asks', {}, true, ''],
     ['local-copy.js not here yet', {}, false, 'not-ready'],
     ['a burned-in subtitle', { burn: 3 }, true, 'burned-subs'],
     ['subtitle 0 is a burn too', { burn: 0 }, true, 'burned-subs'],
     ['a reload that says no copy keeps its why', { noCopy: true, why: 'copy-failed', burn: 2 }, true, 'copy-failed'],
     ['and never reads as a hit', { noCopy: true }, true, 'error']
-  ].forEach(([name, o, lcIn, want]) => eq('gate: ' + name, r.copyGate(o, lcIn), want));
+  ];
+  for (const [name, o, lcIn, want] of gates) eq('gate: ' + name, r.copyGate(o, lcIn), want);
   eq(
     "pieces: the roll's own track, or none asked for",
     [r.piecesSound(null, 1), r.piecesSound(-1, 1), r.piecesSound(1, 1), r.piecesSound(2, 1)],
@@ -3037,30 +3275,41 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
     [r.piecesSound(null, null), r.piecesSound(1, null)],
     [true, false]
   );
-  const kind = p => r.srcKindOf(p);
   eq(
     'srcKind',
     [
-      kind({ copy: true, kind: 'file', method: 'DirectPlay' }),
-      kind({ copy: true, kind: 'hls', method: 'DirectPlay' }),
-      kind({ kind: 'file', method: 'DirectPlay' }),
-      kind({ kind: 'hls', method: 'DirectStream' }),
-      kind({ kind: 'hls', method: 'Transcode' }),
-      kind({ kind: 'hls' })
+      r.srcKindOf({ copy: true, kind: 'file', method: 'DirectPlay' }),
+      r.srcKindOf({ copy: true, kind: 'hls', method: 'DirectPlay' }),
+      r.srcKindOf({ kind: 'file', method: 'DirectPlay' }),
+      r.srcKindOf({ kind: 'hls', method: 'DirectStream' }),
+      r.srcKindOf({ kind: 'hls', method: 'Transcode' }),
+      r.srcKindOf({ kind: 'hls' })
     ],
     ['copy', 'pieces', 'direct', 'remux', 'transcode', '']
   );
-  const p = {
+  const p: Player = {
     item: 'abc',
-    info: { Name: 'Heat', Type: 'Movie' },
+    info: { Id: 'abc', Name: 'Heat', Type: 'Movie' },
     startAt: 12.345,
     kind: 'hls',
     method: 'Transcode',
     why: 'downloading',
     trigger: 'item',
-    t0: 1000
+    t0: 1000,
+    audioPick: undefined,
+    subPick: undefined,
+    h264: false,
+    burn: undefined,
+    noDirect: false,
+    noCopy: false,
+    tries: 0,
+    hidden0: false,
+    loading: false,
+    stage: 'media',
+    meta: true
   };
-  eq('row', r.playRow(p, 'ok', { ts: 'T', now: 2500, user: 'a', deviceId: 'd', ahead: 3.6, pct: 40, call: 1 }), {
+  const at1000 = { ts: 'T', now: 1000, user: 'a', deviceId: 'd' };
+  eq('row', r.playRow(p, 'ok', { ts: 'T', now: 2500, user: 'a', deviceId: 'd', ahead: 3.6, pct: 40, call: true }), {
     type: 'play',
     ts: 'T',
     user: 'a',
@@ -3082,31 +3331,32 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   eq(
     'row: a background tab says so',
     [
-      r.playRow(Object.assign({}, p, { hidden0: true }), 'timeout', { now: 1000, hidden: true }).hidden,
-      r.playRow(Object.assign({}, p, { hidden0: true }), 'timeout', { now: 1000 }).startHidden
+      r.playRow({ ...p, hidden0: true }, 'timeout', { ...at1000, hidden: true }).hidden,
+      r.playRow({ ...p, hidden0: true }, 'timeout', at1000).startHidden
     ],
     [true, true]
   );
-  const hit = r.playRow(Object.assign({}, p, { why: '', info: null }), 'stopped', { now: 1000 });
+  const hit = r.playRow({ ...p, why: '', info: undefined }, 'stopped', at1000);
   eq(
     'row: a hit has no reason, a load stopped early no title yet',
     [hit.reason, hit.item, hit.durationMs, hit.call],
     [undefined, '', 0, false]
   );
-  const ms = {
+  const ms: ItemSource = {
+    Id: 'm1',
     MediaStreams: [
       { Type: 'Audio', Index: 1, Language: 'jpn' },
       { Type: 'Audio', Index: 2, Language: 'eng' },
       { Type: 'Subtitle', Index: 4, Language: 'eng' }
     ]
   };
-  const snd = r.playRow(Object.assign({}, p, { ms, audioPick: 2, sound: 1, subNow: 4 }), 'ok', { now: 1000 });
+  const snd = r.playRow({ ...p, ms, audioPick: 2, sound: 1, subNow: 4 }, 'ok', at1000);
   eq(
     'row: the sound asked for and heard, the subtitle',
     [snd.audioPick, snd.sound, snd.soundLang, snd.sub],
     [2, 1, 'jpn', 4]
   );
-  const none = r.playRow(Object.assign({}, p, { ms, audioPick: null, sound: null, subNow: -1 }), 'ok', { now: 1000 });
+  const none = r.playRow({ ...p, ms, audioPick: null, sound: null, subNow: -1 }, 'ok', at1000);
   eq(
     'row: none asked for, none known, subtitles off',
     [none.audioPick, none.sound, none.soundLang, none.sub],
@@ -3116,7 +3366,10 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
 
 // ---- healNext: a show's next Jellyfin marked played after the room set it moves on (11-12: Show B S2E19) ----
 {
-  const ep = (id, played, last) => ({ Id: id, UserData: { Played: played, LastPlayedDate: last } });
+  const ep = (id: string, played: boolean, last?: string): Item => ({
+    Id: id,
+    UserData: { Played: played, LastPlayedDate: last }
+  });
   const T = '2026-11-11T06:09:12.1234567Z',
     ms = Date.parse('2026-11-11T06:09:12.123Z');
   eq(
@@ -3124,21 +3377,26 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
     [r.playedSince(ep('a', true, T), ms - 1), r.playedSince(ep('a', true, T), ms)],
     [true, false]
   );
-  eq('playedSince: Played without a LastPlayedDate', r.playedSince(ep('a', true, null), 0), false);
-  const eps = [ep('e19', true, T), ep('s3e1', false, null), ep('s3e2', false, null)],
-    av = o => Object.assign({ series: 'av', next: 'e19' }, o),
-    pl = (...ids) => ids.map(id => ep(id, true, T));
-  [
+  eq(
+    'playedSince: Played without a LastPlayedDate',
+    loosely(r.playedSince, { Id: 'a', UserData: { Played: true, LastPlayedDate: null } }, 0),
+    false
+  );
+  const eps = [ep('e19', true, T), ep('s3e1', false), ep('s3e2', false)],
+    av = (o?: Partial<ShowWire>): ShowWire => ({ by: 'a', series: 'av', next: 'e19', ...o }),
+    pl = (...ids: string[]) => ids.map(id => ep(id, true, T));
+  const heals: [name: string, list: Item[], show: ShowWire, on: string | null, want: object | null][] = [
     ['played, no stamp (from before 11-12): the next one', eps, av(), 'showB8', { id: 's3e1' }],
     ['played before it was picked (a rewatch): stays', eps, av({ nextAt: ms + 5000 }), null, null],
     ['played after it was set', eps, av({ nextAt: ms - 60000 }), null, { id: 's3e1' }],
     ['the room is on it now', eps, av(), 'e19', null],
-    ['not played', [ep('e8', false, null)], { series: 'showB', next: 'e8' }, null, null],
-    ['two played: past both', pl('a', 'b').concat(ep('c', false, null)), { next: 'a' }, null, { id: 'c' }],
-    ['every one fetched played: the one after the last', pl('a', 'b'), { next: 'a' }, null, { after: 'b' }],
+    ['not played', [ep('e8', false)], av({ series: 'showB', next: 'e8' }), null, null],
+    ['two played: past both', pl('a', 'b').concat(ep('c', false)), { by: 'a', next: 'a' }, null, { id: 'c' }],
+    ['every one fetched played: the one after the last', pl('a', 'b'), { by: 'a', next: 'a' }, null, { after: 'b' }],
     ['a list from an older next', eps, av({ next: 'zz' }), null, null]
-  ].forEach(([name, list, show, on, want]) => eq('healNext: ' + name, r.healNext(list, show, on), want));
-  const tl = { item: 'e8', pos: 512.6, phase: 'paused' };
+  ];
+  for (const [name, list, show, on, want] of heals) eq('healNext: ' + name, r.healNext(list, show, on), want);
+  const tl = timeline({ item: 'e8', pos: 512.6, phase: 'paused' });
   eq(
     "resumeAt: the room's item: the room's place",
     r.resumeAt({ Id: 'e8', UserData: { PlaybackPositionTicks: 0 } }, tl, 0),
@@ -3160,7 +3418,7 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   eq(
     'epWhere: playing now / paused / another',
     [
-      r.epWhere({ Id: 'e8' }, Object.assign({}, tl, { phase: 'playing', at: 0 }), 1000),
+      r.epWhere({ Id: 'e8' }, { ...tl, phase: 'playing' }, 1000),
       r.epWhere({ Id: 'e8' }, tl, 0),
       r.epWhere({ Id: 'e1' }, tl, 0)
     ],
@@ -3171,39 +3429,91 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
 // ---- leftShow: a show moves on past an episode left at its watched line (2026-11-10 Show B S2E19) ----
 {
   const left = { item: 'e19', series: 'showA', pos: 2697, dur: 2797 };
-  const show = { series: 'showA', next: 'e19' },
+  const show: ShowWire = { by: 'a', series: 'showA', next: 'e19' },
     showB = { Id: 'showB4', SeriesId: 'showB', Type: 'Episode' };
-  const at = o => Object.assign({}, left, o);
-  [
+  const at = (o: Partial<typeof left>) => ({ ...left, ...o });
+  const leaves: [name: string, l: typeof left, now: Item | null, s: ShowWire | null, want: boolean][] = [
     ['96% then another show', left, showB, show, true],
     ['96% then a movie', left, { Id: 'm', Type: 'Movie' }, show, true],
     ['96% then nothing on', left, null, show, true],
     ['the same show next (that load moves it)', left, { Id: 'e20', SeriesId: 'showA' }, show, false],
     ['short of the line', at({ pos: 2500 }), showB, show, false],
     ['exactly at it', at({ pos: 2797 * 0.9 }), showB, show, true],
-    ['a rewatch of an older one', left, showB, { series: 'showA', next: 'e21' }, false],
+    ['a rewatch of an older one', left, showB, { ...show, next: 'e21' }, false],
     ['not a listed show', left, showB, null, false],
     ['no length', at({ dur: 0 }), showB, show, false]
-  ].forEach(([name, l, now, s, want]) => eq('leftShow: ' + name, r.leftShow(l, now, s), want));
+  ];
+  for (const [name, l, now, s, want] of leaves) eq('leftShow: ' + name, r.leftShow(l, now, s), want);
 }
 
 // ---- the player: which source a load picks, its row, the fallbacks ----
+/** hls.js, as much of it as the player asks. */
+class FakeHls {
+  static Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b', INIT_PTS_FOUND: 'p' };
+  static ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
+  static DefaultConfig = { loader: class {} };
+  readonly #heard = new Map<string, (type: null, data: object) => void>();
+  readonly config: { startPosition?: number };
+  constructor(config: { startPosition?: number }) {
+    this.config = config;
+  }
+  on(type: string, f: (type: null, data: object) => void) {
+    this.#heard.set(type, f);
+  }
+  fail(data: object) {
+    there(this.#heard.get('e'))(null, data);
+  }
+  loadSource() {}
+  attachMedia() {}
+  destroy() {}
+  startLoad() {}
+  recoverMediaError() {}
+}
+/** An element of the page, and one that the player made to play in. */
+type Tag = ReturnType<typeof fake>;
+type Video = Tag & {
+  currentTime: number;
+  duration: number;
+  volume: number;
+  buffered: object;
+  readyState?: number;
+  error?: { code: number };
+};
+interface Timer {
+  f: (() => void) | null;
+  ms: number;
+}
+/** What is around the player, for a test to change. */
+interface Around {
+  item: Item;
+  ms: ItemSource;
+  hls: FakeHls | null; // the last one made
+  gone: string[]; // scripts that don't load
+  scripts: string[]; // those asked for
+  msgs: string[];
+  fetch: (path: string) => Promise<object>;
+  audio?: object;
+  locked?: boolean | null; // the volume is the device's alone
+  late?: boolean;
+  noMse?: boolean;
+  said?: string[]; // what Jellyfin hears of what plays, if it is listened to
+  stopped?: () => unknown;
+}
 function playerPage() {
-  const videos = [],
-    rows = [],
-    failed = [],
-    timers = [],
-    pi = [];
-  const mkVideo = v => {
-    videos.push(v);
-    return Object.assign(v, {
+  const videos: Video[] = [],
+    rows: Fields[] = [],
+    failed: string[] = [],
+    timers: Timer[] = [],
+    pi: Fields[] = [];
+  const mkVideo = (el: Tag): Video => {
+    const v = Object.assign(el, {
       canPlayType: () => '',
-      removeAttribute(n) {
-        if (n === 'src') this.src = '';
+      removeAttribute(n: string) {
+        if (n === 'src') el.src = '';
       },
       load() {},
-      dispatchEvent(e) {
-        this.fire(e.type);
+      dispatchEvent(e: { type: string }) {
+        el.fire(e.type);
       },
       play: () => Promise.resolve(),
       buffered: { length: 0 },
@@ -3211,62 +3521,52 @@ function playerPage() {
       duration: 1000,
       volume: 1
     });
+    videos.push(v);
+    return v;
   };
-  const page = {
+  const page: Around = {
     item: { Id: 'i1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', SeriesName: 'Show', RunTimeTicks: 6e10 },
     ms: { Id: 'm1', SupportsDirectPlay: true, DefaultAudioStreamIndex: 1, MediaStreams: [], Container: 'mp4' },
     hls: null,
-    gone: [], // scripts that don't load
-    scripts: [], // those asked for
+    gone: [],
+    scripts: [],
     msgs: [],
     fetch: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) })
   };
   // what the player asks of Jellyfin, by the path
-  const jellyfin = (path, body) => {
+  const jellyfin = (path: string, body?: Fields) => {
     const rep = /\/Sessions\/Playing(?:\/(\w+))?$/.exec(path);
     if (rep && page.said && rep[1] !== 'Progress') {
-      page.said.push((rep[1] || 'Playing') + ' ' + body.ItemId);
-      return rep[1] ? page.stopped() : null;
+      page.said.push((rep[1] || 'Playing') + ' ' + String(body?.ItemId));
+      return rep[1] ? there(page.stopped)() : null;
     }
     if (/PlaybackInfo$/.test(path)) {
-      pi.push(body);
+      pi.push(there(body));
       // (not for ever: a player that never gives up ends too)
       if (page.late && pi.length < 9) return Promise.reject(Object.assign(new Error('late'), { code: 'timeout' }));
       return { MediaSources: [page.ms], PlaySessionId: 'ps' };
     }
     if (/\/Items\//.test(path)) return page.item;
-    return {};
+    return bare;
   };
   // Jellyfin's address and the key are on every URL: the tests look at the rest. A file (subtitles, the link's measure)
   // is the test's to give; the questions, which can be given up, are Jellyfin's.
-  const fetch = (url, { signal, body } = {}) => {
+  const fetch = (url: string, { signal, body }: { signal?: object; body?: string } = {}) => {
     const path = url.replace(/^http:\/\/jf/, '').replace(/[?&]ApiKey=tok$/, '');
     if (!signal || path.includes('BitrateTest')) return page.fetch(path);
-    return Promise.resolve(jellyfin(path, body && JSON.parse(body))).then(x => ({
+    return Promise.resolve(jellyfin(path, body === undefined ? undefined : fields(JSON.parse(body)))).then(x => ({
       ok: true,
       status: 200,
-      text: async () => JSON.stringify(x)
+      text: () => Promise.resolve(JSON.stringify(x))
     }));
   };
-  const Hls = function (config) {
-    page.hls = this;
-    this.config = config;
-    this.h = {};
-  };
-  Hls.isSupported = () => !page.noMse;
-  Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b', INIT_PTS_FOUND: 'p' };
-  Hls.ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
-  Hls.DefaultConfig = { loader: function () {} };
-  Hls.prototype = {
-    on(t, f) {
-      this.h[t] = f;
-    },
-    loadSource() {},
-    attachMedia() {},
-    destroy() {},
-    startLoad() {},
-    recoverMediaError() {}
-  };
+  class Hls extends FakeHls {
+    static isSupported = () => !page.noMse;
+    constructor(config: { startPosition?: number }) {
+      super(config);
+      page.hls = this;
+    }
+  }
   const room = roomPage({
     kept: new Map([['wp_room_device', 'dev']]),
     world: {
@@ -3285,32 +3585,36 @@ function playerPage() {
         pause() {}
       },
       MediaError: { MEDIA_ERR_DECODE: 3 },
-      Event: function (type) {
-        this.type = type;
+      Event: class {
+        readonly type: string;
+        constructor(type: string) {
+          this.type = type;
+        }
       },
       Date,
       navigator: {
         userAgent: '',
-        sendBeacon: (u, b) => {
-          rows.push(JSON.parse(b));
+        sendBeacon: (_: string, row: string) => {
+          rows.push(fields(JSON.parse(row)));
           return true;
         }
       },
       performance: { now: () => 0 },
       fetch,
-      setTimeout: (f, ms) => {
+      setTimeout: (f: () => void, ms: number) => {
         timers.push({ f, ms });
         return timers.length;
       },
-      clearTimeout: id => {
-        if (timers[id - 1]) timers[id - 1].f = null;
+      clearTimeout: (id: number) => {
+        const t = timers[id - 1];
+        if (t) t.f = null;
       },
       setInterval: () => 0,
       clearInterval() {},
       requestAnimationFrame() {}
     }
   });
-  const { R, window: win, document, $ } = room;
+  const { R, window: win, document, $, stub } = room;
   win.Hls = Hls;
   room.location.origin = 'http://x';
   void room.start({
@@ -3332,19 +3636,19 @@ function playerPage() {
     TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' }
   });
   // the page is up: from here on it is the player that makes elements, asks for scripts, and is told of on the stage
-  const [ws] = room.sockets,
+  const ws = there(room.sockets[0]),
     make = document.createElement;
   ws.open();
   ws.sent.length = 0;
   document.createElement = tag => (tag === 'video' ? mkVideo(make(tag)) : make(tag));
   document.head.appendChild = async ({ src, onload, onerror }) => {
-    const file = src.split('/').pop();
+    const file = there(src?.split('/').pop());
     page.scripts.push(file);
-    await null; // (a browser says so later, never at once)
-    if (page.gone.includes(file)) onerror();
-    else onload();
+    await Promise.resolve(); // (a browser says so later, never at once)
+    if (page.gone.includes(file)) there(onerror)();
+    else there(onload)();
   };
-  let was = null;
+  let was: ReturnType<typeof R.shown.stage.get>['said'] = null;
   R.shown.stage.subscribe(() => {
     const { said } = R.shown.stage.get();
     if (said === was) return;
@@ -3359,27 +3663,48 @@ function playerPage() {
     document.fire(type);
     await settle();
   };
-  const last = () => videos[videos.length - 1];
-  return { R, $, page, win, document, videos, rows, failed, timers, sent: ws.sent, pi, settle, press, last };
+  return {
+    R,
+    get P() {
+      return there(R.P);
+    },
+    stub,
+    $,
+    page,
+    win,
+    document,
+    videos,
+    rows,
+    failed,
+    timers,
+    /** Those of `ms` that are still to come. */
+    due: (ms: number) => timers.filter(t => t.f && t.ms === ms),
+    sent: ws.sent,
+    pi,
+    settle,
+    press,
+    last: () => there(videos.at(-1))
+  };
 }
+type PlayerPage = ReturnType<typeof playerPage>;
+/** The time of the first of them has come. */
+const ring = ([t]: Timer[]) => there(there(t).f)();
 // Its second is over: whether this browser lets a page set a volume (shared/volume-lock.ts)
-async function volumeAsked({ page, timers, settle }, lockedAfter = 0) {
+async function volumeAsked({ page, due, settle }: PlayerPage, lockedAfter = 0) {
   for (let ms = 0; ms < 1000; ms += 50) {
     if (lockedAfter && ms >= lockedAfter) page.locked = true;
-    for (const t of timers.filter(x => x.f && x.ms === 50)) {
+    for (const t of due(50)) {
       const { f } = t;
       t.f = null;
-      f();
+      f?.();
     }
     await settle();
   }
 }
 // local-copy.js, as much of it as the player asks (copies/app.ts)
-const hasCopy = extra => ({
+const hasCopy = (extra?: object) => ({
   copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }),
-  copyBad(id) {
-    this.bad = id;
-  },
+  copyBad() {},
   status: () => null,
   makeWay() {},
   roll: () => Promise.resolve(null),
@@ -3388,7 +3713,8 @@ const hasCopy = extra => ({
   rollStatus: () => null,
   ...extra
 });
-const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ url: null, why, pct: null }), ...extra });
+const noCopyHere = (why: string, extra?: object) =>
+  hasCopy({ copyFor: () => Promise.resolve({ url: null, why, pct: null }), ...extra });
 
 (async () => {
   {
@@ -3396,20 +3722,20 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.win.__wpLocalCopy = hasCopy();
     t.R.loadItem('i1', { start: 10, trigger: 'item' });
     await t.settle();
-    eq('copy: plays from disk', [t.last().src, t.R.P.copy, t.rows.length], ['blob:copy', true, 0]);
+    eq('copy: plays from disk', [t.last().src, t.P.copy, t.rows.length], ['blob:copy', true, 0]);
     t.last().fire('canplay');
     eq(
       'copy: the row at the first canplay',
       [
         t.rows.length,
-        t.rows[0].srcKind,
-        t.rows[0].action,
-        t.rows[0].trigger,
-        t.rows[0].pos,
-        t.rows[0].itemId,
-        t.rows[0].user,
-        t.rows[0].deviceId,
-        t.rows[0].item
+        t.rows[0]?.srcKind,
+        t.rows[0]?.action,
+        t.rows[0]?.trigger,
+        t.rows[0]?.pos,
+        t.rows[0]?.itemId,
+        t.rows[0]?.user,
+        t.rows[0]?.deviceId,
+        t.rows[0]?.item
       ],
       [1, 'copy', 'ok', 'item', 10, 'i1', 'alice', 'dev', r.itemTitle(t.page.item)]
     );
@@ -3420,12 +3746,12 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   // a converted stream loads from a little before its place: in the half second after a piece begins there may be no
   // sound (Jellyfin 12.0 to 12.4), and hls.js would ask for the piece before out of another encode
   {
-    const from = async start => {
+    const from = async (start: number) => {
       const t = playerPage();
       Object.assign(t.page.ms, { SupportsDirectPlay: false, TranscodingUrl: '/videos/i1/master.m3u8' });
       t.R.loadItem('i1', { start, trigger: 'far-seek' });
       await t.settle();
-      return t.page.hls.config.startPosition;
+      return there(t.page.hls?.config.startPosition);
     };
     const at = await from(90.2);
     eq(
@@ -3465,31 +3791,32 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   // volume past 100% goes through an AudioContext: one that stopped (a phone's sleep) is asked again at every press
   {
     const t = playerPage(),
-      node = () => ({ connect() {}, disconnect() {}, gain: {} });
+      node = () => ({ connect() {}, disconnect() {}, gain: { value: 1 } });
     let refuse = true;
-    const audio = (t.page.audio = {
+    const audio = {
       state: 'suspended',
       asked: 0,
       resume() {
-        this.asked++;
+        audio.asked++;
         if (refuse) return Promise.reject(new Error('interrupted'));
-        this.state = 'running';
+        audio.state = 'running';
         return Promise.resolve();
       },
       createMediaElementSource: node,
       createGain: node,
       createWaveShaper: node
-    });
+    };
+    t.page.audio = audio;
     t.R.setPref('wp_room_vol', '1.5');
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     await t.press();
     const first = audio.asked;
     await t.press();
-    eq('boost: a press refused, the next one is heard too', [audio.asked - first, !!t.R.P.boost], [1, false]);
+    eq('boost: a press refused, the next one is heard too', [audio.asked - first, !!t.P.boost], [1, false]);
     refuse = false;
     await t.press();
-    eq('boost: it runs', [audio.state, !!t.R.P.boost], ['running', true]);
+    eq('boost: it runs', [audio.state, !!t.P.boost], ['running', true]);
     const all = audio.asked;
     await t.press();
     eq('boost: once it runs, a press is only a press', audio.asked, all);
@@ -3504,15 +3831,17 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   }
   // each <video> needs a tap of its own in Safari on an iPhone: the loads to come have one that got it with a tap before.
   // Any other browser makes none but what it plays, and its first click is the last one listened to
-  for (const [name, locked, spares, after] of [
+  const phones: [name: string, locked: boolean | null, spares: boolean, after?: number][] = [
     ['an iPhone', true, true],
     ['a busy iPhone, 400 ms late', false, true, 400],
     ['not known yet', null, true],
     ['any other browser', false, false]
-  ]) {
+  ];
+  for (const [name, locked, spares, after] of phones) {
     const t = playerPage(),
       { document } = t;
     t.page.locked = locked;
+    const tapped = new Set<Tag>();
     let tap = false,
       made = 0;
     const make = document.createElement;
@@ -3520,32 +3849,38 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       const el = make(tag);
       if (tag === 'video') {
         made++;
-        el.load = () => (el.tapped ||= tap);
+        el.load = () => tap && tapped.add(el);
       }
       return el;
     };
     let heard = 0;
     const [on, off] = [document.addEventListener, document.removeEventListener];
-    document.addEventListener = (type, ...a) => ((heard += type === 'click'), on(type, ...a));
-    document.removeEventListener = (type, ...a) => ((heard -= type === 'click'), off(type, ...a));
+    document.addEventListener = (type, f) => {
+      if (type === 'click') heard++;
+      on(type, f);
+    };
+    document.removeEventListener = (type, f) => {
+      if (type === 'click') heard--;
+      off(type, f);
+    };
     t.R.tick(); // (from its first tick on the page hears clicks)
     if (locked !== null) await volumeAsked(t, after);
     tap = true;
     await t.press('click');
     tap = false;
     eq(`a tap, ${name}: <video>s kept ready, and more taps heard`, [made > 0, heard], [spares, spares ? 1 : 0]);
-    const got = [];
+    const got: boolean[] = [];
     for (let i = 0; i < 3; i++) {
       t.R.loadItem('i1', { trigger: 'item' });
       await t.settle();
-      got.push(!!t.R.P.v.tapped);
+      got.push(tapped.has(fake(t.P.v)));
     }
     eq(`a tap, ${name}: enough for the loads after it`, got, [spares, spares, spares]);
   }
   // Safari on an iPhone gives an element's volume back to the device: mute has to be one, a level goes through the graph
   {
     const t = playerPage(),
-      node = () => ({ connect() {}, disconnect() {}, context: {}, gain: { setTargetAtTime() {} } });
+      node = () => ({ connect() {}, disconnect() {}, context: bare, gain: { setTargetAtTime() {} } });
     t.page.locked = true;
     t.page.audio = {
       state: 'running',
@@ -3557,7 +3892,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     await volumeAsked(t);
-    const now = () => [t.R.shown.bar.get().volume, !!t.R.P.v.muted, !!t.R.P.boost];
+    const now = () => [t.R.shown.bar.get().volume, !!there(t.P.v).muted, !!t.P.boost];
     eq("volume the device's alone: 100%, as it is heard, until it is moved", now(), [100, false, false]);
     t.R.toggleMute();
     eq('... muted', now(), [0, true, false]);
@@ -3566,23 +3901,25 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.duckTo(1);
     eq(
       '... the call lowers it through the graph',
-      [...now(), t.R.P.boost.duck.gain.value < 1],
+      [...now(), there(t.P.boost).duck.gain.value < 1],
       [100, false, true, true]
     );
     t.R.duckTo(0);
     t.R.setVolume(0.4);
     eq(
       '... a level goes through the graph',
-      [...now(), t.R.P.boost.gain.gain.value.toFixed(3)],
+      [...now(), there(t.P.boost).gain.gain.value.toFixed(3)],
       [40, false, true, '0.267']
     );
   }
   // the room's subtitle timing changed while an ASS file still loads
   {
     const t = playerPage(),
-      made = [];
-    t.win.SubtitlesOctopus = function (o) {
-      made.push(o.timeOffset);
+      made: number[] = [];
+    t.win.SubtitlesOctopus = class {
+      constructor(o: { timeOffset: number }) {
+        made.push(o.timeOffset);
+      }
     };
     t.page.ms.MediaStreams = [{ Index: 3, Type: 'Subtitle', Codec: 'ass', DeliveryUrl: '/s.ass' }];
     t.R.loadItem('i1', { trigger: 'item' });
@@ -3600,7 +3937,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   {
     const t = playerPage(),
       tracks = () => t.R.shown.bar.get().tracks,
-      now = () => [tracks().subs.length < 2, t.R.P.subNow, tracks().sub]; // (without one, the bar has no CC)
+      now = () => [tracks().subs.length < 2, t.P.subNow, tracks().sub]; // (without one, the bar has no CC)
     t.page.ms.MediaStreams = [
       { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DeliveryUrl: '/a.vtt' },
       { Index: 4, Type: 'Subtitle', Codec: 'subrip', Language: 'ger', DeliveryUrl: '/b.vtt' }
@@ -3627,7 +3964,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     const t = playerPage(),
       tracks = () => t.R.shown.bar.get().tracks,
       lists = () => [tracks().sounds.length, tracks().sound, tracks().subs.length, tracks().sub],
-      kept = key => [key, t.R.pref(key, null)];
+      kept = (key: string) => [key, t.R.pref(key, null)];
     t.page.ms.MediaStreams = [
       { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'jpn' },
       { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'eng' },
@@ -3641,7 +3978,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.pickSub(3);
     eq('lists: loaded', lists(), [2, 1, 3, 3]);
     t.R.pickSound(2);
-    eq('lists: another sound, still loading: said at once', [t.R.P.loading, lists()], [true, [2, 2, 3, 3]]);
+    eq('lists: another sound, still loading: said at once', [t.P.loading, lists()], [true, [2, 2, 3, 3]]);
     eq('lists: kept for the show', kept('wp_room_audio_s1'), ['wp_room_audio_s1', 'eng']);
     t.R.toggleCc();
     eq(
@@ -3655,7 +3992,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.pickSub(4);
     await t.settle();
     t.last().fire('loadedmetadata');
-    eq('lists: a subtitle picked while it loaded is the one on then', [t.R.P.subNow, lists()], [4, [2, 2, 3, 4]]);
+    eq('lists: a subtitle picked while it loaded is the one on then', [t.P.subNow, lists()], [4, [2, 2, 3, 4]]);
     t.R.stopItem();
     eq('lists: the player stopped: none, without a tick', lists(), [0, null, 0, -1]);
     t.R.pickSound(2);
@@ -3668,7 +4005,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     const t = playerPage(),
       look = () => t.R.shown.bar.get().look,
       box = t.$('wp-subbox'),
-      set = [];
+      set: string[] = [];
     box.style.setProperty = (k, v) => set.push(k + ' ' + v);
     t.R.roomMeta = { subStyle: { size: 120 } };
     t.R.renderSubStyle();
@@ -3688,9 +4025,10 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.renderSubStyle();
     eq("style: another's color shows while a hand is on the size", [look().size, look().color], [150, '#222222']);
     t.R.setSubStyle({ pos: 20 });
+    const picked = fields(t.sent.pop()?.subStyle);
     eq(
       'style: the next pick sends that color, and no size nobody let go of',
-      [t.sent.pop().subStyle, look().size].map(x => (x.color ? [x.size, x.pos, x.color] : x)),
+      [[picked.size, picked.pos, picked.color], look().size],
       [[120, 20, '#222222'], 120]
     );
     t.R.roomMeta = { subStyle: { size: 120 } };
@@ -3705,7 +4043,10 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.setSubStyle({ opacity: 0 });
     eq(
       'style: let go of, it goes to the room',
-      t.sent.map(m => [m.type, m.subStyle.size, m.subStyle.bg, m.subStyle.opacity]),
+      t.sent.map(m => {
+        const { size, bg, opacity } = fields(m.subStyle);
+        return [m.type, size, bg, opacity];
+      }),
       [
         ['room-meta', 120, '#112233', 75],
         ['room-meta', 120, '#112233', 0]
@@ -3721,9 +4062,10 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     const t = playerPage();
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    t.R.P.octo = { timeOffset: 0, dispose() {} };
-    t.R.P.pgs = { timeOffset: 0, dispose() {} };
-    const now = () => [t.R.shown.bar.get().offset, t.R.P.octo.timeOffset, t.R.P.pgs.timeOffset];
+    const octo = { timeOffset: 0, dispose() {} },
+      pgs = { timeOffset: 0, dispose() {} };
+    Object.assign(t.P, { octo, pgs });
+    const now = () => [t.R.shown.bar.get().offset, octo.timeOffset, pgs.timeOffset];
     t.R.suboffsets = { i1: 1.5 };
     t.R.renderBar();
     eq('subtitle timing: drawing the bar only draws', now(), [1.5, 0, 0]);
@@ -3763,7 +4105,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   // comes first
   {
     const t = playerPage(),
-      asked = [];
+      asked: { url: string; done: (answer: object) => void }[] = [];
     t.page.fetch = url => new Promise(done => asked.push({ url, done }));
     t.page.ms.MediaStreams = [{ Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/s.vtt' }];
     t.R.loadItem('i1', { trigger: 'item' });
@@ -3772,14 +4114,18 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.setSub(3);
     t.R.subfiles = { i1: { sub: 3, fmt: 'srt', key: 'k' } };
     t.R.setSub(3);
-    const come = ({ done }, text) => done({ ok: true, text: async () => 'WEBVTT\n\n00:01.000 --> 00:02.000\n' + text });
-    come(asked[1], 'synced');
+    const come = (i: number, text: string) =>
+      there(asked[i]).done({
+        ok: true,
+        text: () => Promise.resolve('WEBVTT\n\n00:01.000 --> 00:02.000\n' + text)
+      });
+    come(1, 'synced');
     await t.settle();
-    come(asked[0], 'as it was');
+    come(0, 'as it was');
     await t.settle();
     eq(
       'subtitles: the older file coming in late changes nothing',
-      [asked.map(a => a.url), t.R.P.cues.map(c => c.text)],
+      [asked.map(a => a.url), t.P.cues?.map(c => c.text)],
       [['/s.vtt', 'http://x/subsync/file/k.srt'], ['synced']]
     );
   }
@@ -3790,7 +4136,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       HEVC = { fatal: true, type: 'm', details: 'bufferAppendError' },
       BROKEN = { fatal: true, type: 'other', details: 'x' };
     const pieces = {
-      loaders: () => ({}),
+      loaders: () => bare,
       sound: () => null,
       url: 'u',
       at() {},
@@ -3802,27 +4148,27 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       toStream() {}
     };
     // a player as it can stand by then: every option of its load is one a load without any wouldn't have
-    const begin = async (o, lc, ms = { SupportsDirectPlay: false, TranscodingUrl: '/hls/main.m3u8' }) => {
+    const begin = async (
+      o: LoadOptions,
+      lc?: object | null,
+      ms: Partial<ItemSource> = { SupportsDirectPlay: false, TranscodingUrl: '/hls/main.m3u8' }
+    ) => {
       const t = playerPage();
       t.win.__wpLocalCopy = lc ?? noCopyHere('not-listed');
-      Object.assign(t.page.ms, { MediaStreams: [BURNED, TEXT] }, ms);
+      Object.assign(t.page.ms, { Id: 'm1', MediaStreams: [BURNED, TEXT] }, ms);
       if (lc) t.page.item = { ...t.page.item, Type: 'Movie' };
       t.R.loadItem('i1', { audio: 1, sub: 2, start: 10, h264: true, tries: 1, trigger: 'item', ...o });
       await t.settle();
       return t;
     };
     const STREAM = { burn: 2, noDirect: true, noCopy: true, why: 'copy-failed' };
-    const took = ({ R: { P: p } }) => {
-      const { audioPick: audio, subPick: sub, startAt: start, h264, burn, noDirect, noCopy, why, trigger, tries } = p;
-      return { audio, sub, start, h264, burn, noDirect, noCopy, why, trigger, tries };
-    };
-    const loadsAgain = (name, t, want) => {
-      const all = { audio: 1, sub: 2, start: 42, h264: true, ...want },
-        got = took(t);
-      const differ = Object.keys(got).filter(k => (got[k] ?? null) !== (all[k] ?? null));
+    const loadsAgain = (name: string, { P }: PlayerPage, want: LoadOptions) => {
+      const { audioPick: audio, subPick: sub, startAt: start, h264, burn, noDirect, noCopy, why, trigger, tries } = P;
+      const got = { audio, sub, start, h264, burn, noDirect, noCopy, why, trigger, tries },
+        all = new Map<string, unknown>(Object.entries({ audio: 1, sub: 2, start: 42, h264: true, ...want }));
       eq(
         'loaded again, ' + name,
-        differ.map(k => [k, got[k]]),
+        Object.entries(got).filter(([k, v]) => (v ?? null) !== (all.get(k) ?? null)),
         []
       );
     };
@@ -3836,8 +4182,8 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     loadsAgain('never ready', t, { ...STREAM, start: 77, trigger: 'not-ready', tries: 1 });
 
     t = await begin({ ...STREAM, tries: 0 });
-    t.page.hls.h.e(null, BROKEN);
-    t.timers.find(x => x.ms === 5000 && x.f).f();
+    there(t.page.hls).fail(BROKEN);
+    ring(t.due(5000));
     loadsAgain('a stream given up on', t, { ...STREAM, trigger: 'retry', tries: 1 });
 
     t = playerPage();
@@ -3847,7 +4193,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     loadsAgain('a load that is late', t, { ...STREAM, trigger: 'retry', tries: 1 });
 
     t = await begin({ ...STREAM, h264: false });
-    t.page.hls.h.e(null, HEVC);
+    there(t.page.hls).fail(HEVC);
     loadsAgain('HEVC refused', t, { ...STREAM, trigger: 'fallback', tries: 0 });
 
     const over = { noDirect: false, noCopy: false, why: '', trigger: 'track', tries: 0 };
@@ -3890,26 +4236,26 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       tries: 0
     });
 
-    const rolls = noCopyHere('queued', { roll: async () => pieces, rollSound: async () => 1 });
+    const rolls = noCopyHere('queued', { roll: () => Promise.resolve(pieces), rollSound: () => Promise.resolve(1) });
     const streamed = { noDirect: true, noCopy: true, trigger: 'fallback', tries: 0 };
     t = await begin({ noDirect: true }, rolls);
     t.R.curPos = () => 990;
     t.last().fire('seeking');
     loadsAgain('past the pieces', t, { ...streamed, start: 990, why: 'past-converted' });
     t = await begin({ noDirect: true }, rolls);
-    t.page.hls.h.e(null, BROKEN);
+    there(t.page.hls).fail(BROKEN);
     loadsAgain('its pieces refused', t, { ...streamed, why: 'pieces-failed' });
 
     // (without the subtitle, the fallback's <video> found it missing and loaded a third time)
     t = await begin({ burn: 2, h264: false, tries: 0 });
     const asked = t.pi.length;
-    t.page.hls.h.e(null, HEVC);
+    there(t.page.hls).fail(HEVC);
     await t.settle();
     t.last().fire('loadedmetadata');
     await t.settle();
     eq(
       'HEVC refused with a burned-in subtitle on: one load, with the subtitle',
-      [t.pi.slice(asked).map(b => b.SubtitleStreamIndex), t.R.P.subNow, t.R.P.h264],
+      [t.pi.slice(asked).map(b => b.SubtitleStreamIndex), t.P.subNow, t.P.h264],
       [[2], 2, true]
     );
 
@@ -3917,38 +4263,37 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.last().error = { code: 4 };
     t.last().fire('error');
     await t.settle();
-    t.page.hls.h.e(null, HEVC);
+    there(t.page.hls).fail(HEVC);
     await t.settle();
     eq(
       'its file refused, then HEVC: the stream as H.264, not that file once more',
-      [t.pi.length, t.R.P.method === 'DirectPlay', t.R.P.h264],
+      [t.pi.length, t.P.method === 'DirectPlay', t.P.h264],
       [3, false, true]
     );
   }
   // the next item made ready while this one ends (aheadTick), and what its load takes of it
   {
-    const start = async (lc, over) => {
+    const start = async (lc: object, over: { link?: object; ms?: Partial<ItemSource> } = {}) => {
       const t = playerPage();
       t.win.__wpLocalCopy = lc;
-      Object.assign(t.page.ms, { Bitrate: 2e6 }, over && over.ms);
-      t.R.TL = { rev: 1, phase: 'playing', at: 0, item: 'i1', queue: ['i2'], audio: null, sub: null };
-      if (over && over.link) t.R.link = () => over.link;
+      Object.assign(t.page.ms, { Bitrate: 2e6 }, over.ms);
+      t.stub({ TL: { rev: 1, phase: 'playing', at: 0, item: 'i1', queue: ['i2'], audio: null, sub: null } });
+      if (over.link) Object.assign(t.R, { link: () => over.link });
       t.R.loadItem('i1', { trigger: 'item' });
       await t.settle();
       t.last().buffered = { length: 1, start: () => 0, end: () => 60 };
       t.last().fire('loadedmetadata');
       t.last().fire('canplay');
-      t.on = t.last();
-      t.tick = async () => {
+      const tick = async () => {
         t.R.aheadTick();
         await t.settle();
       };
-      t.go = async o => {
-        t.R.TL = Object.assign({}, t.R.TL, { item: 'i2', queue: ['i3'], rev: 2 }, o);
-        t.R.loadItem('i2', Object.assign({ audio: t.R.TL.audio, sub: t.R.TL.sub, start: 0, trigger: 'item' }, o));
+      const go = async (o?: { sub: number }) => {
+        t.stub({ TL: { ...t.R.TL, item: 'i2', queue: ['i3'], rev: 2, ...o } });
+        t.R.loadItem('i2', { audio: null, sub: null, start: 0, trigger: 'item', ...o });
         await t.settle();
       };
-      return t;
+      return Object.assign(t, { on: t.last(), tick, go });
     };
     // a file from Jellyfin
     const t = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
@@ -3962,7 +4307,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     const v = t.last();
     eq(
       'ahead: asked once, its file loading off the page, nothing said to Jellyfin',
-      [t.pi.length - asked, /Videos\/i2\/stream/.test(v.src), v.parentNode, t.R.P.item, t.R.P.v === t.on],
+      [t.pi.length - asked, /Videos\/i2\/stream/.test(there(v.src)), v.parentNode, t.P.item, fake(t.P.v) === t.on],
       [1, true, undefined, 'i1', true]
     );
     v.readyState = 4;
@@ -3971,10 +4316,14 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.go();
     eq(
       'ahead: the load takes it as it is, with no more questions',
-      [t.R.P.v === v, v.src === src, t.pi.length - asked, t.R.P.meta, t.R.P.method],
+      [fake(t.P.v) === v, v.src === src, t.pi.length - asked, t.P.meta, t.P.method],
       [true, true, 1, true, 'DirectPlay']
     );
-    eq('ahead: its row says so', [t.rows[rows].action, t.rows[rows].itemId, t.rows[rows].early], ['ok', 'i2', 'media']);
+    eq(
+      'ahead: its row says so',
+      [t.rows[rows]?.action, t.rows[rows]?.itemId, t.rows[rows]?.early],
+      ['ok', 'i2', 'media']
+    );
 
     // made ready before this page's first tap: that one is for it too (Safari on an iPhone, player/elements.ts)
     {
@@ -3990,24 +4339,31 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     }
 
     // its load ends before it took what is ready: stopped at once, or the room went on to another
-    for (const end of ['stopItem', 'loadItem']) {
+    const ends: [name: string, end: (s: PlayerPage) => void][] = [
+      ['stopItem', s => s.R.stopItem()],
+      ['loadItem', s => s.R.loadItem('i3')]
+    ];
+    for (const [name, end] of ends) {
       const s = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
       await s.tick();
       await s.tick();
       const early = s.last(),
-        loading = /i2/.test(early.src);
-      s.R.TL = { ...s.R.TL, item: 'i2', queue: [], rev: 2 };
+        loading = /i2/.test(there(early.src));
+      s.stub({ TL: { ...s.R.TL, item: 'i2', queue: [], rev: 2 } });
       s.R.loadItem('i2', { audio: null, sub: null, start: 0, trigger: 'item' });
-      s.R[end]('i3');
-      eq('ahead, then ' + end + ' at once: its file stops loading', [loading, early.src], [true, '']);
+      end(s);
+      eq('ahead, then ' + name + ' at once: its file stops loading', [loading, early.src], [true, '']);
     }
 
-    const copyOfEach = hasCopy({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    const copyOfEach = hasCopy({ copyFor: (id: string) => Promise.resolve({ url: 'blob:' + id, why: '' }) });
     // a copy: no link needed, and not yet on screen for the copies
-    const calls = [];
+    const calls: [id: string, early: boolean][] = [];
     const c = await start(
       hasCopy({
-        copyFor: (id, ms, a, early) => (calls.push([id, !!early]), Promise.resolve({ url: 'blob:' + id, why: '' }))
+        copyFor(id: string, _ms: object, _audio?: number | null, early = false) {
+          calls.push([id, early]);
+          return Promise.resolve({ url: 'blob:' + id, why: '' });
+        }
       }),
       { link: { usual: 0, now: 0 } }
     );
@@ -4018,7 +4374,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await c.go();
     eq(
       'ahead: asked again as the load, then used',
-      [c.R.P.v === cv, c.R.P.copy, calls],
+      [fake(c.P.v) === cv, c.P.copy, calls],
       [
         true,
         true,
@@ -4039,7 +4395,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await other.go();
     eq(
       'ahead: its copy went: streamed, from a clean player',
-      [/stream\?static/.test(ov.src), other.R.P.early],
+      [/stream\?static/.test(there(ov.src)), other.P.early],
       [true, 'info']
     );
     const pick = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
@@ -4049,7 +4405,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await pick.go({ sub: 3 });
     eq(
       'ahead: other tracks: let go, loaded as ever',
-      [pv.src, pick.R.P.v === pv, pick.R.P.early],
+      [pv.src, fake(pick.P.v) === pv, pick.P.early],
       ['', false, undefined]
     );
 
@@ -4071,22 +4427,22 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await conv.go();
     eq(
       'ahead: but its answers are in',
-      [conv.pi.length - n, conv.R.P.early, conv.page.hls !== before],
+      [conv.pi.length - n, conv.P.early, conv.page.hls !== before],
       [0, 'info', true]
     );
 
     // Jellyfin hears the last one stopped before it hears this one play, however quick it is
-    const said = [];
-    let answer;
+    const said: string[] = [],
+      answers: ((x?: object) => void)[] = [];
     const ord = await start(copyOfEach);
-    ord.R.P.reported = true;
-    Object.assign(ord.page, { said, stopped: () => new Promise(d => (answer = d)) });
+    ord.P.reported = true;
+    Object.assign(ord.page, { said, stopped: () => new Promise(done => answers.push(done)) });
     await ord.tick();
     await ord.tick();
     ord.last().readyState = 4;
     await ord.go();
     eq('ahead: Playing waits for the last Stopped', said, ['Stopped i1']);
-    answer();
+    there(answers[0])();
     await ord.settle();
     eq('ahead: then it goes', said, ['Stopped i1', 'Playing i2']);
 
@@ -4101,7 +4457,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     back.R.curPos = () => 42;
     await back.tick();
     await back.tick();
-    back.R.TL.queue = ['i9'];
+    there(back.R.TL).queue = ['i9'];
     await back.tick();
     await back.tick();
     eq('ahead: another item next: that one', back.last().src, 'blob:i9');
@@ -4132,7 +4488,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.settle();
     eq(
       'copy deleted: loaded again, asking for a copy (or its pieces) once more, at the room',
-      [t.last() !== was, asked, t.R.P.noCopy, t.R.P.startAt, t.R.P.trigger],
+      [t.last() !== was, asked, t.P.noCopy, t.P.startAt, t.P.trigger],
       [true, 2, false, 42, 'fallback']
     );
     eq("copy deleted: the copy load's row says it failed", t.rows.map(x => [x.srcKind, x.action]).slice(0, 1), [
@@ -4148,7 +4504,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     u.last().error = { code: 4 };
     u.last().fire('error');
     await u.settle();
-    eq('copy gone, the video errs: not noCopy', u.R.P.noCopy, false);
+    eq('copy gone, the video errs: not noCopy', u.P.noCopy, false);
   }
   // 2026-11-25: a stream whose loads all failed while Jellyfin restarted its encode: hls.js is given a
   // moment between tries, then the item loads once more from scratch, and only after that the Retry message
@@ -4166,24 +4522,24 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     };
     t.R.loadItem('i1', { start: 10, trigger: 'item' });
     await t.settle();
-    const first = t.page.hls,
+    const first = there(t.page.hls),
       err = { fatal: true, type: 'n', details: 'fragLoadError', response: { code: 500 }, frag: { sn: 'initSegment' } };
-    const waits = [];
+    const waits: (number | null)[] = [];
     for (let i = 0; i < 5; i++) {
       const n = t.timers.length;
-      first.h.e(null, err);
-      waits.push(t.timers.length > n ? t.timers[t.timers.length - 1].ms : null);
+      first.fail(err);
+      waits.push(t.timers.length > n ? there(t.timers.at(-1)).ms : null);
     }
     eq('stream: each try after a wait, longer each time', waits, [1000, 2000, 4000, 8000, 8000]);
-    first.h.e(null, err);
+    first.fail(err);
     await t.settle();
-    const later = t.timers.filter(x => x.ms === 5000 && x.f);
+    const later = t.due(5000);
     eq('stream: out of tries, a fresh load after a moment', [later.length, t.page.hls === first], [1, true]);
-    later[0].f();
+    ring(later);
     await t.settle();
     eq(
       'stream: out of tries, it loads again from scratch (no message yet)',
-      [t.failed, t.page.hls !== first, t.R.P.trigger, t.R.P.tries],
+      [t.failed, t.page.hls !== first, t.P.trigger, t.P.tries],
       [[], true, 'retry', 1]
     );
     eq(
@@ -4191,27 +4547,23 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       t.rows.map(x => [x.action, x.detail]),
       [['failed', 'fragLoadError 500 init']]
     );
-    for (let i = 0; i < 6; i++) t.page.hls.h.e(null, err);
+    for (let i = 0; i < 6; i++) there(t.page.hls).fail(err);
     await t.settle();
-    eq(
-      'stream: failing again: the Retry message, no third load',
-      [t.failed.length, t.timers.filter(x => x.ms === 5000 && x.f).length],
-      [1, 1]
-    );
+    eq('stream: failing again: the Retry message, no third load', [t.failed.length, t.due(5000).length], [1, 1]);
     // the playlist itself didn't come: no tries that can't fetch it again, a fresh load at once
     const u = playerPage();
     u.win.__wpLocalCopy = noCopyHere('not-listed');
     u.page.ms = t.page.ms;
     u.R.loadItem('i1', { start: 10, trigger: 'item' });
     await u.settle();
-    const h0 = u.page.hls;
-    h0.h.e(null, { fatal: true, type: 'n', details: 'manifestLoadError', response: { code: 500 } });
+    const h0 = there(u.page.hls);
+    h0.fail({ fatal: true, type: 'n', details: 'manifestLoadError', response: { code: 500 } });
     await u.settle();
-    u.timers.filter(x => x.ms === 5000 && x.f)[0].f();
+    ring(u.due(5000));
     await u.settle();
     eq(
       'stream: no playlist: loaded again, no tries first',
-      [u.page.hls !== h0, u.R.P.trigger, u.rows.map(x => x.detail)],
+      [u.page.hls !== h0, u.P.trigger, u.rows.map(x => x.detail)],
       [true, 'retry', ['manifestLoadError 500']]
     );
   }
@@ -4223,13 +4575,13 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.page.gone = ['hls.min.js'];
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    const again = () => t.timers.filter(x => x.ms === 5000 && x.f);
+    const again = () => t.due(5000);
     eq(
       'no hls.js: said, and loaded again after a moment',
       [t.page.msgs.at(-1), again().length, t.failed, t.rows.map(x => [x.action, x.detail])],
       ['Reconnecting to the stream…', 1, [], [['failed', 'hls.min.js']]]
     );
-    again()[0]?.f();
+    ring(again());
     await t.settle();
     eq(
       'no hls.js twice: the Retry message',
@@ -4239,7 +4591,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.page.gone = [];
     t.R.loadItem('i1', { trigger: 'retry' });
     await t.settle();
-    eq('no hls.js, then there it is: it plays', [t.page.scripts.length, !!t.R.P.hls], [3, true]);
+    eq('no hls.js, then there it is: it plays', [t.page.scripts.length, !!t.P.hls], [3, true]);
   }
   // a browser without MediaSource: hls.js would say nothing at all
   {
@@ -4251,14 +4603,15 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.settle();
     eq(
       'no MediaSource: said at once, and no second try',
-      [t.failed, t.page.hls, t.timers.filter(x => x.ms === 5000 && x.f).length, t.rows.map(x => [x.action, x.detail])],
+      [t.failed, t.page.hls, t.due(5000).length, t.rows.map(x => [x.action, x.detail])],
       [["This browser can't play a video the server has to convert."], null, 0, [['failed', 'no MediaSource']]]
     );
   }
   // #25: a whole copy that won't play streams from the same place, it doesn't dead-end
   for (const code of [3, 2, 4]) {
-    const t = playerPage();
-    t.win.__wpLocalCopy = hasCopy();
+    const t = playerPage(),
+      marked: string[] = [];
+    t.win.__wpLocalCopy = hasCopy({ copyBad: (id: string) => marked.push(id) });
     t.R.loadItem('i1', { start: 10, trigger: 'item' });
     await t.settle();
     const bad = t.last();
@@ -4268,14 +4621,10 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     eq('copy failed (' + code + '): no dead end', t.failed, []);
     eq(
       'copy failed (' + code + '): streams, at the room',
-      [t.R.P.copy, t.R.P.method, /stream\?static/.test(t.last().src), t.last() !== bad],
+      [t.P.copy, t.P.method, /stream\?static/.test(there(t.last().src)), t.last() !== bad],
       [undefined, 'DirectPlay', true, true]
     );
-    eq(
-      'copy failed (' + code + '): marked only on a decode error',
-      t.win.__wpLocalCopy.bad,
-      code === 3 ? 'i1' : undefined
-    );
+    eq('copy failed (' + code + '): marked only on a decode error', marked.at(-1), code === 3 ? 'i1' : undefined);
     t.last().fire('canplay');
     eq(
       'copy failed (' + code + '): rows',
@@ -4296,16 +4645,16 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.page.ms.TranscodingUrl = '/hls/main.m3u8';
     t.R.loadItem('i1', { noCopy: true, why: 'copy-failed', trigger: 'fallback' });
     await t.settle();
-    t.page.hls.h.e(null, { fatal: true, type: 'other', details: 'x' });
+    there(t.page.hls).fail({ fatal: true, type: 'other', details: 'x' });
     await t.settle();
-    t.timers.filter(x => x.ms === 5000 && x.f)[0].f();
+    ring(t.due(5000));
     await t.settle();
     eq(
       'a failed stream: once more from scratch, still not the copy that failed',
-      [t.failed.length, t.R.P.noCopy, t.R.P.trigger],
+      [t.failed.length, t.P.noCopy, t.P.trigger],
       [0, true, 'retry']
     );
-    t.page.hls.h.e(null, { fatal: true, type: 'other', details: 'x' });
+    there(t.page.hls).fail({ fatal: true, type: 'other', details: 'x' });
     eq("a failed stream: then the page's Retry", t.failed.length, 1);
     eq(
       'a failed stream: the rows',
@@ -4332,9 +4681,9 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       t.rows.map(x => [x.srcKind, x.action, x.trigger, x.reason]),
       [['direct', 'stopped', 'join', 'queued']]
     );
-    const slow = t.timers.filter(x => x.ms === 60000 && x.f);
+    const slow = t.due(60000);
     eq('one timeout running', slow.length, 1);
-    slow[0].f();
+    ring(slow);
     t.last().fire('canplay');
     eq(
       'timeout: its row, and a late canplay adds none',
@@ -4347,29 +4696,30 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   // the reason of a stream, and reloads keeping it
   {
     const t = playerPage();
+    let asked: unknown[] = [];
     t.win.__wpLocalCopy = noCopyHere('downloading', {
-      copyFor(id, ms, audio) {
-        this.asked = [id, ms.Id, audio];
+      copyFor(id: string, ms: ItemSource, audio: number) {
+        asked = [id, ms.Id, audio];
         return Promise.resolve({ url: null, why: 'downloading', pct: 40 });
       }
     });
     t.page.ms.TranscodingUrl = '/hls/main.m3u8';
     t.R.loadItem('i1', { audio: 2, trigger: 'item' });
     await t.settle();
-    eq('copyFor: told the source and the sound', t.win.__wpLocalCopy.asked, ['i1', 'm1', 2]);
+    eq('copyFor: told the source and the sound', asked, ['i1', 'm1', 2]);
     t.last().fire('canplay');
-    eq('a stream: why, and how much of the copy is here', [t.rows[0].reason, t.rows[0].pct], ['downloading', 40]);
+    eq('a stream: why, and how much of the copy is here', [t.rows[0]?.reason, t.rows[0]?.pct], ['downloading', 40]);
   }
   {
     const t = playerPage();
     t.win.__wpLocalCopy = hasCopy();
     t.R.loadItem('i1', { burn: 2, trigger: 'track' });
     await t.settle();
-    eq('burned subtitles: no copy asked for', [t.R.P.why, t.R.P.copy], ['burned-subs', undefined]);
+    eq('burned subtitles: no copy asked for', [t.P.why, t.P.copy], ['burned-subs', undefined]);
     delete t.win.__wpLocalCopy;
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    eq('local-copy.js not here', t.R.P.why, 'not-ready');
+    eq('local-copy.js not here', t.P.why, 'not-ready');
   }
   // a direct file that won't load: once more as a stream, keeping why it isn't a copy
   {
@@ -4384,7 +4734,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.settle();
     eq(
       'noDirect: keeps why, still no copy',
-      [t.R.P.why, t.R.P.noDirect, t.R.P.method === 'DirectPlay'],
+      [t.P.why, t.P.noDirect, t.P.method === 'DirectPlay'],
       ['pieces-failed', true, false]
     );
     eq(
@@ -4395,10 +4745,12 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   }
   // movies: in pieces, or why not
   {
-    const sess = o =>
-      Object.assign(
+    const sess = (o?: object) => {
+      const s: { closed?: boolean; streamed?: boolean } = {};
+      return Object.assign(
+        s,
         {
-          loaders: () => ({}),
+          loaders: () => bare,
           sound: () => null,
           url: 'u',
           at() {},
@@ -4407,21 +4759,23 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
           front: () => 1000,
           frontLead: 30,
           close() {
-            this.closed = true;
+            s.closed = true;
           },
           toStream() {
-            this.streamed = true;
+            s.streamed = true;
           }
         },
         o
       );
+    };
+    let opened: number | boolean | undefined;
     const movie = { Id: 'i1', Type: 'Movie', Name: 'Heat', RunTimeTicks: 6e10 };
     let t = playerPage();
     t.page.item = movie;
     const s1 = sess();
     t.win.__wpLocalCopy = noCopyHere('not-listed', {
-      roll(id, o) {
-        this.opened = o.pos;
+      roll(_: string, o: { pos: number }) {
+        opened = o.pos;
         return Promise.resolve(s1);
       },
       rollStatus: () => ({ held: 50, size: 200 })
@@ -4429,17 +4783,17 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.loadItem('i1', { start: 7, trigger: 'item' });
     await t.settle();
     t.last().fire('canplay');
-    eq('pieces: opened where the room is', t.win.__wpLocalCopy.opened, 7);
+    eq('pieces: opened where the room is', opened, 7);
     eq(
       'pieces: the row',
-      [t.rows[0].srcKind, t.rows[0].reason, t.rows[0].ahead, t.rows[0].pct],
+      [t.rows[0]?.srcKind, t.rows[0]?.reason, t.rows[0]?.ahead, t.rows[0]?.pct],
       ['pieces', undefined, 300, 25]
     );
     // past what the server has converted: the rest streams
     t.R.curPos = () => 990;
     t.last().fire('seeking');
     await t.settle();
-    eq('past-converted', [s1.streamed, t.R.P.why, t.R.P.copy, t.pi.length], [true, 'past-converted', undefined, 2]);
+    eq('past-converted', [s1.streamed, t.P.why, t.P.copy, t.pi.length], [true, 'past-converted', undefined, 2]);
     // the copy refused by the player
     t = playerPage();
     t.page.item = movie;
@@ -4447,11 +4801,11 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(s2), rollStatus: () => null });
     t.R.loadItem('i1', { start: 0, trigger: 'item' });
     await t.settle();
-    t.page.hls.h.e(null, { fatal: true, type: 'other', details: 'x' });
+    there(t.page.hls).fail({ fatal: true, type: 'other', details: 'x' });
     await t.settle();
     eq(
       'pieces-failed: streams, the failure on the row',
-      [t.R.P.why, t.rows.map(x => [x.srcKind, x.action])],
+      [t.P.why, t.rows.map(x => [x.srcKind, x.action])],
       ['pieces-failed', [['pieces', 'failed']]]
     );
     // hls.js didn't load, or this browser can't run it: the pieces are let go of, and the movie streams (its file
@@ -4464,8 +4818,8 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       t.R.loadItem('i1', { trigger: 'item' });
       await t.settle();
       eq(
-        'pieces, ' + Object.keys(without) + ': closed, and streamed',
-        [s3.closed, t.R.P.why, t.R.P.method, t.rows.map(x => [x.srcKind, x.action])],
+        'pieces, ' + Object.keys(without).join() + ': closed, and streamed',
+        [s3.closed, t.P.why, t.P.method, t.rows.map(x => [x.srcKind, x.action])],
         [true, 'pieces-failed', 'DirectPlay', [['pieces', 'failed']]]
       );
     }
@@ -4475,65 +4829,59 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(null), rollWhy: () => 'slot-busy' });
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    eq('roll null: its reason', t.R.P.why, 'slot-busy');
+    eq('roll null: its reason', t.P.why, 'slot-busy');
     t = playerPage();
     t.page.item = movie;
     t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(null), rollWhy: () => '' });
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    eq("roll null with nothing said: the copy's reason stands", t.R.P.why, 'queued');
+    eq("roll null with nothing said: the copy's reason stands", t.P.why, 'queued');
     // a sound its pieces don't hold streams, as before; asked or not, it never opens
+    opened = undefined;
     t = playerPage();
     t.page.item = movie;
     t.win.__wpLocalCopy = noCopyHere('queued', {
       roll() {
-        this.opened = true;
+        opened = true;
         return Promise.resolve(null);
       }
     });
     t.R.loadItem('i1', { audio: 3, trigger: 'item' });
     await t.settle();
-    eq('pieces, another sound: streams', [t.win.__wpLocalCopy.opened, t.R.P.why], [undefined, 'other-audio']);
+    eq('pieces, another sound: streams', [opened, t.P.why], [undefined, 'other-audio']);
     // the roll says it carries the track picked: it opens, and the menu says that track
     t = playerPage();
     t.page.item = movie;
     t.win.__wpLocalCopy = noCopyHere('queued', {
       rollSound: () => Promise.resolve(3),
       roll() {
-        this.opened = true;
+        opened = true;
         return Promise.resolve(sess({ sound: () => 3 }));
       }
     });
     t.R.loadItem('i1', { audio: 3, trigger: 'item' });
     await t.settle();
-    eq(
-      "pieces, the roll's own sound picked: opens",
-      [t.win.__wpLocalCopy.opened, t.R.P.copy, t.R.P.sound],
-      [true, true, 3]
-    );
+    eq("pieces, the roll's own sound picked: opens", [opened, t.P.copy, t.P.sound], [true, true, 3]);
+    opened = undefined;
     t = playerPage();
     t.page.item = movie;
     t.win.__wpLocalCopy = noCopyHere('queued', {
       rollSound: () => Promise.resolve(2),
       roll() {
-        this.opened = true;
+        opened = true;
         return Promise.resolve(sess());
       }
     });
     t.R.loadItem('i1', { audio: 3, trigger: 'item' });
     await t.settle();
-    eq(
-      'pieces, the roll carries another: never opens, streams',
-      [t.win.__wpLocalCopy.opened, t.R.P.why],
-      [undefined, 'other-audio']
-    );
+    eq('pieces, the roll carries another: never opens, streams', [opened, t.P.why], [undefined, 'other-audio']);
   }
   // ---- the sound picked is the sound heard (production 2026-11-10, Show A S2 in the room "Show A / Show B") ----
   // A Jellyfin as 10.11 measured: the pick counts only with MediaSourceId (else the account's
   // remembered track comes back), and with the room's profile only the first track plays as is.
   {
-    const v = { Index: 0, Type: 'Video', Codec: 'hevc' };
-    const mixed = {
+    const v: ItemStream = { Index: 0, Type: 'Video', Codec: 'hevc' };
+    const mixed: ItemSource = {
       Id: 'm1',
       Container: 'mkv',
       MediaStreams: [
@@ -4543,7 +4891,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
         { Index: 3, Type: 'Subtitle', Codec: 'ass', Language: 'eng' }
       ]
     };
-    const s1 = {
+    const s1: ItemSource = {
       Id: 'm1',
       Container: 'mkv',
       MediaStreams: [
@@ -4553,38 +4901,38 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
         { Index: 3, Type: 'Audio', Codec: 'aac', Language: 'jpn' }
       ]
     };
-    const jellyfin = (t, src, remembered) => {
-      t.page.item = Object.assign({}, t.page.item, { MediaSources: [src] });
+    const jellyfin = (t: PlayerPage, src: ItemSource, remembered: number) => {
+      t.page.item = { ...t.page.item, MediaSources: [src] };
       Object.defineProperty(t.page, 'ms', {
         configurable: true,
         get() {
-          const b = t.pi[t.pi.length - 1] || {},
-            ms = JSON.parse(JSON.stringify(src));
-          const a = b.MediaSourceId === src.Id && b.AudioStreamIndex != null ? b.AudioStreamIndex : remembered;
-          const first = ms.MediaStreams.filter(s => s.Type === 'Audio')[0].Index;
-          return Object.assign(ms, {
+          const b = t.pi.at(-1),
+            asked = b?.MediaSourceId === src.Id ? b?.AudioStreamIndex : null,
+            a = typeof asked === 'number' ? asked : remembered,
+            first = there(src.MediaStreams?.find(s => s.Type === 'Audio')).Index;
+          return Object.assign(structuredClone(src), {
             DefaultAudioStreamIndex: a,
-            SupportsDirectPlay: b.EnableDirectPlay !== false && a === first,
+            SupportsDirectPlay: b?.EnableDirectPlay !== false && a === first,
             SupportsDirectStream: true,
             TranscodingUrl: '/videos/i1/master.m3u8?AudioCodec=aac&AudioStreamIndex=' + a
           });
         }
       });
     };
-    const menu = t => {
+    const menu = (t: PlayerPage) => {
       const { sounds, sound } = t.R.shown.bar.get().tracks;
       return sounds.map(s => s.index).filter(index => index === sound);
     };
-    const heard = t => [
-      t.R.P.method === 'DirectPlay' ? 'file' : /AudioStreamIndex=(\d+)/.exec(t.R.P.ms.TranscodingUrl)[1] | 0,
-      t.R.P.sound,
+    const heard = (t: PlayerPage) => [
+      t.P.method === 'DirectPlay' ? 'file' : Number(found(/AudioStreamIndex=(\d+)/, there(t.P.ms?.TranscodingUrl))),
+      t.P.sound,
       menu(t)
     ];
     let t = playerPage();
     jellyfin(t, mixed, 2);
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    eq('sound: the request names the source (so Jellyfin applies a pick)', t.pi[0].MediaSourceId, 'm1');
+    eq('sound: the request names the source (so Jellyfin applies a pick)', t.pi[0]?.MediaSourceId, 'm1');
     eq(
       "sound: none picked, the account's English (flagged, not first): streamed English, the menu says English",
       heard(t),
@@ -4595,13 +4943,13 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       await t.settle();
       eq(
         'sound: pick ' + pick + ' plays ' + pick + ' (it played the one before)',
-        [t.pi[t.pi.length - 1].AudioStreamIndex, heard(t)],
+        [t.pi.at(-1)?.AudioStreamIndex, heard(t)],
         [pick, [pick, pick, [pick]]]
       );
     }
     // the first track asked for: Jellyfin would let it play as is, but an MKV whose flagged track is
     // another isn't known to sound like it (an MP4 plays the flagged one): streamed
-    eq('sound: Japanese (first) on the dual-audio MKV is streamed, not direct', t.R.P.method !== 'DirectPlay', true);
+    eq('sound: Japanese (first) on the dual-audio MKV is streamed, not direct', t.P.method !== 'DirectPlay', true);
     t = playerPage();
     jellyfin(t, s1, 2);
     t.R.loadItem('i1', { trigger: 'item' });
@@ -4613,7 +4961,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     t.R.setPref('wp_room_audio_s1', 'jpn');
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    eq("sound: the show's Japanese is track 3 in S1", [t.pi[0].AudioStreamIndex, heard(t)], [3, [3, 3, [3]]]);
+    eq("sound: the show's Japanese is track 3 in S1", [t.pi[0]?.AudioStreamIndex, heard(t)], [3, [3, 3, [3]]]);
     t = playerPage();
     jellyfin(t, s1, 2);
     t.R.setPref('wp_room_audio_s1', '1');
@@ -4621,7 +4969,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.settle();
     eq(
       "sound: an old saved index that's a subtitle here asks for nothing",
-      [t.pi[0].AudioStreamIndex, heard(t)],
+      [t.pi[0]?.AudioStreamIndex, heard(t)],
       [undefined, ['file', 2, [2]]]
     );
     t = playerPage();
@@ -4630,7 +4978,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     await t.settle();
     eq(
       "sound: the timeline's track that isn't a sound track here is dropped",
-      [t.pi[0].AudioStreamIndex, t.R.P.audioPick],
+      [t.pi[0]?.AudioStreamIndex, t.P.audioPick],
       [undefined, null]
     );
     // a copy: the menu says the copy's own track
@@ -4641,24 +4989,24 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     });
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    eq('sound: a copy shows the track it plays', [t.R.P.copy, t.R.P.sound, menu(t)], [true, 1, [1]]);
+    eq('sound: a copy shows the track it plays', [t.P.copy, t.P.sound, menu(t)], [true, 1, [1]]);
   }
   // the timeline and the shows together: the queue reaches the download list, and a load says what asked for it
   {
-    const items = {
-      q1: { Id: 'q1', Type: 'Episode', Name: 'One' },
-      q2: { Id: 'q2', Type: 'Movie', Name: 'Two' },
-      q3: { Id: 'q3', Type: 'Episode', Name: 'Three' }
-    };
-    const fed = [],
-      asked = [],
-      loads = [];
+    const items = new Map<string, Item>([
+      ['q1', { Id: 'q1', Type: 'Episode', Name: 'One' }],
+      ['q2', { Id: 'q2', Type: 'Movie', Name: 'Two' }],
+      ['q3', { Id: 'q3', Type: 'Episode', Name: 'Three' }]
+    ]);
+    const fed: Item[][] = [],
+      asked: string[] = [],
+      loads: [id: string, trigger?: string][] = [];
     const lcStub = {
       ahead: () => 2,
-      setRoomList: l => fed.push(l),
-      getItem: id => {
+      setRoomList: (l: Item[]) => fed.push(l),
+      getItem(id: string) {
         asked.push(id);
-        return id === 'q9' ? Promise.reject(new Error('no')) : Promise.resolve(items[id]);
+        return id === 'q9' ? Promise.reject(new Error('no')) : Promise.resolve(items.get(id));
       }
     };
     const { R, window, settle, start } = roomPage({ world: { setTimeout: () => 0, clearTimeout() {} } });
@@ -4670,48 +5018,48 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       infoShown: () => false,
       itemInfo: () => null,
       curPos: () => 0,
-      loadItem: (id, o) => loads.push([id, o.trigger]),
+      loadItem: (id, o) => loads.push([id, o?.trigger]),
       me: 'a'
     });
-    const ids = () => fed[fed.length - 1].map(x => x.Id + ':' + x.Type);
-    R.onTimeline({ item: 'now', pos: 0, phase: 'paused', at: 0, rev: 1, queue: ['q1', 'q2', 'q3'] }, true);
+    const ids = () => there(fed.at(-1)).map(x => x.Id + ':' + x.Type);
+    R.onTimeline(timeline({ item: 'now', pos: 0, phase: 'paused', at: 0, rev: 1, queue: ['q1', 'q2', 'q3'] }), true);
     eq("onTimeline: coming in on what's on is a join", loads, [['now', 'join']]);
     eq('feed: asked at once, nothing guessed before the answer', [ids(), asked], [[], ['q1', 'q2']]);
     await settle();
     eq('feed: the first n queued, each with its type (a movie must come in pieces)', ids(), ['q1:Episode', 'q2:Movie']);
-    R.onTimeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 2, queue: ['q2', 'q3'] }, false);
+    R.onTimeline(timeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 2, queue: ['q2', 'q3'] }), false);
     eq('onTimeline: the room moving on is an item start', loads[1], ['q1', 'item']);
     await settle();
     eq('feed: each looked up once', asked, ['q1', 'q2', 'q3']);
     eq('feed: it moves with the room', ids(), ['q2:Movie', 'q3:Episode']);
-    R.onTimeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 3, queue: ['q9'] }, false);
+    R.onTimeline(timeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 3, queue: ['q9'] }), false);
     await settle();
     eq('feed: a lookup that failed leaves it off', ids(), []);
-    R.onTimeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 4, queue: ['q9'] }, false);
+    R.onTimeline(timeline({ item: 'q1', pos: 0, phase: 'paused', at: 0, rev: 4, queue: ['q9'] }), false);
     await settle();
     eq('feed: and is asked again', asked.filter(x => x === 'q9').length, 2);
     R.onTimeline(null, false);
     eq('feed: nothing on', ids(), []);
   }
   finish();
-})().catch(e => {
+})().catch((e: unknown) => {
   console.error(e);
   process.exit(1);
 });
 // ---- skip and up next ----
 {
   const T = 1e7,
-    seg = (Type, a, b) => ({ Type, StartTicks: a * T, EndTicks: b * T }),
+    seg = (Type: string, a: number, b: number) => ({ Type, StartTicks: a * T, EndTicks: b * T }),
     END = 1452;
   const sample = [seg('Preview', 1420, 1452), seg('Intro', 0, 90), seg('Outro', 1330, 1419)];
-  const brief = l => l.map(x => [x.type, x.label, x.start, x.end].join(' '));
+  const brief = (l: Span[]) => l.map(x => [x.type, x.label, x.start, x.end].join(' '));
   const segs = r.parseSegments(sample, END);
   eq('segments: sorted, Outro + Preview one span', brief(segs), [
     'Intro Skip Intro 0 90',
     'Outro Skip Credits 1330 1452'
   ]);
-  const gap = s => [seg('Outro', 100, 200), seg('Preview', 200 + s, 260)];
-  [
+  const gap = (s: number) => [seg('Outro', 100, 200), seg('Preview', 200 + s, 260)];
+  const spans: [name: string, items: unknown[] | null, end: number, want: string[]][] = [
     [
       'the kinds kept',
       [seg('Commercial', 10, 40), seg('Unknown', 50, 60), seg('Recap', 100, 140), seg('constructor', 1, 9), null],
@@ -4733,14 +5081,14 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     ['merge: a 1 s gap', gap(1), 300, ['Outro Skip Credits 100 260']],
     ['merge: exactly 2 s', gap(2), 300, ['Outro Skip Credits 100 260']],
     ['merge: a 3 s gap', gap(3), 300, ['Outro Skip Credits 100 200', 'Preview Skip Preview 203 260']]
-  ].forEach(([name, l, end, want]) =>
-    eq('segments: ' + name, brief(r.parseSegments(r.readSegments({ Items: l })?.Items, end)), want)
-  );
+  ];
+  for (const [name, l, end, want] of spans)
+    eq('segments: ' + name, brief(r.parseSegments(r.readSegments({ Items: l })?.Items, end)), want);
 
   const early = r.parseSegments([seg('Outro', 1300, 1400)], END),
     longIntro = r.parseSegments([seg('Intro', 1400, 1452)], END),
-    sk = (label, act, to) => ({ label, act, to });
-  [
+    sk = (label: string, act: string, to: number) => ({ label, act, to });
+  const buttons: [name: string, l: Span[], pos: number, end: number, queued: boolean, want: object | null][] = [
     ['at the start of the intro', segs, 0, END, true, sk('Skip Intro', 'seek', 90)],
     ['at 89.9', segs, 89.9, END, true, sk('Skip Intro', 'seek', 90)],
     ['at 90 it has gone (half-open)', segs, 90, END, true, null],
@@ -4752,7 +5100,9 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     ['an Outro with an epilogue after it seeks past it', early, 1350, END, true, sk('Skip Credits', 'seek', 1400)],
     ['an Intro never moves the room on', longIntro, 1410, END, true, sk('Skip Intro', 'seek', 1452)],
     ['end unknown', segs, 10, 0, true, null]
-  ].forEach(([name, l, pos, end, queued, want]) => eq('button: ' + name, r.skipAction(l, pos, end, queued), want));
+  ];
+  for (const [name, l, pos, end, queued, want] of buttons)
+    eq('button: ' + name, r.skipAction(l, pos, end, queued), want);
 
   eq('countdown: starts at the tail', r.upNextStart(segs, END), 1330);
   eq('countdown: deadline 15 s on', r.upNextDeadline(1330, END), 1345);
@@ -4767,12 +5117,9 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   eq('countdown: an item shorter than the count', r.upNextStart([], 10), 0);
   eq('countdown: end unknown', r.upNextStart([], 0), null);
 
-  const tl = o =>
-    Object.assign(
-      { item: 'i', phase: 'playing', pos: 1330, at: 0, why: 'load', queue: ['n'], nextAt: null, stay: '' },
-      o
-    );
-  const at = s => (s - 1330) * 1000; // server time the playing tl above is at position s
+  const tl = (o?: Partial<Timeline>) =>
+    timeline({ item: 'i', phase: 'playing', pos: 1330, why: 'load', queue: ['n'], ...o });
+  const at = (s: number) => (s - 1330) * 1000; // server time the playing tl above is at position s
   eq('arm: before the start', r.upNextArm(tl({ pos: 1329 }), at(1329.9), segs, END), null);
   eq('arm: at the start', r.upNextArm(tl(), at(1330), segs, END), 1345);
   eq('arm: inside the count', r.upNextArm(tl(), at(1344), segs, END), 1345);
@@ -4788,16 +5135,23 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     [null, null, null, null]
   );
 
-  const next = { Type: 'Episode', ParentIndexNumber: 1, IndexNumber: 2, Name: 'Two' };
+  const next: Item = { Id: 'n', Type: 'Episode', ParentIndexNumber: 1, IndexNumber: 2, Name: 'Two' };
   const armed = tl({ nextAt: 1345 }),
-    A = o => tl(Object.assign({ nextAt: 1345 }, o)),
+    A = (o: Partial<Timeline>) => tl({ nextAt: 1345, ...o }),
     paused = A({ phase: 'paused', pos: 1338.2, why: 'pause' }),
-    ended = o => tl(Object.assign({ phase: 'paused', why: 'ended' }, o)),
-    view = (text, go, cancel) => ({ text, title: 'S1E2 Two', go, cancel, auto: false });
-  // [name, timeline, server time, the field looked at (null: all of it), want, the next item]
-  [
+    ended = (o: Partial<Timeline>) => tl({ phase: 'paused', why: 'ended', ...o }),
+    view = (text: string, go: string, cancel: boolean) => ({ text, title: 'S1E2 Two', go, cancel, auto: false });
+  type View = [
+    name: string,
+    t: Timeline,
+    now: number,
+    key: keyof ReturnType<typeof view> | null, // the field looked at (null: all of it)
+    want: unknown,
+    item?: Item | null
+  ];
+  const views: View[] = [
     ['counts down', armed, at(1332.5), null, view('Up next in 13', 'Play now', true)],
-    ['a movie goes by its name', armed, at(1332.5), 'title', 'Film', { Type: 'Movie', Name: 'Film' }],
+    ['a movie goes by its name', armed, at(1332.5), 'title', 'Film', { Id: 'n', Type: 'Movie', Name: 'Film' }],
     ['the title not in yet', armed, at(1332.5), 'title', '', null],
     ['not armed', tl(), at(1335), null, null],
     ['nothing queued', A({ queue: [] }), at(1335), null, null],
@@ -4814,10 +5168,11 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     ['exactly 1 s from it does not', tl({ nextAt: 1451 }), at(1451), 'auto', true],
     ['the room stopped: Play next, no Cancel', ended({ pos: END }), 0, null, view('Up next', 'Play next', false)],
     ['stopped with nothing queued', ended({ queue: [] }), 0, null, null]
-  ].forEach(([name, t, now, key, want, item = next]) => {
+  ];
+  for (const [name, t, now, key, want, item = next] of views) {
     const v = r.upNextView(t, now, END, item);
     eq('view: ' + name, v && key ? v[key] : v, want);
-  });
+  }
   eq(
     'statusLine: who cancelled',
     r.statusLine(tl({ stay: 'Bob' }), 'alice'),
@@ -4832,7 +5187,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
 
 // ---- the wheel over a volume slider ----
 {
-  const run = (f, evs) => {
+  const run = (f: typeof r.wheelSteps, evs: [dy: number, mode: number][]) => {
     let acc = 0;
     return evs.map(([dy, mode]) => {
       const w = f(acc, dy, mode);
@@ -4840,7 +5195,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
       return w.steps;
     });
   };
-  const evs = [
+  const evs: [dy: number, mode: number][] = [
     [-100, 0],
     [100, 0],
     [-3, 1],
@@ -4863,7 +5218,6 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
 
 // ---- the homepage's name and color editor ----
 {
-  const { parseColor } = from('overlay', 'words');
   eq(
     "you: each color offered is a name the chat's /color takes, once",
     [r.colorSwatches().filter(c => parseColor(c.name) !== c.hex), new Set(r.colorSwatches().map(c => c.hex)).size],
@@ -4884,7 +5238,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   const who = [{ user: 'alice', name: 'Ally', pic: pid }];
   eq('whoOf: the server says whose each name is', r.whoOf(who, ['Ally']), who);
   eq('whoOf: names alone', r.whoOf(undefined, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
-  eq('whoOf: a list of another kind', r.whoOf({}, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
+  eq('whoOf: a list of another kind', loosely(r.whoOf, {}, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
   eq('whoOf: nobody', r.whoOf(undefined, undefined), []);
   eq(
     'you: no color picked is a hue from the account name',
@@ -4914,9 +5268,9 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   );
   l = r.linkAdd(l, { t: t + 6 * 60000, bps: 10e6, src: 'copy' });
   eq('linkAdd: past 5 min, another sample', l.length, 3);
-  let many = [];
+  let many: Sample[] = [];
   for (let i = 0; i < 40; i++) many = r.linkAdd(many, { t: t + i * 6 * 60000, bps: 1e6 + i, src: 'copy' });
-  eq('linkAdd: 30 kept, the newest', [many.length, many[0].bps], [30, 1e6 + 10]);
+  eq('linkAdd: 30 kept, the newest', [many.length, many[0]?.bps], [30, 1e6 + 10]);
   eq(
     'linkAdd: none older than 30 days, nothing unmeasured',
     r.linkAdd([{ t: t - 31 * 86400000, bps: 5e6, src: 'test' }], { t, bps: 0, src: 'test' }),
@@ -4971,7 +5325,10 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
   );
   eq(
     'slowText: no numbers from a measurement over the need; a copy points to its own Quality',
-    [/Mbps/.test(r.slowText({ kind: 'stream', now: 50e6, need: 5e6 })), /copies/.test(r.slowText({ kind: 'copy' }))],
+    [
+      /Mbps/.test(r.slowText({ kind: 'stream', now: 50e6, need: 5e6 })),
+      /copies/.test(r.slowText({ kind: 'copy', now: 0, need: 0 }))
+    ],
     [false, true]
   );
 }

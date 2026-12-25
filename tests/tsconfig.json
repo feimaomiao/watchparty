@@ -6,8 +6,6 @@
     "tsBuildInfoFile": "../node_modules/.cache/tests.tsbuildinfo"
   },
   "include": [".", "../build-web.ts", "../eslint.config.ts"],
-  "exclude": [
-    "web/test-room-logic.ts"
-  ],
+  "exclude": [],
   "references": [{ "path": "tsconfig.pages.json" }]
 }

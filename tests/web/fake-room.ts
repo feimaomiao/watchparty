@@ -245,6 +245,8 @@ export function roomPage(o: Options) {
       this.onclose?.(e);
     }
   }
+  const scripts = element('head');
+  scripts.appendChild = () => undefined; // (none comes)
   const document = Object.assign(element('document'), {
     readyState: 'loading',
     hidden: false,
@@ -252,7 +254,7 @@ export function roomPage(o: Options) {
     fullscreenElement: null,
     body: element('body'),
     documentElement: element('html'),
-    head: Object.assign(element('head'), { appendChild: () => {} }),
+    head: scripts,
     getElementById: $,
     createElement: element,
     createTextNode: (text: string) => ({ text }),
