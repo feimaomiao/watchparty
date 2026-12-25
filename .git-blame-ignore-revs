@@ -2,3 +2,11 @@
 # GitHub's blame view reads this file on its own).
 # ruff format + prettier over every Python and JS file
 c7d1ae03a567cd2a7b853bd811d270310eae0843
+# `var` made `const` and `let`, file by file: the same code otherwise, token for token
+07805a40cd47911fb285450ac091ce863846229d
+9a1b70a12368aa9e5cab8e5cd2393a0be2bd8b7b
+571245734253cfb6eb231a1f5292b9a3901cb4a5
+a563c58e82ae7859dea84c934d56d5f7573d6be5
+89f09f2d85d73d7a965d3292a983fe4363e70243
+92428e7d7dccfb0097a5769fa788905b2b4ab9ec
+5953e54eef138c2381dcff308e2e4641762ff573
