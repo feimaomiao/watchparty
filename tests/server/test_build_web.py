@@ -267,6 +267,13 @@ def test_a_package_that_came_into_ui_base_with_another_is_there_once_too(site: P
     page.write_text("import nine from 'within';\nconsole.log(nine);\n", encoding="utf-8")
     got = build(site)
     assert got.returncode != 0 and "page.ts brings a second copy of within" in got.stderr, got.stderr
+    # nor may two others have one each, with ui-base.ts knowing nothing of it
+    add_package(site, "alone", index="module.exports = 4;\n")
+    page.write_text("import four from 'alone';\nconsole.log(four);\n", encoding="utf-8")
+    assert build(site).returncode == 0
+    (site / "web/src/other.ts").write_text("import four from 'alone';\nconsole.log(four + 1);\n", encoding="utf-8")
+    got = build(site)
+    assert got.returncode != 0 and "a second copy of alone" in got.stderr, got.stderr
 
 
 def test_a_font_that_would_not_be_served_stops_the_build(site: Path) -> None:

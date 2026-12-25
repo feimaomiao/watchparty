@@ -244,12 +244,12 @@ async function buildWeb(root = __dirname) {
   const compiled = (await Promise.all(entries.map(e => compile(root, path.join(src, e.name), all)))).flat();
   const pages = files(web).filter(e => e.name.endsWith('.html'));
   const written = await Promise.all(pages.map(e => page(root, e.name, all)));
-  // (one that came into ui-base.js with another: onePage() knows those it names)
+  // (onePage() knows those that ui-base.ts names; this is one that came in with them, or that two others have)
   for (const [folder, by] of packages) {
-    const other = by.has(UI_BASE + '.ts') && [...by].find(e => e !== UI_BASE + '.ts');
-    if (!other) continue;
+    if (by.size === 1) continue;
+    const other = [...by].find(e => e !== UI_BASE + '.ts');
     const { name } = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
-    throw new Error(`${other} brings a second copy of ${name} (${folder}): import it in web/src/${UI_BASE}.ts, too`);
+    throw new Error(`${other} brings a second copy of ${name} (${folder}): import it in web/src/${UI_BASE}.ts`);
   }
   if (packages.size) compiled.push({ name: NOTICE, bytes: Buffer.from(notice(packages.keys())), time: inputsTime });
   const out = new Map();
