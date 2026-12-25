@@ -380,7 +380,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-react-picker { display: flex; gap: 4px; margin-top: 4px; }
 .wp-react-picker button {
   border: 1px solid var(--wp-line); background: var(--wp-elev); border-radius: 7px; cursor: pointer;
-  font-size: 15px; line-height: 26px; width: 30px; transition: background .1s;
+  font-size: 15px; line-height: 26px; padding: 0; width: 30px; transition: background .1s;
 }
 .wp-react-picker button:hover { background: var(--wp-elev-2); }
 
