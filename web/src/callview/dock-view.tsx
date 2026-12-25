@@ -12,10 +12,10 @@ import type { DockShown, Voice } from './dock-shown.ts';
 import { dockStore } from './dock-store.ts';
 import { hearCall, join, pickChip, toggleCallMenu, toggleCam, toggleMic } from './dock.ts';
 import { openSettings } from './open-settings.ts';
-import { Press } from './press.tsx';
 import { setPureCall } from './pure-call.ts';
 import { popOut } from './video-tab.ts';
 import { menuWords } from './words.ts';
+import { PlainButton } from '../ui/button.tsx';
 
 const useShown = <K extends keyof DockShown>(key: K): DockShown[K] => useStore(dockStore, s => s[key]);
 
@@ -23,7 +23,7 @@ function Chat() {
   const open = useShown('chat'),
     unread = useShown('unread');
   return (
-    <Press
+    <PlainButton
       className={cn('wp-btn', open && 'wp-btn--open', unread && 'wp-btn--alert')}
       title="Watch Party chat"
       aria-label="Watch Party chat"
@@ -37,7 +37,7 @@ function Chat() {
       <span className="wp-badge" hidden={!unread}>
         {unread}
       </span>
-    </Press>
+    </PlainButton>
   );
 }
 
@@ -56,8 +56,7 @@ function Call() {
       className="wp-callmenu min-w-47 bg-linear-to-b from-raised to-(--wp-bg-2) rounded-[10px]"
       data-wp="callmenu"
       trigger={
-        <button
-          type="button"
+        <PlainButton
           className="wp-callbtn"
           data-wp="callbtn"
           data-wp-icon="call"
@@ -68,7 +67,7 @@ function Call() {
           hidden={call === 'hidden' || inCall}
         >
           {useShown('callText')}
-        </button>
+        </PlainButton>
       }
     >
       <MenuItem
@@ -98,7 +97,7 @@ function InCall() {
     tab = useShown('tab');
   return (
     <span className="wp-dk-incall" data-wp="dkcall" hidden={!useShown('inCall')}>
-      <Press
+      <PlainButton
         className="wp-cb"
         data-wp="callmic"
         data-wp-icon={mic ? 'mic' : 'mic_off'}
@@ -107,7 +106,7 @@ function InCall() {
         aria-pressed={!mic}
         onClick={toggleMic}
       />
-      <Press
+      <PlainButton
         className={cn('wp-cb', cam && 'wp-cb--on')}
         data-wp="callcam"
         data-wp-icon={cam ? 'videocam' : 'videocam_off'}
@@ -116,7 +115,7 @@ function InCall() {
         aria-pressed={cam}
         onClick={toggleCam}
       />
-      <Press
+      <PlainButton
         className={cn('wp-cb', pure && 'wp-cb--on')}
         data-wp="callpure"
         data-wp-icon="crop_free"
@@ -129,7 +128,7 @@ function InCall() {
         aria-pressed={pure}
         onClick={() => setPureCall(!layoutPrefs().pure)}
       />
-      <Press
+      <PlainButton
         className={cn('wp-cb', tab && 'wp-cb--on')}
         data-wp="callpop"
         data-wp-icon="open_in_new"
@@ -139,9 +138,9 @@ function InCall() {
         onClick={() => popOut()} // window.open: in the click
       />
       {/* (pressed: dock.ts hearLeave) */}
-      <Press className="wp-cb wp-call-leave" data-wp="callleave">
+      <PlainButton className="wp-cb wp-call-leave" data-wp="callleave">
         Leave
-      </Press>
+      </PlainButton>
     </span>
   );
 }
@@ -161,7 +160,7 @@ const VoiceChip = memo(function VoiceChip({ voice: v }: { voice: Voice }) {
 const CameraChip = memo(function CameraChip({ chip: c, open }: { chip: MoreChip; open: boolean }) {
   const all = c.who === undefined;
   return (
-    <Press
+    <PlainButton
       className={cn('wp-call-chip wp-more', all && 'wp-more-n', c.speaking && 'wp-speaking')}
       data-key={c.key}
       data-wp={all ? 'camsmore' : 'campick'}
@@ -171,7 +170,7 @@ const CameraChip = memo(function CameraChip({ chip: c, open }: { chip: MoreChip;
       onClick={() => pickChip(c)}
     >
       {c.text}
-    </Press>
+    </PlainButton>
   );
 });
 function Chips() {
@@ -193,7 +192,7 @@ function Stickers() {
   const open = useShown('tray'),
     cool = useShown('cool');
   return (
-    <Press
+    <PlainButton
       className={cn('wp-cb wp-dk-stk', open && 'wp-cb--on', cool > 0 && 'wp-stk-cool')}
       data-wp="stickbtn"
       data-wp-icon="emoji_emotions"
@@ -208,7 +207,7 @@ function Stickers() {
 
 function Settings() {
   return (
-    <Press
+    <PlainButton
       className={cn('wp-cb wp-dk-set', useShown('settings') && 'wp-cb--on')}
       data-wp="settings"
       data-wp-icon="settings"
@@ -235,7 +234,7 @@ export function Dock() {
       <Stickers />
       <Settings />
       <Chips />
-      <Press
+      <PlainButton
         className="wp-call-audio"
         data-wp="callaudio"
         data-wp-icon="volume_up"
@@ -243,7 +242,7 @@ export function Dock() {
         onClick={hearCall}
       >
         Enable call audio
-      </Press>
+      </PlainButton>
       <span className="wp-call-note" data-wp="callnote">
         {useShown('saving') && 'Saving bandwidth for the movie'}
       </span>

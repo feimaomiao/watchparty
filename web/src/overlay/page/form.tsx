@@ -14,6 +14,7 @@ import { autoGrow, focusBox } from './input.ts';
 import { cancelReply } from './reply.ts';
 import { hideAc, moveAc, suggestFor, suggesting, takeAc } from './suggest.ts';
 import { stopTyping, typedNow } from './wire.ts';
+import { PlainButton } from '../../ui/button.tsx';
 
 /** The suggestion marked, or the one pressed, in place of the word being typed. */
 function accept(ta: HTMLTextAreaElement, at?: number): void {
@@ -93,8 +94,7 @@ function ReplyChip({ to }: { to: ReplyTo }) {
         {'Replying to ' + to.name}
       </span>
       <span className="wp-quote-text">{replyExcerpt(to.text)}</span>
-      <button
-        type="button"
+      <PlainButton
         className="wp-reply-x"
         data-wp-icon="close"
         title="Cancel reply"
@@ -160,8 +160,7 @@ export function Form() {
           }}
           onKeyDown={onKey}
         />
-        <button
-          type="button"
+        <PlainButton
           className="wp-emote-btn"
           data-wp="emotebtn"
           data-wp-icon="mood"

@@ -3,6 +3,8 @@
 // build-web.ts reads them, and stops at an import of a part that isn't here. So a page loads this script before
 // the entries that draw with React, and once. Why: docs/architecture.md (One React per page).
 import './ui/base.css';
+import * as alertDialog from '@base-ui/react/alert-dialog';
+import * as autocomplete from '@base-ui/react/autocomplete';
 import * as button from '@base-ui/react/button';
 import * as dialog from '@base-ui/react/dialog';
 import * as menu from '@base-ui/react/menu';
@@ -17,6 +19,8 @@ import * as jsx from 'react/jsx-runtime';
 
 // (no type of `window` has it: a view that reached for createRoot() there would go around ui/)
 const uiBase = {
+  '@base-ui/react/alert-dialog': alertDialog,
+  '@base-ui/react/autocomplete': autocomplete,
   '@base-ui/react/button': button,
   '@base-ui/react/dialog': dialog,
   '@base-ui/react/menu': menu,

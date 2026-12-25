@@ -123,7 +123,7 @@ test('the two sets: their routes, and who may remove one', async () => {
 
 test('the list: a row that says the same is the same, whoever adds another', () => {
   const { R } = room(() => Promise.reject(new Error('nothing is asked'))),
-    list = createList(theRooms(R), () => true),
+    list = createList(theRooms(R), () => Promise.resolve(true)),
     rows = () => list.store.get().rows;
   list.draw([gif('a', 'alice'), gif('b', 'carol')]);
   const [a, b] = rows();
@@ -139,28 +139,33 @@ test('removing: asked first, once, and back with a word when the server says no'
   let sure = false;
   const answers: { yes: (said?: object) => void; no: (e: object) => void }[] = [];
   const { R, asked } = room(() => new Promise((yes, no) => answers.push({ yes, no }))),
-    list = createList(theRooms(R), () => sure),
+    list = createList(theRooms(R), () => Promise.resolve(sure)),
     now = () => list.store.get();
   list.draw([gif('a', 'alice'), gif('b', 'alice')]);
-  list.remove('a');
+  await list.remove('a');
   assert.strictEqual(asked.length, 0);
   sure = true;
-  list.remove('a');
-  list.remove('a');
+  void list.remove('a');
+  await settle();
+  await list.remove('a');
   assert.deepStrictEqual([asked.length, now().removing], [1, ['a']]);
   there(answers[0]).no(says(403, 'Not yours.'));
   await settle();
   assert.deepStrictEqual([now().removing, now().note, now().rows.length], [[], 'Not yours.', 2]);
-  list.remove('a');
+  void list.remove('a');
+  await settle();
   there(answers[1]).yes();
   await settle();
   assert.deepStrictEqual([now().rows.map(r => r.key), now().removing, now().note], [['b'], [], '']);
-  list.remove('gone');
+  await list.remove('gone');
+  void list.remove('b');
+  list.draw([]); // (gone by somebody else's hand while it is asked)
+  await settle();
   assert.strictEqual(asked.length, 2);
 });
 
 test('one that was added is in the list at once, and once', async () => {
-  const list = createList(theRooms(room(() => Promise.resolve(gif('b', 'alice'))).R), () => true);
+  const list = createList(theRooms(room(() => Promise.resolve(gif('b', 'alice'))).R), () => Promise.resolve(true));
   list.draw([gif('a', 'alice')]);
   list.add();
   there(list.store.get().form).giveUp();

@@ -3,6 +3,8 @@
 // and a part takes its place. Some parts are other scripts': their places here stay empty.
 import { cn } from 'cn';
 import { Fragment, type KeyboardEvent, type ReactNode } from 'react';
+import type { Ask } from '../ui/ask.ts';
+import { AskDialog } from '../ui/ask-dialog.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { isIme } from '../ui/keys.ts';
 import { useStore } from '../ui/use-store.ts';
@@ -13,6 +15,7 @@ import { RoomPart } from './room-part.tsx';
 import { hasList, type Sheets } from './sheets.ts';
 import type { ThisRoom } from './this-room.ts';
 import { You, useMe, type Placer } from './you.tsx';
+import { PlainButton } from '../ui/button.tsx';
 
 const ADMIN = "This server's own settings, for Jellyfin administrators";
 
@@ -32,10 +35,9 @@ function Panel({
   const page = (up: boolean) => (up ? 'page' : undefined);
   return (
     <nav id="wp-nav" aria-label="Menu" inert={!nav} className={cn(nav && 'wp-nav-in')}>
-      <button
+      <PlainButton
         id="wp-me"
         className="wp-nav-item"
-        type="button"
         title="Your name, picture and color"
         onClick={() => sheets.open('you')}
       >
@@ -45,11 +47,10 @@ function Panel({
         <b id="wp-mename" className="wp-named" style={{ '--wp-name': hue }}>
           {name || 'You'}
         </b>
-      </button>
-      <button
+      </PlainButton>
+      <PlainButton
         id="wp-nav-rooms"
         className="wp-nav-item"
-        type="button"
         aria-current={page(!inRoom && !settings)}
         onClick={() => {
           if (inRoom) location.href = base + '/';
@@ -58,17 +59,16 @@ function Panel({
       >
         <Icon name="home" />
         Rooms
-      </button>
-      <button
+      </PlainButton>
+      <PlainButton
         id="wp-nav-settings"
         className="wp-nav-item"
-        type="button"
         aria-current={page(settings)}
         onClick={() => sheets.open()}
       >
         <Icon name="settings" />
         Settings
-      </button>
+      </PlainButton>
       <a
         id="wp-nav-admin"
         className="wp-nav-item"
@@ -80,16 +80,15 @@ function Panel({
         <Icon name="dns" />
         <span>Server settings</span>
       </a>
-      <button
+      <PlainButton
         id="wp-home-signout"
         className="wp-nav-item"
-        type="button"
         title="Forget this browser's Jellyfin sign-in"
         onClick={signOut}
       >
         <Icon name="logout" />
         Sign out
-      </button>
+      </PlainButton>
     </nav>
   );
 }
@@ -106,8 +105,7 @@ function PartList({ sheets }: { sheets: Sheets }) {
       {parts.map(({ id, name, icon, group }, i) => (
         <Fragment key={id}>
           {group && group !== parts[i - 1]?.group && <div className="wp-set-whose">{group}</div>}
-          <button
-            type="button"
+          <PlainButton
             className="wp-set-go"
             data-for={`wp-set-${id}`}
             aria-current={id === part || undefined}
@@ -115,7 +113,7 @@ function PartList({ sheets }: { sheets: Sheets }) {
           >
             <Icon name={icon} />
             <span>{name}</span>
-          </button>
+          </PlainButton>
         </Fragment>
       ))}
     </nav>
@@ -166,10 +164,9 @@ export interface SideProps {
   /** Where this server is. */
   base: string;
   signOut: () => void;
-  /** Deletes the room, once that is confirmed. */
-  removeRoom: () => void;
+  ask: Ask;
 }
-function Settings({ sheets, profile, placer, room, base, removeRoom }: SideProps) {
+function Settings({ sheets, profile, placer, room, base }: SideProps) {
   const now = useStore(sheets.store, s => s),
     list = hasList(now);
   // What is typed in here never reaches the room's own keys (Space, m, s). Escape closes it, unless it was for a field
@@ -191,27 +188,25 @@ function Settings({ sheets, profile, placer, room, base, removeRoom }: SideProps
       onKeyDown={keys}
     >
       <header className="wp-sheet-top">
-        <button
+        <PlainButton
           id="wp-settings-back"
           className="wp-icon"
-          type="button"
           title={list ? 'All settings' : 'The menu'}
           aria-label={list ? 'Back to all settings' : 'Back to the menu'}
           onClick={sheets.back}
         >
           <Icon name="arrow_back" />
-        </button>
+        </PlainButton>
         <h2 id="wp-settings-h">Settings</h2>
-        <button
+        <PlainButton
           id="wp-settings-close"
           className="wp-icon"
-          type="button"
           title="Close (Esc)"
           aria-label="Close Settings"
           onClick={sheets.close}
         >
           <Icon name="close" />
-        </button>
+        </PlainButton>
       </header>
       <div id="wp-set-side">
         <PartList sheets={sheets} />
@@ -245,7 +240,7 @@ function Settings({ sheets, profile, placer, room, base, removeRoom }: SideProps
           lede="Everyone here shares these."
           hidden={!now.inRoom}
         >
-          <RoomPart room={room} remove={removeRoom} />
+          <RoomPart room={room} />
         </Part>
         <Part id="appearance" name="Appearance" icon="brightness_6" group="This browser">
           <div className="wp-set-item">
@@ -269,5 +264,6 @@ export const Side = (props: SideProps) => (
     <div id="wp-navscrim" onClick={props.sheets.close} />
     <Panel {...props} />
     <Settings {...props} />
+    <AskDialog ask={props.ask} />
   </>
 );

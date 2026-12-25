@@ -15,6 +15,7 @@ import { clearNewbar } from './lines.ts';
 import { startReply } from './reply.ts';
 import { jumpTo } from './rows.ts';
 import { sendReact } from './wire.ts';
+import { PlainButton } from '../../ui/button.tsx';
 
 /** Whether it was pressed by keyboard: the focus then goes on from it, which a mouse's needn't. */
 const byKeys = (e: MouseEvent<HTMLElement>): boolean => e.currentTarget.matches(':focus-visible');
@@ -115,21 +116,19 @@ function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
       </span>
       <div className="wp-reacts" data-wp="reacts">
         {row.chips.map(({ emoji, count, mine }) => (
-          <button
+          <PlainButton
             key={emoji}
-            type="button"
             className={cn('wp-chip', mine && 'wp-chip--mine')}
             aria-pressed={mine}
             aria-label={`${emoji} ${count}${mine ? ', you reacted' : ''}`}
             onClick={() => react(emoji)}
           >
             {`${emoji} ${count}`}
-          </button>
+          </PlainButton>
         ))}
       </div>
-      <button
+      <PlainButton
         ref={add}
-        type="button"
         className="wp-react-add"
         data-wp-icon="add_reaction"
         title="React"
@@ -137,8 +136,7 @@ function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
         aria-expanded={!!emojis}
         onClick={open}
       />
-      <button
-        type="button"
+      <PlainButton
         className="wp-reply-add"
         data-wp-icon="reply"
         title="Reply"
@@ -148,9 +146,9 @@ function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
       {emojis && (
         <div className="wp-react-picker" data-wp="picker">
           {emojis.map((emoji, i) => (
-            <button key={emoji} ref={i ? undefined : first} type="button" onClick={e => pick(e, emoji)}>
+            <PlainButton key={emoji} ref={i ? undefined : first} onClick={e => pick(e, emoji)}>
               {emoji}
-            </button>
+            </PlainButton>
           ))}
         </div>
       )}
@@ -170,9 +168,9 @@ function System({ row }: { row: SystemRow }) {
           </a>
         )}
         {row.more === 'reload' && (
-          <button type="button" className="wp-sys-reload" data-wp="reload" onClick={() => location.reload()}>
+          <PlainButton className="wp-sys-reload" data-wp="reload" onClick={() => location.reload()}>
             Reload
-          </button>
+          </PlainButton>
         )}
       </span>
     </div>
@@ -253,8 +251,7 @@ export function Messages() {
 export function NewBar() {
   const n = useStore(chat, s => s.fresh);
   return (
-    <button
-      type="button"
+    <PlainButton
       className="wp-newbar"
       data-wp="newbar"
       data-wp-icon-after="arrow_downward"
@@ -266,6 +263,6 @@ export function NewBar() {
       }}
     >
       {n ? newMsgLabel(n) : ''}
-    </button>
+    </PlainButton>
   );
 }

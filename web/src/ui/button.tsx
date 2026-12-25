@@ -1,6 +1,7 @@
 import { Button as BaseButton } from '@base-ui/react/button';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
+import type { ComponentProps } from 'react';
 
 const button = cva(
   'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-solid whitespace-nowrap select-none ' +
@@ -39,6 +40,23 @@ export function Button({ variant, size, className, onKeyDown, ...props }: Button
       data-slot="button"
       focusableWhenDisabled
       className={cn(button({ variant, size }), className)}
+      onKeyDown={e => {
+        if (e.repeat && e.key === 'Enter') e.preventDefault();
+        onKeyDown?.(e);
+      }}
+      {...props}
+    />
+  );
+}
+
+/**
+ * One whose look is a class of room.css or chat-overlay.css (wp-...): of Button it has only that Enter held down clicks once.
+ * `disabled` is the browser's own, which those stylesheets go by.
+ */
+export function PlainButton({ onKeyDown, ...props }: ComponentProps<'button'>) {
+  return (
+    <button
+      type="button"
       onKeyDown={e => {
         if (e.repeat && e.key === 'Enter') e.preventDefault();
         onKeyDown?.(e);

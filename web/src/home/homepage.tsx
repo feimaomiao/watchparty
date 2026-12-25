@@ -15,6 +15,7 @@ import { Rail } from './rail-view.tsx';
 import { artOf, type Lobby, type LobbyState } from './rooms.ts';
 import type { Profile } from './profile.ts';
 import type { Sheets } from './sheets.ts';
+import { PlainButton } from '../ui/button.tsx';
 
 /** Where this server and Jellyfin are. */
 export interface Places {
@@ -275,10 +276,10 @@ function Rooms({
                 Everyone in a room sees the same moment of the same show, with chat and a call beside the picture. Send
                 its link to whoever you&apos;re watching with.
               </p>
-              <button type="button" className="wp-primary wp-hero-go" onClick={e => newRoom(e.currentTarget)}>
+              <PlainButton className="wp-primary wp-hero-go" onClick={e => newRoom(e.currentTarget)}>
                 <Icon name="add" />
                 Set up a room
-              </button>
+              </PlainButton>
             </>
           }
         >
@@ -309,10 +310,9 @@ export function Homepage({
   return (
     <>
       <header className="wp-home-top">
-        <button
+        <PlainButton
           id="wp-navbtn"
           className="wp-icon"
-          type="button"
           aria-controls="wp-nav"
           aria-expanded={nav}
           title="Menu: rooms, settings, sign out"
@@ -320,19 +320,18 @@ export function Homepage({
           onClick={() => sheets.nav()}
         >
           <Icon name="menu" />
-        </button>
+        </PlainButton>
         <h1 id="wp-home-title">{title}</h1>
         <span className="wp-sp" />
-        <button
+        <PlainButton
           id="wp-newroom"
-          type="button"
           aria-haspopup="dialog"
           title="Start a room: a name, and what you'll watch"
           onClick={e => newRoom(e.currentTarget)}
         >
           <Icon name="add" />
           New room
-        </button>
+        </PlainButton>
         <a
           className="wp-icon wp-helplink"
           data-wp-help

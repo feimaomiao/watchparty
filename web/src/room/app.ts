@@ -4,6 +4,7 @@
 import type { CopyAnswer, RollSession } from '../copies/app.ts';
 import type { keptColors, themeColors } from '../colors/math.ts';
 import type { Api } from '../home/api.ts';
+import type { Ask } from '../ui/ask.ts';
 import type { DeviceProfile, Item, ItemSource } from '../shared/jellyfin.ts';
 import type { SignIn } from '../shared/sign-in.ts';
 import type { Search } from '../shows/search.ts';
@@ -309,6 +310,8 @@ export interface RoomHome {
   renderRoomSet: (fresh?: boolean) => void;
   isAdmin: () => Promise<boolean>;
   roomsApi: Api;
+  /** Asks before something goes for good. */
+  sure: Ask['sure'];
 }
 
 /** What parts/gifs puts on R. */

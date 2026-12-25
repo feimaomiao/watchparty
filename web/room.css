@@ -422,10 +422,9 @@ body.wp-home-mode #wp-room { display: none; }
 label.wp-set-item { cursor: pointer; }
 label.wp-set-item:has(input:disabled) { cursor: default; }
 label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
-#wp-settings input[type="checkbox"]:not([data-slot]) { flex: none; width: 18px; height: 18px; margin: 0 2px; cursor: inherit; }
 #wp-settings .wp-set-sel { flex: none; width: 212px; box-sizing: border-box; padding: 6px 8px; font-size: 13px; background: var(--raised);
   border: 1px solid var(--line); border-radius: 6px; text-overflow: ellipsis; }
-#wp-settings .wp-set-sel:hover, #wp-settings .wp-set-btn:hover:enabled { border-color: rgba(var(--wp-accent-rgb), .5); }
+#wp-settings .wp-set-sel:hover, #wp-settings .wp-set-btn:hover:not([aria-disabled="true"]) { border-color: rgba(var(--wp-accent-rgb), .5); }
 #wp-settings .wp-set-sel.wp-set-short, #wp-settings .wp-person-pick { width: 84px; }
 #wp-settings input.wp-set-sel { background: var(--wp-field); }
 /* a slider and what it's at */
@@ -469,7 +468,6 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 #wp-you .wp-set-sel { width: 264px; }
 #wp-you .wp-set-me { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #wp-you .wp-set-me b { font-weight: 650; }
-#wp-you .wp-set-btn:disabled, .wp-colors .wp-set-btn:disabled { opacity: .45; cursor: default; }
 #wp-you .wp-set-btn.wp-primary { background: var(--wp-fill); border-color: var(--accent); }
 /* placing a picture: what the circle shows is what is kept */
 #wp-you .wp-pic-box { display: flex; align-items: center; gap: 18px; margin: 10px 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--wp-elev); }
@@ -483,15 +481,10 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 #wp-you .wp-pic-side input { flex: 1 1 60px; min-width: 0; }
 @media (max-width: 420px) { #wp-you .wp-pic-box { flex-direction: column; } }
 
-.wp-guests-save button:disabled { opacity: .45; cursor: default; }
-
 /* This room: the name, and who can join and Delete, its creator's */
 #wp-settings #wp-set-roomname { width: 264px; }
 #wp-roomguests .wp-ed-access { margin: 0; padding: 0; border: 0; }
-#wp-roomguests .wp-ed-access > label { margin: 0; padding: 6px 0; cursor: pointer; }
-#wp-roomguests .wp-ed-people { gap: 4px 18px; margin: 2px 0 8px 24px; }
-#wp-roomguests .wp-ed-people label { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; cursor: pointer; }
-#wp-roomguests .wp-ed-addp { margin-left: 24px; width: calc(100% - 24px); padding: 7px 9px; }
+#wp-roomguests .wp-ed-addp { padding: 7px 9px; }
 #wp-roomguests .wp-ed-note { margin-top: 6px; font-size: 12.5px; }
 .wp-guests-save { display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 10px 0; }
 #wp-guests-note { color: var(--dim); font-size: 13px; }
@@ -740,14 +733,13 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 /* stays at the dialog's bottom edge while a long form scrolls under it: Save is always in reach */
 .wp-ed-foot { display: flex; gap: 8px; justify-content: flex-end; position: sticky; bottom: -16px; z-index: 1; margin: 12px -16px -16px; padding: 12px 16px 16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
 .wp-ed-access { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
-.wp-ed-access > label { display: block; margin: 4px 0; }
-.wp-ed-people { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 6px 22px; }
-.wp-ed-people label { white-space: nowrap; }
+.wp-ed-people { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0; }
+.wp-ed-people label { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; white-space: nowrap; cursor: pointer; }
 .wp-ed-people[hidden], .wp-ed-addp[hidden] { display: none; }
-.wp-ed-addp { margin-left: 22px; width: calc(100% - 22px); box-sizing: border-box; }
+.wp-ed-addp { width: 100%; box-sizing: border-box; }
 .wp-ed-note { color: var(--dim); font-size: 12px; margin-top: 4px; }
 .wp-ed-set { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
-.wp-ed-set > label { display: block; margin: 4px 0; }
+.wp-ed-set > label { display: flex; align-items: center; gap: 8px; margin: 8px 0; cursor: pointer; }
 .wp-ed-sub { display: block; margin-top: 10px; }
 .wp-ed-sets, .wp-ed-filter { width: 100%; box-sizing: border-box; margin-top: 4px; }
 .wp-ed-amount { display: flex; align-items: center; gap: 8px; min-height: 31px; margin-left: 22px; }

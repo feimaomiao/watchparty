@@ -2,6 +2,7 @@
 // have changed another since).
 import { dropPauseOn, duckSetting, gifFilter, type Meta } from '../room/settings.ts';
 import type { Duck, RoomMetaIn } from '../shared/protocol.gen.ts';
+import type { Ask } from '../ui/ask.ts';
 import { createStore, type Readable } from '../ui/store.ts';
 import type { Guests } from './guests.ts';
 
@@ -29,6 +30,10 @@ export interface ThisRoomState {
   readonly mine: boolean;
   /** Who can join, once it turns out to be theirs. */
   readonly guests: Guests | null;
+  /** Being deleted, and then until the homepage is here. */
+  readonly deleting: boolean;
+  /** Why it wasn't. */
+  readonly note: string;
 }
 export interface ThisRoom {
   readonly store: Readable<ThisRoomState>;
@@ -36,15 +41,22 @@ export interface ThisRoom {
   readonly change: (what: Partial<Watching>) => void;
   /** Who can join has a Save: "Only these people" with nobody ticked yet would put out whoever is here. */
   readonly saveGuests: () => void;
+  /** Deletes it, once that is confirmed. */
+  readonly remove: () => Promise<void>;
 }
 
 export function createThisRoom({
   send,
-  guests
+  guests,
+  sure,
+  remove
 }: {
   /** `false`: the room can't be reached, which was said. */
   send: (m: RoomMetaIn) => boolean;
   guests: () => Guests;
+  sure: Ask['sure'];
+  /** Asks the server, and leaves the page. */
+  remove: () => Promise<void>;
 }): ThisRoom & {
   /** What the room has now. `opened`: Settings is only just up. */
   readonly follow: (meta: Meta, me: string, gifSearch: boolean, opened?: boolean) => void;
@@ -54,7 +66,9 @@ export function createThisRoom({
     watching: watchingOf(null),
     gifSearch: false,
     mine: false,
-    guests: null
+    guests: null,
+    deleting: false,
+    note: ''
   });
   return {
     store,
@@ -83,6 +97,21 @@ export function createThisRoom({
       if (!its) return;
       const { access, allowed } = its.get();
       if (send({ type: 'room-meta', access, allowed: [...allowed] })) its.keep();
+    },
+    async remove() {
+      if (store.get().deleting) return;
+      const really = await sure({
+        title: 'Delete this room for everyone?',
+        text: 'Its chat, shows, GIFs and place go too.',
+        yes: 'Delete room'
+      });
+      if (!really) return;
+      store.set({ deleting: true, note: '' });
+      try {
+        await remove();
+      } catch (e) {
+        store.set({ deleting: false, note: "Couldn't delete it: " + (e instanceof Error ? e.message : String(e)) });
+      }
     }
   };
 }

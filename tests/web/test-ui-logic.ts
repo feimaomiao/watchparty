@@ -1,6 +1,7 @@
-// web/src/ui/ without its components: the store. Run: node tests/web/test-ui-logic.ts
+// web/src/ui/ without its components: the store, and "Are you sure?". Run: node tests/web/test-ui-logic.ts
 // What they look like and do on a page: tests/harness/render-test-ui.html.
 import assert from 'node:assert';
+import { createAsk } from '../../web/src/ui/ask.ts';
 import { createStore, keepRows, picked } from '../../web/src/ui/store.ts';
 
 interface Kept {
@@ -47,4 +48,20 @@ assert.ok(next[1] === was[0] && next[2] !== was[1]);
 assert.deepStrictEqual(keepRows(was, rows().reverse()), [was[1], was[0]]);
 assert.deepStrictEqual(keepRows(was, [{ ...rowA }]), [was[0]]);
 assert.deepStrictEqual(keepRows(was, []), []);
+
+// "Are you sure?": one question at a time, and each has one answer
+const ask = createAsk(),
+  heard: boolean[] = [];
+ask.answer(true); // (nothing was asked)
+const first = ask.sure({ title: 'Delete it?', yes: 'Delete' }).then(yes => heard.push(yes));
+assert.deepStrictEqual(ask.store.get(), { open: true, question: { title: 'Delete it?', yes: 'Delete' } });
+assert.strictEqual(await ask.sure({ title: 'And this?', yes: 'Delete' }), false);
+assert.strictEqual(ask.store.get().question?.title, 'Delete it?');
+ask.answer(true);
+ask.answer(false);
+await first;
+assert.deepStrictEqual([heard, ask.store.get().open, ask.store.get().question?.title], [[true], false, 'Delete it?']);
+const second = ask.sure({ title: 'Now this?', yes: 'Delete' });
+ask.answer(false);
+assert.strictEqual(await second, false);
 console.log('all ui tests passed');

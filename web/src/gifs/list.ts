@@ -1,5 +1,6 @@
 // A set's GIFs, as Settings lists them.
 import type { OwnGif } from '../shared/protocol.gen.ts';
+import type { Ask } from '../ui/ask.ts';
 import { createStore, keepRows, type Readable } from '../ui/store.ts';
 import { createForm, type Form } from './form.ts';
 import { whyNot, type GifSet } from './sets.ts';
@@ -21,11 +22,11 @@ export interface GifList<G extends OwnGif> {
   readonly store: Readable<ListShown>;
   /** The list as it is now; with none, as it was: who may remove one can change on its own. */
   draw: (now?: readonly G[]) => void;
-  remove: (id: string) => void;
+  remove: (id: string) => Promise<void>;
   add: () => void;
 }
 
-export function createList<G extends OwnGif>(set: GifSet<G>, sure: (text: string) => boolean): GifList<G> {
+export function createList<G extends OwnGif>(set: GifSet<G>, sure: Ask['sure']): GifList<G> {
   const store = createStore<ListShown>({ rows: [], removing: [], note: '', form: null });
   let gifs: readonly G[] = [];
 
@@ -40,18 +41,19 @@ export function createList<G extends OwnGif>(set: GifSet<G>, sure: (text: string
   return {
     store,
     draw,
-    remove(id) {
+    async remove(id) {
       const g = gifs.find(x => x.id === id);
-      if (!g || store.get().removing.includes(id) || !sure(set.sure(g))) return;
+      if (!g || store.get().removing.includes(id) || !(await sure(set.sure(g)))) return;
+      if (!gifs.some(x => x.id === id)) return; // (somebody else did, while it was asked)
       store.set({ removing: [...store.get().removing, id], note: '' });
       // (an answer is drawn at once: the socket, where there is one, says the same)
-      set.remove(g).then(
-        () => {
-          settled(id, store.get().note);
-          draw(without(id));
-        },
-        async e => settled(id, await whyNot(e))
-      );
+      try {
+        await set.remove(g);
+        settled(id, store.get().note);
+        draw(without(id));
+      } catch (e) {
+        settled(id, await whyNot(e));
+      }
     },
     add() {
       const form = createForm(set, URL, gif => {

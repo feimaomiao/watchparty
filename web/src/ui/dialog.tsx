@@ -12,7 +12,7 @@ import { usePopupPlace } from './use-container.ts';
  * would go to the button behind it, and Escape close the Settings that one is in. In a microtask, as Base UI looks at what
  * has the focus before that, and gives it to nothing in a dialog that has it.
  */
-function arrived(popup: HTMLElement | null) {
+export function arrived(popup: HTMLElement | null) {
   queueMicrotask(() => {
     if (popup && !popup.contains(popup.ownerDocument.activeElement)) popup.focus({ preventScroll: true });
   });

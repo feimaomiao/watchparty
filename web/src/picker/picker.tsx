@@ -12,6 +12,7 @@ import { BAR, FIELD, GifSearchView, MoreGifs, SCROLL, TALLER } from './gif-searc
 import type { PickerModel } from './model.ts';
 import { howMany, type Cell } from './sections.ts';
 import { intoCells, walkCells } from './walk-cells.ts';
+import { PlainButton } from '../ui/button.tsx';
 
 /** Where it is, and what it does there. */
 export interface PickerPlace {
@@ -54,8 +55,7 @@ function GifSet({
       <Grid label={head} gifs className="mb-2">
         <Cells cells={cells} q={q} hand={hand} />
         {add && (
-          <button
-            type="button"
+          <PlainButton
             data-slot="cell"
             data-wp-icon="add_photo_alternate"
             tabIndex={-1}
@@ -70,7 +70,7 @@ function GifSet({
             onClick={() => add(mine)}
           >
             Add a GIF
-          </button>
+          </PlainButton>
         )}
       </Grid>
     </div>

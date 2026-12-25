@@ -14,7 +14,7 @@ const GifRow = memo(function GifRow({
 }: {
   row: Row;
   busy: boolean;
-  remove: (id: string) => void;
+  remove: (id: string) => Promise<void>;
 }) {
   return (
     <div className="wp-set-item wp-gif-row">
@@ -28,7 +28,7 @@ const GifRow = memo(function GifRow({
         hidden={!may}
         disabled={busy}
         aria-label={'Remove ' + name}
-        onClick={() => remove(key)}
+        onClick={() => void remove(key)}
       >
         Remove
       </Button>

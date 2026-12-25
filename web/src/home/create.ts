@@ -34,6 +34,8 @@ export interface FormState {
   readonly watching: Watching;
   /** On its way to the server, and then until the room's own page is here. */
   readonly saving: boolean;
+  /** Why it wasn't made. */
+  readonly note: string;
 }
 export interface Form {
   readonly store: Readable<FormState>;
@@ -61,8 +63,7 @@ export function createNewRoom({
   guests,
   rooms,
   preview,
-  made,
-  sorry
+  made
 }: {
   api: Api;
   library: Library;
@@ -75,12 +76,11 @@ export function createNewRoom({
   preview: (theme: Theme | null | undefined) => void;
   /** There it is, with what this browser keeps for it: [key, value]. */
   made: (id: string, prefs: readonly (readonly [string, string | null])[]) => void;
-  sorry: (text: string) => void;
 }): NewRoom {
   const store = createStore<{ form: Form | null }>({ form: null });
 
   function createForm(): Form {
-    const its = createStore<FormState>({ name: '', rows: [], watching: watchingOf(null), saving: false }),
+    const its = createStore<FormState>({ name: '', rows: [], watching: watchingOf(null), saving: false, note: '' }),
       colors: Block = createBlock(
         themeWith(null, 'accent', leastUsedAccent(rooms())),
         theme => preview(theme === undefined ? colors.store.get().theme : theme),
@@ -120,7 +120,7 @@ export function createNewRoom({
         { access, allowed } = who.get(),
         { dropPause, duck, emoteSets } = watching,
         shows = rows.map(r => (r.kind === 'movie' ? { movie: r.id } : { series: r.id, next: r.next }));
-      its.set({ saving: true });
+      its.set({ saving: true, note: '' });
       try {
         const room = { name: name.trim(), shows, dropPause, duck, emoteSets, theme, access, allowed },
           id = await makeRoom(api, room);
@@ -129,8 +129,7 @@ export function createNewRoom({
           ...rows.flatMap(r => (r.kind === 'movie' && r.whole ? [['wp_lc_whole:' + r.id, 'on'] as const] : []))
         ]);
       } catch (e) {
-        sorry("Couldn't save: " + (e instanceof Error ? e.message : String(e)));
-        its.set({ saving: false });
+        its.set({ saving: false, note: "Couldn't save: " + (e instanceof Error ? e.message : String(e)) });
       }
     }
     return {

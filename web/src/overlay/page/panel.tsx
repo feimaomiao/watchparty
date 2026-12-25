@@ -11,6 +11,7 @@ import { Form } from './form.tsx';
 import { seatCameras } from './layout.ts';
 import { Messages, NewBar } from './list.tsx';
 import { toggle } from './toggle.ts';
+import { PlainButton } from '../../ui/button.tsx';
 
 /** (Floating, the chat is dragged by it.) */
 function Head() {
@@ -22,8 +23,7 @@ function Head() {
       <span className={cn('wp-status', !status.live && 'wp-status--off')} data-wp="status" title={status.tip}>
         {status.text}
       </span>
-      <button
-        type="button"
+      <PlainButton
         className="wp-close"
         data-wp="close"
         data-wp-icon="close"

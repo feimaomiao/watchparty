@@ -182,9 +182,10 @@
     var choose = function (id, n, v) { pickOf(id, n).value = v; now(function () { change(pickOf(id, n)); }); };
     var btn = function (id, n) { return rowOf(id).querySelectorAll('button')[n]; };   // Play, earlier, off
     var find = function () { return el('wp-showadd').querySelector('input'); };
-    var found = function () { return el('wp-showadd').querySelectorAll('.wp-ed-res button'); };
+    var found = function () { return el('wp-showadd').querySelectorAll('.wp-ed-res [role=option]'); };
     var roomHas = function (id) { return H.SHOWS.some(function (x) { return (x.series || x.movie) === id; }); };
     var sentNow = function () { return toRoom.splice(0).join(); };
+    var off = function (b) { return b.disabled || b.getAttribute('aria-disabled') === 'true'; };   // (ui/button.tsx keeps the focus on one that is off)
     var guest = function (n) { return el('wp-roomguests').querySelector('input[value="' + n + '"]'); };
     var people = function () { return [].map.call(el('wp-roomguests').querySelectorAll('.wp-ed-people input'), function (c) { return c.value; }).join('+'); };
     var on = function () { return [].filter.call(el('wp-roomguests').querySelectorAll('.wp-ed-people input'), function (c) { return c.checked; }).map(function (c) { return c.value; }).join('+'); };
@@ -231,7 +232,7 @@
         ck('you: the editor is on the page', y.left >= 0 && y.right <= window.innerWidth && y.width >= 240 && y.top >= el('wp-navbtn').getBoundingClientRect().bottom, [y.left, y.top, y.right]);
         ck('you: the name, the account name behind it', nick.value === 'Ali' && nick.placeholder === 'alice', [nick.value, nick.placeholder]);
         ck('you: the overlay\'s colors, and any color', el('wp-you').querySelectorAll('.wp-swatch[data-hex]').length === 15 && !!q('setcolorown') && !!sw('Any color'));
-        ck('you: a color that is no swatch marks the any-color one', own.classList.contains('wp-swatch--on') && !el('wp-you').querySelector('.wp-swatch[aria-pressed="true"]') && !q('setcolor0').disabled);
+        ck('you: a color that is no swatch marks the any-color one', own.classList.contains('wp-swatch--on') && !el('wp-you').querySelector('.wp-swatch[aria-pressed="true"]') && !off(q('setcolor0')));
         ck('you: the preview', q('setme').textContent === 'Ali' && rgb(q('setme')) === 'rgb(127,209,192)', [q('setme').textContent, rgb(q('setme'))]);
         typed(nick, '  Allie ');
         key(nick, 'Enter');                                        // saves, and leaves the field:
@@ -259,7 +260,7 @@
         ck('you: Default color resets it', lastPost() === '{"color":""}', lastPost());
       },
       function () {
-        ck('you: the default again: nothing marked, the button off, a hue from the account name', q('setcolor0').disabled && !el('wp-you').querySelector('.wp-swatch[aria-pressed="true"]') &&
+        ck('you: the default again: nothing marked, the button off, a hue from the account name', off(q('setcolor0')) && !el('wp-you').querySelector('.wp-swatch[aria-pressed="true"]') &&
           !sw('Any color').classList.contains('wp-swatch--on') && /^hsl/.test(q('setme').style.getPropertyValue('--wp-name')) && rgb(q('setme')) === rgb(el('wp-mename')), rgb(q('setme')));
         // your picture: none yet
         ck('picture: your initial in your color, and the way to upload one', q('setpic').textContent === 'A' && el('wp-meface').textContent === 'A' && shown(q('setpicpick')) &&
@@ -291,7 +292,7 @@
         q('setpicsave').click();
       } },
       { until: function () { return srv.pics.length === 1 && shown(q('setmenote')); }, fn: function () {
-        ck('picture: a save that fails says so and keeps it there', shown(q('setmenote')) && /picture was not changed/.test(q('setmenote').textContent) && shown(q('setpicbox')) && !q('setpicsave').disabled, q('setmenote').textContent);
+        ck('picture: a save that fails says so and keeps it there', shown(q('setmenote')) && /picture was not changed/.test(q('setmenote').textContent) && shown(q('setpicbox')) && !off(q('setpicsave')), q('setmenote').textContent);
         srv.picDown = false;
         q('setpicsave').click();
       } },
@@ -475,10 +476,13 @@
         ['ArrowDown', 'Escape'].forEach(function (k) { key(find(), k, { isComposing: true }); });
         ck('shows: an input method has its keys', document.activeElement === find() && find().value === 'gam' && shown(el('wp-set-shows')), find().value);
         key(find(), 'ArrowDown');
-        ck('shows: down from the search is what it found', document.activeElement === found()[0], document.activeElement.tagName);
-        key(found()[0], 'ArrowUp');
-        ck('shows: ...and up is the search again', document.activeElement === find(), document.activeElement.tagName);
-        press(found()[0]);
+        now(function () {});
+        ck('shows: down from the search marks what it found, for a screen reader too', document.activeElement === find() && found()[0].hasAttribute('data-highlighted') &&
+          !!found()[0].id && find().getAttribute('aria-activedescendant') === found()[0].id && find().getAttribute('role') === 'combobox', [document.activeElement.tagName, find().outerHTML]);
+        now(function () { key(find(), 'ArrowUp'); });
+        ck('shows: ...and up is the search again', !find().getAttribute('aria-activedescendant') && !toRoom.length, find().outerHTML);
+        now(function () { key(find(), 'ArrowDown'); });
+        now(function () { key(find(), 'Enter'); });                             // (as a keyboard picks it; the next one is clicked)
         ck('shows: a result picked: the search is ready for the next', find().value === '' && !shown(el('wp-showadd').querySelector('.wp-ed-res')) && document.activeElement === find());
       } },
       { wait: 100, fn: function () {
@@ -617,25 +621,25 @@
       { wait: 100, fn: function () {
         var save = el('wp-guests-save');
         ck('guests: its creator has the list, and Delete', people() === 'bob+carol+dave' && on() === 'bob+dave' && shown(el('wp-delroom')), [people(), on()]);
-        ck('guests: nothing to save yet', save.disabled && !el('wp-guests-note').textContent);
+        ck('guests: nothing to save yet', off(save) && !el('wp-guests-note').textContent);
         guest('bob').click(); guest('carol').click();
-        ck('guests: a tick is not sent', !toRoom.length && !save.disabled && /Not saved/.test(el('wp-guests-note').textContent));
+        ck('guests: a tick is not sent', !toRoom.length && !off(save) && /Not saved/.test(el('wp-guests-note').textContent));
         H.roomMeta = Object.assign({}, H.roomMeta, { name: 'Renamed', access: 'anyone', allowed: [] }); H.renderRoomSet();
         el('wp-settings-close').click(); H.openSettings('room'); H.renderRoomSet(true);  // (at once: before the step back is done)
       } },
       { wait: 200, fn: function () {
         var save = el('wp-guests-save');
         ck('Settings opened again at once stays', shown(el('wp-set-room')) && location.hash === '#settings', view());
-        ck('guests: ...and outlives what someone else changes, and Settings closed', on() === 'carol+dave' && !save.disabled, on());
+        ck('guests: ...and outlives what someone else changes, and Settings closed', on() === 'carol+dave' && !off(save), on());
         save.focus(); save.click();
         ck('guests: Save sends who can join, alone', sentNow() === '{"type":"room-meta","access":"list","allowed":["carol","dave"]}');
-        ck('guests: ...once, and keeps the keyboard', save.disabled && el('wp-guests-note').textContent === 'Saved' && el('wp-roomguests').contains(document.activeElement));
+        ck('guests: ...once, and keeps the keyboard', off(save) && el('wp-guests-note').textContent === 'Saved' && document.activeElement === save);
         guest('carol').click(); guest('carol').click();
-        ck('guests: ticked back: nothing to save', save.disabled);
+        ck('guests: ticked back: nothing to save', off(save));
         // someone else's (another tab of hers): the same fields, one in use too
         got.box = guest('bob'); got.box.focus();
         H.roomMeta = Object.assign({}, H.roomMeta, { access: 'list', allowed: ['bob', 'erin'] }); H.renderRoomSet();
-        ck('guests: what the room has now, in the same fields', on() === 'bob+erin' && document.activeElement === got.box && guest('bob') === got.box && save.disabled, on());
+        ck('guests: what the room has now, in the same fields', on() === 'bob+erin' && document.activeElement === got.box && guest('bob') === got.box && off(save), on());
         // Jellyfin's accounts are asked for again as Settings opens
         srv.users.push({ Name: 'fay' }); H.renderRoomSet(true);
       } },
@@ -657,7 +661,7 @@
         // (Settings still up) This room > Colors: a pick shows at once and is sent; one being dragged shows on this page only
         toRoom.length = 0;
         el('wp-set-room').hidden = false; H.openSettings('room');
-        ck('colors: the default: amber marked, the background automatic', inTheme(null) && hue('Amber').getAttribute('aria-pressed') === 'true' && auto().disabled &&
+        ck('colors: the default: amber marked, the background automatic', inTheme(null) && hue('Amber').getAttribute('aria-pressed') === 'true' && off(auto()) &&
           colors().querySelectorAll('.wp-swatch[data-hex]').length === 6, drawn());
         H.showTheme({ accent: BLUE });
         ck('colors: the block follows the room', inTheme({ accent: BLUE }) && hue('Blue').getAttribute('aria-pressed') === 'true' && hue('Amber').getAttribute('aria-pressed') === 'false', drawn());
@@ -678,7 +682,7 @@
         change(got.bg);
         ck('colors: closing it sends both colors, theirs and this one', inTheme({ accent: LEMON, bg: NAVY }) && themesSent() === '{"accent":"' + LEMON + '","bg":"' + NAVY + '"}', drawn());
         auto().focus(); auto().click();
-        ck('colors: Auto: the background follows the accent again', inTheme({ accent: LEMON }) && themesSent() === '{"accent":"' + LEMON + '"}' && auto().disabled && document.activeElement === got.bg, drawn());
+        ck('colors: Auto: the background follows the accent again', inTheme({ accent: LEMON }) && themesSent() === '{"accent":"' + LEMON + '"}' && off(auto()) && document.activeElement === got.bg, drawn());
         drag(got.bg, NAVY);
         got.bg.blur();                                             // the field left, nothing picked
       } },
@@ -803,7 +807,7 @@
         typed(el('wp-editor').querySelector('.wp-ed-find input'), 'alpha');
       } },
       { wait: 400, fn: function () {
-        el('wp-editor').querySelector('.wp-ed-res button').click();
+        el('wp-editor').querySelector('.wp-ed-res [role=option]').click();
       } },
       { wait: 100, fn: function () {
         got.at = el('wp-editor').querySelectorAll('.wp-ed-row select');
@@ -817,7 +821,6 @@
         got.at[0].blur();
       } },
       { wait: 100, fn: function () {
-        window.alert = function () {};                             // (the stub makes no room)
         el('wp-editor').querySelector('.wp-ed-foot .wp-primary').click();
         ck('New room: a season that can\'t be looked up: back at the episode picked, and that is what is sent', got.at[1].value === 'alpha-1-3' && srv.made.shows[0].next === 'alpha-1-3', [got.at[1].value, srv.made]);
         srv.empty = /seasonId=alpha-2/;
