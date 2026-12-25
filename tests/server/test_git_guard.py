@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -110,6 +111,36 @@ def test_refused_only_where_agents_share_the_files(repo: Path, command: str) -> 
     ],
 )
 def test_left_alone(repo: Path, command: str) -> None:
+    assert not refused(repo, command)
+
+
+ME = socket.gethostname()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"ssh -o ConnectTimeout=8 me@{ME} 'K=$(cat ~/.config/key); curl -s http://127.0.0.1:8096/Plugins'",
+        f"W=/x/tree; cd $W; hostname -s\nssh -o ConnectTimeout=6 -o BatchMode=yes {ME} 'docker ps'",
+        f"ssh {ME.split('.')[0].upper()} true",
+        f"SECRET=$(ssh -p22 -l me {ME} 'cat ~/secret') node t.ts",
+        f"ssh ssh://me@{ME}:22 true",
+    ],
+)
+def test_no_ssh_to_the_machine_it_is_on(repo: Path, command: str) -> None:
+    assert refused(repo, command) and refused(repo, command, "tree") and refused(repo, command, "other")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"ssh me@not-{ME} 'hostname'",
+        f"ssh -l {ME} elsewhere.example 'ping {ME}'",
+        f"echo ssh {ME}; git commit -m 'ssh {ME}'",
+        "ssh -V",
+    ],
+)
+def test_ssh_elsewhere_is_left_alone(repo: Path, command: str) -> None:
     assert not refused(repo, command)
 
 

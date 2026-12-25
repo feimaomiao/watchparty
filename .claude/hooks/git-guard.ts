@@ -105,6 +105,19 @@ function unrelated(dir: string, args: string[]): string | null {
   }
 }
 
+function machineSshGoesTo(args: string[]): string {
+  let i = 0;
+  const takesTheNextWord = /^-[a-zA-Z0-9]*[BbcDEeFIiJLlmOopQRSWw]$/;
+  for (; args[i]?.startsWith('-'); i++) if (takesTheNextWord.test(args[i] ?? '')) i++;
+  return (args[i] ?? '').replace(/^ssh:\/\/([^/:]*).*/, '$1').replace(/^.*@/, '');
+}
+
+function whySshToItselfIsRefused(args: string[]): string | null {
+  const me = os.hostname().toLowerCase();
+  if (![me, me.split('.')[0]].includes(machineSshGoesTo(args).toLowerCase())) return null;
+  return `You are already on ${os.hostname()}: run the command itself, without ssh.`;
+}
+
 function check(line: string, cwd: string, project: string): string | null {
   const home = gitDirs(project);
   if (!home) return null;
@@ -115,6 +128,10 @@ function check(line: string, cwd: string, project: string): string | null {
     if (name === 'cd' || name === 'Set-Location' || name === 'pushd') {
       dir = folder(dir, words[0] || '~');
       continue;
+    }
+    if (/^ssh(\.exe)?$/.test(name)) {
+      const said = whySshToItselfIsRefused(words);
+      if (said) return said;
     }
     if (!/^git(\.exe)?$/.test(name)) continue;
     let at = dir;
