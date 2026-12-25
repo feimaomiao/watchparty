@@ -3,6 +3,7 @@ import { CodedError } from '../../shared/errors.ts';
 import { directSound, probeCan, readPlaybackInfo } from '../../shared/jellyfin.ts';
 import type { DeviceProfile, Item, ItemSource } from '../../shared/jellyfin.ts';
 import type { LoadOptions } from '../app.ts';
+import { withoutSubtitle } from '../jellyfin-address.ts';
 import { directSoundOk, roomProfile, roomSoundPick, roomSubPick } from '../tracks.ts';
 import { R } from '../page/core.ts';
 import { deviceId, jf } from '../page/jellyfin.ts';
@@ -59,6 +60,7 @@ export async function playInfo(
     const pi = readPlaybackInfo(await jf('/Items/' + id + '/PlaybackInfo', { method: 'POST', body })),
       ms = pi?.MediaSources?.[0];
     if (!ms) throw new CodedError('nosource', 'no way to play this item');
+    if (ms.TranscodingUrl && o.burn == null) ms.TranscodingUrl = withoutSubtitle(ms.TranscodingUrl);
     return { ms, psid: pi?.PlaySessionId, profile, noDirect };
   };
   const got = await ask(!!o.noDirect);

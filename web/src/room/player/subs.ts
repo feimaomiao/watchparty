@@ -3,6 +3,7 @@
 import type { Player } from '../app.ts';
 import { el } from '../dom.ts';
 import { AFRESH } from '../loading.ts';
+import { subtitlePath } from '../jellyfin-address.ts';
 import { cuesAt, parseVtt } from '../subtitles.ts';
 import type { Cue } from '../subtitles.ts';
 import { streamsOf, subtitleKind } from '../tracks.ts';
@@ -13,7 +14,10 @@ import { subChanged } from './menus.ts';
 import { here, loadOctopus, loadPgs } from './renderers.ts';
 import { scheduleSync, subOffset, syncFmt } from './sub-timing.ts';
 
-const FAILED = 'These subtitles failed to load.';
+const FAILED = 'These subtitles failed to load.',
+  // Jellyfin reads the whole film for the first of its subtitles: 18 s for an episode, 11 minutes for a 20 GB one
+  LATE = 'Getting the subtitles ready. The first time, this can take a few minutes.',
+  LATE_MS = 2000;
 
 export function dropSubs(p: Player): void {
   for (const r of [p.octo, p.pgs])
@@ -32,6 +36,7 @@ export function setSub(index: number): void {
     ms = p?.ms;
   if (!p || !ms) return;
   dropSubs(p);
+  if (R.shown.stage.get().said?.text === FAILED) msg(''); // (it was the last one's)
   const mine = ++turn,
     isOn = (): boolean => R.P === p && turn === mine,
     failed = (): void => {
@@ -48,15 +53,21 @@ export function setSub(index: number): void {
     R.loadAgain(p, { ...AFRESH, sub: index, burn, trigger: 'track' });
     return;
   }
-  if (!s || kind === 'burn') return;
+  if (!s || !kind || kind === 'burn') return;
   // the room's synced copy of this subtitle (a fix that changes speed: subsync.py), else Jellyfin's
   const sf = R.subfiles[p.item],
     synced = sf && sf.sub === index && sf.fmt === syncFmt(kind) ? here('subsync/file/' + sf.key + '.' + sf.fmt) : null,
-    url = synced ?? (s.DeliveryUrl ? withKey(s.DeliveryUrl) : null);
-  if (url === null) return;
-  if (kind === 'text') showText(p, url, isOn).catch(failed);
-  else if (kind === 'ass') showAss(p, index, url, !!synced, isOn, failed).catch(failed);
-  else if (kind === 'pgs') showPgs(p, url, isOn).catch(failed);
+    url = synced ?? withKey(s.DeliveryUrl ?? subtitlePath(p.item, ms.Id, index, kind)),
+    late = setTimeout(() => {
+      if (isOn()) R.notice(LATE, 'subtitles');
+    }, LATE_MS);
+  const shown =
+    kind === 'text'
+      ? showText(p, url, isOn)
+      : kind === 'ass'
+        ? showAss(p, index, url, !!synced, isOn, failed)
+        : showPgs(p, url, isOn);
+  shown.catch(failed).finally(() => clearTimeout(late));
 }
 type IsOn = () => boolean; // it is still the subtitle that is on
 
@@ -159,4 +170,5 @@ async function showPgs(p: Player, url: string, isOn: IsOn): Promise<void> {
     timeOffset: subOffset(),
     aspectRatio: 'contain'
   });
+  await p.pgs.ready;
 }
