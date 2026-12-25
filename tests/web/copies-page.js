@@ -237,10 +237,7 @@ async function page({ kind = 'original', type = 'Episode', index, files = [], on
           await step('free');
           return { quota: 1e12, usage: 0 };
         },
-        persist: async () => {
-          await step('persist');
-          return true;
-        }
+        persist: () => new Promise(() => {}) // (Firefox asks the viewer, who may never answer)
       }
     },
     localStorage: {

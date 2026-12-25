@@ -132,8 +132,9 @@
       };
       // (one tab; and the browser answers for these in real time, which this page's clock runs ahead of)
       Object.defineProperty(navigator, 'locks', { value: undefined });
+      // (Firefox asks the viewer, who may never answer: nothing waits for it)
       navigator.storage.persist = function () {
-        return Promise.resolve(true);
+        return new Promise(function () {});
       };
 
       // the server: an episode that comes as it is, and a movie the server has all of, in 5 s pieces of 5 MB

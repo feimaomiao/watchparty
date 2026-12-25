@@ -23,7 +23,7 @@ let unhandled = [];
 process.on('unhandledRejection', e => unhandled.push(String(e && e.message)));
 
 const NOTHING = { asked: 0, records: 0, folders: [], slots: [] };
-const STEPS = ['root', 'item', 'plan', 'free', 'persist', 'slot', 'dir', 'save'];
+const STEPS = ['root', 'item', 'plan', 'free', 'slot', 'dir', 'save'];
 const stepsOf = kind => STEPS.filter(s => s !== 'slot' || kind !== 'original');
 
 (async () => {

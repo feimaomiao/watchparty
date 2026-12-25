@@ -152,10 +152,9 @@ async function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, aut
         fmtBytes(usedBytes()) +
         ' used)'
     );
-  await step(
-    job,
-    navigator.storage?.persist?.().catch(() => false)
-  );
+  // (not waited for: Firefox asks the viewer, who may never answer)
+  void navigator.storage?.persist?.().catch(() => false);
+  goOn(job);
   // (stopped here is the last before an earlier copy may go; a slot just booked is given back in run)
   if (plan.how === 'convert') await step(job, bookSlot(job, plan));
   const item = plan.item,
