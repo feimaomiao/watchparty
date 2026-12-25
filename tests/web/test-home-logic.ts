@@ -1,31 +1,34 @@
 // What the homepage, the side panel, Settings and New room decide (web/src/home/): which is up and at which part, what
 // is asked and sent, and what an answer that comes late does. What only a drawn page shows is in
 // tests/harness/render-test-room-home.html. Run: node tests/web/test-home-logic.ts
-'use strict';
-const assert = require('assert');
-const { mock } = require('node:test');
-const { CodedError } = require('../../web/src/shared/errors.ts');
-const { HttpError, adminOf, apiOf, readRooms } = require('../../web/src/home/api.ts');
-const { createNewRoom } = require('../../web/src/home/create.ts');
-const { createGuests } = require('../../web/src/home/guests.ts');
-const { cardLine, heroLines } = require('../../web/src/home/lines.ts');
-const { createPlacer, cropSquare } = require('../../web/src/home/picture.ts');
-const { createProfile } = require('../../web/src/home/profile.ts');
-const { fitOf, pagingOf } = require('../../web/src/home/rail.ts');
-const { createLobby } = require('../../web/src/home/rooms.ts');
-const { createSheets, hasList } = require('../../web/src/home/sheets.ts');
-const { createThisRoom } = require('../../web/src/home/this-room.ts');
-const { stepTo } = require('../../web/src/ui/walk.ts');
+import assert from 'node:assert';
+import { mock } from 'node:test';
+import { HttpError, adminOf, apiOf, readRooms, type Api, type Card } from '../../web/src/home/api.ts';
+import { createNewRoom } from '../../web/src/home/create.ts';
+import { createGuests } from '../../web/src/home/guests.ts';
+import { cardLine, heroLines } from '../../web/src/home/lines.ts';
+import { createPlacer, cropSquare } from '../../web/src/home/picture.ts';
+import { createProfile } from '../../web/src/home/profile.ts';
+import { fitOf, pagingOf } from '../../web/src/home/rail.ts';
+import { createLobby } from '../../web/src/home/rooms.ts';
+import { createSheets, hasList } from '../../web/src/home/sheets.ts';
+import { createThisRoom } from '../../web/src/home/this-room.ts';
+import { CodedError } from '../../web/src/shared/errors.ts';
+import type { Item } from '../../web/src/shared/jellyfin.ts';
+import { parseJson } from '../../web/src/shared/json.ts';
+import type { Theme } from '../../web/src/shared/protocol.gen.ts';
+import { stepTo } from '../../web/src/ui/walk.ts';
+import { there } from './typed.ts';
 
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
-const eq = (name, got, want) => assert.deepStrictEqual(got, want, name);
+const eq = (name: string, got: unknown, want: unknown) => assert.deepStrictEqual(got, want, name);
 const settled = () => new Promise(done => setImmediate(done));
 /** Requests that wait for their answers: `api` is what is given to a module, `asked` each one, oldest first. */
 function server() {
-  const asked = [];
-  const api = (method, path, body) =>
-    new Promise((ok, no) => asked.push({ method, path, body, ok, no, line: [method, path, body].filter(Boolean) }));
-  return { api, asked, last: () => asked.at(-1) };
+  const asked: { body?: object; ok: (x: unknown) => void; no: (e: Error) => void; line: unknown[] }[] = [];
+  const api: Api = (method, path, body) =>
+    new Promise((ok, no) => asked.push({ body, ok, no, line: [method, path, body].filter(Boolean) }));
+  return { api, asked, at: (i: number) => there(asked[i]), last: () => there(asked.at(-1)) };
 }
 const offline = () => new TypeError('Failed to fetch');
 const signedOut = () => new CodedError('auth', 'not signed in');
@@ -35,25 +38,32 @@ const YOU = { id: 'you', name: 'You', icon: '', group: 'You' },
   ROOM = { id: 'room', name: 'This room', icon: '', group: 'Room' },
   LATE = { id: 'chat', name: 'Chat', icon: '', group: 'You' };
 /** `keys`: what has the focus. `history`: the page's entries as the browser keeps them, `i` the one shown. */
-function sheets({ phone = false, history = [{ at: '' }] } = {}) {
+interface Entry {
+  at: string;
+  ours?: boolean;
+}
+function sheets({ phone = false, history = [{ at: '' }] }: { phone?: boolean; history?: Entry[] } = {}) {
+  const told: (string | null)[] = [],
+    opened: boolean[] = [];
+  let from = '';
   const t = {
     parts: [YOU, ROOM],
     keys: 'page',
-    told: [],
-    opened: [],
+    told,
+    opened,
     left: 0,
     history,
     i: history.length - 1,
     steps: 0
   };
-  const entry = () => t.history[t.i];
+  const entry = () => there(t.history[t.i]);
   const inside = {
     panel: () => /^panel/.test(t.keys),
     Settings: () => ['Close', 'Back'].includes(t.keys) || /^part/.test(t.keys)
   };
-  t.sheets = createSheets({
+  const its = createSheets({
     phone,
-    onOpen: first => t.opened.push(first),
+    onOpen: first => opened.push(first),
     page: {
       draw() {},
       parts: () => t.parts,
@@ -61,9 +71,9 @@ function sheets({ phone = false, history = [{ at: '' }] } = {}) {
       focus: to => (t.keys = typeof to === 'string' ? to : 'part ' + to.part),
       has: what => inside[what](),
       leaveField: () => t.left++,
-      remember: () => (t.from = t.keys),
-      goBack: () => (t.keys = t.from),
-      tell: (open, part) => t.told.push(open ? part : null)
+      remember: () => (from = t.keys),
+      goBack: () => (t.keys = from),
+      tell: (open, part) => told.push(open ? part : null)
     },
     address: {
       atSettings: () => entry().at === '#settings',
@@ -75,10 +85,9 @@ function sheets({ phone = false, history = [{ at: '' }] } = {}) {
     }
   });
   /** The browser goes along its history: Back, Forward, or (a moment later) the step the page asked for. */
-  t.go = by => ((t.i += by), t.sheets.moved());
-  t.now = () => t.sheets.store.get();
-  t.sheets.start(true);
-  return t;
+  const go = (by: number) => ((t.i += by), its.moved());
+  its.start(true);
+  return Object.assign(t, { sheets: its, go, now: () => its.store.get() });
 }
 {
   const t = sheets();
@@ -138,7 +147,7 @@ function sheets({ phone = false, history = [{ at: '' }] } = {}) {
   t.go(-1); // (the step from closing it, only now)
   eq(
     'opened again before that step is done: it stays, at its address',
-    [t.now().settings, t.history[t.i].at],
+    [t.now().settings, t.history[t.i]?.at],
     [true, '#settings']
   );
 }
@@ -146,7 +155,7 @@ function sheets({ phone = false, history = [{ at: '' }] } = {}) {
   const t = sheets({ history: [{ at: '' }, { at: '#settings', ours: true }] });
   eq('a reload at #settings: up with the page', [t.now().settings, t.opened], [true, [true]]);
   t.sheets.close();
-  eq('...and closing it steps nowhere: that would load the page again', [t.steps, t.history[t.i].at], [0, '']);
+  eq('...and closing it steps nowhere: that would load the page again', [t.steps, t.history[t.i]?.at], [0, '']);
 }
 {
   const t = sheets({ phone: true });
@@ -169,7 +178,7 @@ function sheets({ phone = false, history = [{ at: '' }] } = {}) {
 // ---- you ----
 async function you() {
   const s = server(),
-    gifs = [];
+    gifs: object[] = [];
   let out = 0;
   const me = createProfile({ api: s.api, gotGifs: g => gifs.push(g), signedOut: () => out++ }),
     now = () => me.store.get();
@@ -183,9 +192,9 @@ async function you() {
   );
   me.rename('Al');
   eq('the same one again: not twice', s.asked.length, 2);
-  s.asked[1].ok({ user: 'alice', nick: 'Al', color: '#ABCDEF' });
+  s.at(1).ok({ user: 'alice', nick: 'Al', color: '#ABCDEF' });
   await settled();
-  s.asked[0].ok({ user: 'alice', nick: 'before' });
+  s.at(0).ok({ user: 'alice', nick: 'before' });
   await settled();
   eq('the answer from before the change is dropped', [now().nick, now().color, now().asked], ['Al', '#abcdef', null]);
   me.recolor('#abcdef');
@@ -219,13 +228,13 @@ async function you() {
   const n = s.asked.length;
   me.rename('Cy');
   me.recolor('#ff0000');
-  s.asked[n + 1].ok({ nick: '', color: '#ff0000' });
+  s.at(n + 1).ok({ nick: '', color: '#ff0000' });
   await settled();
   eq('two changes at once: the name still on its way stays', now().asked, 'Cy');
-  s.asked[n].ok({ nick: 'Cy', color: '' });
+  s.at(n).ok({ nick: 'Cy', color: '' });
   await settled();
   eq('...answered the other way round: asked again how it is now', s.asked[n + 2]?.line, ['GET', '/profile']);
-  s.asked[n + 2].ok({ nick: 'Cy', color: '#ff0000' });
+  s.at(n + 2).ok({ nick: 'Cy', color: '#ff0000' });
   await settled();
   eq('...and both are there', [now().nick, now().color, now().asked], ['Cy', '#ff0000', null]);
   me.recolor('#00ff00');
@@ -238,20 +247,25 @@ async function you() {
 
 // ---- a picture being placed ----
 async function placing() {
-  const files = [],
-    sent = [],
-    said = [];
-  const p = createPlacer({
+  interface Src {
+    width: number;
+    height: number;
+  }
+  const files: { ok: (src: Src) => void; no: (e: Error) => void }[] = [],
+    sent: ((ok: boolean) => void)[] = [],
+    said: string[] = [],
+    file = new Blob();
+  const p = createPlacer<Src>({
       open: () => new Promise((ok, no) => files.push({ ok, no })),
-      send: jpeg => new Promise(ok => sent.push({ jpeg, ok })),
+      send: () => new Promise(ok => sent.push(ok)),
       say: t => said.push(t)
     }),
     now = () => p.store.get().placing;
-  void p.pick('first');
-  void p.pick('second');
-  files[1].ok({ width: 200, height: 100 });
+  void p.pick(file);
+  void p.pick(file);
+  there(files[1]).ok({ width: 200, height: 100 });
   await settled();
-  files[0].ok({ width: 10, height: 10 });
+  there(files[0]).ok({ width: 10, height: 10 });
   await settled();
   eq('the last file picked, whichever opens first; its middle', now(), {
     src: { width: 200, height: 100 },
@@ -261,19 +275,19 @@ async function placing() {
     side: 100
   });
   p.move(1, 0.5);
-  eq('moved: never past its edge', [now().x, now().y], [0, 0]);
+  eq('moved: never past its edge', [now()?.x, now()?.y], [0, 0]);
   p.zoom(2);
-  eq('zoomed about its middle', [now().side, now().x, now().y], [50, 25, 25]);
+  eq('zoomed about its middle', [now()?.side, now()?.x, now()?.y], [50, 25, 25]);
   p.zoom(99);
-  eq('...to 4 at most', now().zoom, 4);
-  const saving = p.save('jpeg');
-  void p.save('jpeg');
+  eq('...to 4 at most', now()?.zoom, 4);
+  const saving = p.save(file);
+  void p.save(file);
   eq('saved once', [sent.length, p.store.get().busy], [1, true]);
-  sent[0].ok(false);
+  there(sent[0])(false);
   await saving;
   eq('refused: still being placed', [!!now(), p.store.get().busy], [true, false]);
-  void p.pick('a text');
-  files[2].no(new Error());
+  void p.pick(file);
+  there(files[2]).no(new Error());
   await settled();
   eq(
     'no picture: said, and what was there stays',
@@ -284,13 +298,13 @@ async function placing() {
 
 // ---- who can join, and this room ----
 async function rooms() {
-  const lists = [];
-  const accounts = () => new Promise(ok => lists.push(ok));
+  const lists: ((names: string[]) => void)[] = [];
+  const accounts = () => new Promise<string[]>(ok => lists.push(ok));
   const g = createGuests({ me: 'alice', accounts }),
     now = () => g.store.get();
   g.follow({ access: 'list', allowed: ['carol', 'alice'] });
   g.look();
-  lists[0](['dave', 'bob', 'alice']);
+  there(lists[0])(['dave', 'bob', 'alice']);
   await settled();
   eq(
     'the accounts sorted, whose room it is left out, then who else was let in',
@@ -313,11 +327,11 @@ async function rooms() {
   g.pickOnly(false);
   eq('picked and back again is no change', now().dirty, false);
 
-  const sent = [];
+  const sent: unknown[] = [];
   let reached = true,
     made = 0;
   const its = createThisRoom({
-      send: m => reached && !!sent.push(JSON.parse(JSON.stringify(m))),
+      send: m => reached && !!sent.push(parseJson(JSON.stringify(m))),
       guests: () => (made++, createGuests({ me: 'alice', accounts }))
     }),
     room = () => its.store.get();
@@ -343,23 +357,24 @@ async function rooms() {
 }
 
 // ---- the rooms ----
-const card = (id, more) => ({ id, people: [], active: 1, ...more });
+const card = (id: string, more?: Partial<Card>): Card => ({ id, people: [], active: 1, ...more });
 async function lobby() {
   const s = server(),
-    jf = [],
-    painted = [];
+    jf: { path: string; ok: (x: unknown) => void }[] = [],
+    painted: (Theme | null | undefined)[] = [];
   let out = 0,
-    admin = null;
+    admin: boolean | null = null;
   const l = createLobby({
       api: s.api,
-      jf: path => new Promise((ok, no) => jf.push({ path, ok, no })),
+      jf: path => new Promise(ok => jf.push({ path, ok })),
       user: () => 'u1',
       admin: on => (admin = on),
       paint: t => painted.push(t),
       signedOut: () => out++
     }),
     now = () => l.store.get();
-  const answer = async (i, rooms, more) => (s.asked[i].ok({ rooms, ...more }), settled());
+  const lastAsked = () => there(jf.at(-1));
+  const answer = async (i: number, rooms: Card[], more?: object) => (s.at(i).ok({ rooms, ...more }), settled());
 
   void l.load();
   void l.load();
@@ -393,14 +408,14 @@ async function lobby() {
   await answer(2, [card('b', { item: 'm1' }), card('a')]);
   eq(
     'what is on is asked of Jellyfin before it shows',
-    [jf.length, jf[0].path, now().rooms[0].item],
+    [jf.length, jf[0]?.path, now().rooms[0]?.item],
     [1, '/Items?userId=u1&Ids=m1', undefined]
   );
-  jf[0].ok({ Items: [{ Id: 'm1', Name: 'Airplane!', Type: 'Movie' }] });
+  there(jf[0]).ok({ Items: [{ Id: 'm1', Name: 'Airplane!', Type: 'Movie' }] });
   await settled();
   eq(
     '...then both, the featured room kept, its colors not set again',
-    [now().rooms[0].item, now().items.get('m1').Name, now().featured, painted.length],
+    [now().rooms[0]?.item, now().items.get('m1')?.Name, now().featured, painted.length],
     ['m1', 'Airplane!', 'b', drawn + 1]
   );
   void l.load();
@@ -417,11 +432,11 @@ async function lobby() {
   eq('signed out: the sign-in page', [out, now().kind], [1, 'failed']);
   void l.load();
   await answer(6, []);
-  eq('no rooms: its picks first', [now().kind, jf.at(-1).path], ['wait', '/Shows/NextUp?userId=u1&Limit=12']);
-  jf.at(-1).ok({ Items: [] });
+  eq('no rooms: its picks first', [now().kind, lastAsked().path], ['wait', '/Shows/NextUp?userId=u1&Limit=12']);
+  lastAsked().ok({ Items: [] });
   await settled();
-  assert.match(jf.at(-1).path, /SortBy=DateCreated/, 'nothing next up: what is new');
-  jf.at(-1).ok({ Items: [{ Id: 'n1', Name: 'New', Type: 'Series' }] });
+  assert.match(lastAsked().path, /SortBy=DateCreated/, 'nothing next up: what is new');
+  lastAsked().ok({ Items: [{ Id: 'n1', Name: 'New', Type: 'Series' }] });
   await settled();
   await answer(7, []);
   eq(
@@ -441,7 +456,7 @@ async function lobby() {
   await answer(9, [card('d', { item: 'm9' })]);
   mock.timers.tick(15000);
   void l.load();
-  jf.at(-1).ok({ Items: [{ Id: 'm9', Name: 'Slow', Type: 'Movie' }] });
+  lastAsked().ok({ Items: [{ Id: 'm9', Name: 'Slow', Type: 'Movie' }] });
   await settled();
   eq(
     'Jellyfin slower than the next look: what it said shows all the same',
@@ -452,33 +467,41 @@ async function lobby() {
 
 // ---- what is said of a room ----
 {
-  const items = new Map([
-      ['m1', { Type: 'Movie', Name: 'Airplane!' }],
-      ['s1', { Type: 'Series', Name: 'Frasier' }],
-      ['s2', { Type: 'Series', Name: 'Cheers' }],
-      ['s3', { Type: 'Series', Name: 'Taxi' }]
+  const items = new Map<string, Item>([
+      ['m1', { Id: 'm1', Type: 'Movie', Name: 'Airplane!' }],
+      ['s1', { Id: 's1', Type: 'Series', Name: 'Frasier' }],
+      ['s2', { Id: 's2', Type: 'Series', Name: 'Cheers' }],
+      ['s3', { Id: 's3', Type: 'Series', Name: 'Taxi' }]
     ]),
-    room = (people, phase, active = 0, item = 'm1', shows) => ({ people, item, phase, active, shows });
-  [
+    room = (people: string[], phase?: string, active = 0, item = 'm1', shows?: Card['shows']): Card => ({
+      id: 'r',
+      people,
+      item,
+      phase,
+      active,
+      shows
+    });
+  const cards: [name: string, o: Card, now: number, want: string][] = [
     ["people and what's on", room(['alice', 'bob'], 'playing'), 100, 'alice, bob here · watching Airplane!'],
     ['paused', room(['alice'], 'paused'), 100, 'alice here · on Airplane!'],
-    ['empty', room([], undefined, 1000, null), 8200, 'Nothing on yet · used 2 h ago'],
+    ['empty', room([], undefined, 1000, ''), 8200, 'Nothing on yet · used 2 h ago'],
     ['empty, left at an item', room([], 'paused', 1000), 8200, 'Airplane! · used 2 h ago'],
     [
       'empty, its shows',
-      room([], undefined, 1000, null, [{ series: 's1' }, { movie: 'm1' }]),
+      room([], undefined, 1000, '', [{ series: 's1' }, { movie: 'm1' }]),
       8200,
       'Frasier, Airplane! · used 2 h ago'
     ],
     [
       'empty, many shows',
-      room([], undefined, 1000, null, [{ series: 's1' }, { series: 's2' }, { series: 's3' }, { movie: 'm1' }]),
+      room([], undefined, 1000, '', [{ series: 's1' }, { series: 's2' }, { series: 's3' }, { movie: 'm1' }]),
       1000,
       'Frasier, Cheers and 2 more · used just now'
     ],
-    ["empty, its shows' names not in yet", room([], undefined, 1000, null, [{ series: 'x9' }]), 1000, 'used just now']
-  ].forEach(([name, o, now, want]) => eq('card: ' + name, cardLine(o, items, now), want));
-  [
+    ["empty, its shows' names not in yet", room([], undefined, 1000, '', [{ series: 'x9' }]), 1000, 'used just now']
+  ];
+  for (const [name, o, now, want] of cards) eq('card: ' + name, cardLine(o, items, now), want);
+  const heroes: [name: string, o: Card, now: number, live: boolean, who: string, on: string][] = [
     [
       'two here, watching',
       room(['alice', 'bob'], 'playing'),
@@ -491,21 +514,22 @@ async function lobby() {
     ['one here, paused', room(['alice'], 'paused'), 100, true, 'alice is here', 'Paused on Airplane!'],
     ['empty', room([], 'paused', 1000), 8200, false, 'No one here · last used 2 h ago', 'Left off at Airplane!'],
     ['waiting for someone', room(['a'], 'waiting'), 1, true, 'a is here', 'Starting Airplane!'],
-    ['nothing on', room([], undefined, 1000, null), 1000, false, 'No one here · last used just now', 'Nothing on yet'],
+    ['nothing on', room([], undefined, 1000, ''), 1000, false, 'No one here · last used just now', 'Nothing on yet'],
     [
       'its shows',
-      room([], undefined, 1000, null, [{ series: 's2' }]),
+      room([], undefined, 1000, '', [{ series: 's2' }]),
       1000,
       false,
       'No one here · last used just now',
       'Cheers'
     ]
-  ].forEach(([name, o, now, live, who, on]) => eq('hero: ' + name, heroLines(o, items, now), { live, who, on }));
+  ];
+  for (const [name, o, now, live, who, on] of heroes) eq('hero: ' + name, heroLines(o, items, now), { live, who, on });
 }
 
 // ---- the square an account picture is ----
 {
-  const sq = (...a) => {
+  const sq = (...a: Parameters<typeof cropSquare>) => {
     const s = cropSquare(...a);
     return [s.x, s.y, s.side];
   };
@@ -526,31 +550,32 @@ eq(
 eq('the page a card is on', pagingOf(12, { cols: 3, rows: 2 }, 7), { per: 6, pages: 2, page: 1 });
 eq('...with fewer cards now: the last', pagingOf(4, { cols: 3, rows: 1 }, 11).page, 1);
 eq('...with none: one empty page', pagingOf(0, { cols: 3, rows: 1 }, 0), { per: 3, pages: 1, page: 0 });
+const presses: [key: string, i: number, cols?: number][] = [
+  ['ArrowRight', 1],
+  ['ArrowDown', 1, 3],
+  ['ArrowUp', 1, 3],
+  ['End', 1],
+  ['Home', 1],
+  ['a', 1],
+  ['ArrowLeft', -1]
+];
 eq(
   'keys: along, by a row, and no further than the ends',
-  [
-    ['ArrowRight', 1],
-    ['ArrowDown', 1, 3],
-    ['ArrowUp', 1, 3],
-    ['End', 1],
-    ['Home', 1],
-    ['a', 1],
-    ['ArrowLeft', -1]
-  ].map(([key, i, cols]) => stepTo(key, i, 6, cols)),
+  presses.map(([key, i, cols]) => stepTo(key, i, 6, cols)),
   [2, 4, 0, 5, 0, undefined, undefined]
 );
 
 // ---- New room ----
 async function newRoom() {
   const s = server(),
-    previews = [],
-    made = [],
-    sorry = [],
-    next = [];
+    previews: (Theme | null | undefined)[] = [],
+    made: [id: string, kept: readonly (readonly [string, unknown])[]][] = [],
+    sorry: string[] = [],
+    next: ((episode: string) => void)[] = [];
   const room = createNewRoom({
     api: s.api,
     library: {
-      nextUp: id => new Promise(ok => next.push([id, ok])),
+      nextUp: () => new Promise(ok => next.push(ok)),
       seasons: () => Promise.resolve([]),
       episodes: () => Promise.resolve([]),
       seasonOf: () => Promise.resolve(undefined),
@@ -564,15 +589,15 @@ async function newRoom() {
     sorry: t => sorry.push(t)
   });
   room.open();
-  const { form } = room.store.get();
+  const form = there(room.store.get().form);
   room.open();
   eq('open already: the same form', room.store.get().form === form, true);
-  const color = previews.at(-1).accent;
-  assert.match(color, /^#[0-9a-f]{6}$/, 'the page in a color of the new room’s own');
+  const color = previews.at(-1)?.accent;
+  assert.match(color ?? '', /^#[0-9a-f]{6}$/, 'the page in a color of the new room’s own');
   form.add({ Id: 's1', Name: 'Frasier', Type: 'Series' });
   form.add({ Id: 's1', Name: 'Frasier', Type: 'Series' });
   form.add({ Id: 'm1', Name: 'Airplane!', Type: 'Movie' });
-  next.forEach(([, ok]) => ok('e4'));
+  next.forEach(ok => ok('e4'));
   await settled();
   const rows = () => form.store.get().rows.map(r => r.id);
   eq('picked twice, listed once', rows(), ['m1', 's1']);
@@ -585,11 +610,13 @@ async function newRoom() {
   void form.save();
   void form.save();
   eq('sent once', [s.asked.length, form.store.get().saving], [1, true]);
-  eq('what is sent: a movie’s download is this browser’s own', s.last().body, {
+  const { body } = s.last(),
+    duck: unknown = Reflect.get(there(body), 'duck');
+  eq('what is sent: a movie’s download is this browser’s own', body, {
     name: 'Friday',
     shows: [{ series: 's1', next: 'e4' }, { movie: 'm1' }],
     dropPause: true,
-    duck: s.last().body.duck,
+    duck,
     emoteSets: ['x'],
     theme: { accent: color },
     access: 'anyone',
@@ -607,7 +634,7 @@ async function newRoom() {
   await settled();
   eq(
     'made: into it, with what this browser keeps',
-    [made[0][0], made[0][1].map(([k]) => k)],
+    [made[0]?.[0], made[0]?.[1].map(([k]) => k)],
     ['r9', ['wp_room_theme', 'wp_lc_whole:m1']]
   );
   const { length } = s.asked;
@@ -621,9 +648,13 @@ async function newRoom() {
 
 // ---- what is asked of the server ----
 async function http() {
-  const asked = [];
-  let answer;
-  mock.method(globalThis, 'fetch', (url, init) => (asked.push([url, init]), Promise.resolve(answer())));
+  const asked: [url: string, init: { body?: unknown; headers?: { 'Content-Type'?: string } }][] = [];
+  let answer: () => Response;
+  mock.method(
+    globalThis,
+    'fetch',
+    (...[url, init]: (typeof asked)[number]) => (asked.push([url, init]), Promise.resolve(answer()))
+  );
   const R = { BASE: '/b', A: { token: 't' } },
     api = apiOf(R);
   answer = () => Response.json({ rooms: [card('a'), { id: 3 }], admin: true });
@@ -635,16 +666,24 @@ async function http() {
   eq('nothing to say', await api('POST', '/x', { a: 1 }), null);
   eq(
     'JSON, with the sign-in',
-    [asked[1][0], asked[1][1].body, asked[1][1].headers],
+    [asked[1]?.[0], asked[1]?.[1].body, asked[1]?.[1].headers],
     ['/b/x', '{"a":1}', { 'X-Jellyfin-Token': 't', 'Content-Type': 'application/json' }]
   );
   const jpeg = new Blob(['x'], { type: 'image/jpeg' });
   await api('POST', '/x', jpeg);
-  eq('a picture as it is', [asked[2][1].body === jpeg, asked[2][1].headers['Content-Type']], [true, 'image/jpeg']);
+  eq(
+    'a picture as it is',
+    [asked[2]?.[1].body === jpeg, asked[2]?.[1].headers?.['Content-Type']],
+    [true, 'image/jpeg']
+  );
   answer = () => new Response(null, { status: 401 });
   await assert.rejects(api('GET', '/x'), { code: 'auth' }, 'signed out');
   answer = () => new Response('full', { status: 507 });
-  await assert.rejects(api('GET', '/x'), e => e.code === 'http' && e.res.status === 507, 'an answer that says why');
+  await assert.rejects(
+    api('GET', '/x'),
+    (e: unknown) => e instanceof HttpError && e.code === 'http' && e.res.status === 507,
+    'an answer that says why'
+  );
   mock.restoreAll();
 
   const s = server(),
@@ -657,7 +696,5 @@ async function http() {
   eq('...asked again, then never', [await second, await isAdmin(), s.asked.length], [true, true, 2]);
 }
 
-(async () => {
-  for (const part of [you, placing, rooms, lobby, newRoom, http]) await part();
-  console.log('all homepage tests passed');
-})();
+for (const part of [you, placing, rooms, lobby, newRoom, http]) await part();
+console.log('all homepage tests passed');
