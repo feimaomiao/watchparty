@@ -16,7 +16,7 @@ import { mountDock, mountSettings } from './callview/mount.tsx';
 import { callReattach } from './callview/page.ts';
 import { setPureCall } from './callview/pure-call.ts';
 import { relayout } from './callview/render.ts';
-import { renderSettings } from './callview/settings.ts';
+import { renderSettings } from './callview/settings-draw.ts';
 import { ensureCamCol, ensureStage, placeStage, slotEl } from './callview/stage.ts';
 import { reportDisplaySize } from './callview/tiles.ts';
 import { closePop, popTheme } from './callview/video-tab.ts';

@@ -1,7 +1,7 @@
 // The microphones, cameras and speakers there are, for Settings.
 import type { DeviceList } from '../call/devices.ts';
 import type { DeviceKind } from '../call/types.ts';
-import { O } from './from-overlay.ts';
+import { renderSettings } from './settings-draw.ts';
 import { V } from './state.ts';
 
 const KINDS: Readonly<Record<MediaDeviceKind, DeviceKind>> = {
@@ -24,7 +24,7 @@ export function refreshDevices(): void {
   (window.__wpCall?.listDevices?.() ?? listHere()).then(
     function (d) {
       V.devices = d;
-      O.renderSettings();
+      renderSettings();
     },
     () => {}
   );

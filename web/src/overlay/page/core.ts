@@ -116,13 +116,13 @@ const missing = (): never => {
  * what it reaches (chat-overlay.ts __wpOverlay) does nothing yet.
  */
 const noParts: OverlayCall & OverlayStickers & OverlayGifSearch = {
+  toggle() {},
   joinCall: () => Promise.resolve(false),
   toggleTray() {},
 
   callBridge: missing,
   toCall: missing,
   setPureCall: missing,
-  toggle: missing,
   chatButtonClick: missing,
   relayout: missing,
   callReattach: missing,

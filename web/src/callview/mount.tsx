@@ -5,7 +5,8 @@ import { Dock } from './dock-view.tsx';
 import { hearLeave } from './dock.ts';
 import { O, state } from './from-overlay.ts';
 import { OverlaySettings } from './settings-view.tsx';
-import { hearSettings, renderSettings } from './settings.ts';
+import { hearSettings } from './settings.ts';
+import { renderSettings } from './settings-draw.ts';
 import { Shots } from './shots-view.tsx';
 
 /** What is in the dock. */

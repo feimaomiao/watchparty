@@ -10,7 +10,8 @@ import { Choose, Setting, SettingTick } from '../ui/setting.tsx';
 import { useStore } from '../ui/use-store.ts';
 import { Press } from './press.tsx';
 import type { Person, SettingsShown } from './settings-shown.ts';
-import { call, chat, devices, settingsStore } from './settings.ts';
+import { settingsStore } from './settings-draw.ts';
+import { call, chat, devices } from './settings.ts';
 import { AUDIO_LABELS, VIDEO_LABELS } from './words.ts';
 
 const useShown = <K extends keyof SettingsShown>(key: K): SettingsShown[K] => useStore(settingsStore, s => s[key]);

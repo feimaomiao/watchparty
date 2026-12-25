@@ -619,10 +619,11 @@ web/                            # what the browser loads; nothing else lives her
                                 #   homes.ts (where each tile lives), stage.ts, boxes.ts, video-tab.ts, glide.ts.
                                 #   In React: the dock, Settings' Chat, Call and Devices, the photos' cards. Of each what it
                                 #   shows, as data (dock-shown.ts, settings-shown.ts), its store and what the controls do
-                                #   (dock.ts, settings.ts, shots.ts) and its view (*-view.tsx); mount.tsx puts them on the
-                                #   page. Besides: join.ts, said.ts (what it says as things change), watchdog.ts, photos.ts,
-                                #   mic.ts, devices.ts, bridge.ts (to call.js), state.ts (V, what they keep), draw.ts (only
-                                #   what is new, and at once). Pure: words, chips, flight, spots, watch
+                                #   (dock.ts, settings.ts with settings-draw.ts, shots.ts) and its view (*-view.tsx); mount.tsx
+                                #   puts them on the page. Besides: join.ts, said.ts (what it says as things change),
+                                #   watchdog.ts, photos.ts, mic.ts, mic-test.ts, devices.ts, bridge.ts (to call.js),
+                                #   state.ts (V, what they keep), draw.ts (only what is new, and at once). Pure: words,
+                                #   chips, flight, spots, watch
     copies/                     # the party copies': app.ts (what others ask them), core.ts (what it puts on the namespace),
                                 #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
                                 #   alone: its parts import only what keeps nothing), pieces/ (local-copy-roll.js's), window/

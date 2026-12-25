@@ -3,7 +3,7 @@ import { joinFailure } from '../call/errors.ts';
 import type { Snapshot } from '../call/view.ts';
 import { thrown } from '../shared/errors.ts';
 import { O, state } from './from-overlay.ts';
-import { stopMicTest } from './mic.ts';
+import { stopMicTest } from './mic-test.ts';
 import { callNotify } from './page.ts';
 import { noJoin } from './words.ts';
 

@@ -43,7 +43,6 @@ const O = {
   notice() {},
   setCamPick: (user, pick) => void kept.set('pick ' + user, pick),
   renderDockLook: () => void times.dockLook++,
-  renderSettings: () => settings.renderSettings(),
   relayout() {
     times.relayout++;
     settings.renderSettings();
@@ -69,7 +68,10 @@ Object.defineProperty(global, 'navigator', {
   }
 });
 global.window = { __wpOverlayApp: O, addEventListener: listen(heard.window) };
-const settings = require('../../web/src/callview/settings.ts');
+const settings = {
+  ...require('../../web/src/callview/settings.ts'),
+  ...require('../../web/src/callview/settings-draw.ts')
+};
 const { createAsked, settingsShown } = require('../../web/src/callview/settings-shown.ts');
 const { V } = require('../../web/src/callview/state.ts');
 const { settingsStore: store, chat, call, devices } = settings;

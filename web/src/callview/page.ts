@@ -1,6 +1,6 @@
 // The page, as the call's view finds its way in it. The video tab has a document and classes of its own: what may be
 // in there (a tile, what an event is on) is never asked for `instanceof HTMLElement`.
-import { O, state } from './from-overlay.ts';
+import { O } from './from-overlay.ts';
 
 export const named = (name: string): string => '[data-wp="' + name + '"]';
 function found<T>(name: string, el: T | null): T {
@@ -10,19 +10,6 @@ function found<T>(name: string, el: T | null): T {
 /** The control of that name in `root`. One that isn't there is a mistake of ours: it throws. */
 export const at = (root: ParentNode, name: string): HTMLElement =>
   found(name, root.querySelector<HTMLElement>(named(name)));
-
-// Call controls may be in the panel, the call area (wherever it sits), the dock or settings.
-export function callEl(name: string): HTMLElement | null {
-  const sel = named(name);
-  for (const r of [state.panel, state.callRoot, state.dock, state.setPanel]) {
-    if (!r) continue;
-    if (r.matches(sel)) return r;
-    const hit = r.querySelector<HTMLElement>(sel);
-    if (hit) return hit;
-  }
-  return null;
-}
-export const callPart = (name: string): HTMLElement => found(name, callEl(name));
 
 const isElement = (x: unknown): x is Element =>
   typeof x === 'object' && x !== null && 'closest' in x && typeof x.closest === 'function';

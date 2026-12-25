@@ -6,7 +6,7 @@ import { camPlace, flyFrom, flyTo, noteBoxes } from './glide.ts';
 import { placeTiles } from './homes.ts';
 import { maybeRejoin } from './join.ts';
 import { camsOn, renderTiles } from './look.ts';
-import { callPart } from './page.ts';
+import { at } from './page.ts';
 import { noteMicGone, notePureSwitch, noteRoster, noteSoundFallback } from './said.ts';
 import { slotEl } from './stage.ts';
 import { V } from './state.ts';
@@ -27,13 +27,13 @@ export function renderCall(snap: Snapshot): void {
   noteMicGone(snap);
   noteSoundFallback(snap);
   maybeRejoin(snap);
-  const p = state.panel;
-  if (!p) return;
+  const p = state.panel,
+    area = state.callRoot;
+  if (!p || !area) return;
   const fly = flyFrom(snap.inCall ? camPlace() : '');
   O.applyLayout(); // moves the call area first, so everything below renders in place
   renderDock(snap);
   p.classList.toggle('wp-in-call', snap.inCall);
-  const area = callPart('call');
   if (!snap.inCall) {
     clearCall(snap, area);
     return;
@@ -57,7 +57,7 @@ export function renderCall(snap: Snapshot): void {
     slot: slotEl(),
     noCams: !cams.length
   };
-  const n = placeTiles(snap, homes, callPart('callgrid'));
+  const n = placeTiles(snap, homes, at(area, 'callgrid'));
   area.classList.toggle('wp-has-video', !floatMode && n > 0);
   flyTo(fly);
   noteBoxes();
