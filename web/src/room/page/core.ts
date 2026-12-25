@@ -131,6 +131,7 @@ const noParts: RoomSync & RoomPlayer & RoomShows & RoomInfo & RoomParts = {
   settingsChanged: missing,
   renderRoomName: missing,
   renderRoomSet: missing,
+  roomsApi: missing,
   renderGifs: missing,
   renderMyGifs: missing,
   gifForm: missing,

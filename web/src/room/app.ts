@@ -320,7 +320,9 @@ export interface RoomParts {
   settingsChanged(): void;
   renderRoomName(): void;
   renderRoomSet(fresh?: boolean): void;
-  // room-gifs.js
+  /** One of the server's routes that wants the sign-in. Its refusal is a CodedError with the answer as `res`. */
+  roomsApi(method: string, path: string, body?: object): Promise<unknown>;
+  // room-gifs.ts
   renderGifs(gifs?: Gif[]): void;
   renderMyGifs(gifs: OwnGif[]): void;
   gifForm(box: HTMLElement, mine: boolean, done: (gif: object | null) => void): void;

@@ -42,9 +42,9 @@ function finish() {
   }
   console.log('all room helper tests passed');
 }
-// ---- the room's GIFs (room-gifs.js) ----
+// ---- the room's GIFs (gifs/names.ts) ----
 {
-  const g = require('../../web/room-gifs.js');
+  const g = require('../../web/src/gifs/names.ts');
   eq(
     'gifName: what a name can have, out of the file name',
     [

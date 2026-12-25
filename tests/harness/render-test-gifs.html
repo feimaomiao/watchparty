@@ -93,7 +93,7 @@
     input.dispatchEvent(new Event('change', { bubbles: true }));
   }
   function refusal(status, type, text) {
-    return { code: 'http', res: { status: status, headers: { get: function () { return type; } }, text: function () { return Promise.resolve(text); } } };
+    return Object.assign(new Error('http'), { code: 'http', res: new Response(text, { status: status, headers: { 'Content-Type': type } }) });
   }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function notices() { return (T.notices || []).map(function (x) { return x.text; }); }

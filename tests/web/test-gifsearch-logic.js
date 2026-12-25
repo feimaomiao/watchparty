@@ -1,7 +1,7 @@
-// GIF search on KLIPY (web/overlay-gifsearch.js): what it asks for, and what it makes of an answer. No
+// GIF search on KLIPY (web/src/gif-search/klipy.ts): what it asks for, and what it makes of an answer. No
 // request leaves here. The view and the key are tests/harness/render-test-gif-search.html's.
 const assert = require('assert');
-const { searchUrl, gifOf, answerOf } = require('../../web/overlay-gifsearch.js');
+const { searchUrl, gifOf, answerOf } = require('../../web/src/gif-search/klipy.ts');
 
 // ---- the question ----
 {

@@ -153,7 +153,7 @@ written from the same file (`tests/gen_protocol.py` → `web/src/shared/protocol
 - **GIF search (KLIPY)**: KLIPY's rules want searches and pictures asked for by the viewer's own browser, so the
   server never contacts it and keeps no picture: `room/gifsearch.py` only hands out the host's key (`klipyKey`).
   `joined.gifSearch` and the `gif-search` frame (`id`) carry a random id that stands for the key, or null for
-  no search; a page drops its key when the id is another. `web/overlay-gifsearch.js` asks for the key at the first
+  no search; a page drops its key when the id is another. `web/src/gif-search/search.ts` asks for the key at the first
   search and keeps it in a closure variable: never on `window`, in the page, in storage or in an error's text.
   A picked GIF is sent and broadcast whole: `gif: {kind: "klipy", id, url, w, h, name}`. The server checks its
   shape and that `url` is on one of KLIPY's media hosts (`KLIPY_HOSTS`), and the page checks the host again

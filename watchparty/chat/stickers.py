@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard
 if TYPE_CHECKING:
     from watchparty.chat.gifs import Attached
 
-# Stickers: emotes dropped onto the movie by drag and drop (web/overlay-stickers.js).
+# Stickers: emotes dropped onto the movie by drag and drop (web/src/stickers/).
 # Ephemeral -- in Room.stickers only, never in history.json. Sizes are relative to the movie
 # (1x = 10% of its height), so cost = scale^2 is the area in "normal stickers".
 STICKER_TTL_S = 15.0

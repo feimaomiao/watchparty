@@ -678,7 +678,7 @@
       if (r.status === 401) throw err('auth', 'not signed in');
       if (!r.ok) {
         var e = err('http', path + ' ' + r.status);
-        e.res = r; // (some answers say why: room-gifs.js)
+        e.res = r; // (some answers say why: gifs/sets.ts whyNot)
         throw e;
       }
       return r.status === 204 ? null : r.json();

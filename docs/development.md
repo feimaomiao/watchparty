@@ -617,14 +617,20 @@ web/                            # what the browser loads; nothing else lives her
                                 #   chat-overlay.js's own (page/): core.ts (its state, O), socket.ts, heard.ts (what each
                                 #   message does), rows.ts and draw.ts (the messages), compose.ts, picker.ts, grids.ts,
                                 #   layout.ts, dock.ts, settings.ts, notices.ts, ...
+    overlay-stickers.ts         # a part of chat-overlay.js: what lies over the picture, and the tray (loaded beside it)
+    stickers/                   # its modules: layer.ts (where the picture is), board.ts (the stickers on it), drag.ts,
+                                #   drop.ts, toasts.ts (messages over the picture), tray.ts, state.ts (K, what they
+                                #   keep). Pure: cooldown.ts
+    overlay-gifsearch.ts        # another: the KLIPY search, in the emote picker and the sticker tray
+    gif-search/                 # its modules: search.ts (what it asks, and what there is to show), klipy.ts (its answers)
+    room-gifs.ts                # a part of the room page: the GIFs people add, the room's and their own
+    gifs/                       # its modules: sets.ts (the two sets), names.ts, form.ts (adds one), list.ts (Settings')
     telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
-  overlay-stickers.js           # a part of chat-overlay.js: stickers + pop-ups (loaded beside it)
-  overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
   chat-overlay.css              # panel + button styles
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   admin.css                     # /admin's palette, Jellyfin's, and the page itself
   room.html, room.css           # the party room page
-  room-home.js, room-gifs.js    # its other parts, loaded in the order room.html has
+  room-home.js                  # its last part in JavaScript: the homepage, Settings, New room
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)

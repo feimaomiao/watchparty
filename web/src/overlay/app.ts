@@ -484,8 +484,8 @@ export interface OverlayGifSearch {
   /** The search, in the picker or the tray: `wire` hears a grid it can be picked in. */
   gifSearchInto(box: HTMLElement, wire: (grid: HTMLElement) => void): GifView;
   /** The server's search: which key it has, none for no search. */
-  gifSearchIs(id: string | null | undefined): void;
-  gifFilterIs(filter: string | null | undefined): void;
+  gifSearchIs: (id: string | null | undefined) => void;
+  gifFilterIs: (filter: string | null | undefined) => void;
 }
 
 /** The overlay's actions and what they show, for the room's page (window.__wpOverlay): its info view has buttons for them. */

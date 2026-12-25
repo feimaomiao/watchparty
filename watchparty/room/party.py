@@ -28,7 +28,7 @@ DUCK_DB, DUCK_DB_MIN, DUCK_DB_MAX = 12, 3, 30  # how far the movie drops while y
 STREAM_ONLY_MAX = 200
 SHOWS_MAX = 30
 # KLIPY's content_filter: what it leaves out of a room's GIF searches (docs.klipy.com/content-filtering). The
-# pages ask KLIPY and say this (web/overlay-gifsearch.js); room.js GIF_FILTERS has the same ones.
+# pages ask KLIPY and say this (web/src/gif-search/); room.js GIF_FILTERS has the same ones.
 GIF_FILTERS, GIF_FILTER = ("high", "medium", "low", "off"), "medium"
 EMOTE_SETS_MAX = 5  # a room's own 7TV emote sets (in place of the server's, from /admin)
 _EMOTE_SET_RE = re.compile(r"^[0-9A-Za-z]{1,40}$")  # 7TV ids (and "global"): they go into a 7tv.io URL
