@@ -159,7 +159,7 @@
     <span id="wp-roomname"></span>
     <span id="wp-title"></span>
     <span class="wp-sp"></span>
-    <div id="wp-find"><input id="wp-search" type="search" placeholder="Play something…" autocomplete="off"><div id="wp-results" hidden></div></div>
+    <div id="wp-find"></div>
     <button id="wp-showsbtn" type="button" title="The room's shows and movies: play one, add more, and what's downloaded">Shows</button>
     <button id="wp-copy" class="wp-icon" type="button" title="Copy this room's link" aria-label="Copy link"><span class="material-icons">link</span></button>
     <a class="wp-icon wp-helplink" data-wp-help href="help.html" target="_blank" rel="noopener" title="Help: how Watch Party works" aria-label="Help"><span class="material-icons">help_outline</span></a>
@@ -178,17 +178,8 @@
     <!-- a text subtitle's lines; the sample stands in for them while their style is being set (room.css) -->
     <div id="wp-subbox"><span id="wp-textsubs" class="wp-subline" aria-live="off"></span><span id="wp-subsample" class="wp-subline" aria-hidden="true">Subtitles look
 like this</span></div>
-    <div id="wp-msg"></div>
-    <div id="wp-drop" class="wp-msgbox" hidden><span id="wp-drop-who"></span><br><button type="button" id="wp-keepwatching" class="wp-primary">Keep watching</button></div>
-    <div id="wp-status"></div>
-    <div id="wp-skipbox">
-      <button type="button" id="wp-skip" class="wp-primary" title="Skip (s)" hidden></button>
-      <div id="wp-upnext" class="wp-msgbox" hidden>
-        <div><span id="wp-upnext-text"></span> <span id="wp-upnext-title"></span></div>
-        <button type="button" id="wp-upnext-go" class="wp-primary" title="s"></button>
-        <button type="button" id="wp-upnext-cancel" title="Stop after this one (c)">Cancel</button>
-      </div>
-    </div>
+    <!-- what the page has to say, who dropped, the status line, Skip and up next (room-bar.tsx) -->
+    <div id="wp-over"></div>
   </main>
   <footer id="wp-bar">
     <input id="wp-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position">
@@ -258,7 +249,7 @@ like this</span></div>
   // what the React views have in common, room.js (the core), then its parts, run in this order (async = false); the page
   // starts once all are in
   (function () {
-    ['ui-base.js', 'room.js', 'room-sync.js', 'room-shows.js', 'room-home.js', 'room-gifs.js', 'room-colors.js', 'room-player.js', 'room-info.js'].forEach(function (f) {
+    ['ui-base.js', 'room.js', 'room-bar.js', 'room-sync.js', 'room-shows.js', 'room-home.js', 'room-gifs.js', 'room-colors.js', 'room-player.js', 'room-info.js'].forEach(function (f) {
       var s = document.createElement('script');
       s.src = window.__WATCHPARTY_BASE + '/' + f;
       s.async = false;

@@ -1,38 +1,13 @@
-// What the page has to say: the panel on the stage, and the status line.
+// What the page has to say, over the picture and in the status line.
 import type { MsgAction } from '../app.ts';
 import { R } from './core.ts';
-import { el } from '../dom.ts';
+import { say } from '../shown.ts';
 import { targetPos } from '../timeline.ts';
 import { sNow, send } from './wire.ts';
 
 // `action` is the panel's button.
 export function msg(text: string, action?: MsgAction): void {
-  const box = el('wp-msg');
-  box.innerHTML = '';
-  if (!text) return;
-  const p = document.createElement('div');
-  p.className = 'wp-msgbox';
-  p.appendChild(document.createTextNode(text));
-  if (action) {
-    p.appendChild(document.createElement('br'));
-    p.appendChild(button(action));
-  }
-  box.appendChild(p);
-}
-function button(action: MsgAction): HTMLElement {
-  if ('href' in action) {
-    const a = document.createElement('a');
-    a.className = 'wp-primary';
-    a.textContent = action.label;
-    a.href = action.href;
-    return a;
-  }
-  const b = document.createElement('button');
-  b.className = 'wp-primary';
-  b.textContent = action.label;
-  b.type = 'button';
-  b.addEventListener('click', action.fn);
-  return b;
+  say(R.shown.stage, { said: text ? { text, action: action ?? null } : null });
 }
 // This player can't play the item: it stops counting for the room's start gate (tl-player off),
 // so the others aren't held, and offers Retry (which counts it again).
@@ -55,6 +30,5 @@ export function playerBack(): void {
   send({ type: 'tl-player', on: true });
 }
 export function status(text: string): void {
-  const line = el('wp-status');
-  if (line.textContent !== (text || '')) line.textContent = text || ''; // (a wait's seconds: twice a second)
+  say(R.shown.stage, { status: text });
 }

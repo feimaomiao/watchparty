@@ -1,0 +1,176 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- What the room page draws of its player (room-bar.js, over the real room.js): the header's search, what lies over
+     the picture, and the bar. What a hand or a keyboard is on stays, and which keys are the player's. -->
+    <meta name="virtual-time-budget" content="20000" />
+    <title>running</title>
+    <link rel="stylesheet" href="../../web/dist/room.css" />
+    <link rel="stylesheet" href="../../web/dist/ui-base.css" />
+  </head>
+  <body>
+    <div id="wp-room">
+      <header id="wp-top" class="wp-dark"><div id="wp-find"></div></header>
+      <main id="wp-stage" class="wp-dark"><div id="wp-over"></div></main>
+    </div>
+    <script>
+      window.__WATCHPARTY_BASE = '';
+      var uncaught = [];
+      window.addEventListener('error', function (e) {
+        uncaught.push(e.message);
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        uncaught.push(String(e.reason));
+      });
+      var FOUND = [
+        { Id: 'm1', Type: 'Movie', Name: 'The Long Way', ProductionYear: 1998 },
+        { Id: 's1', Type: 'Series', Name: 'Harbor' },
+        { Id: 'e1', Type: 'Episode', Name: 'Low Tide', SeriesId: 's1', SeriesName: 'Harbor' }
+      ];
+      window.fetch = function () {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve(JSON.stringify({ Items: FOUND }))
+        });
+      };
+    </script>
+    <script src="../../web/dist/ui-base.js"></script>
+    <script src="../../web/dist/room.js"></script>
+    <script src="../../web/dist/room-bar.js"></script>
+    <script>
+      var fails = [];
+      function check(name, ok, detail) {
+        if (!ok) fails.push(name + (detail === undefined ? '' : ' (' + JSON.stringify(detail) + ')'));
+      }
+      const R = window.__wpRoomApp,
+        $ = id => document.getElementById(id),
+        flush = window.__wpUiBase['react-dom'].flushSync,
+        wait = ms => new Promise(done => setTimeout(done, ms));
+      // (what a viewer does is drawn at once, as in the page: a key and a click are React's own there)
+      const drawn = async does => {
+        does();
+        flush();
+        await wait(0);
+      };
+      const type = (field, value) =>
+        drawn(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      // the keys that reach the page, where the player's are heard
+      const heard = [];
+      document.addEventListener('keydown', e => heard.push(e.key));
+      const key = async k => {
+        heard.length = 0;
+        const at = document.activeElement;
+        await drawn(() => at.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
+        return heard.slice();
+      };
+      const called = [];
+      for (const name of ['startItem', 'addToList', 'togglePlay', 'pressSkip', 'playNext', 'cancelNext'])
+        R[name] = (...a) => called.push([name, ...a]);
+      const since = () => JSON.stringify(called.splice(0));
+
+      async function search() {
+        const field = $('wp-search'),
+          list = $('wp-results'),
+          rows = () => [...list.querySelectorAll('.wp-res')].map(r => r.innerText.replace(/\s+/g, ' ').trim()),
+          ask = async () => {
+            field.focus();
+            await type(field, 'harbor');
+            await wait(400);
+          };
+        await type(field, 'h');
+        await wait(400);
+        check('one letter asks nothing', list.hidden);
+        await ask();
+        check(
+          'what is found, and how it goes on the list',
+          rows().slice(0, 2).join('|') === 'The Long Way 1998 + Movie|Harbor (show) + Show' &&
+            /Low Tide.*\+ Show$/.test(rows()[2]),
+          rows()
+        );
+        const down = await key('ArrowDown');
+        check(
+          'the arrows go through it',
+          document.activeElement.textContent === 'The Long Way 1998',
+          document.activeElement.textContent
+        );
+        check('and the field has its other keys', down.length === 1);
+        const space = await key(' ');
+        check('Space on a result is not the player’s', !space.length, space);
+        document.activeElement.click(); // (as Enter does: no mouse, so `detail` is 0)
+        await drawn(() => {});
+        check('picked: it plays', since() === '[["startItem","m1",false]]');
+        check(
+          'the list is gone, the field empty and focused',
+          list.hidden && !field.value && document.activeElement === field
+        );
+        await ask();
+        await key('ArrowDown');
+        const escape = await key('Escape');
+        check('Escape shuts the results, and leaves the party in peace', list.hidden && !escape.length, escape);
+        check('with the focus back in the field', document.activeElement === field);
+        for (const i of [0, 1, 2]) {
+          await ask();
+          await drawn(() => list.querySelectorAll('.wp-add')[i].click());
+        }
+        check(
+          'on the list: a movie, a show, and the show of an episode from there',
+          since() === '[["addToList","m1",true],["addToList","s1",false,null],["addToList","s1",false,"e1"]]'
+        );
+        field.blur();
+      }
+
+      async function overPicture() {
+        const say = change => drawn(() => R.shown.stage.set(change)),
+          up = id => !!$(id).offsetHeight;
+        check('nothing to say', !['wp-msg', 'wp-drop', 'wp-status', 'wp-skip', 'wp-upnext'].some(up));
+        let again = 0;
+        await say({ said: { text: 'Playback failed.', action: { label: 'Retry', fn: () => again++ } } });
+        check(
+          'what went wrong',
+          $('wp-msg').innerText.replace(/\s+/g, ' ') === 'Playback failed. Retry',
+          $('wp-msg').innerText
+        );
+        $('wp-msg').querySelector('button').click();
+        check('and its button', again === 1);
+        await say({ said: { text: 'Sign in.', action: { label: 'Open', href: '/x' } } });
+        check('or its link', $('wp-msg').querySelector('a').getAttribute('href') === '/x');
+        await say({ said: null, dropped: 'Bob' });
+        check(
+          'said no more, and Bob dropped',
+          !up('wp-msg') && $('wp-drop-who').textContent === 'Bob dropped' && up('wp-drop')
+        );
+        $('wp-keepwatching').click();
+        check('Keep watching is a press on the player', since() === '[["togglePlay","button"]]');
+
+        // redrawn twice a second, under a click
+        const next = n => ({ text: `Up next in ${n}`, title: 'Low Tide', go: 'Play now', cancel: true });
+        await say({ dropped: null, skip: 'Skip Intro', next: next(5) });
+        const go = $('wp-upnext-go');
+        go.focus();
+        await say({ next: next(4) });
+        check('the countdown leaves its buttons be', $('wp-upnext-go') === go && document.activeElement === go);
+        check('and counts', $('wp-upnext-text').textContent === 'Up next in 4');
+        go.click();
+        $('wp-upnext-cancel').click();
+        $('wp-skip').click();
+        check('its buttons', since() === '[["playNext"],["cancelNext"],["pressSkip"]]');
+        await say({ skip: null, next: null });
+        check('and they are gone at once', !up('wp-skip') && !up('wp-upnext'));
+      }
+
+      (async () => {
+        await search();
+        await overPicture();
+        check('no errors', !uncaught.length, uncaught);
+        document.title = fails.length ? 'ROOM_BAR_FAIL: ' + fails.join('; ') : 'ROOM_BAR_OK';
+      })().catch(e => {
+        document.title = 'ROOM_BAR_FAIL: threw ' + e.stack;
+      });
+    </script>
+  </body>
+</html>

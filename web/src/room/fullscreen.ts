@@ -1,4 +1,5 @@
 // Fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse.
+import { roomApp } from './app.ts';
 import { el, setIcon } from './dom.ts';
 
 /** Where typing belongs to the page's own controls, not to the player. */
@@ -16,7 +17,7 @@ export function wake(): void {
     const busy =
       !el('wp-avpop').hidden ||
       page.contains('wp-settings-open') ||
-      !el('wp-results').hidden ||
+      !!roomApp().search.store.get().found.length ||
       isField(document.activeElement);
     if (busy) wake();
     else page.add('wp-idle');

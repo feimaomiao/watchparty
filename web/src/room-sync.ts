@@ -6,11 +6,12 @@ import type { TlWaitingOut } from './shared/protocol.gen.ts';
 import type { RoomSync, Timeline } from './room/app.ts';
 import { forgetSaid } from './room/said.ts';
 import { leftShow } from './room/shows.ts';
+import { say } from './room/shown.ts';
 import { timelineNote } from './room/status-line.ts';
 import { dropHeld, targetPos } from './room/timeline.ts';
 import { itemTitle } from './room/words.ts';
 import { forgetStates, healthTick, heardStates, renderLine, sayHealth, statusText } from './room/sync/health.ts';
-import { R, el, msg, playerBack, sNow, send } from './room/sync/from-room.ts';
+import { R, msg, playerBack, sNow, send } from './room/sync/from-room.ts';
 import {
   apply,
   askSoundEarly,
@@ -120,8 +121,7 @@ function renderStatus(): void {
 // who dropped, and Keep watching: gone as soon as the room moves on (a page that gave up can't steer)
 function renderDrop(): void {
   const on = dropHeld(R.TL) && !R.failed;
-  el('wp-drop').hidden = !on;
-  if (on) el('wp-drop-who').textContent = (R.TL?.byNick || R.TL?.by || 'Someone') + ' dropped';
+  say(R.shown.stage, { dropped: on ? R.TL?.byNick || R.TL?.by || 'Someone' : null });
 }
 // A new socket (joined): the server forgot what the old one said, so all of it may be said again. The
 // 'waiting' event that started a stall won't fire twice: a player stalled across the reconnect (the

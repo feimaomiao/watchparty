@@ -4,6 +4,7 @@
 import type { CopyAnswer, RollSession } from '../copies/app.ts';
 import type { CodedError } from '../shared/errors.ts';
 import type { DeviceProfile, Item, ItemSource } from '../shared/jellyfin.ts';
+import type { Search } from '../shows/search.ts';
 import type {
   CopyUser,
   Gif,
@@ -23,6 +24,7 @@ import type { AssRenderer, PgsRenderer } from './player/renderers.ts';
 import type { Boost } from './player/volume.ts';
 import type { HlsPlayer } from './player/hls.ts';
 import type { Meta } from './settings.ts';
+import type { Shown } from './shown.ts';
 import type { Left } from './shows.ts';
 import type { Cue, SyncAnswer } from './subtitles.ts';
 
@@ -167,6 +169,7 @@ export interface RoomState {
   waitOn: boolean;
   playTimer: number | undefined;
   seeking: boolean; // a seek of ours is under way
+  shown: Shown; // what room-bar.tsx draws of it
   dragging: boolean; // the seek bar
 }
 
@@ -210,6 +213,7 @@ export interface RoomCore {
   linkSample: Host['linkSample'];
   linkStandIn: () => number;
   stream: ReturnType<Host['stream']>;
+  search: Search; // "Play something…"
   qualityMenu: () => void;
   avEmpty: () => void;
   pickSub: (index: number) => void;

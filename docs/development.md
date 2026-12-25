@@ -597,7 +597,9 @@ web/                            # what the browser loads; nothing else lives her
                                 #   alone: its parts import only what keeps nothing), pieces/ (local-copy-roll.js's), window/
                                 #   (local-copy-dialog.js's: rows.ts, list.ts, settings.ts, opener.ts, and the views)
     room.ts                     # the party room page's core: Quick Connect, the socket, the bars (served at /room/<id>)
-    room-sync.ts                # a part of it: the room's timeline, followed by this page's player
+    room-bar.tsx                # a part of it: what is drawn of the player and the page, over room/shown.ts (its views:
+                                #   room/bar/)
+    room-sync.ts                # another: the room's timeline, followed by this page's player
     room-player.ts              # another: that player, its tracks and subtitles, the bar
     room-shows.tsx              # another: the room's shows and movies, what is downloaded ahead of them, Settings' Shows
     room/                       # the room page's: app.ts (what its parts share, R), host.ts (window.__wpHost), the pure

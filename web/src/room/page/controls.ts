@@ -8,7 +8,6 @@ import { wireKeys } from './keys.ts';
 import { AFRESH } from '../loading.ts';
 import { setPref } from './prefs.ts';
 import { qualityMenu } from './quality.ts';
-import { wireSearch } from './search.ts';
 import { dlText } from '../shows.ts';
 import { roomSoundSave, roomSubSave } from '../tracks.ts';
 import { send } from './wire.ts';
@@ -20,10 +19,6 @@ export function wireUi(): void {
   onClick('wp-back10', () => R.seekRoom(R.curPos() - 10));
   onClick('wp-fwd10', () => R.seekRoom(R.curPos() + 10));
   onClick('wp-next', () => R.playNext());
-  onClick('wp-keepwatching', e => R.togglePlay(e));
-  onClick('wp-skip', () => R.pressSkip());
-  onClick('wp-upnext-go', () => R.playNext());
-  onClick('wp-upnext-cancel', () => R.cancelNext());
   onClick('wp-fs', () => R.toggleFullscreen());
   el('wp-off').hidden = true;
   wirePopover();
@@ -37,7 +32,6 @@ export function wireUi(): void {
   wireHome();
   setInterval(() => R.sendCopyState(), 15000); // how much of what's on this browser holds (Settings, Shows)
   wireDownload();
-  wireSearch();
   wireKeys();
   // the page goes: Jellyfin hears Stopped, the transcode ends
   window.addEventListener('pagehide', () => {

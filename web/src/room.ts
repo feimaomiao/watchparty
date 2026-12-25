@@ -27,6 +27,7 @@ import { pageHost, roomDebug, stream } from './room/page/page-host.ts';
 import { freshRoom, link, linkSample, pref, setPref, setPrefOf, standIn } from './room/page/prefs.ts';
 import { qualityMenu } from './room/page/quality.ts';
 import { loadScriptOnce, tel, telReady } from './room/page/scripts.ts';
+import { search } from './room/page/search.ts';
 import { dropAdminMark, forgetAuth, loadAuth, signIn, signOut } from './room/page/signin.ts';
 import { slowTick } from './room/page/slow-night.ts';
 import { connect, keepAlive, watchSocket } from './room/page/socket.ts';
@@ -143,7 +144,7 @@ function whoAmI(): void {
 }
 
 // the page starts once every part is in
-const PARTS = ['sync', 'shows', 'home', 'gifs', 'colors', 'player', 'info'],
+const PARTS = ['bar', 'sync', 'shows', 'home', 'gifs', 'colors', 'player', 'info'],
   missing = new Set(PARTS);
 function ready(part: string): void {
   if (!missing.delete(part) || missing.size) return;
@@ -177,6 +178,7 @@ const core: RoomCore = {
   linkSample,
   linkStandIn: standIn,
   stream,
+  search,
   qualityMenu,
   avEmpty,
   pickSub,

@@ -38,8 +38,7 @@ async function quality() {
   assert.deepStrictEqual(kept(page), { wp_room_bitrate: '4000000' }, 'the level picked is kept, for this room');
   assert.strictEqual(shown(page), '4000000', 'and shown');
   assert.deepStrictEqual(page.loads, [['i1', null]], 'the stream is loaded again, at the new level');
-  page.$('wp-search').value = 'ab';
-  page.$('wp-search').fire('input'); // (a search under way counts its requests)
+  page.R.search.type('ab'); // (a search under way counts its requests)
   await page.pass(300);
   pick(page, '3000000');
   assert.strictEqual(kept(page).wp_room_bitrate, '3000000', 'a search changes nothing about that');
@@ -185,7 +184,7 @@ async function playerBack() {
   const film = id => ({ Id: id, Name: id, Type: 'Movie' });
   // how, and what the room hears and the player does then
   const ways = [
-    ['Retry', p => p.$('wp-msg').children.at(-1).children.at(-1).fire('click'), ['tl-player true'], ['load i1']],
+    ['Retry', p => p.R.shown.stage.get().said.action.fn(), ['tl-player true'], ['load i1']],
     ["the room's next item", p => p.sockets[0].say(on('i2', 4)), ['tl-player true'], ['load i2']],
     ['something put on', p => p.R.startItem('i3'), ['tl-player true', 'tl-load i3'], ['stop']]
   ];
@@ -207,13 +206,13 @@ async function playerBack() {
     ws.say({ type: 'joined', you: 'alice', now: page.now, shows: [], timeline: on('i1', 3) });
     assert.deepStrictEqual(done.splice(0), ['load i1']);
     page.R.playerFailed('No.');
-    page.$('wp-msg').innerHTML = 'No.'; // (this page's elements don't make it of what is put in them)
+    assert.match(page.R.shown.stage.get().said.text, /^No\./);
     ws.sent.length = 0;
     go(page);
     await page.settle();
     const said = ws.sent.filter(m => m.type.startsWith('tl-')).map(m => `${m.type} ${m.on ?? m.item}`);
     assert.deepStrictEqual([said, done], [heard, does], way);
-    assert.deepStrictEqual([page.R.failed, page.$('wp-msg').innerHTML], [false, ''], way);
+    assert.deepStrictEqual([page.R.failed, page.R.shown.stage.get().said], [false, null], way);
   }
 }
 

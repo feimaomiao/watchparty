@@ -1,10 +1,11 @@
 // The search that adds a show or a movie to a list.
 import { cn } from 'cn';
-import { useRef, type KeyboardEvent } from 'react';
+import { useRef } from 'react';
 import type { Item } from '../shared/jellyfin.ts';
 import { Button } from '../ui/button.tsx';
 import { Input } from '../ui/input.tsx';
 import { useStore } from '../ui/use-store.ts';
+import { walk } from '../ui/walk.ts';
 import type { Search } from './search.ts';
 import { resultText } from './words.ts';
 
@@ -23,20 +24,13 @@ export function SearchBox({
   const term = useStore(search.store, s => s.term),
     found = useStore(search.store, s => s.found),
     nothing = useStore(search.store, s => s.none) && !!none;
-  const box = useRef<HTMLDivElement>(null),
-    field = useRef<HTMLInputElement>(null);
-
-  // ↓ and ↑ go through what was found, and from the first back to the field
-  function walk(e: KeyboardEvent) {
-    const by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0,
-      all = [...(box.current?.querySelectorAll<HTMLElement>('input, button') ?? [])],
-      to = all[all.findIndex(x => x === e.target) + by];
-    if (!by || !to) return;
-    e.preventDefault();
-    to.focus();
-  }
+  const field = useRef<HTMLInputElement>(null);
   return (
-    <div ref={box} data-slot="search" className={cn('wp-ed-find relative', float ? 'my-2.5' : 'my-4')} onKeyDown={walk}>
+    <div
+      data-slot="search"
+      className={cn('wp-ed-find relative', float ? 'my-2.5' : 'my-4')}
+      onKeyDown={e => walk(e, 'input, button')} // (and from the first back to the field)
+    >
       <Input
         ref={field}
         type="search"

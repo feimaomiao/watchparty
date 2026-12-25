@@ -173,17 +173,8 @@ a.wp-helplink:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
 #wp-title { font: 15px/1.2 var(--wp-serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
 #wp-top .wp-sp { flex: 1 1 0; min-width: 0; }
 #wp-find { position: relative; flex: 0 1 220px; min-width: 110px; }
-#wp-search { width: 100%; box-sizing: border-box; }
-#wp-results { position: absolute; right: 0; top: 110%; z-index: var(--wp-z-pop); width: 340px; max-height: 60vh; overflow: auto;
-  background: var(--wp-elev); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, calc(.5 * var(--wp-shadow))); }
-#wp-results button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 8px 10px; white-space: normal; }
-#wp-results button:hover { background: var(--wp-elev-2); }
-#wp-results small { color: var(--dim); }
-#wp-results .wp-res { display: flex; align-items: center; }
-#wp-results .wp-res > button:first-child { flex: 1; }
-#wp-results .wp-res .wp-add { flex: none; width: auto; padding: 8px 10px; color: var(--accent); white-space: nowrap; }
 #wp-copytag { color: var(--wp-live); font: 12px var(--wp-sans); margin-left: 8px; }
-#wp-results[hidden], #wp-avpop[hidden] { display: none; }
+#wp-avpop[hidden] { display: none; }
 #wp-copy.wp-done { color: var(--wp-live); }
 
 #wp-stage { position: relative; flex: 1; min-height: 0; background: #000; overflow: hidden; }
@@ -220,28 +211,9 @@ body.wp-mini #wp-mini .material-icons { font-size: 32px; }
   -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* the style open in the tune panel, and nobody talking: a sample to see it on */
 #wp-room:has(#wp-avpop:not([hidden]) #wp-substyle[open]:not([hidden])) #wp-textsubs:empty + #wp-subsample { display: inline; }
-/* what the page has to say (loading, a failure, invite-only): a small panel, its action a real button */
-#wp-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; padding: 0 10%; z-index: 6; }
-#wp-msg:empty { display: none; }
-.wp-msgbox { pointer-events: auto; max-width: 34em; padding: 14px 18px; border-radius: 10px; background: rgba(var(--wp-base-rgb), .88);
-  border: 1px solid var(--line); color: var(--text); font-size: 15px; text-align: center; line-height: 1.45; }
-.wp-msgbox .wp-primary { display: inline-block; margin-top: 10px; text-decoration: none; padding: 5px 12px; border-radius: 6px; }
-/* someone dropped: who, and Keep watching. Above the middle, clear of a message there; over a title card too */
-#wp-drop { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); z-index: 6; }
-#wp-drop[hidden] { display: none; }
-/* the room's status ("Bob paused at 12:34"): over the picture's corner, gone when there's nothing to say */
-#wp-status { position: absolute; left: 12px; bottom: 10px; z-index: 6; max-width: 60%; padding: 4px 10px; border-radius: 6px;
-  background: rgba(0, 0, 0, .6); color: var(--text); font-size: 13px; pointer-events: none; }
-#wp-status:empty { display: none; }
-/* Skip Intro / Credits and up next: the corner opposite the status, never faded (nothing here needs the mouse) */
-#wp-skipbox { position: absolute; right: 24px; bottom: 24px; z-index: var(--wp-z-pop); display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
-  max-width: calc(100% - 48px); pointer-events: none; transition: bottom .2s; }
-#wp-skipbox > * { pointer-events: auto; }
-#wp-skip { padding: 8px 16px; font-size: 15px; border-radius: 6px; }
-#wp-skip[hidden], #wp-upnext[hidden], #wp-upnext-cancel[hidden] { display: none; }
-#wp-upnext { padding: 10px 14px; text-align: left; }
-#wp-upnext-title { font-weight: 600; }
-#wp-upnext button { margin-top: 8px; padding: 5px 12px; border-radius: 6px; }
+/* what lies over the picture (room/bar/stage.tsx): each has a place of its own on the stage */
+#wp-over { position: absolute; inset: 0; pointer-events: none; }
+#wp-over > [data-slot="broken"] { position: absolute; left: 0; bottom: 0; z-index: 6; pointer-events: auto; background: var(--wp-bg); }
 body.wp-info-on #wp-skipbox { display: none; }
 
 /* ---- the room info view (room-info.js): before there's a picture, Jellyfin's art for what's on ----
@@ -974,7 +946,6 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-edit-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; width: min(640px, 100%); max-height: 90vh; overflow: auto; }
 .wp-edit-box h2 { margin: 0 0 10px; font: 600 18px var(--wp-serif); }
 #wp-edit-note { margin: 0 0 14px; line-height: 1.5; }
-@media (max-width: 700px) { #wp-results { width: 80vw; } }
 
 /* the party copies' pop-ups until the chat's (window.__wpNotice) are in */
 .wp-lc-toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 2147483160;

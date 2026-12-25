@@ -1,11 +1,12 @@
 // Skip and up next: what the room's position says (spec 2026-11-06).
 import { readSegments } from '../../shared/jellyfin.ts';
 import type { Shaped } from '../../shared/shape.ts';
+import { say } from '../shown.ts';
 import { targetPos } from '../timeline.ts';
 import type { Timeline } from '../app.ts';
 import { parseSegments, skipAction, upNextArm, upNextStart, upNextView } from '../up-next.ts';
 import type { NextView, Span } from '../up-next.ts';
-import { R, el, jf, sNow, send } from './from-room.ts';
+import { R, jf, sNow, send } from './from-room.ts';
 import { itemEnd, seekRoom } from './player.ts';
 
 type Raw = NonNullable<Shaped<typeof readSegments>['Items']>;
@@ -42,12 +43,6 @@ function segments(item: string, end: number): Span[] {
     memo = { item, end, raw, segs: parseSegments(raw, end) };
   return memo.segs;
 }
-function setText(e: HTMLElement, t: string): void {
-  if (e.textContent !== t) e.textContent = t;
-}
-function setShown(e: HTMLElement, on: boolean): void {
-  if (e.hidden === on) e.hidden = !on;
-}
 // Not under a title card, without a player, or on a failed page (hub.py ignores its tl-* frames).
 // Someone cancelled: a press on the tail plays it out rather than moving the room on after all.
 export function renderSkip(): void {
@@ -62,14 +57,10 @@ export function renderSkip(): void {
     upNow = upNextView(tl, now, end, next ? R.itemInfo(next) : null);
     if (upNow && skipNow?.act === 'next') skipNow = null; // Play now is that press
   }
-  setShown(el('wp-skip'), !!skipNow);
-  if (skipNow) setText(el('wp-skip'), skipNow.label);
-  setShown(el('wp-upnext'), !!upNow);
-  if (!upNow) return;
-  setText(el('wp-upnext-text'), upNow.text);
-  setText(el('wp-upnext-title'), upNow.title);
-  setText(el('wp-upnext-go'), upNow.go);
-  setShown(el('wp-upnext-cancel'), upNow.cancel);
+  say(R.shown.stage, {
+    skip: skipNow?.label ?? null,
+    next: upNow && { text: upNow.text, title: upNow.title, go: upNow.go, cancel: upNow.cancel }
+  });
 }
 const sayNext = (tl: Timeline, op: string, pos?: number): boolean =>
   !!tl.item && send({ type: 'tl-next', op, item: tl.item, rev: tl.rev, pos });

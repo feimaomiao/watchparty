@@ -3,6 +3,7 @@
 'use strict';
 const { WEB_DIST } = require('../toolchain');
 const { DOM, roomElement } = require('./fake-room.js');
+const { createShown } = require('../../web/src/room/shown.ts');
 const fs = require('fs'),
   path = require('path');
 const from = (dir, names) =>
@@ -1966,7 +1967,7 @@ eq(
         sendCopyState() {},
         sNow: () => 100000,
         status() {},
-        $: () => ({ hidden: true, textContent: '' }),
+        shown: createShown(),
         renderBar() {},
         ready() {},
         duckLease() {},
@@ -3285,6 +3286,7 @@ function playerPage() {
   };
   const R = Object.assign({}, r, {
     $,
+    shown: createShown(),
     BASE: '',
     JF: 'http://jf',
     abs: x => x,
@@ -4538,6 +4540,7 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     const el = () => ({ style: {}, classList: { toggle() {} }, appendChild() {} });
     const R = Object.assign({}, r, {
       $: el,
+      shown: createShown(),
       BASE: '',
       jf: () => Promise.resolve({}),
       item: () => Promise.resolve({}),

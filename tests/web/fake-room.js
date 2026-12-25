@@ -6,7 +6,7 @@ const fs = require('fs'),
   path = require('path'),
   vm = require('vm');
 
-const PARTS = ['sync', 'shows', 'home', 'gifs', 'colors', 'player', 'info'];
+const PARTS = ['bar', 'sync', 'shows', 'home', 'gifs', 'colors', 'player', 'info'];
 
 function storage(kept = new Map()) {
   return {

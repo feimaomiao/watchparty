@@ -47,7 +47,8 @@ const RATE = kind === 'conv' ? 125000 : 500000,
     const term = kind === 'conv' ? 'WP Show' : 'WP Plain';
     await B.eval(q => {
       const i = document.getElementById('wp-search');
-      i.value = q;
+      // (as typing does it: React hears no value a script sets)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, q);
       i.dispatchEvent(new Event('input', { bubbles: true }));
     }, term);
     await B.click(q => {
