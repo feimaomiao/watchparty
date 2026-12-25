@@ -492,7 +492,7 @@ try {
   // 6e. the chat in the room (chat-overlay.js in room mode): messages, who-did-what notices (pop-ups),
   // a call, and pure call's pause going through the room's timeline
   const chatText = (p: Page) =>
-    p.evaluate(() => document.querySelector<HTMLElement>('.wp-panel [data-wp="msgs"]')?.innerText ?? '');
+    p.evaluate(() => document.querySelector<HTMLElement>('.wp-panel [data-wp="msgs"]')?.textContent ?? '');
   L.ck(
     '6e the overlay is in the room (chat panel built, room mode)',
     await L.until(() => A.evaluate(() => !!document.querySelector('.wp-panel') && !!window.__wpNotice), 10000)

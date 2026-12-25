@@ -327,7 +327,7 @@ try {
       A.evaluate(
         () =>
           !document.querySelector('.wp-msg img.wp-gif') &&
-          /xqcVibe/.test(document.querySelector<HTMLElement>('.wp-msgs')?.innerText ?? '')
+          /xqcVibe/.test(document.querySelector<HTMLElement>('.wp-msgs')?.textContent ?? '')
       ),
     8000
   );

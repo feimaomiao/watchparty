@@ -195,7 +195,7 @@ try {
       words
     );
   const chat = (p: Page) =>
-    p.evaluate(() => document.querySelector<HTMLElement>('.wp-panel [data-wp="msgs"]')?.innerText ?? '');
+    p.evaluate(() => document.querySelector<HTMLElement>('.wp-panel [data-wp="msgs"]')?.textContent ?? '');
   await say(A2, 'first line');
   const first = await L.until(async () => (/first line/.test(await chat(B2)) ? await chat(B2) : null), 8000);
   L.ck('3 her line in the room is under the name from the homepage', !!first && /Ally/.test(first), first);
