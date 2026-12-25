@@ -32,7 +32,7 @@ from watchparty import identity, keys
 from watchparty.app import create_app
 
 _found = subprocess.run(
-    ["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance.js")], stdout=subprocess.PIPE, text=True
+    ["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance.ts")], stdout=subprocess.PIPE, text=True
 )
 if _found.returncode:
     sys.exit(_found.returncode)  # it has said why

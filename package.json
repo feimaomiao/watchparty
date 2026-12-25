@@ -1,10 +1,13 @@
 {
   "name": "watchparty-dev",
   "private": true,
+  "type": "module",
   "description": "What the browser code is built with (dependencies: the Docker image installs only these) and checked with (devDependencies: Playwright drives the browser harnesses, c8 measures the Node tests' coverage). Not needed to run the server once web/dist/ is built.",
   "scripts": {
-    "build": "node tests/toolchain.js build",
-    "watch": "node tests/toolchain.js build --watch"
+    "prebuild": "node -e \"const [a, b] = process.versions.node.split('.').map(Number); (process.features.typescript && a !== 23 && !(a === 24 && b < 2)) || process.exit(console.error('Node 22.18, or 24.2 or newer is needed, this is ' + process.version) || 1)\"",
+    "prewatch": "npm run -s prebuild",
+    "build": "node tests/toolchain.ts build",
+    "watch": "node tests/toolchain.ts build --watch"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -17,11 +20,13 @@
     "vite": "^8.4.6"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "c8": "^12.0.0",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "jiti": "^2.7.0",
     "playwright": "^1.55.0",
     "prettier": "3.9.8",
     "typescript": "~6.0.2",

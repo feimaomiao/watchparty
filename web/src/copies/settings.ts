@@ -42,7 +42,7 @@ export function setStreamOnly(on: boolean): void {
 export function playCopies(): boolean {
   return !streamOnly() && pref('wp_lc_play', 'copy') !== 'stream';
 }
-// smaller parts for tests only (e2e_room's downloads, e2e_sim/downloads_bad_link.js)
+// smaller parts for tests only (e2e_room's downloads, e2e_sim/downloads_bad_link.ts)
 export function partSize(): number {
   const n = prefNumber('wp_lc_partsize');
   return n >= 1048576 ? n : PART;
@@ -177,7 +177,7 @@ const SHARE: ShareParams = {
   maxBps: 1e7
 };
 export function shareParams(): ShareParams {
-  const calmMs = prefNumber('wp_lc_share_calm_ms'); // (test-sized by tests/e2e_room/room.js)
+  const calmMs = prefNumber('wp_lc_share_calm_ms'); // (test-sized by tests/e2e_room/room.ts)
   return { ...SHARE, calmMs: calmMs > 0 ? calmMs : SHARE.calmMs };
 }
 export function cleanOn(): boolean {

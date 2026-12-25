@@ -37,7 +37,7 @@ DATASET = re.compile(r"\.dataset\.([a-z]\w*)")
 # Whole names, and never one the pages have: that would hide the day they drop it (a test below).
 OWN = {
     *("wp-alice", "wp-bob", "wp-nobody", "wp-shared-pw", "wp-e2e-test", "wp-sptest"),
-    *("wp-e2e", "wp-e2e-admin-login", "wp-e2e-approver", "wp-e2e-approver-bob", "wp-sim"),
+    *("wp-e2e", "wp-e2e-admin-login", "wp-e2e-approver-bob", "wp-sim"),
     *("wp_admin", "__wpSettingsPart", "__wpSocket"),
     *("#box", "#c", "#l", "#movie", "#other", "#stage", "#v", "#vol", "#settings"),  # (the last is an address's)
     *("data-wp=setadmin", "data-wp=sethelp", "data-wp=setsignout"),  # looked for because they must not be there

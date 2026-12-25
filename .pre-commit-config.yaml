@@ -76,4 +76,4 @@ repos:
         entry: ./run-tests.sh --no-browser
         pass_filenames: false
         require_serial: true
-        exclude: \.md$|^docs/|^LICENSE$|^\.gitignore$|^\.git-blame-ignore-revs$
+        exclude: \.md$|^docs/(?!.*\.ts$)|^LICENSE$|^\.gitignore$|^\.git-blame-ignore-revs$

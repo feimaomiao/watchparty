@@ -324,7 +324,7 @@ function start(): void {
     });
 }
 // 1. for the tests: the engine, and what else they read or call of it
-window.__WP_LC_TEST__ = {
+const forTests = {
   ...engine,
   brings,
   callOn,
@@ -336,6 +336,7 @@ window.__WP_LC_TEST__ = {
   standAside,
   storageReport
 };
+window.__WP_LC_TEST__ = forTests;
 // 2. playback waits for the index, but never long
 setTimeout(() => readyResolve(), 4000);
 listen();
@@ -346,3 +347,9 @@ window.__wpLocalCopy = api;
 // 4. whether copies are on here, then the index, and what goes by itself
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
 else start();
+
+declare global {
+  interface Window {
+    __WP_LC_TEST__?: typeof forTests;
+  }
+}

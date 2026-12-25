@@ -1,8 +1,8 @@
 """The end-to-end scripts click as a person does.
 
 `element.click()` inside the page presses a button that is hidden, or under something else, as well as any other:
-with the GIFs' sticker tray button at `display: none`, room_gifs.js still passed. Playwright's `page.click(...)`, and
-`tab.click(...)` of tests/e2e_sim/cdp.js, wait until the thing can be clicked and fail when it can't.
+with the GIFs' sticker tray button at `display: none`, room_gifs.ts still passed. Playwright's `page.click(...)`, and
+`tab.click(...)` of tests/e2e_sim/cdp.ts, wait until the thing can be clicked and fail when it can't.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def scripted(code: str) -> list[int]:
 
 
 def test_the_end_to_end_scripts_click_like_a_person() -> None:
-    files = [f for f in TESTS.glob("e2e_*/**/*") if f.suffix in (".js", ".mjs", ".cjs", ".ts", ".py")]
+    files = [f for f in TESTS.glob("e2e_*/**/*") if f.suffix in (".ts", ".py")]
     assert len(files) > 25
     bad = [f"{f.relative_to(TESTS)}:{n}" for f in files for n in scripted(f.read_text(encoding="utf-8"))]
     assert not bad, (

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Retakes the five README screenshots (docs/screenshots/*.jpg) in the real app. See README.md here.
-#   ./run.sh          prepare.sh, a throwaway Jellyfin, a local watchparty, take.js, then copy the
+#   ./run.sh          prepare.sh, a throwaway Jellyfin, a local watchparty, take.ts, then copy the
 #                     JPGs into docs/screenshots/ and stop the watchparty (Jellyfin stays up to look
 #                     around in; the next run makes a new one)
 #   ./run.sh down     remove the Jellyfin container with all it holds (the downloads stay)
@@ -72,13 +72,13 @@ cat >"$W/wp/config.json" <<EOF
 {"jellyfinPublicUrl": "$JF", "jellyfinServerUrl": "$JF", "ffmpeg": "",
  "sevenTv": {"enabled": false, "setIds": ["global"]}, "callStun": [], "emotePollMin": 1440}
 EOF
-node "$REPO/tests/toolchain.js" build
-"$(node "$REPO/tests/toolchain.js" python)" "$REPO/watchparty_server.py" --config "$W/wp/config.json" --port 8799 >"$W/wp/server.log" 2>&1 &
+node "$REPO/tests/toolchain.ts" build
+"$(node "$REPO/tests/toolchain.ts" python)" "$REPO/watchparty_server.py" --config "$W/wp/config.json" --port 8799 >"$W/wp/server.log" 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do curl -sf -o /dev/null "$WP/healthz" && break || sleep 1; done
 
-WP_SHOTS_DIR=$W WP_SHOTS_PW=$PW JF=$JF WP=$WP node "$HERE/take.js"
+WP_SHOTS_DIR=$W WP_SHOTS_PW=$PW JF=$JF WP=$WP node "$HERE/take.ts"
 
 # 1440x810 pages drawn at 1.5x: four frames scaled to 1920x1080, and Settings at Shows cut out at 1152x648
 cd "$W/shots"

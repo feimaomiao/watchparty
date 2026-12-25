@@ -18,7 +18,7 @@ function typeIn(field, text) {
   drawn();
 }
 // What a browser tells the document when the element that has the pointer is taken away. (It captures none for an event a
-// script made: run-chat.js has the real one.)
+// script made: run-chat.ts has the real one.)
 function lostPointer() {
   document.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
 }

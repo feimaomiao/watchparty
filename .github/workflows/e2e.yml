@@ -5,11 +5,11 @@
 #             (tests/e2e_jellyfin/throwaway_jellyfin.sh): over an hour of runner time, so not while the pull
 #             request is a draft. When it is marked ready, and on every push from then on
 #   picked    by hand, only what is named (`runs` wants the start of a line in tests/e2e_sim/run.sh's list):
-#               gh workflow run e2e.yml --ref <branch> -f scripts='tests/e2e_room/room.js tests/e2e_room/show_switch.js'
-#               gh workflow run e2e.yml --ref <branch> -f runs='reload.js real'
+#               gh workflow run e2e.yml --ref <branch> -f scripts='tests/e2e_room/room.ts tests/e2e_room/show_switch.ts'
+#               gh workflow run e2e.yml --ref <branch> -f runs='reload.ts real'
 # By hand with neither, everything runs, on a draft's branch too.
-# tests/server/test_workflows.py fails when a script is in no job. What it lists as manual: voicegate_check.js
-# wants macOS's `say`. WebKit's part of e2e_call.js is skipped here (it says so): run that one on a Mac.
+# tests/server/test_workflows.py fails when a script is in no job. What it lists as manual: voicegate_check.ts
+# wants macOS's `say`. WebKit's part of e2e_call.ts is skipped here (it says so): run that one on a Mac.
 name: E2E
 
 on:
@@ -20,10 +20,10 @@ on:
       - 'watchparty/**'
       - watchparty_server.py
       - 'tests/e2e_*/**'
-      - tests/toolchain.js
+      - tests/toolchain.ts
       - package.json
       - package-lock.json
-      - build-web.js
+      - build-web.ts
       - tsconfig.json
       - pyproject.toml
       - uv.lock
@@ -56,22 +56,22 @@ jobs:
         # up to about a minute and a half each: a long script in parts, the short ones after one another
         include:
           - name: call, joining
-            scripts: tests/e2e_call/e2e_call.js --part=join
+            scripts: tests/e2e_call/e2e_call.ts --part=join
           - name: call, restarts and reloads
-            scripts: tests/e2e_call/e2e_call.js --part=restart
+            scripts: tests/e2e_call/e2e_call.ts --part=restart
           - name: call, one camera big
-            scripts: tests/e2e_call/e2e_call.js --part=big
+            scripts: tests/e2e_call/e2e_call.ts --part=big
           - name: call photos, relay probe
             scripts: |
-              tests/e2e_call/e2e_call.js --part=photos
-              tests/e2e_call/relayprobe_check.js
+              tests/e2e_call/e2e_call.ts --part=photos
+              tests/e2e_call/relayprobe_check.ts
           - name: devices, weak link, admin
             scripts: |
-              tests/e2e_call/devices_check.js
-              tests/e2e_call/weak_link.js
-              tests/e2e_call/admin_check.js
+              tests/e2e_call/devices_check.ts
+              tests/e2e_call/weak_link.ts
+              tests/e2e_call/admin_check.ts
           - name: stream restarts
-            scripts: tests/e2e_hls/stream_restart.js
+            scripts: tests/e2e_hls/stream_restart.ts
             ffmpeg: true
     env:
       CHROME: /usr/bin/google-chrome
@@ -135,23 +135,23 @@ jobs:
       matrix:
         include:
           - name: room, downloads
-            scripts: tests/e2e_room/room.js tests/e2e_room/room_downloads.js
+            scripts: tests/e2e_room/room.ts tests/e2e_room/room_downloads.ts
           - name: next episode early, movies in pieces
-            scripts: tests/e2e_room/next_early.js tests/e2e_room/movie_pieces.js
+            scripts: tests/e2e_room/next_early.ts tests/e2e_room/movie_pieces.ts
           - name: episodes, shows, sound, subtitles, homepage, GIFs, colors, admin
             scripts: >-
-              tests/e2e_room/episode_change.js tests/e2e_room/show_switch.js tests/e2e_room/audio_tracks.js
-              tests/e2e_room/subtitles.js
-              tests/e2e_room/home_profile.js tests/e2e_room/gif_search.js tests/e2e_room/room_gifs.js
-              tests/e2e_room/room_colors.js tests/e2e_jellyfin/admin_login.py
+              tests/e2e_room/episode_change.ts tests/e2e_room/show_switch.ts tests/e2e_room/audio_tracks.ts
+              tests/e2e_room/subtitles.ts
+              tests/e2e_room/home_profile.ts tests/e2e_room/gif_search.ts tests/e2e_room/room_gifs.ts
+              tests/e2e_room/room_colors.ts tests/e2e_jellyfin/admin_login.py
           - name: socket drops, reloads
-            runs: (socket_drops|reload).js
+            runs: (socket_drops|reload).ts
           - name: bad link with conversions
-            runs: downloads_bad_link.js .* conv
+            runs: downloads_bad_link.ts .* conv
           - name: bad link that hangs, camera glide
-            runs: (downloads_bad_link.js hangs plain|camera_glide.js)
+            runs: (downloads_bad_link.ts hangs plain|camera_glide.ts)
           - name: bad link that cuts, hidden tabs, pure call
-            runs: (downloads_bad_link.js cuts plain|start_hidden_tab.js|hidden_next.js|copies_hidden_tab.js|pure_popout.js)
+            runs: (downloads_bad_link.ts cuts plain|start_hidden_tab.ts|hidden_next.ts|copies_hidden_tab.ts|pure_popout.ts)
     env:
       CHROME: /usr/bin/google-chrome
       SCRIPTS: ${{ matrix.scripts }}
@@ -172,7 +172,7 @@ jobs:
             ran=1
             echo "::group::$script"
             bash tests/e2e_jellyfin/throwaway_jellyfin.sh up
-            node tests/toolchain.js run "$script" || failed="$failed $script"
+            node tests/toolchain.ts run "$script" || failed="$failed $script"
             echo '::endgroup::'
           done
           if [ -n "${RUNS// /}" ]; then

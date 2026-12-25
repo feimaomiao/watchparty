@@ -1,6 +1,6 @@
-"""The git commands that took other agents' work with them (.claude/hooks/git-guard.js).
+"""The git commands that took other agents' work with them (.claude/hooks/git-guard.ts).
 
-And the way to do without: tests/on-commit.js. `git stash` was the habit for seeing a test fail on old code,
+And the way to do without: tests/on-commit.ts. `git stash` was the habit for seeing a test fail on old code,
 and files of another agent were swept into a commit, or put back to the last commit, more than once.
 """
 
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-GUARD = os.path.join(".claude", "hooks", "git-guard.js")
+GUARD = os.path.join(".claude", "hooks", "git-guard.ts")
 
 
 def git(at: Path, *args: str) -> None:
@@ -33,6 +33,7 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     (main / ".claude" / "hooks").mkdir(parents=True)
     with open(os.path.join(ROOT, GUARD), encoding="utf-8") as f:
         (main / GUARD).write_text(f.read(), encoding="utf-8")
+    (main / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     git(top, "init", "-q", "main")
     git(main, "add", ".")
     git(main, "commit", "-qm", "x")
@@ -41,10 +42,23 @@ def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return top
 
 
-def refused(repo: Path, command: str, at: str = "main") -> bool:
+def as_claude_starts_it(project: Path) -> list[str]:
+    with open(os.path.join(ROOT, ".claude", "settings.json"), encoding="utf-8") as f:
+        (entry,) = json.load(f)["hooks"]["PreToolUse"]
+    assert set(entry["matcher"].split("|")) == {"Bash", "PowerShell"}
+    (hook,) = entry["hooks"]
+    return [hook["command"], *(a.replace("${CLAUDE_PROJECT_DIR}", project.as_posix()) for a in hook["args"])]
+
+
+def refused(repo: Path, command: str, at: str = "main", node_options: str = "") -> bool:
     call = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repo / at)}
     got = subprocess.run(
-        ["node", str(repo / "main" / GUARD)], input=json.dumps(call), capture_output=True, text=True, encoding="utf-8"
+        as_claude_starts_it(repo / "main"),
+        input=json.dumps(call),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "NODE_OPTIONS": node_options},
     )
     assert got.returncode in (0, 2), got.stderr
     assert bool(got.stderr) == (got.returncode == 2), got.stderr
@@ -121,18 +135,18 @@ def test_a_branch_unrelated_to_main_is_not_pushed(repo: Path) -> None:
         assert not refused(repo, command, "tree"), command
 
 
-def test_claude_runs_it_on_both_shells() -> None:
-    with open(os.path.join(ROOT, ".claude", "settings.json"), encoding="utf-8") as f:
-        (entry,) = json.load(f)["hooks"]["PreToolUse"]
-    assert set(entry["matcher"].split("|")) == {"Bash", "PowerShell"}
-    assert entry["hooks"][0]["args"] == ["${CLAUDE_PROJECT_DIR}/" + GUARD.replace(os.sep, "/")]
+def test_no_git_command_runs_where_the_guard_does_not_start(repo: Path) -> None:
+    """Claude Code goes on after a hook that fails in any other way than with 2, so the guard would just be gone."""
+    before_ts = "--no-experimental-strip-types"  # what Node before 22.18 is without
+    assert refused(repo, "git status", node_options=before_ts)
+    assert not refused(repo, "node --version", node_options=before_ts)
 
 
 def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> None:
     """In a repository of its own: CI checks out the last commit alone, with no older one to go back to."""
     here = tmp_path / "repo"
     (here / "tests").mkdir(parents=True)
-    for f in ("on-commit.js", "toolchain.js"):
+    for f in ("on-commit.ts", "toolchain.ts"):
         shutil.copy(os.path.join(ROOT, "tests", f), here / "tests")
     git(here, "init", "-q")
     git(here, "add", ".")
@@ -144,7 +158,7 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> N
 
     def run(*args: str) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ, PY=sys.executable, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
-        return subprocess.run(["node", "tests/on-commit.js", *args], cwd=here, env=env, capture_output=True, text=True)
+        return subprocess.run(["node", "tests/on-commit.ts", *args], cwd=here, env=env, capture_output=True, text=True)
 
     probe = "import os, sys, aiohttp; print(os.getcwd()); sys.exit(3 if os.path.exists('tests/new.py') else 4)"
     for args, code in ((["HEAD"], 4), (["HEAD", "--with", "tests/new.py"], 3)):
@@ -161,7 +175,7 @@ def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp
     here = tmp_path / "repo"
     (here / "web" / "src").mkdir(parents=True)
     (here / "tests").mkdir()
-    for f in ("build-web.js", "tsconfig.json", "package-lock.json", "tests/on-commit.js", "tests/toolchain.js"):
+    for f in ("build-web.ts", "tsconfig.json", "package-lock.json", "tests/on-commit.ts", "tests/toolchain.ts"):
         shutil.copy(os.path.join(ROOT, f), here / f)
     (here / "web/src/page.ts").write_text("import five from 'tiny';\nconsole.log(five);\n", encoding="utf-8")
     (here / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
@@ -174,9 +188,10 @@ def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp
         (packages / name / "index.js").write_text(script, encoding="utf-8")
         (packages / name / "package.json").write_text('{"name": "tiny", "version": "1.0.0"}', encoding="utf-8")
         (packages / name / "LICENSE").write_text("Do as you like.", encoding="utf-8")
-    vite = json.dumps(os.path.join(ROOT, "node_modules/vite/dist/node/index.js"))
+    vite = json.dumps(Path(ROOT, "node_modules/vite/dist/node/index.js").resolve().as_uri())
     (packages / "vite").mkdir()
-    (packages / "vite/index.js").write_text(f"module.exports = require({vite});\n", encoding="utf-8")
+    (packages / "vite/package.json").write_text('{"type": "module", "exports": "./index.js"}', encoding="utf-8")
+    (packages / "vite/index.js").write_text(f"export * from {vite};\n", encoding="utf-8")
     before = {p: p.read_bytes() for p in packages.rglob("*") if p.is_file()}
 
     # what a page prints, and then what npm does: `install` replaces single packages, `ci` empties node_modules/
@@ -184,7 +199,7 @@ def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp
     ci = "for (const n of fs.readdirSync('node_modules')) fs.rmSync('node_modules/' + n, { recursive: true });"
     for js in ("", install, ci):
         got = subprocess.run(
-            ["node", "tests/on-commit.js", "HEAD", "--", "node", "-e", "require('./web/dist/page.js');" + js],
+            ["node", "tests/on-commit.ts", "HEAD", "--", "node", "-e", "require('./web/dist/page.js');" + js],
             cwd=here,
             env=dict(os.environ, PY=sys.executable),
             capture_output=True,

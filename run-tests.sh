@@ -29,14 +29,15 @@ for arg in "$@"; do
 done
 fail=0
 skipped=
+npm run -s prebuild || exit 1 # a Node that runs .ts files
 # the uv environment (uv sync); a worktree has no .venv of its own: use the main checkout's
-PY=$(node tests/toolchain.js python) && [ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
-export NODE_PATH=${NODE_PATH:-$(node tests/toolchain.js modules)}
+PY=$(node tests/toolchain.ts python) && [ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
+export NODE_PATH=${NODE_PATH:-$(node tests/toolchain.ts modules)}
 # web/dist/, which the server, its tests and the harnesses use
-node tests/toolchain.js build || exit 1
+node tests/toolchain.ts build || exit 1
 if [ -n "$fast" ]; then
-  node tests/toolchain.js tsc -p . || { echo "FAIL tsc"; fail=1; }
-  node tests/toolchain.js eslint web/src || { echo "FAIL eslint"; fail=1; }
+  node tests/toolchain.ts tsc -b tests || { echo "FAIL tsc"; fail=1; } # web/src/ too: tests/tsconfig.pages.json
+  node tests/toolchain.ts eslint web/src tests build-web.ts eslint.config.ts .claude/hooks docs/screenshots/staging || { echo "FAIL eslint"; fail=1; }
   "$PY" -m ty check --no-progress --python "$PY" || { echo "FAIL ty check"; fail=1; }
   # most of a server test is waiting: four at a time. (A .venv from before pytest-xdist runs them in turn)
   workers=()
@@ -53,7 +54,7 @@ if [ -n "$fast" ]; then
   else
     "$PY" -m pytest -q ${workers[@]+"${workers[@]}"} || fail=1
   fi
-  for t in tests/web/test-*.js; do
+  for t in tests/web/test-*.ts; do
     node "$t" >/dev/null || { echo "FAIL $t"; fail=1; }
   done
   if [ -n "$coverage" ]; then
@@ -63,7 +64,7 @@ if [ -n "$fast" ]; then
   fi
 fi
 if [ -n "$browser$realtime" ]; then
-  export CHROME; CHROME=$(node tests/toolchain.js chrome) || { echo "no Google Chrome: install it, or set CHROME to its path"; exit 1; }
+  export CHROME; CHROME=$(node tests/toolchain.ts chrome) || { echo "no Google Chrome: install it, or set CHROME to its path"; exit 1; }
 fi
 if [ -n "$browser" ]; then
   export HERE; HERE=$(node -p 'require("url").pathToFileURL(process.cwd()).href') # Chrome on Windows takes no relative path
@@ -102,13 +103,13 @@ if [ -n "$browser" ]; then
   # The auto-hidden dock under a real mouse (hover can't be faked with synthetic events), the chat in real time, and
   # the real room page.
   for t in dock-hover chat room; do
-    node tests/harness/run-$t.js; rc=$?
+    node tests/harness/run-$t.ts; rc=$?
     if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }$t (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
   done
 fi
 if [ -n "$realtime" ]; then
   # Real-time harnesses (real WebRTC; can't run under virtual time) need playwright.
-  node tests/harness/run-realtime.js; rc=$?
+  node tests/harness/run-realtime.ts; rc=$?
   if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }realtime harnesses (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
 fi
 if [ -n "$others" ]; then
@@ -118,10 +119,10 @@ if [ -n "$others" ]; then
     case ${PIPESTATUS[0]} in 0) ;; 2) skipped="${skipped:+$skipped; }$(sed -n 's/^SKIP //p' "$said" | grep . || echo "$*")" ;; *) fail=1 ;; esac
   }
   for b in firefox webkit; do
-    for t in chat dock-hover room; do other tests/harness/run-$t.js $b; done
+    for t in chat dock-hover room; do other tests/harness/run-$t.ts $b; done
   done
-  other tests/harness/run-realtime.js firefox realtime-test-copies.html
-  other tests/harness/run-safari.js
+  other tests/harness/run-realtime.ts firefox realtime-test-copies.html
+  other tests/harness/run-safari.ts
   rm -f "$said"
   if [ $fail = 0 ] && [ -n "$skipped" ]; then echo "NOT ALL OF IT RAN — SKIPPED: $skipped"; exit 2; fi
 fi

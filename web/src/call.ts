@@ -21,7 +21,8 @@ import { AV, collectStats } from './call/stats.ts';
 import { BOOST, DUCK, dbOf } from './call/voice.ts';
 
 // 1. for the tests: what they read of the call, and the numbers they change (the Node tests import the modules)
-window.__WP_CALL_TEST__ = { AV, BOOST, DUCK, collectStats, dbOf, relayStart, relayTake };
+const forTests = { AV, BOOST, DUCK, collectStats, dbOf, relayStart, relayTake };
+window.__WP_CALL_TEST__ = forTests;
 
 function start(): void {
   window.__wpCallStarted = true;
@@ -33,3 +34,9 @@ function start(): void {
 }
 // 2. window.__wpCall, which the overlay subscribes to and hands the frames it kept: last, once the call can answer
 if (!window.__wpCallStarted) start();
+
+declare global {
+  interface Window {
+    __WP_CALL_TEST__?: typeof forTests;
+  }
+}

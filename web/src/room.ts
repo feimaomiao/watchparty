@@ -175,7 +175,7 @@ const core = Object.assign(state, own, helpers),
   colors = createColors(),
   info = createInfo();
 setRoom(Object.assign(core, { ...sync, ...player, ...shows, ...home.on, ...gifs.on, ...colors.on, ...info.on }));
-window.__wpRoomApp = R; // for the tests and docs/screenshots/staging/take.js: nothing of ours reads it
+window.__wpRoomApp = R; // for the tests and docs/screenshots/staging/take.ts: nothing of ours reads it
 
 // 2. when this browser first ran per-room settings (seedRoomSettings)
 if (!(+pref('wp_room_sets_at', '0') > 0)) setPref('wp_room_sets_at', String(Date.now()));

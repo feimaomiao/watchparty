@@ -210,7 +210,7 @@ idle ──(load)──► loading ──(all ready)──► paused
 ## Browser (`web/`)
 
 The server serves `web/dist/`, one flat URL namespace so modules load siblings beside themselves. Every file in
-it that is served is listed in `WEB_ASSETS` (`watchparty/assets.py`). `npm run build` (`build-web.js`, which runs
+it that is served is listed in `WEB_ASSETS` (`watchparty/assets.py`). `npm run build` (`build-web.ts`, which runs
 Vite) makes it out of `web/`:
 
 - **`web/src/<name>.ts` or `.tsx`**, an entry, is bundled with what it imports from the folders of `web/src/` into
@@ -334,7 +334,7 @@ changes. `room.css` alone has the light colors.
 What lies over the picture is always dark: the stage, the dock, call pictures, the floating chat, stickers and pop-ups.
 Such an area has the class `wp-dark`, on which both stylesheets declare the dark palette again (a custom property is
 worked out where it is declared, so the area would otherwise inherit the light page's). Two rules keep both modes right,
-checked by `test-room-logic.js`: a rule takes its colors from the palette's variables, never written out, unless it is
+checked by `test-room-logic.ts`: a rule takes its colors from the palette's variables, never written out, unless it is
 for an area that is always dark; and what light mode changes is declared on `.wp-dark` too. A person's name in their
 color has the class `wp-named` and the color in `--wp-name`: a light page darkens it to be read.
 
@@ -365,8 +365,8 @@ can stub it cleanly:
 - **One emote map**: `chat-overlay.js` keeps the server's 7TV map (`state.emotes7`) and the room's GIFs
   (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a
   shared name. The viewer's own (`state.myGifs`) stay out of it.
-- **Pure helpers** are in modules that touch nothing of the page when they load: `tests/web/test-*-logic.js`
-  `require()` the `.ts`.
+- **Pure helpers** are in modules that touch nothing of the page when they load: `tests/web/test-*-logic.ts`
+  import the `.ts`.
 - **Shared helpers**: `web/src/shared/` has the small pure ones that several scripts use, one source for each, and no
   state. `replyExcerpt` is copied between JavaScript and Python.
 - **What comes in**: in `web/src/`, JSON from the server, Jellyfin, another browser or `localStorage` is `unknown` until a
@@ -394,7 +394,7 @@ can stub it cleanly:
   `default-base-is-moof` and an 8-byte `free` box).
 - **HLS timestamp shifts across encode restarts**: when Jellyfin restarts a transcode mid-stream,
   segment timestamps can diverge from playlist offsets. `trueTimeLoader()` in `web/src/room/true-time.ts` places
-  each fragment at its true media time (`tests/e2e_hls/stream_restart.js` verifies this).
+  each fragment at its true media time (`tests/e2e_hls/stream_restart.ts` verifies this).
 - **Hidden tabs in Chrome load no `<video>`**: a background tab that has never played cannot
   decode/verify a finished downloaded copy itself, and Playwright pages are always reported as
   visible. Cache-backed copies therefore rely on the server's integrity check, and hidden-tab

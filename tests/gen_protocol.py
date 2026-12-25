@@ -1,6 +1,6 @@
 """Writes web/src/shared/protocol.gen.ts, the messages on /ws as TypeScript, from watchparty/messages.py.
 
-    node tests/toolchain.js run tests/gen_protocol.py
+    node tests/toolchain.ts run tests/gen_protocol.py
 
 tests/server/test_protocol.py fails while the file is not what this makes. What it can't translate it refuses.
 """
@@ -16,7 +16,7 @@ from watchparty import messages
 OUT = Path(__file__).resolve().parents[1] / "web/src/shared/protocol.gen.ts"
 HEAD = """\
 // Made by tests/gen_protocol.py from watchparty/messages.py. Not edited: change the server's file, then run
-//   node tests/toolchain.js run tests/gen_protocol.py
+//   node tests/toolchain.ts run tests/gen_protocol.py
 """
 WIDTH = 120  # .prettierrc.json: prettier has to find nothing to do here
 SIMPLE = {str: "string", int: "number", float: "number", bool: "boolean", type(None): "null", object: "unknown"}

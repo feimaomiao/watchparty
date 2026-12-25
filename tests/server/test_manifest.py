@@ -63,7 +63,7 @@ def stamp() -> assets.Built:
 
 
 def compiled() -> set[str]:
-    """What web/src/ was built into: a script for each entry, and a stylesheet if it imports one (build-web.js)."""
+    """What web/src/ was built into: a script for each entry, and a stylesheet if it imports one (build-web.ts)."""
     return set(stamp()["compiled"])
 
 

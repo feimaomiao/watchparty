@@ -37,7 +37,5 @@ declare global {
     /** One call a page: a second call.js (a harness's own stand-in is the first) stays inert. */
     __wpCallStarted?: boolean;
     __wpCallDebug?: boolean;
-    /** The pure helpers, and the numbers some tests change. */
-    __WP_CALL_TEST__?: object;
   }
 }

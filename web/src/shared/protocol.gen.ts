@@ -1,5 +1,5 @@
 // Made by tests/gen_protocol.py from watchparty/messages.py. Not edited: change the server's file, then run
-//   node tests/toolchain.js run tests/gen_protocol.py
+//   node tests/toolchain.ts run tests/gen_protocol.py
 
 /**
  * The first message, and only that.

@@ -2,7 +2,7 @@
 # PRs run hooks only; server-only PRs run --no-browser; web/harness PRs run the full browser suite),
 # and a cached Docker build check when image inputs change, in jobs side by side; `test` passes when they do.
 # e2e.yml runs the end-to-end scripts: those that need no Jellyfin on every push, the others once the pull
-# request is no longer a draft. Not run by any workflow: voicegate_check.js (macOS's `say`), deploy_smoke.py
+# request is no longer a draft. Not run by any workflow: voicegate_check.ts (macOS's `say`), deploy_smoke.py
 # (a live server) and the deploy file list check in tests/server/test_manifest.py, which wants the host's list
 # (WP_DEPLOY_CONF).
 #
@@ -26,7 +26,7 @@ on:
       - uv.lock
       - package.json
       - package-lock.json
-      - build-web.js
+      - build-web.ts
       - tsconfig.json
       - watchparty_server.py
       - 'watchparty/**'
@@ -74,6 +74,9 @@ jobs:
           while IFS= read -r f; do
             [ -n "$f" ] || continue
             case "$f" in
+              docs/*.ts)
+                tests=true
+                ;;
               *.md|docs/*|.claude/skills/*|.claude/agents/*|.agents/*|.impeccable/*|LICENSE|.gitignore|.git-blame-ignore-revs|.gitattributes|.github/ISSUE_TEMPLATE/*)
                 ;;
               *)
@@ -81,12 +84,12 @@ jobs:
                 ;;
             esac
             case "$f" in
-              web/*|build-web.js|tsconfig.json|tests/harness/*|tests/toolchain.js|run-tests.sh|package.json|package-lock.json|.github/workflows/*)
+              web/*|build-web.ts|tsconfig.json|tests/harness/*|tests/toolchain.ts|run-tests.sh|package.json|package-lock.json|.github/workflows/*)
                 browser=true
                 ;;
             esac
             case "$f" in
-              Dockerfile|.dockerignore|pyproject.toml|uv.lock|package.json|package-lock.json|build-web.js|tsconfig.json|watchparty_server.py|watchparty/*|web/*|.github/workflows/*)
+              Dockerfile|.dockerignore|pyproject.toml|uv.lock|package.json|package-lock.json|build-web.ts|tsconfig.json|watchparty_server.py|watchparty/*|web/*|.github/workflows/*)
                 docker=true
                 ;;
             esac

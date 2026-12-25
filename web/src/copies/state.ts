@@ -31,7 +31,7 @@ interface Watch {
   episode: boolean;
 }
 
-interface State {
+export interface State {
   enabled: boolean | null; // null until config.json answers
   idx: CopyIndex | null; // of the current store
   idxErr: string | number | null; // why the store can't be read (permission, unsupported)
@@ -89,7 +89,7 @@ export function untry(id: string): void {
 }
 
 /** Downloads alongside the stream (share.ts). */
-interface Share {
+export interface Share {
   calmAt: number;
   hist: [at: number, ahead: number][];
   busy: boolean;

@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "rootDir": "../web/src",
+    "outDir": "../node_modules/.cache/web-src-types",
+    "tsBuildInfoFile": "../node_modules/.cache/web-src-types/.tsbuildinfo"
+  },
+  "include": ["../web/src"]
+}

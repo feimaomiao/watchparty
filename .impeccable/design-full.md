@@ -272,14 +272,14 @@ a dialog at 55%. The homepage's picture fades into the page, most behind the roo
 standalone values. `chat-overlay.css` derives the shades with `color-mix()` inside `@supports`,
 over hex fallbacks. `room.css` carries the same tokens and derives the same shades, because the
 homepage doesn't load the overlay. The call's video tab loads only `chat-overlay.css`. A token change
-updates both files (`test-room-logic.js` compares them); a new color is derived from the two bases,
+updates both files (`test-room-logic.ts` compares them); a new color is derived from the two bases,
 not picked by eye. A room's own colors are these two values set on `<html>` (`room/parts/colors.tsx`), so a
 literal copy of either one is a part of the page that stays amber.
 
 **The Dark Over the Picture Rule.** Light mode is a second set of values for the same tokens
 (`:root[data-wp-mode="light"]` in `room.css`), never a second set of rules. What lies over the picture (the stage, the
 dock, call pictures, the floating chat, stickers, pop-ups) has the class `wp-dark` and keeps the dark ones. A color
-written out in a rule would be the same in both, so outside those areas there are none (`test-room-logic.js`).
+written out in a rule would be the same in both, so outside those areas there are none (`test-room-logic.ts`).
 
 **The One Light Rule.** One accent per room, amber by default, and it is the only hue in the chrome.
 People in a room pick its accent and background; `themeColors` in `room/parts/colors.tsx` keeps any pick readable
