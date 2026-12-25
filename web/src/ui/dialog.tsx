@@ -7,6 +7,18 @@ import { Button, type ButtonProps } from './button.tsx';
 import { KEEP_KEYS, keepLost } from './popup-keys.ts';
 import { usePopupPlace } from './use-container.ts';
 
+/**
+ * As soon as the dialog is drawn. Base UI gives the focus to the first thing in it a frame later: a key pressed before that
+ * would go to the button behind it, and Escape close the Settings that one is in. In a microtask, as Base UI looks at what
+ * has the focus before that, and gives it to nothing in a dialog that has it.
+ */
+function arrived(popup: HTMLElement | null) {
+  queueMicrotask(() => {
+    if (popup && !popup.contains(popup.ownerDocument.activeElement)) popup.focus({ preventScroll: true });
+  });
+  return keepLost(popup);
+}
+
 export function Dialog({
   id,
   open,
@@ -50,7 +62,7 @@ export function Dialog({
           onMouseDown={e => e.preventDefault()} // (a right click would take the focus out, and the keys go with it)
         />
         <BaseDialog.Popup
-          ref={keepLost}
+          ref={arrived}
           id={id}
           data-slot="dialog"
           aria-label={label}

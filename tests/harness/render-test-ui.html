@@ -150,8 +150,12 @@
         await until(() => !dialog());
         ok('keys: the page has them back', lost('k').length === 3);
         el('menu').focus();
+        const drawn = new Promise(done => new MutationObserver(() => dialog() && done()).observe(root, { childList: true, subtree: true })); // prettier-ignore
         el('menu').click();
-        await until(() => dialog() && dialog().contains(document.activeElement));
+        await drawn;
+        await wait(0);
+        ok('keys: a dialog has them as soon as it is drawn', dialog().contains(document.activeElement));
+        await until(() => dialog().contains(document.activeElement) && document.activeElement !== dialog());
 
         // ---- over what ----
         const height = (id, name) => {
