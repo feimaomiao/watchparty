@@ -589,14 +589,18 @@ class CallRelay:
         """The chat socket went away.
 
         Media may still be flowing peer-to-peer, so the member keeps its slot (and counts toward the limit)
-        for CALL_GRACE_S, awaiting a rejoin with the same id. A socket whose entry was already taken over owns
-        nothing: no-op.
+        for CALL_GRACE_S, awaiting a rejoin with the same id. Not when the page itself is gone (1001): Firefox
+        closes the socket of a page that reloads before that page can send its call-leave. A socket whose entry
+        was already taken over owns nothing: no-op.
         """
         cid = self.owned(room, ws)
         if cid is None:
             return
         entry = room.call[cid]
         entry["ws"], entry["grace"] = None, True
+        if ws.close_code == aiohttp.WSCloseCode.GOING_AWAY:
+            await self.expire(room, cid, entry, dropped=False)
+            return
 
         def expire() -> None:
             asyncio.ensure_future(self.expire(room, cid, entry))
@@ -604,12 +608,12 @@ class CallRelay:
         entry["timer"] = asyncio.get_running_loop().call_later(CALL_GRACE_S, expire)
         await self.send_state(room)
 
-    async def expire(self, room: Room, cid: str, entry: CallMember) -> None:
+    async def expire(self, room: Room, cid: str, entry: CallMember, dropped: bool = True) -> None:
         if room.call.get(cid) is entry and entry["grace"]:
             room.call.pop(cid, None)
             if not room.call:
                 room.end_call()
-            self.hub.calllog.left(room.group, entry["user"], len(room.call), dropped=True)
+            self.hub.calllog.left(room.group, entry["user"], len(room.call), dropped=dropped)
             await self.send_state(room)
 
     def rosters(self) -> dict[str, list[RosterEntry]]:

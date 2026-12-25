@@ -262,6 +262,25 @@ def test_disconnect_graces_holds_slot_then_rejoin_takes_it_over() -> None:
     asyncio.run(scenario())
 
 
+def test_a_page_that_is_gone_leaves_without_grace() -> None:
+    # Firefox closes a page's socket (1001) before the page can say goodbye: a reload, another address.
+    async def scenario() -> None:
+        runner, url, _ = await _start()
+        async with websockets.connect(url) as b:
+            a = await websockets.connect(url)
+            await _join(a, "room:group0", "Alice")
+            await _join(b, "room:group0", "Bob")
+            await _call_join(a, A)
+            await _call_join(b, B)
+            await _state_where(b, lambda s: len(s["members"]) == 2)
+            await a.close(code=1001)
+            st = await _recv_type(b, CallStateOut)
+            assert [(m["id"], m["grace"]) for m in st["members"]] == [(B, False)]
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
 def test_takeover_while_old_socket_still_open() -> None:
     # Wi-Fi drop: the client reconnects before the server notices the old socket is dead.
     async def scenario() -> None:
