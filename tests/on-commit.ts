@@ -1,6 +1,6 @@
 // Runs a command on another commit's code, in a throwaway worktree: how a new test is shown to fail
 // before its fix. It replaces `git stash`, which takes every agent's unfinished edits off the disk
-// (.claude/hooks/git-guard.js refuses that).
+// (.claude/hooks/git-guard.ts refuses that).
 //   node tests/on-commit.ts HEAD -- python -m pytest -q tests/server/test_call.py
 //   node tests/on-commit.ts origin/main --with tests/server/test_new.py -- python -m pytest -q tests/server/test_new.py
 //   node tests/on-commit.ts HEAD~1 --with tests/web/test-room-logic.ts -- node tests/web/test-room-logic.ts

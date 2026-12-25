@@ -1,4 +1,4 @@
-"""The git commands that took other agents' work with them (.claude/hooks/git-guard.js).
+"""The git commands that took other agents' work with them (.claude/hooks/git-guard.ts).
 
 And the way to do without: tests/on-commit.ts. `git stash` was the habit for seeing a test fail on old code,
 and files of another agent were swept into a commit, or put back to the last commit, more than once.
@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-GUARD = os.path.join(".claude", "hooks", "git-guard.js")
+GUARD = os.path.join(".claude", "hooks", "git-guard.ts")
 
 
 def git(at: Path, *args: str) -> None:

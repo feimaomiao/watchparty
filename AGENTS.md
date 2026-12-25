@@ -61,7 +61,7 @@ with the reason, a date it ends, and who approved it.
 
 | Rule | Enforced by |
 | --- | --- |
-| Work in a worktree of your own (`git worktree add`) and stage files by name. No `git stash`, `add -A`/`-u`, or checkout over uncommitted files: they take other agents' work | `.claude/hooks/git-guard.js` in Claude Code; you in any other agent |
+| Work in a worktree of your own (`git worktree add`) and stage files by name. No `git stash`, `add -A`/`-u`, or checkout over uncommitted files: they take other agents' work | `.claude/hooks/git-guard.ts` in Claude Code; you in any other agent |
 | Run a test on older code with `node tests/on-commit.ts <commit> [--with <new test>] -- <command>` | the guard names it when it refuses a stash |
 | Never commit with `--no-verify`, never push a branch that was not made from `origin/main` | the guard; you in any other agent |
 | Never weaken `ruff.toml`, `.prettierrc.json`, `.prettierignore` or `.pre-commit-config.yaml` (`&vendored` included), or add `# noqa` or a blanket type ignore, to get a commit through. A wrong rule changes in a commit of its own that says why | You |

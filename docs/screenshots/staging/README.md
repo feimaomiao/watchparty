@@ -24,8 +24,8 @@ on 8770.
 | File | What it does |
 | --- | --- |
 | [prepare.sh](prepare.sh) | Downloads the films, Sintel's subtitles and the three photos. Lays out the Jellyfin library with its own NFO text, and posters cut from film frames. Turns each photo into a 16:9 fake camera (`.y4m`) and an avatar. |
-| [run.sh](run.sh) | Runs `prepare.sh`. Starts Jellyfin (no online metadata) with accounts `sam`, `june` and `theo`, then a local watchparty. Runs `take.js` and writes the JPGs into `docs/screenshots/`. |
-| [take.js](take.js) | Plays the evening out with Playwright: sign-in by Quick Connect, profiles, three rooms, the lobby, chat, play with subtitles, the call, waiting for each browser's copy, and reactions. Then it takes the five shots. |
+| [run.sh](run.sh) | Runs `prepare.sh`. Starts Jellyfin (no online metadata) with accounts `sam`, `june` and `theo`, then a local watchparty. Runs `take.ts` and writes the JPGs into `docs/screenshots/`. |
+| [take.ts](take.ts) | Plays the evening out with Playwright: sign-in by Quick Connect, profiles, three rooms, the lobby, chat, play with subtitles, the call, waiting for each browser's copy, and reactions. Then it takes the five shots. |
 
 ## What each picture shows
 
@@ -37,7 +37,7 @@ on 8770.
 | `call.jpg` | Pure call: June and Theo fill the screen, with Sam's own camera inset. |
 | `home.jpg` | Sam back on the homepage while June and Theo keep watching. |
 
-The clocks read about 21:00 whenever you run it, because `take.js` picks a time zone where it is
+The clocks read about 21:00 whenever you run it, because `take.ts` picks a time zone where it is
 evening. Set `WP_SHOTS_TZ` to choose one. Times use the 24-hour clock (`en-GB`).
 
 ## Changing it
@@ -46,9 +46,9 @@ evening. Set `WP_SHOTS_TZ` to choose one. Times use the 24-hour clock (`en-GB`).
   under the pictures in the [README](../../../README.md). Every film must allow reuse with credit
   (for example CC BY). Keep logos, title cards and credit cards out of frame. Crop each photo so it
   shows no laptop or phone, because the people are watching the film.
-- **Another moment in the film**: `take.js` seeks to 456 s and waits for a subtitle containing
+- **Another moment in the film**: `take.ts` seeks to 456 s and waits for a subtitle containing
   "closer". Change both together.
-- **The UI changed and a step fails**: the selectors and `window.__wp*` calls in `take.js` are the
+- **The UI changed and a step fails**: the selectors and `window.__wp*` calls in `take.ts` are the
   same ones the browser tests use. See [docs/architecture.md](../../architecture.md) for the page
   modules.
 
