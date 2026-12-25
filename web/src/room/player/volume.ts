@@ -4,7 +4,10 @@
 // latency) and only once the context runs (it needs a click after a reload: 100% until then).
 // An element routed into it stays routed (createMediaElementSource is once per element, and a
 // routed element sounds only through the graph), so after that its gain does all of it.
+// On an iPhone an element's volume can't be set (volumeLocked): any level but 100% goes that way, a movie the call lowers
+// too, and none is `muted`.
 import { clipCurve } from '../../shared/clip-curve.ts';
+import { volumeLocked } from '../../shared/volume-lock.ts';
 import { clamp } from '../numbers.ts';
 import { duckSetting } from '../settings.ts';
 import { say } from '../shown.ts';
@@ -24,12 +27,27 @@ export interface Boost {
 const VOL_MAX = 1.5,
   VOL_DEFAULT = 0.6;
 let ctx: AudioContext | null = null,
-  volNow: number | null = null; // volume(), for duck ticks
+  volNow: number | null = null, // volume(), for duck ticks
+  locked: boolean | null = null; // volumeLocked(); null: not asked yet
 
+// (locked, 100% is what plays until the viewer moves it)
+const usual = (): number => (locked ? 1 : VOL_DEFAULT);
 function volume(): number {
-  const v = +pref('wp_room_vol', String(VOL_DEFAULT));
-  return isFinite(v) ? clamp(v, 0, VOL_MAX) : VOL_DEFAULT;
+  const v = +pref('wp_room_vol', String(usual()));
+  return isFinite(v) ? clamp(v, 0, VOL_MAX) : usual();
 }
+function askLock(): void {
+  if (locked !== null) return;
+  locked = false;
+  volumeLocked().then(
+    is => {
+      locked = is;
+      if (is) applyVolume();
+    },
+    () => {}
+  );
+}
+const needsGraph = (v: number): boolean => v > 1 || (!!locked && v > 0 && v < 1);
 function context(): AudioContext | null {
   if (ctx) return ctx;
   try {
@@ -74,11 +92,12 @@ export function unroute({ src, gain, duck, lim }: Boost): void {
   } catch {}
 }
 export function applyVolume(): void {
+  askLock();
   const p = R.P,
     v = (volNow = volume());
   say(R.shown.bar, { volume: Math.round(v * 100) });
   if (!p?.v) return;
-  const through = p.boost || v > 1 ? context() : null;
+  const through = p.boost || needsGraph(v) || needsGraph(v * duckNow()) ? context() : null;
   if (through && through.state !== 'running') {
     through.resume().catch(() => {});
     hearPresses(true);
@@ -88,6 +107,7 @@ export function applyVolume(): void {
     p.v.volume = 1;
     p.boost.gain.gain.value = v / VOL_MAX; // (the curve scales it back up)
   } else p.v.volume = Math.min(1, v) * duckNow();
+  if (locked) p.v.muted = v === 0;
 }
 
 // The call lowers the movie while someone talks: __wpHost.duck() pushes a depth every poll while it's
@@ -113,6 +133,7 @@ export function duckTo(depth: number): void {
     }
     return;
   }
+  if (locked && g < 1) return applyVolume(); // (which routes it)
   const vol = Math.min(1, volNow ?? volume()) * g;
   if (p.v.volume !== vol) p.v.volume = vol;
 }
@@ -127,11 +148,11 @@ export function toggleMute(): void {
   if (v > 0) {
     unmuteTo = v;
     setVolume(0);
-  } else setVolume(unmuteTo || VOL_DEFAULT);
+  } else setVolume(unmuteTo || usual());
 }
 export function setVolume(to: number): void {
   const v = clamp(+to || 0, 0, VOL_MAX);
-  setPref('wp_room_vol', v === VOL_DEFAULT ? null : String(v));
-  if (v > 1) context(); // made during the slider's own input (a gesture), so it runs
+  setPref('wp_room_vol', v === usual() ? null : String(v));
+  if (needsGraph(v)) context(); // made during the slider's own input (a gesture), so it runs
   applyVolume();
 }

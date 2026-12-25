@@ -3498,6 +3498,42 @@ const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ ur
     }
     eq('a tap is enough for the loads after it', got, [true, true, true]);
   }
+  // Safari on an iPhone gives an element's volume back to the device: mute has to be one, a level goes through the graph
+  {
+    const t = playerPage(),
+      node = () => ({ connect() {}, disconnect() {}, context: {}, gain: { setTargetAtTime() {} } });
+    t.page.locked = true;
+    t.page.audio = {
+      state: 'running',
+      resume: () => Promise.resolve(),
+      createMediaElementSource: node,
+      createGain: node,
+      createWaveShaper: node
+    };
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    for (const { f, ms } of t.timers.splice(0)) if (f && ms === 100) f();
+    await t.settle();
+    const now = () => [t.R.shown.bar.get().volume, !!t.R.P.v.muted, !!t.R.P.boost];
+    eq("volume the device's alone: 100%, as it is heard, until it is moved", now(), [100, false, false]);
+    t.R.toggleMute();
+    eq('... muted', now(), [0, true, false]);
+    t.R.toggleMute();
+    eq('... and back', now(), [100, false, false]);
+    t.R.duckTo(1);
+    eq(
+      '... the call lowers it through the graph',
+      [...now(), t.R.P.boost.duck.gain.value < 1],
+      [100, false, true, true]
+    );
+    t.R.duckTo(0);
+    t.R.setVolume(0.4);
+    eq(
+      '... a level goes through the graph',
+      [...now(), t.R.P.boost.gain.gain.value.toFixed(3)],
+      [40, false, true, '0.267']
+    );
+  }
   // the room's subtitle timing changed while an ASS file still loads
   {
     const t = playerPage(),

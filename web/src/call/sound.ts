@@ -1,6 +1,7 @@
 // What is heard of the others: each voice's element, the speaker, and each person's volume.
 import { clipCurve } from '../shared/clip-curve.ts';
 import { lsSet } from '../shared/storage.ts';
+import { volumeLocked } from '../shared/volume-lock.ts';
 import { CAN_SINK, S, log, pairs, wsSend } from './state.ts';
 import type { Boost, Peer } from './types.ts';
 import { emit } from './view.ts';
@@ -19,6 +20,7 @@ export function playAudio(peer: Peer): void {
   }
   if (el.srcObject !== peer.remote) el.srcObject = peer.remote;
   applySink(peer);
+  askLock();
   applyVol(peer);
   el.play().then(
     function () {
@@ -72,6 +74,21 @@ export function applySink(peer: Peer): void {
 // playback AudioContext on the chosen speaker; the element stays playing but muted, because
 // Chrome feeds Web Audio a remote WebRTC stream only while an element plays it. Until that
 // context runs (it needs a click after a reload), a boosted voice plays at 100%.
+// On an iPhone an element's volume can't be set (volumeLocked): a voice below 100% goes that way too, and one muted
+// for this viewer is a muted element.
+let locked: boolean | null = null; // null: not asked yet
+function askLock(): void {
+  if (locked !== null) return;
+  locked = false;
+  volumeLocked().then(
+    is => {
+      locked = is;
+      if (is) applyVols();
+    },
+    () => {}
+  );
+}
+const needsGraph = (v: number): boolean => v > 1 || (!!locked && v > 0 && v < 1);
 let boostCtx: AudioContext | null = null,
   curve: Float32Array<ArrayBuffer> | null = null;
 // the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
@@ -241,7 +258,7 @@ export function peerVol(peer: Peer): number {
 export function applyVol(peer: Peer): void {
   if (!peer.audioEl) return;
   const v = peerVol(peer);
-  const tr = v > 1 && !peer.boostFail ? peer.remote.getAudioTracks()[0] : null;
+  const tr = needsGraph(v) && !peer.boostFail ? peer.remote.getAudioTracks()[0] : null;
   let ctx = tr ? boostContext() : null;
   if (ctx && ctx.state !== 'running') {
     ctx.resume().then(null, function () {});
@@ -254,11 +271,13 @@ export function applyVol(peer: Peer): void {
     // undo only our own mute: something else may mute it on purpose (e2e_call's harness mutes
     // every element it plays; unmuting it there made the voice's level move, the level emits,
     // and each render restarted a paused camera tile before the tile watchdog could see it)
-    if (peer.boostMuted) {
+    const off = !!locked && v === 0;
+    if (peer.boostMuted && !off) {
       peer.boostMuted = false;
       peer.audioEl.muted = false;
     }
     peer.audioEl.volume = Math.min(1, v);
+    if (off) muteOurs(peer.audioEl, peer);
     return;
   }
   let b = peer.boost;
@@ -277,14 +296,16 @@ export function applyVol(peer: Peer): void {
   b.v = v;
   b.gain.gain.value = v / VOL_MAX; // (the curve scales it back up by VOL_MAX)
   peer.audioEl.volume = 1;
-  if (!peer.audioEl.muted) {
-    peer.audioEl.muted = true;
-    peer.boostMuted = true;
-  }
+  muteOurs(peer.audioEl, peer);
+}
+function muteOurs(el: HTMLAudioElement, peer: Peer): void {
+  if (el.muted) return;
+  el.muted = true;
+  peer.boostMuted = true;
 }
 export function setPeerVolume(user: string, v?: number | null, muted?: boolean): void {
   if (!user) return;
-  if (v && v > 1) boostContext(); // created during the slider's own input (a gesture)
+  if (v && needsGraph(v)) boostContext(); // created during the slider's own input (a gesture)
   if (boostCtx && boostCtx.state !== 'running') boostCtx.resume().then(null, function () {});
   const cur = S.vol[user];
   const to = {

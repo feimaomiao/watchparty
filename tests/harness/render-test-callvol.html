@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>CALLVOL_PENDING</title></head>
+<body>
+<!-- Each person's volume in the call where an element's is the device's alone, as on an iPhone: what is set is 1 again a
+     moment later. Real call.js, no overlay; the voice is silent.
+     Title: CALLVOL_OK / CALLVOL_FAIL: <reasons>. -->
+<script>
+  (function () {
+    var real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');
+    Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+      get: function () { return real.get.call(this); },
+      set: function (v) { var el = this; real.set.call(el, v); setTimeout(function () { real.set.call(el, 1); }, 0); }
+    });
+  })();
+</script>
+<script src="../../web/dist/call.js"></script>
+<script>
+  (async function () {
+    var fails = [], C = window.__wpCall, S = C._debug.S;
+    function ck(n, c, got) { if (!c) fails.push(n + ' ' + JSON.stringify(got)); }
+    var out = new AudioContext().createMediaStreamDestination();
+    var bob = { id: 'cbob-0001', user: 'Bob', audioEl: document.createElement('audio'), remote: out.stream,
+                applied: { v: 0, a: 0 }, pc: { connectionState: 'connected' }, tx: {} };
+    S.inCall = true; S.admitted = true;
+    S.peers[bob.id] = bob;
+    S.members = [{ id: bob.id, user: 'Bob' }];
+    C.setPeerVolume('Bob', 1, false);
+    C.resumeAudio();
+    await new Promise(function (done) { setTimeout(done, 300); });
+    function now() { return [bob.audioEl.muted, bob.boost ? +(bob.boost.v).toFixed(2) : null]; }
+    function is(what, want) { ck(what, JSON.stringify(now()) === JSON.stringify(want), now()); }
+    is('100%: as it comes', [false, null]);
+    C.setPeerVolume('Bob', 1, true);
+    is('muted for this viewer: silent', [true, null]);
+    C.setPeerVolume('Bob', 1, false);
+    is('...and heard again', [false, null]);
+    // (a level under 100% goes through an AudioContext, which this page may not start: nobody has clicked in it)
+    document.title = fails.length ? 'CALLVOL_FAIL: ' + fails.join('; ') : 'CALLVOL_OK';
+  })().catch(function (e) { document.title = 'CALLVOL_FAIL: ' + e; });
+</script>
+</body></html>
