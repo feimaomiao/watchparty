@@ -32,6 +32,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 ./run-tests.sh                                 # build + ty + tsc + eslint + pytest + Node + headless Chrome + real-time harnesses
 ./run-tests.sh --no-browser                    # fast layers only (no Chrome)
 ./run-tests.sh --no-realtime                   # all but the real-time harnesses (over a minute); --realtime: the build and only those
+./run-tests.sh --browsers                      # the build and the harnesses in Firefox, WebKit and the Mac's own Safari (opens a window, ~5 min)
 ./run-tests.sh --coverage --no-browser         # same, with pytest-cov + c8 summaries (htmlcov/, coverage/)
 .venv/bin/ty check                             # type check every Python file, the tests too
 .venv/bin/pytest -q                            # all server tests (-n 4: side by side, as run-tests.sh does)
@@ -175,7 +176,7 @@ throwaway Jellyfin (`up` makes one), and only one runs at a time in a worktree
 
 | If you change | Run before merging |
 | --- | --- |
-| Anything under `web/`, or the build | Full `./run-tests.sh` (browser harnesses included) |
+| Anything under `web/`, or the build | Full `./run-tests.sh` (browser harnesses included), and on a Mac `./run-tests.sh --browsers`: CI runs neither Firefox nor Safari |
 | Call logic, signaling, or call UI | `node tests/e2e_call/e2e_call.js` (and `relayprobe_check.js` / `devices_check.js` if touched) |
 | Stream timing/seeking (`trueTimeLoader`, `farSeek`, `atHole`) or `hls.js` | `node tests/e2e_hls/stream_restart.js` |
 | `/admin`'s page or its sign-in page | `node tests/e2e_call/admin_check.js` |

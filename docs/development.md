@@ -129,8 +129,15 @@ The layers, individually:
   (`--screenshot=`), e.g. `render-test-reply.html`.
 - **With a real mouse and keyboard** (`tests/harness/run-dock-hover.js`, `run-chat.js`, `run-room.js`; Playwright, in real time) —
   hover, Tab, the wheel, pictures the server holds back, a `ResizeObserver`. `node tests/harness/run-chat.js webkit`
-  (or `firefox`, and so for all three) is the same in that browser, which `run-tests.sh` doesn't start. `run-room.js` opens the served `room.html` and `help.html`
+  (or `firefox`, and so for all three) is the same in that browser. `run-room.js` opens the served `room.html` and `help.html`
   themselves and plays the server: what is there before the first paint, and what takes the whole page.
+- **In the other browsers** (`./run-tests.sh --browsers`) — the three scripts above in Playwright's Firefox and WebKit, then the
+  `render-test-*.html` pages in the Mac's own Safari (`node tests/harness/run-safari.js [pages]`), one after another, in about five
+  minutes. Only you run it, not the plain `./run-tests.sh`, the commit hook or CI: Safari opens a window on your screen, one
+  with none of your tabs or sign-ins in it. It needs `npx playwright install firefox webkit`, and Safari's Settings >
+  Developer > Allow remote automation. What can't run is named in the last line as SKIPPED, with what to do about it, and the
+  run then ends with 2. One Safari session is all a Mac has: a run waits three minutes for another worktree's to end.
+  Safari has no virtual time: a page that takes minutes without it is in `run-safari.js`'s `NOT_HERE`, with the reason.
 
 - **Real-time harnesses** (`tests/harness/realtime-*.html`) — real `RTCPeerConnection`s never settle
   under virtual time, and `--dump-dom` dumps at the load event, so these run through
@@ -658,7 +665,8 @@ tests/
     pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse, its menu by keyboard
     pw-chat.html, run-chat.js   #   the chat with a real keyboard and mouse, and pictures that come late
     run-room.js                 #   the real room.html and help.html, with a server played to them
-    serve.js                    #   the server of these three
+    run-safari.js               #   the render-*.html in the Mac's own Safari, through safaridriver
+    serve.js                    #   the server of all of these, and the browser they ask for
   fixtures/                     # frag.mp4 (a real fMP4 fragment)
   e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
   e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server
@@ -667,7 +675,7 @@ tests/
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
   gen_protocol.py               # writes web/src/shared/protocol.gen.ts from watchparty/messages.py
-run-tests.sh                    # every automated check (see above); --coverage
+run-tests.sh                    # every automated check (see above); --browsers, --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image
 build-web.js                    # the build: web/ -> web/dist/ (Vite, Tailwind)

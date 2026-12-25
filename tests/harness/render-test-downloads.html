@@ -40,6 +40,7 @@
       rs.link = () => ({ usual: 5e6, now: 0, n: 9, fits: 3e6, auto: 3e6 });
       for (const kind of ['keydown', 'keypress', 'keyup'])
         document.addEventListener(kind, e => heard.push(kind + ' ' + e.key));
+      window.showDirectoryPicker ??= () => {}; // (Chrome alone has one)
       // a nearly full disk: what copies may use shrinks once the browser has answered, after the first draw
       navigator.storage.estimate = () => Promise.resolve({ quota: 5e9, usage: 1e9 });
       // Chrome draws next to no frames under run-tests.sh's virtual time, and Base UI waits for one

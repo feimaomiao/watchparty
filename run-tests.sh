@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Every automated check: the build, the type checks and lint, pytest, the node helper tests, and the headless
 # browser harnesses.
-# Usage: ./run-tests.sh [--no-browser | --no-realtime | --realtime] [--coverage]
+# Usage: ./run-tests.sh [--no-browser | --no-realtime | --realtime | --browsers] [--coverage]
 #   --no-browser  skip the headless browser harnesses (the pre-commit hook runs this)
 #   --no-realtime skip only the real-time ones, and --realtime runs only those: over a minute of real calls that
 #                 other work on the machine would disturb, so CI gives them a machine of their own
+#   --browsers    run only the harnesses in the other browsers, one after another: the ones with a real mouse in
+#                 Playwright's Firefox and WebKit, and on a Mac the pages in its own Safari. Nothing else runs it
+#                 (not the hook, not CI): it opens a Safari window on the screen, for a few minutes
 #   --coverage    run pytest and the node helper tests under coverage (pytest-cov, c8) and print both
 #                 summaries; HTML in htmlcov/ and coverage/ (docs/development.md -> Coverage)
 set -u
@@ -13,13 +16,15 @@ fast=1
 browser=1
 realtime=1
 coverage=
+others=
 for arg in "$@"; do
   case "$arg" in
     --no-browser) browser= realtime= ;;
     --no-realtime) realtime= ;;
     --realtime) fast= browser= ;;
+    --browsers) fast= browser= realtime= others=1 ;;
     --coverage) coverage=1 ;;
-    *) echo "usage: ./run-tests.sh [--no-browser | --no-realtime | --realtime] [--coverage]"; exit 1 ;;
+    *) echo "usage: ./run-tests.sh [--no-browser | --no-realtime | --realtime | --browsers] [--coverage]"; exit 1 ;;
   esac
 done
 fail=0
@@ -105,6 +110,19 @@ if [ -n "$realtime" ]; then
   # Real-time harnesses (real WebRTC; can't run under virtual time) need playwright.
   node tests/harness/run-realtime.js; rc=$?
   if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }realtime harnesses (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
+fi
+if [ -n "$others" ]; then
+  said=$(mktemp)
+  other() { # <node arguments>: one that can't run says "SKIP <what>: <what to do about it>"
+    node "$@" | tee "$said"
+    case ${PIPESTATUS[0]} in 0) ;; 2) skipped="${skipped:+$skipped; }$(sed -n 's/^SKIP //p' "$said")" ;; *) fail=1 ;; esac
+  }
+  for b in firefox webkit; do
+    for t in chat dock-hover room; do other tests/harness/run-$t.js $b; done
+  done
+  other tests/harness/run-safari.js
+  rm -f "$said"
+  if [ $fail = 0 ] && [ -n "$skipped" ]; then echo "NOT ALL OF IT RAN — SKIPPED: $skipped"; exit 2; fi
 fi
 if [ $fail = 0 ]; then echo "ALL TESTS PASSED${skipped:+ — SKIPPED: $skipped}"; else echo "SOME TESTS FAILED"; fi
 exit $fail

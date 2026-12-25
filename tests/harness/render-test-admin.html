@@ -26,7 +26,7 @@
         // ---- a part that breaks (ui/page.tsx Boundary) ----
         ok(
           'broken: the error is heard as one nobody caught, once',
-          thrown.join() === 'Uncaught Error: no dates today',
+          thrown.length === 1 && /^(Uncaught )?Error: no dates today$/.test(thrown[0]), // (Chrome's first word)
           thrown
         );
         ok('broken: the rest is there', el('sumName').textContent === 'Film club' && !!el('adminForm'));

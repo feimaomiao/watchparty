@@ -112,7 +112,7 @@
       // a change (`present`) reaches the rows already there; no picture, no <img>
       var P1 = '0123456789abcdef0123456789abcdef', P2 = 'f123456789abcdef0123456789abcdef';
       var picOf = function (i) { var im = document.querySelectorAll('.wp-msg')[i].querySelector('.wp-user-pic'); return im ? im.src.split('/').pop() : ''; };
-      var said = function (id, user) { return { id: id, user: user, nick: '', text: 'hi from ' + user, ts: T0, reactions: {} }; };
+      var said = function (id, user) { return { id: id, user: user, nick: '', text: 'hi', ts: T0, reactions: {} }; };
       sock.onmessage({ data: JSON.stringify({ type: 'joined', room: 'room:harness1', you: 'Alice', nick: '', color: '',
         history: [said('p1', 'gone'), said('p2', 'bob'), said('p3', 'constructor')], present: ['Alice', 'bob'], pics: { gone: P1 },
         who: [{ user: 'Alice', name: 'Alice', pic: '' }, { user: 'bob', name: 'bob', pic: P2 }], reactionSet: [], emoteRev: T.state.emoteRev }) });
