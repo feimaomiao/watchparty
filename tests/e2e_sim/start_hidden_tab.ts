@@ -6,7 +6,7 @@
 //   3. bob looks at the background tab: it loads and joins in step
 //   solo: that background tab is bob's ONLY one. The room waits for him (by design: no time cap) and
 //         says who it waits for; it starts once he looks at the tab.
-//   node tests/e2e_sim/start_hidden_tab.js [solo]      (lib.ts has the setup)
+//   node tests/e2e_sim/start_hidden_tab.ts [solo]      (lib.ts has the setup)
 const L = require('./lib.ts');
 const solo = process.argv[2] === 'solo',
   port = L.freePort();

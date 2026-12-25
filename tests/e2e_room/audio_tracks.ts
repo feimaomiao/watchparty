@@ -9,7 +9,7 @@
 //   - the tone heard is the track the menu shows, and a pick's tone is the pick's
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it (~1 min). By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
-//   node tests/e2e_room/audio_tracks.js
+//   node tests/e2e_room/audio_tracks.ts
 // It adds "WP Tones" (Season 01) to the throwaway's /tv with the container's own ffmpeg, and takes it
 // out again when done, so the other e2e tests find the throwaway's library as they left it. HEADED=1
 // shows the browser.

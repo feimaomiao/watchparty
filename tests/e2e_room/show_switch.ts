@@ -10,8 +10,8 @@
 //      show's tile looks at it (Switch the room to this, Back to …); Back returns; Switch loads it
 //   4. the movie left at 3:00 keeps its place (Jellyfin's resume point, from the page's Stopped), and
 //      switching back to it from the show's card starts it there
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~1 min). By hand, with the throwaway Jellyfin (see room.js's header):
-//   node tests/e2e_room/show_switch.js        HEADED=1 shows the browser; WP_SHOT=dir saves screenshots.
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~1 min). By hand, with the throwaway Jellyfin (see room.ts's header):
+//   node tests/e2e_room/show_switch.ts        HEADED=1 shows the browser; WP_SHOT=dir saves screenshots.
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');

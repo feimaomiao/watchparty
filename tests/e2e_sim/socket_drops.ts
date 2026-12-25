@@ -1,7 +1,7 @@
 // The other half of a bad link (2026-11-09): a viewer's room socket going quiet. The server closes a
 // player socket after ~9 s without a pong; while the room plays it then plays on for DROP_GRACE_S
 // (30 s, 2026-11-10), and waits for that viewer (pause on drop, spec 2026-11-06) only after that.
-// alice is on a clean link; bob's watchparty link (page, socket) goes through flaky.js. Jellyfin is
+// alice is on a clean link; bob's watchparty link (page, socket) goes through flaky.ts. Jellyfin is
 // left alone: bob's picture keeps coming, as it does from a downloaded copy.
 //   1. 5 s without bob's link: nobody's picture stops
 //   2. 15 s: bob is back inside the grace, on the room's clock: nobody's picture stops either
@@ -11,9 +11,9 @@
 //   5. the socket dead in both directions for good, new connections fine: the page's own check
 //      (room.js liveCheck) gives it up after 12-16 s and reconnects; the room comes back by itself
 //   late: bob's page learns its socket is gone only when it next sends on it, three times
-//   node tests/e2e_sim/socket_drops.js [late]      (lib.ts has the setup)
+//   node tests/e2e_sim/socket_drops.ts [late]      (lib.ts has the setup)
 const L = require('./lib.ts'),
-  { flaky } = require('./flaky');
+  { flaky } = require('./flaky.ts');
 const late = process.argv[2] === 'late',
   port = L.freePort();
 (async () => {

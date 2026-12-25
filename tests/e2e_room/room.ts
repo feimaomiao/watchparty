@@ -9,7 +9,7 @@
 //   2. A presses play: both start from the shared instant; after 20 s the two players agree
 //   3. B pauses (keyboard): A shows "Bob paused at …"; B seeks +10 s: both move
 //   4. a converted movie (mkv with AC3 + embedded subrip -> since 11-02 in pieces, hls.js over the
-//      server's conversion: tests/e2e_room/movie_pieces.js; + VTT): plays in step, its text
+//      server's conversion: tests/e2e_room/movie_pieces.ts; + VTT): plays in step, its text
 //      subtitles show and follow the room's offset and look (4a); 4b. ASS with an attached font, drawn by libass
 //   5. B reloads: back in the room at the room's position, playing
 //   6. an episode near its end: the room moves on to the next one by itself; 6b. ▶ from the very end
@@ -31,7 +31,7 @@
 //       in (they can join; no guest list or Delete for them) and off again (let go on the spot)
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it (~4 min). By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
-//   node tests/e2e_room/room.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
+//   node tests/e2e_room/room.ts;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');

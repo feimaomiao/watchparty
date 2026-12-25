@@ -18,11 +18,11 @@
 //   7. Whole movie while it plays: nothing behind the room is dropped, and leaving it makes it a whole copy
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it. By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
-//   node tests/e2e_room/room_downloads.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
+//   node tests/e2e_room/room_downloads.ts;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers; SHOTS=dir saves screenshots.
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
-const { flaky } = require('../e2e_sim/flaky');
+const { flaky } = require('../e2e_sim/flaky.ts');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

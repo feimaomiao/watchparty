@@ -14,7 +14,7 @@
 //   7. the room's removed is gone from the server, and its message shows its name again
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
-//   node tests/e2e_room/room_gifs.js [screenshot-dir]
+//   node tests/e2e_room/room_gifs.ts [screenshot-dir]
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');

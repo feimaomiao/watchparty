@@ -4,7 +4,7 @@
 // missing, moves there in steps, and ends exactly on its tile, with nothing left behind.
 //   sidebar -> pure -> sidebar -> home (half) -> pure -> half -> sidebar; pure on and off again mid-way;
 //   a camera turned on its side; the same from the Settings sheet (and column <-> windows), behind it; then with reduced motion: no stand-in at all.
-//   node tests/e2e_sim/camera_glide.js [float] [screenshot-dir]      (lib.ts has the setup)
+//   node tests/e2e_sim/camera_glide.ts [float] [screenshot-dir]      (lib.ts has the setup)
 const L = require('./lib.ts');
 const fs = require('fs'),
   path = require('path');

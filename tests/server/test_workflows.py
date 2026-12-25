@@ -97,7 +97,7 @@ PARTS = {
     "tests/e2e_jellyfin/instance.ts",
     "tests/e2e_jellyfin/throwaway_jellyfin.sh",
     "tests/e2e_sim/cdp.ts",
-    "tests/e2e_sim/flaky.js",
+    "tests/e2e_sim/flaky.ts",
     "tests/e2e_sim/lib.ts",
     "tests/e2e_sim/root.ts",
     "tests/e2e_sim/run.sh",

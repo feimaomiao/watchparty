@@ -11,9 +11,9 @@
 //   4. into a dead link (the reload itself fails; the link is back 45 s later: Chrome retries the page by
 //      itself, 5, 35 and 95 s in): the room plays on for DROP_GRACE_S (timeline.py), then waits for bob
 //   5. both reload at the same moment
-//   node tests/e2e_sim/reload.js [real]      (lib.ts has the setup)
+//   node tests/e2e_sim/reload.ts [real]      (lib.ts has the setup)
 const L = require('./lib.ts'),
-  { flaky } = require('./flaky');
+  { flaky } = require('./flaky.ts');
 const real = process.argv[2] === 'real',
   port = L.freePort();
 (async () => {

@@ -14,7 +14,7 @@
 //   8. she clears the key: the search goes from both pages, and what was posted stays
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
-//   node tests/e2e_room/gif_search.js [screenshot-dir]
+//   node tests/e2e_room/gif_search.ts [screenshot-dir]
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');

@@ -9,7 +9,7 @@
 # container says whose it is. "up" and "down" never touch another checkout's; when WP_SPTEST_MAX of them (2: they
 # convert video, beside whatever else the machine does) are taken, "up" says by whom and stops. One that is
 # stopped, or whose checkout is gone, is free to take.
-# Run it ON the docker host as a file: this machine's own docker (what tests/e2e_room/room.js wants,
+# Run it ON the docker host as a file: this machine's own docker (what tests/e2e_room/room.ts wants,
 # see there), or another host's (scp it there, then ssh <host> bash wp-sptest.sh), then tunnel its port back
 # here and set WP_SPTEST_URL. Nothing outside the containers "wp-sptest" and "wp-sptest-make" and the volumes
 # wp-sptest-config, -cache, -media and -tv (or wp-sptest-1's) is touched. No folder of the host is mounted: for
@@ -180,7 +180,7 @@ like_production() { # <file> <seconds> <Hz of the first sound>
     -metadata:s:s:0 language=eng -disposition:a:0 default
 }
 like_production "/media/WP Test C (2003).mkv" 600 550
-# tests/e2e_room/room.js: styled subtitles the room draws itself (libass): mp4-compatible streams in
+# tests/e2e_room/room.ts: styled subtitles the room draws itself (libass): mp4-compatible streams in
 # mkv (direct play in Chrome), an ASS track with a dialogue line and a positioned sign each second,
 # and the font it names attached to the file (as anime releases do)
 f="/media/WP Test D (2006).mkv"
@@ -200,7 +200,7 @@ if [ ! -s "$f" ]; then
     -c:v copy -c:a aac -b:a 96k -c:s ass -metadata:s:s:0 language=eng \
     -attach /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf -metadata:s:t:0 mimetype=application/x-truetype-font
 fi
-# the room's shows (tests/e2e_room/room.js: an episode moving on, episodes downloading ahead): five 2-minute
+# the room's shows (tests/e2e_room/room.ts: an episode moving on, episodes downloading ahead): five 2-minute
 # episodes in C's exact shape, so each copy is a conversion (AC3 alone was NOT enough: Chrome
 # direct-played those as originals, 2026-10-16); its own library at /tv
 mkdir -p "/tv/WP Show/Season 01"

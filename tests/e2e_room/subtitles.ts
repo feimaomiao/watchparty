@@ -11,7 +11,7 @@
 //   - a file that is a while in coming says so, one that doesn't come says that, and the next pick takes it away
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it (~2 min). By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
-//   node tests/e2e_room/subtitles.js
+//   node tests/e2e_room/subtitles.ts
 // It adds "WP Lines" (Season 01) to the throwaway's /tv, and takes it out again when done. HEADED=1 shows the
 // browser, SHOTS=<dir> keeps a screenshot of each check.
 const { chromium } = require('../toolchain.ts').playwright;
@@ -145,7 +145,7 @@ function pgs() {
 function fixture() {
   for (const [name, input] of Object.entries({ 'l.srt': srt(), 'l.ass': ass(), 'l.sup': pgs() }))
     execFileSync('docker', ['exec', '-i', NAME, 'sh', '-c', 'cat > /tmp/' + name], { input });
-  // (there whole or not at all, as audio_tracks.js's)
+  // (there whole or not at all, as audio_tracks.ts's)
   inJellyfin(
     'bash',
     '-euc',

@@ -17,7 +17,7 @@
 //      server goes on converting
 // Not in run-tests.sh: .github/workflows/e2e.yml runs it. By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
-//   node tests/e2e_room/movie_pieces.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
+//   node tests/e2e_room/movie_pieces.ts;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');

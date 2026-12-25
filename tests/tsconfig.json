@@ -6,6 +6,27 @@
     "tsBuildInfoFile": "../node_modules/.cache/tests.tsbuildinfo"
   },
   "include": [".", "../build-web.ts", "../eslint.config.ts"],
-  "exclude": [],
+  "exclude": [
+    "e2e_room/audio_tracks.ts",
+    "e2e_room/episode_change.ts",
+    "e2e_room/gif_search.ts",
+    "e2e_room/home_profile.ts",
+    "e2e_room/movie_pieces.ts",
+    "e2e_room/next_early.ts",
+    "e2e_room/room.ts",
+    "e2e_room/room_colors.ts",
+    "e2e_room/room_downloads.ts",
+    "e2e_room/room_gifs.ts",
+    "e2e_room/show_switch.ts",
+    "e2e_room/subtitles.ts",
+    "e2e_sim/camera_glide.ts",
+    "e2e_sim/copies_hidden_tab.ts",
+    "e2e_sim/downloads_bad_link.ts",
+    "e2e_sim/flaky.ts",
+    "e2e_sim/pure_popout.ts",
+    "e2e_sim/reload.ts",
+    "e2e_sim/socket_drops.ts",
+    "e2e_sim/start_hidden_tab.ts"
+  ],
   "references": [{ "path": "tsconfig.pages.json" }]
 }

@@ -11,8 +11,8 @@
 //   5. (before 4) one viewer's stream comes in slower than it plays: they're told before it stops, the other is
 //      told too, then about how long the wait is, and nothing once it's over
 //   4. "Ends at": the bar says when the episode ends, later by as long as the room stays paused
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~3 min). By hand, with the throwaway Jellyfin (see room.js's header):
-//   node tests/e2e_room/episode_change.js        HEADED=1 shows the browsers; WP_SHOT=dir saves screenshots.
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~3 min). By hand, with the throwaway Jellyfin (see room.ts's header):
+//   node tests/e2e_room/episode_change.ts        HEADED=1 shows the browsers; WP_SHOT=dir saves screenshots.
 const { chromium } = require('../toolchain.ts').playwright;
 const { spawn } = require('child_process');
 const fs = require('fs');
