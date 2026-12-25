@@ -97,6 +97,7 @@ export function onFrame(f: CallFrame): void {
       onRoster(f.members, 'state');
       return;
     case 'call-ok': {
+      if (f.id !== S.id) return; // (to a join that was left meanwhile)
       noteIce(Array.isArray(f.ice) ? f.ice : null, f.relay === true); // (none now = none: a relay taken away)
       const asked = S.joining;
       S.joining = null;
@@ -221,6 +222,8 @@ function teardown(tellServer: boolean): void {
   S.camGen++;
   S.joinWait = null;
   S.camWait = null; // a pending join / camera won't land
+  S.joining?.reject(joinCancelled()); // (asked for, not answered yet)
+  S.joining = null;
   for (const peer of pairs()) {
     ctlSend(peer, { t: 'bye' });
     closePeer(peer.id, 'leave');

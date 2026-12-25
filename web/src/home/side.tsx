@@ -4,7 +4,7 @@
 import { cn } from 'cn';
 import { Fragment, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from '../ui/icon.tsx';
-import { emptiesSearch, isIme } from '../ui/keys.ts';
+import { isIme } from '../ui/keys.ts';
 import { useStore } from '../ui/use-store.ts';
 import { walkList } from '../ui/walk.ts';
 import { Face } from './face.tsx';
@@ -173,9 +173,9 @@ function Settings({ sheets, profile, placer, room, base, removeRoom }: SideProps
   const now = useStore(sheets.store, s => s),
     list = hasList(now);
   // What is typed in here never reaches the room's own keys (Space, m, s). Escape closes it, unless it was for a field
-  // (one that puts back what it had says so by preventDefault, and a search with text in it is emptied).
+  // (one that puts back what it had says so by preventDefault; a search with text in it keeps the key).
   function keys(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !isIme(e) && !e.defaultPrevented && !emptiesSearch(e.target)) {
+    if (e.key === 'Escape' && !isIme(e) && !e.defaultPrevented) {
       e.preventDefault();
       sheets.close();
     }

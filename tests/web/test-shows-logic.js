@@ -63,6 +63,9 @@ const later = () => {
     search.type('a');
     mock.timers.tick(1000);
     eq('one letter asks nothing', asks.length, 0);
+    search.type('龍');
+    mock.timers.tick(1000);
+    eq('unless it is a whole word', [asks.length, asks.pop()?.term], [1, '龍']);
     search.type('al');
     mock.timers.tick(200);
     search.type('alp ');

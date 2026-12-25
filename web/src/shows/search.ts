@@ -17,7 +17,7 @@ export interface Search {
 }
 
 const WAIT_MS = 250; // after the last letter
-const SHORTEST = 2;
+const TOO_SHORT = /^[\x00-\x7f]?$/; // (one letter; one of another script may be a whole title: 龍)
 
 export function createSearch({ find }: Pick<Library, 'find'>): Search {
   const store = createStore<SearchState>({ term: '', found: [], none: false });
@@ -33,7 +33,7 @@ export function createSearch({ find }: Pick<Library, 'find'>): Search {
   function type(term: string) {
     clearTimeout(timer);
     const wanted = term.trim();
-    if (wanted.length < SHORTEST) return store.set({ term, found: [], none: false });
+    if (TOO_SHORT.test(wanted)) return store.set({ term, found: [], none: false });
     store.set({ term });
     timer = setTimeout(() => void look(wanted), WAIT_MS);
   }

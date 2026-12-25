@@ -4,7 +4,6 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from 'cn';
 import type { ReactNode, RefObject } from 'react';
 import { Button, type ButtonProps } from './button.tsx';
-import { emptiesSearch } from './keys.ts';
 import { KEEP_KEYS, keepLost } from './popup-keys.ts';
 import { usePopupPlace } from './use-container.ts';
 
@@ -30,7 +29,7 @@ export function Dialog({
   /** What has the focus first, when it isn't the first thing in it. */
   first?: () => HTMLElement | null;
   label: string;
-  /** It is filled in: a click beside it doesn't lose that, nor an Escape that empties a search in it. */
+  /** It is filled in: a click beside it doesn't lose that. */
   form?: boolean;
   /** Where it is and how it comes: data-starting-style: and data-ending-style: are how it looks before and after. */
   className?: string;
@@ -40,10 +39,8 @@ export function Dialog({
     <BaseDialog.Root
       open={open}
       disablePointerDismissal={form}
-      onOpenChange={(now, why) => {
-        if (now) return;
-        if (form && why.reason === 'escape-key' && emptiesSearch(why.event.target)) why.cancel();
-        else onClose();
+      onOpenChange={now => {
+        if (!now) onClose();
       }}
     >
       <BaseDialog.Portal {...usePopupPlace(from)}>

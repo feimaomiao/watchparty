@@ -3,6 +3,7 @@ import { useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Item } from '../../shared/jellyfin.ts';
 import { Button } from '../../ui/button.tsx';
 import { Input } from '../../ui/input.tsx';
+import { isIme } from '../../ui/keys.ts';
 import { useStore } from '../../ui/use-store.ts';
 import { walk } from '../../ui/walk.ts';
 import { itemTitle } from '../words.ts';
@@ -78,7 +79,7 @@ export function Find() {
     does();
   }
   function keys(e: KeyboardEvent<HTMLElement>) {
-    if (e.key === 'Escape' && found.length) {
+    if (e.key === 'Escape' && found.length && !isIme(e)) {
       search.clear();
       field.current?.focus();
     } else walk(e, 'input, button');

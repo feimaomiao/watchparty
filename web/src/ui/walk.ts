@@ -1,5 +1,6 @@
 // The arrow keys in a list: which one a key goes to, and the focus put there.
 import type { KeyboardEvent } from 'react';
+import { isIme } from './keys.ts';
 
 type Keys = Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey'>;
 /** Not one of the browser's own, as ⌘↑ or Alt+← is. */
@@ -31,12 +32,12 @@ export function walkList(e: KeyboardEvent<HTMLElement>, stops: string): void {
   all[to]?.focus();
 }
 
-/** The same with a text field among them: ↓ and ↑ alone, as the other keys are the field's. */
+/** The same with a text field among them: ↓ and ↑ alone, as the other keys are the field's (an input method has those two). */
 export function walk(e: KeyboardEvent<HTMLElement>, stops: string): void {
   const by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0,
     all = [...e.currentTarget.querySelectorAll<HTMLElement>(stops)],
     to = all[all.findIndex(x => x === e.target) + by];
-  if (!by || !to || !isPlain(e)) return;
+  if (!by || !to || !isPlain(e) || isIme(e)) return;
   e.preventDefault();
   to.focus();
 }

@@ -125,7 +125,7 @@
     var posts = function () { return srv.calls.filter(function (x) { return x.method === 'POST'; }).map(function (x) { return x.body; }); };
     var lastPost = function () { var p = posts(); return JSON.stringify(p[p.length - 1]); };
     var change = function (e) { e.dispatchEvent(new Event('change', { bubbles: true })); };
-    var key = function (e, k) { e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }; // (as a real key is)
+    var key = function (e, k, more) { e.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key: k, bubbles: true, cancelable: true }, more))); }; // (as a real key is)
     function ck(name, cond, got) { if (!cond) fails.push(name + (got === undefined ? '' : ' ' + JSON.stringify(got))); }
     // a 400 x 200 picture, its left half red and its right half blue, picked in the file field
     function pickFile(f) {
@@ -471,8 +471,8 @@
       { wait: 4500, fn: function () {
         room([{ series: 'beta', next: 'beta-2-3' }, { series: 'alpha', next: 'alpha-2-1' }]);
         ck('shows: what is typed in the search, and its results, stay', find().value === 'gam' && document.activeElement === find() && found().length === 1 && shown(found()[0]), find().value);
-        key(find(), 'Escape');
-        ck('shows: Escape empties a search, and Settings stays', shown(el('wp-set-shows')));
+        ['ArrowDown', 'Escape'].forEach(function (k) { key(find(), k, { isComposing: true }); });
+        ck('shows: an input method has its keys', document.activeElement === find() && find().value === 'gam' && shown(el('wp-set-shows')), find().value);
         key(find(), 'ArrowDown');
         ck('shows: down from the search is what it found', document.activeElement === found()[0], document.activeElement.tagName);
         key(found()[0], 'ArrowUp');
@@ -492,7 +492,8 @@
         room([{ series: 'beta', next: 'beta-2-3' }, { series: 'alpha', next: 'alpha-2-1' }, { movie: 'gamma' }, { series: 'delta', next: 'delta-1-2' }]);
         ck('shows: a show is added at the viewer\'s Next Up', sentNow() === '{"type":"shows","op":"add","series":"delta","next":"delta-1-2"}');
         ck('shows: a search that finds nothing says so', /Nothing in Jellyfin/.test(el('wp-showadd').textContent) && !found().length, el('wp-showadd').textContent);
-        type('');
+        key(find(), 'Escape');
+        ck('shows: Escape empties a search, and Settings stays', find().value === '' && shown(el('wp-set-shows')), find().value);
         room([{ series: 'beta', next: 'beta-2-3' }, { series: 'alpha', next: 'alpha-2-1' }, { movie: 'gamma' }]);
         got.up = btn('gamma', 1); got.up.focus(); press(got.up);
         ck('shows: earlier: the whole list as it is now, each at its episode', sentNow() ===
@@ -756,9 +757,9 @@
         ck('New room: the name first, the page behind out of reach', document.activeElement === name && el('wp-home').inert === true, document.activeElement.className);
         ck('New room: the extras folded away, who can join among them', !!el('wp-editor').querySelector('details.wp-ed-more:not([open]) .wp-ed-access'));
         var find = el('wp-editor').querySelector('.wp-ed-find input');
-        typed(find, 'tit'); key(find, 'Escape');                   // (the browser empties a search field first)
-        ck('New room: Escape in a search with text stays', shown(el('wp-edit')) && el('wp-edit').hasAttribute('data-open'));
-        typed(find, ''); key(find, 'Escape');
+        typed(find, 'tit'); key(find, 'Escape');
+        ck('New room: Escape empties a search, and it stays', find.value === '' && shown(el('wp-edit')) && el('wp-edit').hasAttribute('data-open'), find.value);
+        key(find, 'Escape');
       } },
       { until: goneNow, fn: function () {
         ck('New room: Escape closes it, back on the button', !shown(el('wp-edit')) && !el('wp-editor') && el('wp-home').inert === false &&

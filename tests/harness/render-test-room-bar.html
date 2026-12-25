@@ -66,10 +66,12 @@
       // the keys that reach the page, where the player's are heard
       const heard = [];
       document.addEventListener('keydown', e => heard.push(e.key));
-      const key = async k => {
+      const key = async (k, more) => {
         heard.length = 0;
         const at = document.activeElement;
-        await drawn(() => at.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
+        await drawn(() =>
+          at.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more }))
+        );
         return heard.slice();
       };
       const called = [];
@@ -99,6 +101,11 @@
           rows().slice(0, 2).join('|') === 'The Long Way 1998 + Movie|Harbor (show) + Show' &&
             /Low Tide.*\+ Show$/.test(rows()[2]),
           rows()
+        );
+        for (const k of ['ArrowDown', 'Escape']) await key(k, { isComposing: true });
+        check(
+          'an input method has its keys',
+          document.activeElement === field && field.value === 'harbor' && !list.hidden
         );
         const down = await key('ArrowDown');
         check(

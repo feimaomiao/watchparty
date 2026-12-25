@@ -1067,6 +1067,26 @@ eq(
   const was = JSON.stringify(S.peers.b);
   snapshot();
   eq('snapshot: it only reads', JSON.stringify(S.peers.b) === was, true);
+  // left between the ask and the answer
+  const { leave } = require('../../web/src/call/session.ts'),
+    ok = { type: 'call-ok', id: 'me', peers: ['d'] },
+    said = [];
+  S.peers = Object.create(null);
+  S.members = [];
+  S.joining = { resolve: () => said.push('joined'), reject: e => said.push(e.message) };
+  S.admitted = false;
+  leave('group');
+  onFrame(ok);
+  eq(
+    'an answer to a join that was left: no call, and the join says so',
+    [said, S.admitted, Object.keys(S.peers), S.joining],
+    [['join cancelled'], false, [], null]
+  );
+  Object.assign(S, { inCall: true, id: 'again', joining: { resolve: () => said.push('joined again') } });
+  onFrame(ok);
+  eq('nor to the next one', [S.admitted, Object.keys(S.peers), said.length], [false, [], 1]);
+  onFrame({ ...ok, id: 'again' });
+  eq('which has an answer of its own', [S.admitted, Object.keys(S.peers), said[1]], [true, ['d'], 'joined again']);
 }
 
 if (failures) {
