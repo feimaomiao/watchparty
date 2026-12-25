@@ -258,6 +258,7 @@ function FullScreen() {
       icon={full ? 'fullscreen_exit' : 'fullscreen'}
       label="Full screen"
       title="Full screen (f)"
+      hidden={!('requestFullscreen' in document.documentElement)} // (an iPhone has it for a <video> alone: no chat, no call)
       onClick={() => R.toggleFullscreen()}
     />
   );
