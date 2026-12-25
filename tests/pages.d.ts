@@ -8,9 +8,12 @@ import '../web/src/room/player/renderers.ts';
 import '../web/src/shared/page.ts';
 import type { CallForTests } from '../web/src/call/api.ts';
 import type { AV, collectStats } from '../web/src/call/stats.ts';
+import type { setPureCall } from '../web/src/callview/pure-call.ts';
 import type { V } from '../web/src/callview/state.ts';
 import type { checkTiles } from '../web/src/callview/watchdog.ts';
 import type { LocalCopy } from '../web/src/copies/app.ts';
+import type { getPlan } from '../web/src/copies/plans.ts';
+import type { Engine } from '../web/src/copies/window/engine.ts';
 import type { OverlayActions } from '../web/src/overlay/app.ts';
 import type { state } from '../web/src/overlay/page/core.ts';
 import type { RoomApp } from '../web/src/room/app.ts';
@@ -19,7 +22,13 @@ import type { roomDebug } from '../web/src/room/page/page-host.ts';
 import type { PlayHealth } from '../web/src/telemetry/health.ts';
 
 declare global {
-  var __WATCHPARTY_TEST__: { state: typeof state; call: typeof V; checkTiles: typeof checkTiles };
+  var __WATCHPARTY_TEST__: {
+    state: typeof state;
+    call: typeof V;
+    checkTiles: typeof checkTiles;
+    setPureCall: typeof setPureCall;
+  };
+  var __WP_LC_TEST__: Engine & { getPlan: typeof getPlan };
   var __WP_CALL_TEST__: { AV: typeof AV; collectStats: typeof collectStats };
   var __wpCall: CallForTests;
   var __wpHost: Host;

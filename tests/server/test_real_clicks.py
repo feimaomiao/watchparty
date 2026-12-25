@@ -1,7 +1,7 @@
 """The end-to-end scripts click as a person does.
 
 `element.click()` inside the page presses a button that is hidden, or under something else, as well as any other:
-with the GIFs' sticker tray button at `display: none`, room_gifs.js still passed. Playwright's `page.click(...)`, and
+with the GIFs' sticker tray button at `display: none`, room_gifs.ts still passed. Playwright's `page.click(...)`, and
 `tab.click(...)` of tests/e2e_sim/cdp.ts, wait until the thing can be clicked and fail when it can't.
 """
 

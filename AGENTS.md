@@ -183,5 +183,5 @@ throwaway Jellyfin (`up` makes one), and only one runs at a time in a worktree
 | Stream timing/seeking (`trueTimeLoader`, `farSeek`, `atHole`) or `hls.js` | `node tests/e2e_hls/stream_restart.ts` |
 | `/admin`'s page or its sign-in page | `node tests/e2e_call/admin_check.ts` |
 | Admin sign-in (`identity.jellyfin_admin_login`, `admin.py`) | `.venv/bin/python tests/e2e_jellyfin/admin_login.py` |
-| Party room, profiles, downloads ahead, or movies in pieces | Relevant `tests/e2e_room/*.js` against `tests/e2e_jellyfin/throwaway_jellyfin.sh` |
-| Background-tab, reconnect, autoplay, or flaky-link handling | Relevant `tests/e2e_sim/*.js` (or `bash tests/e2e_sim/run.sh`) |
+| Party room, profiles, downloads ahead, or movies in pieces | Relevant `tests/e2e_room/*.ts` against `tests/e2e_jellyfin/throwaway_jellyfin.sh` |
+| Background-tab, reconnect, autoplay, or flaky-link handling | Relevant `tests/e2e_sim/*.ts` (or `bash tests/e2e_sim/run.sh`) |

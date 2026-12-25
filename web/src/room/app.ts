@@ -327,7 +327,7 @@ export interface RoomColors {
   /** One being picked, on this page only; undefined: no longer. */
   previewTheme: (theme: Theme | null | undefined) => void;
   keptColors: typeof keptColors;
-  themeColors: typeof themeColors; // (for tests/e2e_room/room_colors.js)
+  themeColors: typeof themeColors; // (for tests/e2e_room/room_colors.ts)
 }
 
 /** A part that has something to make before it is drawn: what it puts on R, and what puts it on the page once R is whole. */

@@ -192,19 +192,19 @@ one finds watched. One at a time: they sign in as the same two people.
   sign-in, and the check leaves no session or device behind in Jellyfin. Also the browser's way in
   (`/admin/session`): a real administrator's token and a typed sign-in each open a session, a
   viewer's open none.
-- `node tests/e2e_room/home_profile.js`: the homepage's name, color and account picture, and the Server settings link,
+- `node tests/e2e_room/home_profile.ts`: the homepage's name, color and account picture, and the Server settings link,
   against the real server and a real Jellyfin sign-in (the throwaway's two accounts; no media
   needed): saved by the server and drawn from its answer, heard at once by a room open in another
   tab, and the link there for the administrator only. Under a minute.
-- `node tests/e2e_room/room_gifs.js`: a room's GIFs and a person's own, on the same two accounts and no
+- `node tests/e2e_room/room_gifs.ts`: a room's GIFs and a person's own, on the same two accounts and no
   media: one added from the chat's picker, posted with a click, stuck on the picture and removed, with 7TV
   off; who may add and remove; one of the same name added on the homepage, never mixed up with the room's;
   and a server killed and started again. About a minute.
-- `node tests/e2e_room/room_colors.js`: a room's colors, on the same two accounts and no media: New room's own
+- `node tests/e2e_room/room_colors.ts`: a room's colors, on the same two accounts and no media: New room's own
   pick, a change seen live by the other person, two people changing one each, and a reload that keeps them,
   with amber never drawn on the way. Then light mode for one of them: which parts are light, a reload that is light
   from its first frame, the homepage, the guide and the sign-in, and following the device. Under a minute.
-- `node tests/e2e_room/gif_search.js`: the KLIPY search, on the same two accounts and no media. The script
+- `node tests/e2e_room/gif_search.ts`: the KLIPY search, on the same two accounts and no media. The script
   answers for KLIPY and fails on any address of KLIPY's it doesn't know; the keys are made up. A key saved in
   `/admin`, a GIF posted and one stuck, the room's filter changed by the other person, the key changed while a
   page is offline, then cleared; and the key looked for in the pages, their storage, what they send, and the
@@ -216,25 +216,25 @@ one finds watched. One at a time: they sign in as the same two people.
   the two things Playwright can't have: a tab that really is in the background (Chrome loads no video
   in one) and Chrome's own autoplay rules. A start with a viewer's second tab hidden; episodes
   downloading ahead in a hidden tab; downloads over a link that cuts, hangs or drops whole every few
-  seconds (`flaky.js`); the room socket going quiet; a reload mid-movie, while paused, into a dead
+  seconds (`flaky.ts`); the room socket going quiet; a reload mid-movie, while paused, into a dead
   link; the cameras gliding between the column, the half screen and pure call, frame by frame
-  (`camera_glide.js`). `WP_SIM_ROOT` points them at another checkout (run
+  (`camera_glide.ts`). `WP_SIM_ROOT` points them at another checkout (run
   `npm ci` in it first), to see a failure on the commit before its fix.
 - `node tests/e2e_hls/stream_restart.ts` (needs ffmpeg): a Jellyfin stream across restarts of its encode,
   with the real hls.js in Chrome: the picture stays on time, no hole is left, and a player paused in one
   gets out. `--old` shows what hls.js does on its own. Run it for any change to `trueTimeLoader`, `farSeek`
   or `atHole` in `room.js`, and for a new hls.js.
-- `node tests/e2e_room/room.js`: the party room end to end on the throwaway Jellyfin (two viewers, its
-  header lists the steps); `show_switch.js` the room's shows from the main screen; `audio_tracks.js`
-  the sound picked is the sound heard; `subtitles.js` the subtitle picked (SRT, ASS, PGS) is the one seen, and
-  only there, on a Jellyfin that names no file for it; `next_early.js` the next episode made ready before the
+- `node tests/e2e_room/room.ts`: the party room end to end on the throwaway Jellyfin (two viewers, its
+  header lists the steps); `show_switch.ts` the room's shows from the main screen; `audio_tracks.ts`
+  the sound picked is the sound heard; `subtitles.ts` the subtitle picked (SRT, ASS, PGS) is the one seen, and
+  only there, on a Jellyfin that names no file for it; `next_early.ts` the next episode made ready before the
   change, timed with and without.
 - `node tests/e2e_call/devices_check.ts`: call device settings in a real 2-person call with Chrome's
   fake devices (mic, speaker and camera switching, echo cancellation, a saved mic that is gone).
-- `node tests/e2e_room/movie_pieces.js`: movies in pieces on the throwaway Jellyfin (its header): plays
+- `node tests/e2e_room/movie_pieces.ts`: movies in pieces on the throwaway Jellyfin (its header): plays
   from parts within a small budget, played parts deleted, a seek out of the window, paced in a call,
   a second viewer from the server's cache, who holds how much (Settings, Shows), a listed movie downloaded ahead.
-- `node tests/e2e_room/room_downloads.js`: a room created on the homepage downloads its movies, in parts
+- `node tests/e2e_room/room_downloads.ts`: a room created on the homepage downloads its movies, in parts
   or whole (a conversion and one that plays as is; played with the server's copies cut off), and two
   rooms' settings stay apart.
 - `node tests/e2e_call/voicegate_check.ts`: voice isolation's gate, measured offline on speech
@@ -520,7 +520,7 @@ build or the scripts:
   draft**: `tests/e2e_room/`, `tests/e2e_sim/` and `admin_login.py`, in 7 jobs side by side on the throwaway Jellyfin,
   a new one for each script of `tests/e2e_room/`. A failed job ends with the output of what failed, and Jellyfin's log.
 - By hand, for a draft or a repeat: `gh workflow run e2e.yml --ref <branch>` runs everything. With
-  `-f scripts='tests/e2e_room/room.js'` (paths, a space between them) or `-f runs='reload.js real'` (how a line of the
+  `-f scripts='tests/e2e_room/room.ts'` (paths, a space between them) or `-f runs='reload.ts real'` (how a line of the
   list in `tests/e2e_sim/run.sh` begins) it runs only that, in one job. One that names nothing (a blank) fails.
 
 Everything takes about 12 minutes, and 75 runner minutes in all, so run a script here first and start only that
@@ -737,7 +737,7 @@ tests/
   fixtures/                     # frag.mp4 (a real fMP4 fragment)
   e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
   e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server
-  e2e_room/                     # the party room end to end against a throwaway Jellyfin
+  e2e_room/                     # the party room end to end against a throwaway Jellyfin (lib.ts: what its scripts share)
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh, instance.ts) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)

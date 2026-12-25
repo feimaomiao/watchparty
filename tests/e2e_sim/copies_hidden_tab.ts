@@ -1,0 +1,165 @@
+// 2026-11-08: a party copy (a conversion) came down whole in a background room tab that had never
+// played media, then failed its check as "probe" -- the <video> reading its length got no answer --
+// and so did the retry (fixed 4843a08: the check waits for the tab). 2026-11-09: that wait held the
+// whole queue, so only ONE episode downloaded until the tab was looked at. Now a copy read from the
+// server's cache is saved on the server's word for that file (local-copy.js cacheVouches), hidden or not.
+//   1. alice's room has a show (mkv + AC3: every copy is a conversion); bob's room tab is in the
+//      background and never played anything
+//   2. while hidden: the next episode AND the one after are saved, each on the server's check
+//   3. bob looks at the tab: the copy saved unseen is a movie of the right length
+//   nocache: the server's copy cache off, so the copy comes straight from Jellyfin and nobody can
+//      vouch for it: it waits for the tab (no "probe" failure), and is saved once bob looks
+//   node tests/e2e_sim/copies_hidden_tab.ts [nocache]      (lib.ts has the setup)
+import { flag, shape, text } from '../../web/src/shared/shape.ts';
+import * as L from './lib.ts';
+import { Browser } from './cdp.ts';
+
+const nocache = process.argv[2] === 'nocache',
+  port = L.freePort();
+const readRow = shape({ type: text }, { item: text, action: text, hidden: flag, serverCheck: flag });
+const srv = await L.startServer(port, undefined, nocache ? { copyCacheGb: 0 } : {});
+const brA = await Browser.launch({ headless: true }),
+  brB = await Browser.launch({ headless: true });
+let bad = 1;
+try {
+  const ta = await L.login('wp-alice'),
+    tb = await L.login('wp-bob');
+  await L.clearPlayed([ta, tb]);
+  const movieA = await L.itemId(ta, 'WP Test A', 'Movie');
+  const eps = await L.itemIds(
+    'Recursive=true&IncludeItemTypes=Episode&SortBy=IndexNumber&searchTerm=WP%20Show%20-',
+    ta
+  );
+  const A = await brA.newTab('about:blank');
+  await L.openRoom(A, ta, srv.url + '/room?item=' + movieA);
+  const room = await L.roomId(A);
+  await L.setting(A, 'wp_lc_ahead', '0'); // alice downloads nothing: bob's are the only jobs
+  await L.until(async () => ((await L.state(A)).rs ?? 0) >= 3, 30000);
+  const next = await L.addShow(A, 'WP Show');
+  const i1 = eps.indexOf(next ?? ''),
+    second = eps[i1 + 1];
+  L.ck('the show is in the room: a next episode and one after it', i1 >= 0 && !!second, {
+    next: i1 + 1,
+    of: eps.length
+  });
+  if (!next || !second) throw new Error('no two episodes to download');
+  // bob: the homepage in front (never plays anything), the room in a background tab
+  const B0 = await brB.newTab('about:blank');
+  await L.openRoom(B0, tb, srv.url + '/room');
+  await B0.eval(() => {
+    localStorage.setItem('wp_lc_room_quiet_ms', '1000');
+    localStorage.setItem('wp_lc_ahead', '2');
+  });
+  const Bhid = await brB.newTab(srv.url + '/room/' + room, true);
+  const look = () =>
+    Bhid.eval(
+      (a, b) => {
+        const lc = window.__wpLocalCopy;
+        if (!lc || !lc.status) return null;
+        const j = lc.job();
+        return {
+          e1: lc.status(a).state,
+          e2: lc.status(b).state,
+          job: j ? (j.name || '').slice(-6) + ': ' + (j.text || '').slice(0, 70) : null,
+          hidden: document.hidden
+        };
+      },
+      next,
+      second
+    );
+  let last = '';
+  type Look = NonNullable<Awaited<ReturnType<typeof look>>>;
+  const watch = async (ms: number, stopOn: (s: Look) => boolean) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const s = await look().catch(() => null);
+      if (s) {
+        const k = JSON.stringify(s).replace(/\d+%|[\d.]+ [KM]B/g, '#');
+        if (k !== last) {
+          last = k;
+          L.log('     ', JSON.stringify(s));
+        }
+        if (stopOn(s)) return s;
+      }
+      await L.sleep(1000);
+    }
+    return null;
+  };
+  const failed = () => srv.grep(/copy slot freed.*outcome=failed|telemetry copy .*action=failed/);
+  if (nocache) {
+    const waits = await watch(150000, s => /when this tab is in front/.test(s.job || ''));
+    L.ck(
+      'nocache: episode 1 is down and waits for the tab, with no "probe" failure',
+      !!waits && failed().length === 0,
+      waits || { failed: failed() }
+    );
+  } else {
+    const both = await watch(150000, s => s.e1 === 'done' && s.e2 === 'done');
+    L.ck(
+      'while hidden: episode 1 is saved and episode 2 downloads behind it, both done',
+      !!both,
+      both || (await look())
+    );
+    const rows = srv
+      .telemetry()
+      .map(readRow)
+      .filter(r => r?.type === 'copy');
+    L.ck(
+      "each was saved on the server's check, in a hidden tab, with no failure",
+      rows.length === 2 && rows.every(r => r?.action === 'done' && r.hidden && r.serverCheck) && failed().length === 0,
+      rows.map(r => ({
+        item: (r?.item || '').slice(-6),
+        action: r?.action,
+        hidden: r?.hidden,
+        serverCheck: r?.serverCheck
+      }))
+    );
+  }
+  L.ck("bob's tab stayed in the background throughout", (await look())?.hidden === true);
+  await Bhid.activate();
+  const all = await watch(150000, s => s.e1 === 'done' && s.e2 === 'done');
+  L.ck('once bob looks at the tab, both episodes are saved', !!all, all || (await look()));
+  // what was saved really is the episode: its parts, read back, are a movie of the item's length
+  const len = await Bhid.eval(async id => {
+    const r = window.__WP_LC_TEST__.st.idx?.copies[id];
+    if (!r) throw new Error('no copy of ' + id);
+    const rootd = await (await navigator.storage.getDirectory()).getDirectoryHandle('watchparty-copies'),
+      d = await rootd.getDirectoryHandle(r.dir);
+    const files: File[] = [];
+    for (let i = 0; i < r.parts.length; i++)
+      files.push(await (await d.getFileHandle('part-' + ('00' + i).slice(-3) + '.bin')).getFile());
+    const v = document.createElement('video');
+    v.muted = true;
+    v.preload = 'metadata';
+    const got = new Promise(res => {
+      v.onloadedmetadata = () => res(v.duration);
+      v.onerror = () => res('error ' + v.error?.code);
+      setTimeout(() => res('no answer'), 15000);
+    });
+    v.src = URL.createObjectURL(new Blob(files, { type: 'video/mp4' }));
+    return { secs: await got, want: (r.runTicks ?? 0) / 1e7, bytes: r.bytes };
+  }, next);
+  L.ck(
+    'the copy saved unseen plays as the whole episode',
+    typeof len.secs === 'number' && Math.abs(len.secs - len.want) <= 5,
+    len
+  );
+  L.note(
+    'server log',
+    srv.grep(/telemetry copy|copy slot freed/).map(l =>
+      l
+        .replace(/^(\S+) \S+ \S+ /, '$1 ')
+        .replace(/ user=\S+/, '')
+        .replace(/item=\S+ /, '')
+        .slice(0, 190)
+    )
+  );
+  bad = L.summary('copies_hidden_tab' + (nocache ? ' nocache' : ''));
+} catch (e) {
+  console.error('ERROR', e);
+} finally {
+  await brA.close();
+  await brB.close();
+  srv.stop();
+}
+process.exit(bad ? 1 : 0);
