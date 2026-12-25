@@ -228,6 +228,7 @@ export function markStale(rec: CopyRecord): void {
 
 // -- playback: one Blob stitched from the part files --
 export function revoke(itemId: string): void {
+  making.delete(itemId); // (what is being made is for nobody then)
   const u = st.urls[itemId];
   if (u) {
     try {
@@ -244,22 +245,39 @@ const joined = (files: File[], type: string): Blob | Promise<Blob> => {
   const movie = new Blob(files, { type });
   if (files.length < 2 || !/Firefox\//.test(navigator.userAgent)) return movie;
   // (it says "aborted" of a disk that filled up on the way, and takes back what it wrote)
-  return new Response(movie).blob().catch(() => {
-    throw err('space', 'out of storage space');
+  return new Response(movie).blob().catch((e: unknown) => {
+    throw thrown(e).name === 'AbortError' ? err('space', 'out of storage space') : e;
   });
 };
-// the addresses being made, by item and sig: a second one would take the first away from who has it
-const making = new Map<string, Promise<string>>();
+// the addresses being made, by item: whoever asks meanwhile gets the same one
+const making = new Map<string, { sig: string; url: Promise<string> }>();
 export function copyUrl(rec: CopyRecord): Promise<string> {
   const sig = storeKind() + ':' + rec.parts.join(',');
-  const have = st.urls[rec.itemId];
+  const { itemId } = rec,
+    have = st.urls[itemId],
+    asked = making.get(itemId);
   if (have?.sig === sig) return resolved(have.url);
-  const key = rec.itemId + ' ' + sig,
-    url = making.get(key) ?? makeUrl(rec, sig).finally(() => making.delete(key));
-  making.set(key, url);
-  return url;
+  if (asked?.sig === sig) return asked.url;
+  const mine: { sig: string; url: Promise<string> } = {
+    sig,
+    url: movieOf(rec).then(
+      movie => {
+        if (making.get(itemId) !== mine) throw err('stopped'); // (deleted meanwhile, or another copy of it now)
+        revoke(itemId);
+        const url = URL.createObjectURL(movie);
+        st.urls[itemId] = { url, sig };
+        return url;
+      },
+      (e: unknown) => {
+        if (making.get(itemId) === mine) making.delete(itemId);
+        throw e;
+      }
+    )
+  };
+  making.set(itemId, mine);
+  return mine.url;
 }
-async function makeUrl(rec: CopyRecord, sig: string): Promise<string> {
+async function movieOf(rec: CopyRecord): Promise<Blob> {
   const top = await root(false),
     dir = await top.getDirectoryHandle(rec.dir);
   const files = await Promise.all(
@@ -269,11 +287,7 @@ async function makeUrl(rec: CopyRecord, sig: string): Promise<string> {
       return f;
     })
   );
-  const movie = await joined(files, mimeOf(rec.container));
-  revoke(rec.itemId);
-  const url = URL.createObjectURL(movie);
-  st.urls[rec.itemId] = { url: url, sig: sig };
-  return url;
+  return joined(files, mimeOf(rec.container));
 }
 /** null: not known (a picked folder, a browser that doesn't say). */
 export function freeSpace(): Promise<number | null> {

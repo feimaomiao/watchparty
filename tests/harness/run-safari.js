@@ -59,7 +59,7 @@ async function start() {
       await ask('GET', '/status');
       break;
     } catch (e) {
-      if (i > 50) skip('safaridriver doesn’t answer: ' + e.message);
+      if (i > 50) return stop().then(() => skip('safaridriver doesn’t answer: ' + e.message));
       await sleep(200);
     }
   }

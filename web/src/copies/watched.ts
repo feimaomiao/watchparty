@@ -65,6 +65,11 @@ export function watchTick(): void {
 export function onScreen(itemId: string, now: number): boolean {
   return st.watch?.id === itemId || (itemId === st.playing && now - (st.playingAt || 0) < SERVED_MS);
 }
+/** The player goes on to `itemId`: what it is done with takes no room any more (joined() in store.ts). */
+export function giveBack(itemId: string): void {
+  for (const [id, { url }] of Object.entries(st.urls))
+    if (id !== itemId && id !== st.job?.itemId && !videoOn(url)) revoke(id); // (a job's: its check plays it, off the page)
+}
 // What the party rooms this viewer may join are on (/copies/rooms, every ROOMS_EVERY_MS): a watched
 // copy of one stays (2026-11-26: a room left on an episode a viewer had watched; their copy of it
 // went from another room's page at the next start, then the room streamed it). The sweep waits

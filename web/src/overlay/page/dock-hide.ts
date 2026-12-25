@@ -82,6 +82,7 @@ export function wireDockHide(d: HTMLElement): void {
     wakeDock();
     renderDockLook();
   });
+  d.addEventListener('focusin', renderDockLook); // (hidden from a finger, it still takes the focus of a keyboard)
   d.addEventListener('focusout', function () {
     setTimeout(renderDockLook, 0);
   });

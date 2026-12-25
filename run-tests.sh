@@ -115,11 +115,12 @@ if [ -n "$others" ]; then
   said=$(mktemp)
   other() { # <node arguments>: one that can't run says "SKIP <what>: <what to do about it>"
     node "$@" | tee "$said"
-    case ${PIPESTATUS[0]} in 0) ;; 2) skipped="${skipped:+$skipped; }$(sed -n 's/^SKIP //p' "$said")" ;; *) fail=1 ;; esac
+    case ${PIPESTATUS[0]} in 0) ;; 2) skipped="${skipped:+$skipped; }$(sed -n 's/^SKIP //p' "$said" | grep . || echo "$*")" ;; *) fail=1 ;; esac
   }
   for b in firefox webkit; do
     for t in chat dock-hover room; do other tests/harness/run-$t.js $b; done
   done
+  other tests/harness/run-realtime.js firefox realtime-test-copies.html
   other tests/harness/run-safari.js
   rm -f "$said"
   if [ $fail = 0 ] && [ -n "$skipped" ]; then echo "NOT ALL OF IT RAN — SKIPPED: $skipped"; exit 2; fi

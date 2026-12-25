@@ -1526,14 +1526,14 @@ function fakeDir() {
   {
     const vm = require('vm');
     const bare = name => Object.assign(new Error(name), { name });
-    const page = { mode: 'ok', so: false, size: 4, skew: 0, drive: null };
+    const page = { mode: 'ok', so: false, urls: 0, url: 'blob:copy', videos: [], size: 4, skew: 0, drive: null };
     const folder = {
       getFileHandle: () =>
         page.mode === 'busy'
           ? Promise.reject(bare('NotReadableError'))
           : page.mode === 'missing'
             ? Promise.reject(bare('NotFoundError'))
-            : Promise.resolve({ getFile: () => Promise.resolve({ size: page.size }) })
+            : Promise.resolve({ getFile: async () => (await page.read, { size: page.size }) })
     };
     folder.getDirectoryHandle = () => Promise.resolve(folder); // (root() gives this too: the store's folder)
     folder.removeEntry = () => (page.rm ? Promise.reject(bare(page.rm)) : Promise.resolve());
@@ -1592,7 +1592,7 @@ function fakeDir() {
         createElement: () => ({ style: {}, appendChild() {}, setAttribute() {} }),
         head: { appendChild() {} },
         querySelector: () => null,
-        querySelectorAll: () => [],
+        querySelectorAll: () => page.videos,
         body: { appendChild() {} },
         documentElement: {}
       },
@@ -1615,7 +1615,7 @@ function fakeDir() {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
       },
       location: win.location,
-      URL: { createObjectURL: () => 'blob:copy', revokeObjectURL() {} },
+      URL: { createObjectURL: () => (page.urls++, page.url), revokeObjectURL: () => page.urls-- },
       Blob: function () {},
       AbortController
     });
@@ -1667,6 +1667,42 @@ function fakeDir() {
     page.size = 3;
     eq('copyFor: a part of the wrong size', (await ask()).why, 'unreadable');
     eq('copyFor: damaged is stale', stale(), true);
+    // its address takes Firefox seconds to make, and the copy can be deleted meanwhile
+    fresh(copy());
+    {
+      let read;
+      page.read = new Promise(done => (read = done));
+      page.urls = 0;
+      const [one, two] = [ask(), ask()];
+      await new Promise(d => setTimeout(d, 5));
+      win.__WP_LC_TEST__.revoke(id);
+      st.idx.copies = {};
+      read();
+      eq('copyFor: deleted while its address is made', [(await one).url, (await two).url], [null, null]);
+      eq('copyFor: ...and nothing is kept of it', [st.urls[id], page.urls], [undefined, 0]);
+      page.read = null;
+      fresh(copy());
+      eq('copyFor: a new copy of it', [(await ask()).url, page.urls], ['blob:copy', 1]);
+    }
+    // the room moves on: the address of the one before goes, once no player shows it
+    {
+      const other = 'b'.repeat(32),
+        ids = () => Object.keys(st.urls).sort();
+      fresh(copy());
+      st.idx.copies[other] = copy({ itemId: other });
+      await ask();
+      page.url = 'blob:next';
+      await lc.copyFor(other, MS, null, true);
+      eq('moving on: both, while the next one is only made ready', ids(), [id, other]);
+      page.videos = [{ src: 'blob:copy' }];
+      await lc.copyFor(other, MS, null);
+      eq('moving on: not what a player still shows', ids(), [id, other]);
+      page.videos = [{ src: 'blob:next' }];
+      await lc.copyFor(other, MS, null);
+      eq('moving on: the one before is given back', ids(), [other]);
+      page.videos = [];
+      page.url = 'blob:copy';
+    }
     // #17, the library file
     fresh(copy());
     eq('copyFor: the file changed', await ask({ Id: 'm1', Size: 101 }), { url: null, why: 'source-changed', pct: 100 });

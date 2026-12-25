@@ -17,6 +17,7 @@ let harness;
 try {
   harness = require('./serve.js');
 } catch (e) {
+  if (!e.missing) throw e;
   console.log('SKIP dock hover: playwright not installed (npm install)');
   process.exit(2);
 }
@@ -288,6 +289,13 @@ const { serve, launch, BROWSER, TAB } = harness;
       await hidden();
       await p.touchscreen.tap(35, 610);
       ok('finger: a button hears the first tap', (await tapped()) === 'body > button');
+      await hidden();
+      if (BROWSER === 'chrome') {
+        // (a tablet with a keyboard. Playwright's WebKit as a phone has no Tab, nor :focus-visible)
+        await p.keyboard.press(TAB);
+        await p.focus('.wp-dock .wp-btn');
+        ok('finger: the hidden dock is seen once a keyboard is in it', !(await p.$('.wp-dock--gone')), await at(p));
+      }
       await ctx.close();
     }
   } catch (e) {

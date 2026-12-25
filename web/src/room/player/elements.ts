@@ -3,25 +3,20 @@
 // load() during a tap is enough, for as long as the element lives, and with nothing to load too: every tap leaves some
 // ready for the loads to come, as one episode follows another with nobody near the screen. A browser that lets a page set an
 // element's volume has none of this: only an iPhone's (and an iPad's) does either.
-import { volumeLocked } from '../../shared/volume-lock.ts';
 import type { Player } from '../app.ts';
 import { R } from '../page/core.ts';
+import { askLock, isLocked } from './lock.ts';
 
 const SPARES = 8;
 const spare: HTMLVideoElement[] = [];
 const early: HTMLVideoElement[] = []; // made before any tap
-let each: boolean | null = null; // each one needs a tap; null: not known yet
 
 /** Whether every tap counts here, and not the first alone. As long as nobody knows it does. */
-export const tapsCount = (): boolean => each !== false;
+export const tapsCount = (): boolean => isLocked() !== false;
 export function askTaps(): void {
-  volumeLocked().then(
-    is => {
-      each = is;
-      if (!is) early.length = spare.length = 0;
-    },
-    () => {}
-  );
+  askLock(is => {
+    if (!is) early.length = spare.length = 0;
+  });
 }
 
 export function newVideo(): HTMLVideoElement {

@@ -1,7 +1,7 @@
 // What is heard of the others: each voice's element, the speaker, and each person's volume.
 import { clipCurve } from '../shared/clip-curve.ts';
 import { lsSet } from '../shared/storage.ts';
-import { volumeLocked } from '../shared/volume-lock.ts';
+import { needsGraph, volumeLocked } from '../shared/volume-lock.ts';
 import { CAN_SINK, S, log, pairs, wsSend } from './state.ts';
 import type { Boost, Peer } from './types.ts';
 import { emit } from './view.ts';
@@ -88,7 +88,6 @@ function askLock(): void {
     () => {}
   );
 }
-const needsGraph = (v: number): boolean => v > 1 || (!!locked && v > 0 && v < 1);
 let boostCtx: AudioContext | null = null,
   boostAll: GainNode | null = null, // every boosted voice, on the way to the speaker
   boostEl: HTMLAudioElement | null = null, // what plays them where the context can't be given one
@@ -296,7 +295,7 @@ export function peerVol(peer: Peer): number {
 export function applyVol(peer: Peer): void {
   if (!peer.audioEl) return;
   const v = peerVol(peer);
-  const tr = needsGraph(v) && !peer.boostFail ? peer.remote.getAudioTracks()[0] : null;
+  const tr = needsGraph(v, !!locked) && !peer.boostFail ? peer.remote.getAudioTracks()[0] : null;
   let ctx = tr ? boostContext() : null;
   if (ctx && ctx.state !== 'running') {
     ctx.resume().then(null, function () {});
@@ -344,7 +343,7 @@ function muteOurs(el: HTMLAudioElement, peer: Peer): void {
 }
 export function setPeerVolume(user: string, v?: number | null, muted?: boolean): void {
   if (!user) return;
-  if (v && needsGraph(v)) boostContext(); // created during the slider's own input (a gesture)
+  if (v && needsGraph(v, !!locked)) boostContext(); // created during the slider's own input (a gesture)
   if (boostCtx && boostCtx.state !== 'running') boostCtx.resume().then(null, function () {});
   const cur = S.vol[user];
   const to = {

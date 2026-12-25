@@ -92,7 +92,7 @@ import { SHARE_EVERY_MS, SHARE_TAG_MS, makeWay, shareCalm, shareJob, shareStop, 
 import { deletedHere, ready, readyResolve, resolved, room, share, st, triesOf } from './copies/state.ts';
 import { copyUrl, folderHandle, hearOthers, markStale, rollDir, saveIndex, supports } from './copies/store.ts';
 import { netEvent } from './copies/transfer.ts';
-import { WATCH_TICK_MS, watchTick } from './copies/watched.ts';
+import { WATCH_TICK_MS, giveBack, watchTick } from './copies/watched.ts';
 import { engine } from './copies/window/engine.ts';
 import { open, settingsInto } from './copies/window/mount.tsx';
 import { jobProgress } from './copies/words.ts';
@@ -191,6 +191,7 @@ const api: LocalCopy = {
 
 // a whole copy of the item, or why there's none to play
 function copyOf(id: string, ms: ItemSource, audio: number | null | undefined, early: boolean): Promise<CopyAnswer> {
+  if (!early) giveBack(id);
   const rec = st.idx?.copies[id],
     pct = copyStatus(id).pct;
   const no = (why: string): CopyAnswer => ({ url: null, why: why, pct: pct });

@@ -15,6 +15,7 @@ let harness;
 try {
   harness = require('./serve.js');
 } catch (e) {
+  if (!e.missing) throw e;
   console.log('SKIP room page: playwright not installed (npm install)');
   process.exit(2);
 }

@@ -161,7 +161,7 @@ function chrome(env = process.env, platform = process.platform) {
 
 function need(what, found, fix) {
   if (found) return found;
-  throw new Error('no ' + what + ': ' + fix);
+  throw Object.assign(new Error('no ' + what + ': ' + fix), { missing: true });
 }
 
 module.exports = {
