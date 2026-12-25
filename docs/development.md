@@ -602,11 +602,13 @@ web/                            # what the browser loads; nothing else lives her
     room-sync.ts                # another: the room's timeline, followed by this page's player
     room-player.ts              # another: that player, its tracks and subtitles, the bar
     room-shows.tsx              # another: the room's shows and movies, what is downloaded ahead of them, Settings' Shows
+    room-info.tsx               # another: what the stage shows before there is a picture, the lobby and the title cards
     room/                       # the room page's: app.ts (what its parts share, R), host.ts (window.__wpHost), the pure
                                 #   modules (timeline, loading, tracks, shows, ...), room.js's own (page/: core.ts makes
                                 #   R; heard, socket, controls, ...), room-sync.js's own (sync/) and room-player.js's (player/:
                                 #   load.ts loads an item, from stream.ts, pieces.ts or a copy); shows/ is room-shows.js's:
-                                #   list.ts (the list, with this viewer's changes in it at once), ahead.ts, feed.ts, view.ts
+                                #   list.ts (the list, with this viewer's changes in it at once), ahead.ts, feed.ts, view.ts;
+                                #   info/ is room-info.js's: view.ts (which page is up), words.ts (what it says), stage.ts, slot.ts
     chat-overlay.ts             # the chat over the room page (WS client, chat + dock UI), loaded by room.js
     overlay/                    # the overlay's: app.ts (what its scripts share, O) and the modules that know no page:
                                 #   messages.ts (lines, replies, reactions, unread as data), words.ts, emotes.ts,
@@ -621,7 +623,7 @@ web/                            # what the browser loads; nothing else lives her
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   admin.css                     # /admin's palette, Jellyfin's, and the page itself
   room.html, room.css           # the party room page
-  room-home.js, room-gifs.js, room-info.js   # its other parts, loaded in the order room.html has
+  room-home.js, room-gifs.js    # its other parts, loaded in the order room.html has
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)

@@ -71,7 +71,7 @@ function onTimeline(tl: (Timeline & { type?: string }) | null, quiet = false): v
     R.dropFrame();
     msg('');
     return;
-  } // nothing on: the stage shows the lobby (room-info.js)
+  } // nothing on: the stage shows the lobby (room-info.tsx)
   askSegments(tl.item);
   R.askItem(tl.queue?.[0]); // the up-next panel's title
   if (R.P?.item === tl.item) return apply();

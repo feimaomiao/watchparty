@@ -16,7 +16,6 @@ PLAIN = re.compile(r"([\w$]+)\s*[=:]\s*\{\}")
 LEFT = {
     "overlay-stickers.js": 1,
     "room-home.js": 4,
-    "room-info.js": 2,
 }
 
 

@@ -65,6 +65,7 @@ export const readItem = shape(
     PremiereDate: text,
     EndDate: text,
     Status: text, // a show's: 'Ended' | 'Continuing'
+    Overview: text,
     OfficialRating: text,
     CommunityRating: number,
     Genres: listOf(text),

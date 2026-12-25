@@ -2,7 +2,7 @@
 import type { Item } from '../shared/jellyfin.ts';
 import { clamp } from './numbers.ts';
 
-// Whether the info view (room-info.js) gives the call its half of the stage. The lobby does. A title card
+// Whether the info view (room-info.tsx) gives the call its half of the stage. The lobby does. A title card
 // only once the room has sat paused on it for SLOT_WAIT_MS, or when the call has the half already: an
 // item coming on or changing never moves the cameras over for a few seconds and back again.
 // s: {mode 'lobby' | 'card' | null, was: it has the half now, phase, heldMs: paused on this card so long}
@@ -18,7 +18,7 @@ export function titleLinger(quick: boolean, shown: number): number {
   return quick ? clamp(TITLE_MS - shown, 0, TITLE_MS) : 0;
 }
 
-// -- the room info view's words and pictures (room-info.js), from a Jellyfin item (/Users/{u}/Items/{id}) --
+// -- the room info view's words and pictures (room-info.tsx), from a Jellyfin item (/Users/{u}/Items/{id}) --
 // Its pictures as {id, type, tag, index} (only ones Jellyfin has a tag for): an episode's logo and
 // backdrop are its series' (Parent*); the backdrop falls back to a thumb, and an episode's to its still.
 export interface Picture {

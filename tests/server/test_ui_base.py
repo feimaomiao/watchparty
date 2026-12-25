@@ -140,7 +140,7 @@ LATER = {"local-copy-dialog.js": "room.html"}
 def test_each_page_loads_it_before_the_scripts_that_take_it() -> None:
     """And its stylesheet after the page's own, whose rules for plain elements would win otherwise."""
     takes_it = {p.name for p in DIST.glob("*.js") if b"__wpUiBase" in p.read_bytes()} - {"ui-base.js"}
-    assert {"admin.js", "admin-signin.js", "room-bar.js", "room-shows.js"} <= takes_it
+    assert {"admin.js", "admin-signin.js", "room-bar.js", "room-shows.js", "room-info.js"} <= takes_it
     seen: set[str] = set()
     for page in PAGES:
         html = page.read_text(encoding="utf-8")

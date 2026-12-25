@@ -69,7 +69,7 @@ export function aheadTick(): void {
   } else if (ahead.src && !ahead.v) begin(ahead, ahead.src, p, pos);
 }
 async function look(a: Ahead): Promise<void> {
-  // (room-info.js may have it already: the same full item)
+  // (room-info.tsx may have it already: the same full item)
   const [info, bitrate] = await Promise.all([R.itemInfo(a.id) ?? R.item(a.id), measureBitrate()]);
   if (ahead !== a) return;
   const picks = picksOf(info, a.audio, a.sub),

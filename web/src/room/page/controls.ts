@@ -162,7 +162,7 @@ function copyLink(): void {
   );
 }
 
-// ← Room while an item is on: the room's home first (room-info.js goHome), the picture in a small window;
+// ← Room while an item is on: the room's home first (room-info.tsx goHome), the picture in a small window;
 // from there, or with nothing on, ← Home page: the homepage (a middle or modified click opens that as usual)
 function wireHome(): void {
   el('wp-homelink').setAttribute('href', BASE + '/');

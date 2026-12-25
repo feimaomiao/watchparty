@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8">
-<!-- two parts: the room's home (room-info.js, against a stubbed page), then the homepage (the real room.js,
+<!-- two parts: the room's home (room-info.tsx, against a stubbed page), then the homepage (the real room.js,
      room-shows.js and room-home.js against a stubbed server), whose polls of the rooms are 15 s apart,
      with the parts of Settings a room has -->
 <meta name="virtual-time-budget" content="160000">
@@ -66,7 +66,7 @@
   </main>
 </div>
 <script>
-  // room-info.js's room home: ← while an item plays shows the room's lobby, the
+  // room-info.tsx's room home: ← while an item plays shows the room's lobby, the
   // picture on in a small window over it, the show that's on featured with Back to it; ← again (goHome
   // false: the link goes on to Rooms) and nothing on (goHome false) go to the Rooms page. Back, the
   // small window's click (leaveHome) and switching the room to another show bring the picture back.
@@ -78,35 +78,33 @@
   };
   var R = window.__wpRoomApp = {
     $: function (id) { return document.getElementById(id); },
-    callLine: function () { return ''; }, episodePlace: function () { return ''; }, epLabel: function () { return 'S1E1'; },
-    epWhere: function () { return ''; }, hereLine: function () { return 'Alice is here'; },
-    imageUrl: function () { return null; }, infoArt: function () { return {}; }, infoMeta: function () { return []; },
-    jf: function (p) { var id = p.split('/').pop(); return Promise.resolve(ITEMS[id]); },
+    BASE: '', item: function (id) { return Promise.resolve(ITEMS[id]); },
     sNow: function () { return Date.now(); }, statusText: function () { return 'Playing'; },
-    slotTakes: function (s) { return s.mode === 'lobby' || !!s.was; }, titleLinger: function () { return 0; },
-    targetPos: function (tl) { return tl.pos; },
     ready: function () {}, A: { user: 'u1' }, JF: 'http://jf', me: 'Alice', myName: 'Alice', present: ['Alice'], who: [{ user: 'Alice', name: 'Alice', pic: '' }],
-    face: function (p, cls) { var x = document.createElement('span'); x.className = cls; x.textContent = p.name.charAt(0); return x; },
     roomMeta: { name: 'Test Room' }, joined: true, TL: null, P: null,
     SHOWS: [{ series: 's1', next: 'e1b' }, { series: 's2', next: 'e2' }],
     openSettings: function () {}, togglePlay: function () {}, playNext: function () {},
     startItem: function (id) { started.push(id); }
   };
 </script>
+<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/room-info.js"></script>
 <script>
   var c = {}, body = document.body, $ = R.$;
   function mini() { return body.classList.contains('wp-mini'); }
+  // what a script or a click does, drawn before the next line (React waits for the end of the task)
+  function drawn(does) { var got; window.__wpUiBase['react-dom'].flushSync(function () { got = does(); }); return got; }
+  function press(k) { drawn(function () { $('wp-info-body').querySelector('[data-k="' + k + '"]').click(); }); }
   function texts(sel) { return Array.prototype.map.call($('wp-info-body').querySelectorAll(sel), function (b) { return b.textContent; }); }
   setTimeout(function () {
-    c.noItemHome = R.goHome();                                     // false: nothing on, the link goes to Rooms
-    R.TL = { item: 'e1', phase: 'playing', pos: 600 };
+    c.noItemHome = drawn(R.goHome);                                     // false: nothing on, the link goes to Rooms
+    R.TL = { item: 'e1', phase: 'playing', pos: 600, at: Date.now() };
     R.P = { item: 'e1' };
-    R.renderInfo();
+    drawn(R.renderInfo);
     c.playing = R.infoShown();                                     // false: the picture
     c.titleIn = $('wp-homelink').title; c.labelIn = $('wp-homelink-t').textContent;            // Room
-    c.home = R.goHome();                                           // true: the room's home
-    c.again = R.goHome();                                          // false: ← again goes on to Rooms
+    c.home = drawn(R.goHome);                                           // true: the room's home
+    c.again = drawn(R.goHome);                                          // false: ← again goes on to Rooms
     c.titleHome = $('wp-homelink').title; c.labelHome = $('wp-homelink-t').textContent;        // Home page
     setTimeout(function () {
       c.miniOn = mini() && !$('wp-mini').hidden && R.infoShown();
@@ -116,26 +114,26 @@
       c.onTop = +getComputedStyle($('wp-video')).zIndex > +getComputedStyle($('wp-info')).zIndex;
       c.subsHidden = getComputedStyle($('wp-subbox')).display === 'none';
       c.buttons = texts('.wp-info-act button');                    // the show that's on: only Back to it
-      c.primary = texts('.wp-info-act .wp-primary');
+      c.primary = [].filter.call(document.querySelectorAll('.wp-info-act button'), function (b) { return getComputedStyle(b).fontWeight === '600'; }).map(function (b) { return b.textContent; });
       c.tiles = texts('.wp-info-tile .wp-info-tnext');
       c.epOn = texts('.wp-info-epname');                           // the episode on, not the show's next
       // the other show, from the strip: Switch the room to this, and Back
-      $('wp-info-body').querySelector('[data-k="tile-1"]').click();
+      press('tile-1');
       c.buttons2 = texts('.wp-info-act button');
-      R.leaveHome();                                               // the small window's click / Esc
+      drawn(R.leaveHome);                                               // the small window's click / Esc
       c.backPlaying = !R.infoShown() && !mini() && $('wp-mini').hidden;
-      R.goHome();
-      $('wp-info-body').querySelector('[data-k="back"]').click();  // Back to Show One
+      drawn(R.goHome);
+      press('back');  // Back to Show One
       c.backBtn = !R.infoShown() && !mini();
-      R.goHome();
-      $('wp-info-body').querySelector('[data-k="tile-1"]').click();
-      $('wp-info-body').querySelector('[data-k="play"]').click();  // Switch the room to Show Two
+      drawn(R.goHome);
+      press('tile-1');
+      press('play');  // Switch the room to Show Two
       c.started = started.slice();
       R.TL = { item: 'e2', phase: 'paused', pos: 0 };
-      R.renderInfo();
+      drawn(R.renderInfo);
       c.switchedCard = !mini() && $('wp-info-body').className === 'wp-info-card';
-      R.TL = null; R.P = null; R.renderInfo();                     // the room stops: plain lobby, no small window
-      c.stoppedLobby = !mini() && $('wp-info-body').className === 'wp-info-lobby' && R.goHome() === false;
+      R.TL = null; R.P = null; drawn(R.renderInfo);                     // the room stops: plain lobby, no small window
+      c.stoppedLobby = !mini() && $('wp-info-body').className === 'wp-info-lobby' && drawn(R.goHome) === false;
       var ok = c.noItemHome === false && c.playing === false && c.home === true && c.again === false &&
         /home/.test(c.titleIn) && /homepage/.test(c.titleHome) && c.labelIn === 'Room' && c.labelHome === 'Home page' &&
         c.miniOn && c.small && c.overVideo && c.onTop && c.subsHidden &&
@@ -143,9 +141,106 @@
         /^On now/.test(c.tiles[0]) && JSON.stringify(c.epOn) === '["Pilot"]' &&
         JSON.stringify(c.buttons2) === '["swap_horizSwitch the room to this","undoBack to Show One"]' &&
         c.backPlaying && c.backBtn && JSON.stringify(c.started) === '["e2"]' && c.switchedCard && c.stoppedLobby;
-      homepage(ok ? [] : ['the room home ' + JSON.stringify(c)]);  // (the title is set once both parts ran)
+      infoView(ok ? [] : ['the room home ' + JSON.stringify(c)]);
     }, 100);
   }, 50);
+
+  // What a redraw leaves alone in the view, and where the keyboard goes when its button does.
+  function infoView(bad) {
+    var box = $('wp-info-body'), many = [], overlay = { chat: false, unread: 0, inCall: false, members: ['Bob'], canCall: true }, outside = 0;
+    function at(k) { return box.querySelector('[data-k="' + k + '"]'); }
+    function on() { return document.activeElement.getAttribute('data-k'); }
+    function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+    function is(name, got, want) { if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(name + ': ' + JSON.stringify(got)); }
+    window.__wpOverlay = { view: function () { return Object.assign({}, overlay); }, chat: function () {}, call: function () {}, stickers: function () { overlay.tray = 1; } };
+    for (var i = 0; i < 12; i++) { ITEMS['m' + i] = { Id: 'm' + i, Type: 'Movie', Name: 'Movie ' + i }; many.push({ movie: 'm' + i }); }
+    ITEMS.m0.ImageTags = { Logo: 'none' };                           // (a logo that doesn't load: http://jf has none)
+    R.SHOWS = many;
+    body.classList.add('wp-callslot');                               // (this window is low: it has the strip in a call alone)
+    drawn(R.renderInfo);
+    wait(50).then(function () {
+      drawn(function () { window.dispatchEvent(new Event('wp-overlay')); });
+      // a message comes, somebody joins: the buttons are the same ones, and the one in use keeps the keyboard
+      var play = at('play'), tile = at('tile-3'), reel = tile.parentNode;
+      is('who is in the call leads', box.textContent.indexOf('Bob is in a call') > 0, true);
+      at('voice').focus();
+      overlay = Object.assign(overlay, { unread: 3 });
+      R.present = ['Alice', 'Bob']; R.who = [{ user: 'Alice', name: 'Alice', pic: '' }, { user: 'Bob', name: 'Bob', pic: '0123456789abcdef0123456789abcdef' }];
+      drawn(R.renderInfo);
+      is('a redraw makes no new buttons', [play === at('play'), tile === at('tile-3'), on()], [true, true, 'voice']);
+      is('unread', at('chat').lastChild.getAttribute('aria-label'), '3 unread');
+      // in the call: Voice call goes, and the keyboard is on Chat; not when it was somewhere else
+      overlay.inCall = true;
+      drawn(R.renderInfo);
+      is('the button in use went', on(), 'chat');
+      document.activeElement.blur();
+      overlay.inCall = false; drawn(R.renderInfo);
+      overlay.inCall = true; drawn(R.renderInfo);
+      is('nothing was in use', document.activeElement, document.body);
+      // Stickers: a click on the page shuts the tray that it opens
+      document.addEventListener('click', function () { outside++; });
+      press('stickers');
+      is('the click for Stickers stays in the view', [overlay.tray, outside], [1, 0]);
+      return wait(100).then(function () {
+        // the strip: only › at its start; the wheel turns it, and at its end the page scrolls on
+        function arrows() { return ['strip-prev', 'strip-next'].map(function (k) { return getComputedStyle(at(k)).display !== 'none'; }); }
+        function scrolled() { drawn(function () { reel.dispatchEvent(new Event('scroll')); }); }   // (it comes with a frame, and there are none in virtual time)
+        function wheel(by) { var e = new WheelEvent('wheel', { deltaY: by, bubbles: true, cancelable: true }); reel.dispatchEvent(e); return e.defaultPrevented; }
+        is('the start of the strip', [arrows(), wheel(-50), wheel(300), reel.scrollLeft], [[false, true], false, true, 300]);
+        return Promise.resolve().then(function () {
+          scrolled();
+          is('in its middle', arrows(), [true, true]);
+          drawn(R.renderInfo);                                        // (a redraw leaves it where it is, too)
+          is('a redraw leaves the strip', reel.scrollLeft, 300);
+          is('its end', [wheel(9999), wheel(50)], [true, false]);
+          scrolled();
+          is('the end of the strip', arrows(), [true, false]);
+          reel.scrollLeft = 0;
+          at('tile-11').focus({ preventScroll: true });
+          press('tile-11');
+          return wait(100);
+        }).then(function () {
+          var r = reel.getBoundingClientRect(), t = at('tile-11').getBoundingClientRect();
+          is('the show looked at is in sight, and has the keyboard', [t.right <= r.right + 1, on(), box.querySelector('h2').textContent], [true, 'tile-11', 'Movie 11']);
+          // pictures that don't load: the title, and the initial
+          press('tile-0');
+          return wait(300);
+        }).then(function () {
+          is('no logo, no face', [box.querySelector('h2').textContent, box.querySelectorAll('.wp-info-face img').length, texts('.wp-info-face')], ['Movie 0', 0, ['A', 'B']]);
+          // Play, pressed: off until the room answers, with the keyboard on it
+          at('play').focus();
+          started = [];
+          press('play'); press('play');
+          is('Play starts it once', [started, at('play').getAttribute('aria-disabled'), on()], [['m0'], 'true', 'play']);
+          return wait(4100);
+        }).then(function () {
+          is('...and is back after a while', at('play').getAttribute('aria-disabled') === 'true', false);
+          // a title card: what the room is doing moves by itself, over the same buttons; words stay as it goes
+          R.TL = { item: 'm1', phase: 'paused', pos: 30, at: 0 };
+          drawn(R.renderInfo);
+          var resume = at('play');
+          resume.focus();
+          R.statusText = function () { return 'Paused by Bob'; };
+          drawn(R.infoState);
+          is('the moving line', [box.textContent.indexOf('Paused by Bob') > 0, at('play') === resume, on()], [true, true, 'play']);
+          press('tile-5');
+          at('back').focus();
+          press('back');
+          is('Back to the card: the keyboard is on what it is for', [on(), at('play').textContent], ['play', 'play_arrowResume for the room']);
+          R.P = { item: 'm1' };
+          drawn(R.infoPlayed);
+          R.statusText = function () { return 'Playing'; };
+          drawn(R.infoState);
+          is('the picture is up', [R.infoShown(), $('wp-info').className, box.textContent.indexOf('Paused by Bob') > 0], [false, 'wp-info-out', true]);
+          return wait(700);
+        }).then(function () {
+          is('the view has gone', $('wp-info').hidden, true);
+          delete window.__wpOverlay;
+          body.classList.remove('wp-callslot');
+        });
+      });
+    }).catch(function (e) { bad.push('the info view: ' + (e.stack || e)); }).then(function () { homepage(bad); });  // (the title is set once both parts ran)
+  }
 </script>
 <!-- The homepage: the page's real code. room.js makes a new window.__wpRoomApp (H below); the part above
      keeps the stub it was loaded with. Nothing starts by itself: the page only boots with all its parts in. -->
@@ -174,7 +269,6 @@
     if (device && device.addEventListener) device.addEventListener('change', show);
   })();
 </script>
-<script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/room.js"></script>
 <script>
   // what the page sends its room (there is no socket here)

@@ -291,18 +291,26 @@ export interface RoomShows {
   sendCopyState: () => void;
 }
 
+/** What room-info.tsx puts on R. */
+export interface RoomInfo {
+  renderInfo: () => void;
+  /** What the room is doing has changed (who a start waits for, and for how long): the card's one moving line. */
+  infoState: () => void;
+  infoShown: () => boolean;
+  /** The picture plays here: its title card goes. */
+  infoPlayed: () => void;
+  /** Where the call's cameras go while they have half of the stage. */
+  infoSlot: () => HTMLElement | null;
+  askItem: (id: string | undefined) => void;
+  itemInfo: (id: string | undefined) => Item | null;
+  /** The room's home, with what is on in a small window: false when there is nothing to leave for it. */
+  goHome: () => boolean;
+  /** Back to the picture; false: it was there. */
+  leaveHome: () => boolean;
+}
+
 /** What TypeScript uses of what the parts still in JavaScript put on R. */
 export interface RoomParts {
-  // room-info.js
-  renderInfo(): void;
-  infoState(): void;
-  infoShown(): boolean;
-  infoPlayed(): void;
-  infoSlot(): HTMLElement | null;
-  askItem(id: string | undefined): void;
-  itemInfo(id: string | undefined): Item | null;
-  goHome(): boolean;
-  leaveHome(): boolean;
   // room-home.js
   startHome(): void;
   startRoomNav(): void;
@@ -322,7 +330,7 @@ export interface RoomParts {
   keptColors(theme: Theme | null | undefined): string | null;
 }
 
-export type RoomApp = RoomState & RoomCore & RoomSync & RoomPlayer & RoomShows & RoomParts & typeof helpers;
+export type RoomApp = RoomState & RoomCore & RoomSync & RoomPlayer & RoomShows & RoomInfo & RoomParts & typeof helpers;
 
 declare global {
   interface Window {

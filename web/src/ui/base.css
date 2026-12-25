@@ -15,6 +15,12 @@
 /* (only for what has no variable of its own) */
 @custom-variant dark (&:is(:root:not([data-wp-mode='light']) *, .wp-dark, .wp-dark *));
 
+/* The call has the right half of the room's stage (room.css); a stage taller than it is wide; a low one. (An older view's
+   class as an attribute, here and in an in-[...]: this stylesheet has no rule for it.) */
+@custom-variant incall (body[class~='wp-callslot'] &);
+@custom-variant upright (@media (max-aspect-ratio: 1 / 1));
+@custom-variant low (@media (max-height: 520px));
+
 @theme inline {
   --color-*: initial;
   --color-transparent: transparent;
@@ -42,6 +48,7 @@
   --color-warn: var(--wp-warn);
   --color-danger: var(--wp-danger); /* a button that takes something away for good, and on-danger the words on it */
   --color-on-danger: var(--wp-on-danger);
+  --color-on-face: rgb(var(--wp-dark-base-rgb)); /* an initial on a person's own color */
 
   --color-scrim: rgb(0 0 0 / calc(0.5 * var(--wp-scrim))); /* over the page, behind a dialog */
 
@@ -63,6 +70,12 @@
   --radius-xl: 10px; /* a dialog */
   --shadow-*: initial;
   --shadow-pop: 0 12px 32px rgb(0 0 0 / calc(0.5 * var(--wp-shadow)));
+
+  /* over the stage's backdrop */
+  --shadow-over: 0 4px 14px rgb(0 0 0 / calc(0.5 * var(--wp-shadow)));
+  --text-shadow-title: 0 2px 24px rgb(0 0 0 / calc(0.45 * var(--wp-shadow)));
+  --text-shadow-words: 0 1px 10px rgb(0 0 0 / calc(0.7 * var(--wp-shadow)));
+  --drop-shadow-logo: 0 2px 16px rgb(0 0 0 / calc(0.55 * var(--wp-shadow)));
 }
 
 /* What Tailwind's reset would have done, for the components of ui/ alone. :where() is nothing a page's own rule has to
