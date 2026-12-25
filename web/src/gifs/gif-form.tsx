@@ -10,7 +10,7 @@ import { canSave, createForm, type Form } from './form.ts';
 import type { GifSet } from './sets.ts';
 
 // (not a <form>: the chat's picker is inside one)
-function GifForm({ form, label }: { form: Form; label: string }) {
+export function GifForm({ form, label }: { form: Form; label: string }) {
   const now = useStore(form.store, s => s),
     { file, url, saving } = now;
   const chooser = useRef<HTMLInputElement>(null),
@@ -108,7 +108,7 @@ function GifForm({ form, label }: { form: Form; label: string }) {
   );
 }
 
-/** The form, in `box` until it is done: done(gif) once it's saved, done(null) when it's given up. */
+/** The form in the chat's picker, in `box` until it is done: done(gif) once it's saved, done(null) when it's given up. */
 export function openGifForm<G extends OwnGif>(box: HTMLElement, set: GifSet<G>, done: (gif: G | null) => void): void {
   const form = createForm(set, URL, gif => {
     close();

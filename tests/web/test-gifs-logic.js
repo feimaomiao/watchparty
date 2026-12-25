@@ -157,14 +157,19 @@ test('removing: asked first, once, and back with a word when the server says no'
   assert.strictEqual(asked.length, 2);
 });
 
-test('one that was added is in the list at once, and once', () => {
-  const list = createList(theRooms(room().R), () => true);
+test('one that was added is in the list at once, and once', async () => {
+  const list = createList(theRooms(room(async () => gif('b', 'alice')).R), () => true);
   list.draw([gif('a', 'alice')]);
-  list.adding();
-  list.added(null);
-  assert.deepStrictEqual([list.store.get().adding, list.store.get().rows.length], [false, 1]);
+  list.add();
+  list.store.get().form.giveUp();
+  assert.deepStrictEqual([list.store.get().form, list.store.get().rows.length], [null, 1]);
+  list.add();
+  const { form } = list.store.get();
+  form.pick(new File(['x'], 'cat.gif'));
+  form.send();
   list.draw([gif('a', 'alice'), gif('b', 'alice')]); // (the socket was quicker)
-  list.added(gif('b', 'alice'));
+  await settle();
+  assert.strictEqual(list.store.get().form, null);
   assert.deepStrictEqual(
     list.store.get().rows.map(r => r.key),
     ['a', 'b']

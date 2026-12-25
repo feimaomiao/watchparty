@@ -1,10 +1,9 @@
-import { memo, useRef } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import type { OwnGif } from '../shared/protocol.gen.ts';
 import { Button } from '../ui/button.tsx';
-import { drawNow } from '../ui/draw.ts';
 import { RowList } from '../ui/row-list.tsx';
 import { useStore } from '../ui/use-store.ts';
-import { openGifForm } from './gif-form.tsx';
+import { GifForm } from './gif-form.tsx';
 import type { GifList as List, GifRow as Row } from './list.ts';
 import type { GifSet } from './sets.ts';
 
@@ -39,9 +38,13 @@ const GifRow = memo(function GifRow({
 
 /** Settings: a set's GIFs, and adding one. */
 export function GifList<G extends OwnGif>({ set, list }: { set: GifSet<G>; list: List<G> }) {
-  const { rows, removing, note, adding } = useStore(list.store, s => s),
-    form = useRef<HTMLDivElement>(null),
-    open = useRef<HTMLButtonElement>(null);
+  const { rows, removing, note, form } = useStore(list.store, s => s),
+    open = useRef<HTMLButtonElement>(null),
+    had = useRef(false);
+  useLayoutEffect(() => {
+    if (had.current && !form) open.current?.focus();
+    had.current = !!form;
+  }, [form]);
   return (
     <>
       <h4>{set.head}</h4>
@@ -53,27 +56,15 @@ export function GifList<G extends OwnGif>({ set, list }: { set: GifSet<G>; list:
       <div role="alert" className="wp-set-note wp-set-warn">
         {note}
       </div>
-      <div className="wp-set-item" hidden={adding}>
+      <div className="wp-set-item" hidden={!!form}>
         <span className="wp-set-name">
           Add a GIF<small>{set.help}</small>
         </span>
-        <Button
-          ref={open}
-          className="wp-set-btn"
-          onClick={() => {
-            if (!form.current) return;
-            list.adding();
-            openGifForm(form.current, set, gif => {
-              list.added(gif);
-              drawNow();
-              open.current?.focus();
-            });
-          }}
-        >
+        <Button ref={open} className="wp-set-btn" onClick={list.add}>
           Choose a file…
         </Button>
       </div>
-      <div ref={form} />
+      {form && <GifForm form={form} label={set.formName} />}
     </>
   );
 }

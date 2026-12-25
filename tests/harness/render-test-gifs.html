@@ -396,7 +396,12 @@
     R.renderMyGifs([MYCAT, SNAIL]);
     ok('yours, all yours to remove', shown() === 'cat,snail' && all('.wp-gif-row button', box).every(function (b) { return b.offsetWidth; }));
     ok('from their own address', one('.wp-gif-row img', box).src === window.__WATCHPARTY_BASE + '/profile-gifs/' + MYCAT.id + '.gif');
-    all('button', box).pop().click();
+    var adds = all('button', box).pop();
+    adds.focus();
+    adds.click();
+    key(one('.wp-gifform-name', box), 'Escape');
+    ok('given up: the focus is on what opened it', !one('.wp-gifform', box) && document.activeElement === adds && adds.offsetWidth);
+    adds.click();
     var f2 = one('.wp-gifform', box), n = asked.length;
     pickFile(f2, 'new one.gif');
     all('.wp-gif-row button', box)[0].click();
@@ -407,6 +412,7 @@
     ok('not before the answer', shown() === 'cat,snail');
     return wait(50).then(function () {
       ok('removed and added, as answered', shown() === 'snail,new_one' && !one('.wp-gifform', box), shown());
+      ok('...and the focus is back', document.activeElement === adds);
       R.renderMyGifs([SNAIL, own('new_one', '9', 5, 5)]);
       ok('the socket says the same: nothing twice', shown() === 'snail,new_one');
       ok("the room's list is as it was", all('#wp-roomgifs .wp-gif-row').length === 2);
