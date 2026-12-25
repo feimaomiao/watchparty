@@ -400,6 +400,8 @@
     pointer(found(v)[1], 'pointerdown', 100);
     pointer(found(v)[1], 'pointermove', 250);
     frame({ type: 'room-meta', meta: {}, user: 'bob' });
+    ok('its cell is gone', !found(v)[1]);
+    lostPointer();
     ok('no drag is left behind', !one('.wp-stk-ghost') && !T.state.stkDrag && sent('sticker').length === s0 + 2);
     key(box(v), 'Escape');
     ok('Escape: the tray, still open', seen(tray) && !seen(v));

@@ -102,9 +102,6 @@ const Sections = memo(function Sections({ model, hand }: { model: PickerModel; h
     gifs = howMany(room, q) + howMany(mine, q),
     some = howMany(all, q) > 0,
     above = !q || gifs > 0 || emoticons.length > 0;
-  useLayoutEffect(() => {
-    hand.drawn?.();
-  });
   return (
     <>
       <GifSet head="This room's GIFs" cells={room} q={q} hand={hand} mine={false} />

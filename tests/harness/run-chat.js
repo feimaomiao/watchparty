@@ -7,7 +7,8 @@
 //   3. what is in use stays: an open reaction picker, the focus and a selection, through messages, reactions and a new
 //      map; the call's cameras are never drawn again, nor when the chat breaks,
 //   4. all of it by keyboard, no key of which reaches the room's player,
-//   5. a reaction by mouse: its message stays under the pointer, and the focus is in the box after it.
+//   5. a reaction by mouse: its message stays under the pointer, and the focus is in the box after it,
+//   6. a sticker dragged out of the tray, and one whose GIF is taken away meanwhile.
 // Usage: node tests/harness/run-chat.js [webkit]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
 let playwright;
@@ -361,6 +362,49 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
     await p.evaluate(() => live('one more'));
     ok('and the end is still followed', (await gap(p)) <= 1, await gap(p));
     await p.click('.wp-msg:has([data-wp="picker"]) .wp-react-add'); // (shut)
+
+    // ---- 6. a sticker by mouse ----
+    at = 'a sticker: ';
+    await p.route('**/*.gif', r =>
+      r.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>'
+      })
+    );
+    await p.evaluate(() => {
+      const stage = document.getElementById('wp-stage');
+      stage.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px';
+      window.__wpHost.picture = () => stage;
+      const gif = (name, id) => ({ name, id: id.repeat(32), ext: 'gif', w: 99, h: 99, size: 9, by: 'Bob' });
+      window.gifs = (gifs, op) => frame({ type: 'gifs', gifs, op, name: 'dog', user: 'Bob', nick: 'Bob' });
+      window.CAT = gif('cat', '1');
+      window.DOG = gif('dog', '2');
+      window.gifs([window.CAT, window.DOG], 'add');
+      window.__wpOverlay.stickers();
+    });
+    const lift = async name => {
+      const { x, y } = await p.locator(`.wp-stktray [data-name="${name}"]`).boundingBox();
+      await p.mouse.move(x + 20, y + 20);
+      await p.mouse.down();
+      await p.mouse.move(300, 210);
+      await p.mouse.move(300, 200);
+      ok(name + ' follows the mouse', (await p.locator('.wp-stk-ghost img').count()) === 1);
+    };
+    await lift('dog');
+    await p.mouse.up();
+    const [stuck, ...more] = await sent(p, 'sticker');
+    ok('stuck where it was let go', stuck && !more.length && stuck.x === 0.5 && stuck.y === 0.5, [stuck, more]);
+    ok('and no longer under it', !(await p.$('.wp-stk-ghost')));
+    await lift('dog');
+    await p.evaluate(() => window.gifs([window.CAT], 'remove'));
+    await p.waitForFunction(() => !document.querySelector('.wp-stk-ghost')).catch(() => ok('gone with its GIF', false));
+    await p.mouse.move(310, 200);
+    await p.mouse.up();
+    ok('and not stuck', (await sent(p, 'sticker')).length === 1, await sent(p, 'sticker'));
+    await lift('cat');
+    await p.mouse.up();
+    ok('the next one is', (await sent(p, 'sticker')).length === 2, await sent(p, 'sticker'));
+    await p.evaluate(() => window.__wpOverlay.stickers());
 
     // ---- 3. again: the chat breaks as it is drawn, and "Try again" makes it anew ----
     at = 'broken: ';

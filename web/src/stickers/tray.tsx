@@ -12,7 +12,7 @@ import { openPicker, Picker, type PickerPlace } from '../picker/picker.tsx';
 import type { What as Picked } from '../picker/sections.ts';
 import { mount } from '../ui/page.tsx';
 import type { What } from './board.ts';
-import { dropLostDrag, startStickDrag } from './drag.ts';
+import { startStickDrag } from './drag.ts';
 import { dropSticker } from './drop.ts';
 import { placeBeside } from './place-tray.ts';
 
@@ -31,8 +31,7 @@ const HERE: PickerPlace = {
   place: 'tray',
   hand: {
     pick: what => dropSticker(stickerOf(what), 0.5, 0.5, 1, null),
-    drag: (e, what, cell) => startStickDrag(e, stickerOf(what), cell),
-    drawn: dropLostDrag
+    drag: (e, what, cell) => startStickDrag(e, stickerOf(what), cell)
   },
   close() {
     toggleTray(false);

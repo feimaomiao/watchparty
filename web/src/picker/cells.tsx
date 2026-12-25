@@ -11,8 +11,6 @@ export interface Hand {
   readonly drag?: (e: PointerEvent, what: What, cell: HTMLElement) => void;
   /** The tile that adds a GIF, to the viewer's own or to the room's. */
   readonly add?: (mine: boolean) => void;
-  /** Cells may be gone from the page. */
-  readonly drawn?: () => void;
 }
 
 export const CELL =

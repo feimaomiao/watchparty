@@ -176,7 +176,6 @@ export interface BoardSticker {
 /** A sticker under the pointer. */
 export interface StickerDrag {
   scale: number;
-  btn: HTMLElement;
   cancel(): void;
 }
 /** The overlay's actions and what they show, for the room's page (window.__wpOverlay): its info view has buttons for them. */

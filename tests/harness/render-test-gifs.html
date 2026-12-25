@@ -216,6 +216,8 @@
     at('pointermove', 200);
     ok('a drag shows it', !!one('.wp-stk-ghost img'));
     list([WIDE], 'remove', 'party_dog', 'bob');
+    ok('its cell is gone', !dog.isConnected);
+    lostPointer();
     ok('no drag is left behind', !one('.wp-stk-ghost') && !T.state.stkDrag);
     list([WIDE, DOG], 'add', 'party_dog', 'bob');
     ok('nor a sticker', sent('sticker').length === 1);

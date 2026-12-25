@@ -90,9 +90,6 @@ export function GifSearchView({
     if (more.current?.hidden && document.activeElement === more.current) (first ?? box.current)?.focus();
     had.current = items.length;
   }, [items]);
-  useLayoutEffect(() => {
-    hand.drawn?.();
-  }, [hand, items]);
 
   return (
     <div
