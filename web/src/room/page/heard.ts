@@ -92,10 +92,12 @@ export function hear(m: ServerMessage, ws: WebSocket, reconnect: () => void): vo
 }
 
 function joined(m: JoinedOut): void {
+  const on = R.P, // (a player from before the socket went)
+    file = on && R.subfiles[on.item]?.key;
   R.me = m.you;
   R.suboffsets = m.suboffsets ?? dict();
   R.subfiles = m.subfiles ?? dict();
-  R.applyOffset(); // (a player from before the socket went: the timing may have changed since)
+  R.applyOffset(); // (its timing may have changed since)
   R.present = m.present ?? [];
   R.who = whoOf(m.who, R.present);
   R.myName = m.nick || m.you; // (present lists display names)
@@ -118,6 +120,8 @@ function joined(m: JoinedOut): void {
   R.onShows(m.shows); // before the timeline: an ended one moves a show on
   R.joined = true; // (the info view waits for the timeline: no lobby flashes up first)
   R.onTimeline(m.timeline, true);
+  // (and its subtitles been synced, or put back)
+  if (on && R.P === on && on.subNow != null && R.subfiles[on.item]?.key !== file) R.setSub(on.subNow);
   const want = new URLSearchParams(location.search).get('item');
   if (want && /^[0-9a-f]{32}$/.test(want) && !m.timeline?.item) R.startItem(want, true);
 }

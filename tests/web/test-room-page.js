@@ -65,7 +65,9 @@ async function otherServer() {
     'onTimeline onWaiting onShows heardStates rejoined notice renderShows renderInfo renderGifs renderMyGifs';
   await page.start({
     ...NO_PARTS,
-    ...Object.fromEntries((heard + ' renderSubStyle renderRoomName renderRoomSet showTheme').split(' ').map(note)),
+    ...Object.fromEntries(
+      (heard + ' setSub renderSubStyle renderRoomName renderRoomSet showTheme').split(' ').map(note)
+    ),
     keptColors: theme => (theme ? JSON.stringify(theme) : null)
   });
   const called = name => calls.filter(c => c[0] === name).map(c => c.slice(1));
@@ -107,9 +109,27 @@ async function otherServer() {
     same(page.R.subfiles, {}, "Jellyfin's own subtitle again, said with null or by leaving the fields out");
   }
 
+  // the socket was away: the film stays on, and somebody synced its subtitles, or put them back
+  page.R.P = { item: 'i1', subNow: 2 };
+  const setSubs = () => called('setSub').length;
+  const subfiles = { i1: { sub: 2, key: 'k1', fmt: 'srt' } };
+  for (const [files, more] of [
+    [{}, 0],
+    [subfiles, 1],
+    [subfiles, 0],
+    [{ i1: { ...subfiles.i1, key: 'k2' } }, 1],
+    [{}, 1]
+  ]) {
+    const before = setSubs();
+    ws.say({ ...joined, subfiles: files });
+    assert.strictEqual(setSubs() - before, more, 'joined again: the subtitle is put on again if its file is another');
+  }
+  same(called('setSub').at(-1), [2]);
+  const timelines = called('onTimeline').length;
+
   for (const junk of ['{', '7', 'null', '[]', { type: 'fireworks', at: 1 }, { kind: 'x' }]) ws.say(junk);
   ws.say({ type: 'timeline', ...timeline, rev: 4 });
-  assert.strictEqual(called('onTimeline').length, 2, "frames it doesn't know are passed over");
+  assert.strictEqual(called('onTimeline').length, timelines + 1, "frames it doesn't know are passed over");
   assert.ok(overlay.includes('fireworks'), 'by the room: the overlay hears them all the same');
   assert.deepStrictEqual([overlay[0], overlay.at(-1)], ['joined', 'timeline']);
 }
