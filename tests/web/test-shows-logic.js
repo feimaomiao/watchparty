@@ -480,6 +480,27 @@ const later = () => {
     await lookUp(list.get());
     eq('episodes ten minutes old are looked up again', asked.length, 2);
 
+    // the show moves on while its episodes are asked for, and the older answer comes last
+    {
+      const { jf } = R,
+        slow = later();
+      R.jf = path => (path.includes('startItemId=e1') ? slow.answer : jf(path));
+      say.set('startItemId=e2', { Items: [ep(2), ep(3)] });
+      mock.timers.tick(600000);
+      const first = lookUp(list.get());
+      R.showOf = key => ({ ...list.of(key), next: 'e2' });
+      await lookUp([{ series: 's', next: 'e2', by }]);
+      slow.yes({ Items: [ep(1), ep(2)] });
+      await first;
+      eq(
+        'the episodes are those from where the show is now',
+        episodesOf({ series: 's', next: 'e2', by }).map(e => e.Id),
+        ['e2', 'e3']
+      );
+      Object.assign(R, { jf, showOf: key => list.of(key) });
+      await lookUp(list.get());
+    }
+
     // what every browser downloads ahead, whether or not anybody looks at the list
     R.TL = { item: 'mov', queue: ['q'] };
     feedCopies();
@@ -565,8 +586,6 @@ const later = () => {
     eq('...and its lists are asked for', asked.filter(p => /\/s\/Seasons/.test(p)).length, 1);
     eq('what is used', view.store.get().used, '2.0 GB of 10 GB used');
     const before = view.store.get();
-    view.draw();
-    eq('nothing new: the same list', [rows() === before.rows, view.store.get().now === before.now], [true, true]);
     states.set('e2', 'done');
     view.draw();
     eq(
@@ -635,6 +654,56 @@ const later = () => {
     list.came([]);
     view.draw();
     eq('out of sight again it rests', rows().length, 2);
+
+    // the buttons, on the part's own list
+    const said = [];
+    global.document = { getElementById: () => ({ textContent: '' }) };
+    Object.assign(R, {
+      me: 'me',
+      sendChange: m => !!sent.push(m),
+      notice: text => said.push(text),
+      renderInfo: () => {},
+      closeSettings: () => said.push('closed'),
+      openSettings: at => said.push(at),
+      startItem: (id, resume) => said.push([id, resume])
+    });
+    const { acts, parts, view: its } = require('../../web/src/room/shows/part.ts');
+    R.showOf = parts.showOf;
+    sent.length = 0;
+    say.set('NextUp', new Error('down'));
+    await parts.addToList('s', false);
+    eq(
+      'a show that can not be looked up is not added',
+      [said.splice(0), sent.length],
+      [["Couldn't look that show up."], 0]
+    );
+    say.set('NextUp', { Items: [{ Id: 'e1' }] });
+    await parts.addToList('s', false);
+    eq(
+      'added at its Next Up, and seen in the list',
+      [said.splice(0), sent.splice(0)],
+      [['shows'], [{ type: 'shows', op: 'add', series: 's', next: 'e1' }]]
+    );
+    await parts.addToList('mov', true);
+    await parts.addToList('mov', true);
+    eq('one that is on it is not sent again', [said.splice(0), sent.splice(0).length], [['shows', 'shows'], 1]);
+    acts.moveUp('mov');
+    acts.play('mov');
+    acts.play('s');
+    eq(
+      'up, and played: an episode from where it was left',
+      [its.store.get().said, said.splice(0)],
+      ['Film (1999) is number 1 of 2', ['closed', ['mov', false], 'closed', ['e1', true]]]
+    );
+    parts.onShows(Array.from({ length: 30 }, (_, i) => ({ movie: 'm' + i, by })));
+    mock.timers.tick(5000);
+    sent.length = 0;
+    await acts.add({ Id: 'one more', Type: 'Movie', Name: 'One more' });
+    eq(
+      '30 is all the server takes',
+      [said.splice(0), sent.length],
+      [['The list is full (30): take something off it first.'], 0]
+    );
 
     // words
     const u = (mode, more) => ({

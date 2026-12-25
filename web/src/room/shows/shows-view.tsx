@@ -1,25 +1,15 @@
 // Settings, Shows: a row per show or movie of the room's list, the search that adds one, who holds what of what is on,
 // and Download now.
 import { cn } from 'cn';
-import { memo, useMemo, useRef, type FocusEvent } from 'react';
-import type { Item } from '../../shared/jellyfin.ts';
+import { memo, useRef, type FocusEvent } from 'react';
 import { EpisodePick, WholePick } from '../../shows/lists.tsx';
 import { RowButton, RowHead } from '../../shows/row.tsx';
 import { SearchBox } from '../../shows/search-box.tsx';
-import { createSearch } from '../../shows/search.ts';
 import { Button } from '../../ui/button.tsx';
 import { RowList } from '../../ui/row-list.tsx';
 import { useStore } from '../../ui/use-store.ts';
+import type { ShowsActs } from './part.ts';
 import type { Row, ShowsView } from './view.ts';
-
-/** What a click does to the list. */
-export interface ShowsActs {
-  readonly play: (id: string) => void;
-  readonly moveUp: (id: string) => void;
-  readonly takeOff: (id: string) => void;
-  readonly add: (item: Item) => void;
-  readonly copies: () => void;
-}
 
 const LISTS = '[&_select]:h-8 [&_select]:text-sm max-[641px]:[&_select]:h-10',
   BUTTON = 'size-8 p-0 max-[641px]:size-10';
@@ -103,7 +93,6 @@ const ShowRow = memo(function ShowRow({ row, view, acts }: { row: Row; view: Sho
 
 export function Shows({ view, acts }: { view: ShowsView; acts: ShowsActs }) {
   const { rows, said, holders, used, now } = useStore(view.store, s => s);
-  const search = useMemo(() => createSearch(view.library), [view]);
   const field = useRef<HTMLInputElement>(null);
 
   const foot = 'px-2.75 py-1.5 text-sm leading-[1.3] max-[641px]:min-h-10';
@@ -121,7 +110,12 @@ export function Shows({ view, acts }: { view: ShowsView; acts: ShowsActs }) {
         {said}
       </p>
       <div id="wp-showadd">
-        <SearchBox search={search} field={field} onPick={acts.add} none="Nothing in Jellyfin by that name" />
+        <SearchBox
+          search={view.search}
+          field={field}
+          onPick={it => void acts.add(it)}
+          none="Nothing in Jellyfin by that name"
+        />
       </div>
       <div
         id="wp-holders"

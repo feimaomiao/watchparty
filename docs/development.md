@@ -631,7 +631,7 @@ web/                            # what the browser loads; nothing else lives her
                                 #   modules (timeline, loading, tracks, shows, ...), room.js's own (page/: core.ts makes
                                 #   R; heard, socket, controls, ...), room-sync.js's own (sync/) and room-player.js's (player/:
                                 #   load.ts loads an item, from stream.ts, pieces.ts or a copy); shows/ is room-shows.js's:
-                                #   list.ts (the list, with this viewer's changes in it at once), ahead.ts, feed.ts, view.ts;
+                                #   list.ts (the list, with this viewer's changes in it at once), part.ts (what the buttons do), ahead.ts, feed.ts, view.ts;
                                 #   info/ is room-info.js's: view.ts (which page is up), words.ts (what it says), stage.ts, slot.ts
     chat-overlay.ts             # the chat over the room page (WS client, chat + dock UI), loaded by room.js
     overlay/                    # the overlay's: app.ts (what its scripts share, O) and the modules that know no page:

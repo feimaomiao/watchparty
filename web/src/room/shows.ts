@@ -2,9 +2,13 @@
 import type { CopyJob, RollStatus } from '../copies/app.ts';
 import type { Item } from '../shared/jellyfin.ts';
 import type { ShowWire } from '../shared/protocol.gen.ts';
+import { sizeText } from '../shows/words.ts';
 import type { Timeline } from './app.ts';
 import { targetPos } from './timeline.ts';
 import { fmtTime } from './words.ts';
+
+/** A series or a movie of the room's list: its id. */
+export const keyOf = (x: ShowWire): string => x.series ?? x.movie ?? '';
 
 /** An episode the room left, of which show, how far in it was and how long it is, s. */
 export interface Left {
@@ -138,9 +142,6 @@ export function movieLine(o: {
   copy?: CopyStatus | null;
   streamOnly?: boolean;
 }): string {
-  const sz = function (n = 0) {
-    return n >= 1e9 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round(n / 1048576) + ' MB';
-  };
   const c = o.copy,
     r = o.roll,
     held = r?.held ?? 0;
@@ -156,16 +157,16 @@ export function movieLine(o: {
   if (o.want && r && r.nofit)
     return (
       'Whole movie needs ' +
-      sz(r.need) +
+      sizeText(r.need) +
       ': more than Storage for copies leaves, so it comes in parts · ' +
-      sz(held) +
+      sizeText(held) +
       ' here'
     );
   if (o.want && r && held)
     return (
       'Whole movie · ' +
-      sz(held) +
-      (r.size ? ' of ' + sz(r.size) : '') +
+      sizeText(held) +
+      (r.size ? ' of ' + sizeText(r.size) : '') +
       ' here' +
       (r.all ? ' · all of it' : r.fetching ? ' · downloading' : '')
     );
@@ -173,7 +174,7 @@ export function movieLine(o: {
   if (r && held)
     return (
       'In parts · ' +
-      sz(held) +
+      sizeText(held) +
       ' of it here' +
       (r.open && r.aheadS ? ', ' + fmtTime(r.aheadS) + ' ahead of the room' : '') +
       (r.fetching ? ' · downloading' : '')

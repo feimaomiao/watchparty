@@ -2,7 +2,7 @@
 import type { Item } from '../../shared/jellyfin.ts';
 import type { CopyStateIn } from '../../shared/protocol.gen.ts';
 import { copyFeed, downloadPlan } from '../shows.ts';
-import { aheadN, episodesOf, infoOf } from './ahead.ts';
+import { episodesOf, feedN, infoOf } from './ahead.ts';
 import { R } from './from-room.ts';
 
 // The room's queue is ids: each one's item (a movie must come in pieces, never whole) is looked up once, and goes on the
@@ -26,13 +26,13 @@ function queuedItems(n: number, itemOf: (id: string) => Promise<Item>): Item[] {
   return out;
 }
 /**
- * The list's movies (their start, or where the room is in the one on now), what is queued, then the shows' episodes: at
- * least each one's next, which Download now picks from. Downloading ahead by itself still needs aheadN().
+ * The list's movies (their start, or where the room is in the one on now), what is queued, then the shows' episodes. Downloading
+ * ahead by itself still needs aheadN().
  */
 export function feedCopies(): void {
   const lc = window.__wpLocalCopy;
   if (!lc) return;
-  const n = Math.max(1, aheadN()),
+  const n = feedN(),
     movies = R.SHOWS.flatMap(({ movie }) =>
       movie
         ? { Id: movie, Type: 'Movie', Name: infoOf(movie)?.Name ?? '', pos: R.TL?.item === movie ? R.curPos() : 0 }

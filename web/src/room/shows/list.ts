@@ -2,6 +2,7 @@
 // it sends a list that has them. The next change builds on them, not on what the room had before its answer came (quick
 // ones would undo each other). One the room never took (someone else's went the other way) is let go after HOLD_MS.
 import type { PageMessage, ShowWire } from '../../shared/protocol.gen.ts';
+import { keyOf } from '../shows.ts';
 
 type List = readonly ShowWire[];
 /** The list with a change in it, or the same one when it has it already. */
@@ -23,8 +24,6 @@ export interface ShowList {
 
 const HOLD_MS = 5000;
 
-/** A series or a movie: its id. */
-export const keyOf = (x: ShowWire): string => x.series ?? x.movie ?? '';
 const find = (list: List, key: string) => list.find(x => keyOf(x) === key);
 
 export function createShowList({
@@ -109,9 +108,9 @@ export function createShowList({
 }
 
 /**
- * The key React knows each row by, in the list's new order. It moves a node by putting it in again, and one that is
- * put in again loses the keyboard and closes its open list: the row in use (`held`) stays where it is, and those it
- * would have moved for are made anew around it.
+ * The key React knows each row by, in the list's new order. It moves a node by putting it in again, which shuts an
+ * open <select> in it: the row in use (`held`) stays where it is, and those it would have moved for are made anew around
+ * it.
  */
 export function rowKeys(
   was: readonly { readonly id: string; readonly key: string }[],

@@ -185,6 +185,11 @@
           at('back').focus();
           press('back');
           is('Back to the card: the keyboard is on what it is for', [on(), at('play').textContent], ['play', 'play_arrowResume for the room']);
+          // (Enter there is for everyone: buttons that come back later don't take a keyboard that is nowhere)
+          R.TL.phase = 'playing'; drawn(R.renderInfo);
+          is('it plays: nothing to press', [at('play'), document.activeElement === document.body], [null, true]);
+          R.TL.phase = 'paused'; drawn(R.renderInfo);
+          is('paused again: the keyboard is still nowhere', [!!at('play'), document.activeElement === document.body], [true, true]);
           R.P = { item: 'm1' };
           drawn(R.infoPlayed);
           R.statusText = function () { return 'Playing'; };

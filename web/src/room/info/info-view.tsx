@@ -1,6 +1,6 @@
 // The room info view's words, as they lie over the backdrop: the title, the facts, the actions, and the room's shows.
 import { cn } from 'cn';
-import { memo, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Face } from '../../ui/face.tsx';
 import { Icon } from '../../ui/icon.tsx';
@@ -14,7 +14,9 @@ function Row({ className, children }: { className: string; children: ReactNode }
   const row = useRef<HTMLDivElement>(null),
     had = useRef(false);
   useLayoutEffect(() => {
-    if (had.current && document.activeElement === document.body) row.current?.querySelector('button')?.focus();
+    if (!had.current || document.activeElement !== document.body) return;
+    had.current = false; // (with none left the keyboard is nowhere, and those that come later leave it there)
+    row.current?.querySelector('button')?.focus();
   });
   const left = (e: FocusEvent<HTMLElement>) => {
     had.current = e.currentTarget.contains(e.relatedTarget);
@@ -54,7 +56,7 @@ function Title({ title: { name, logo } }: { title: Says['title'] }) {
   );
 }
 
-const Words = memo(function Words({ says, short }: { says: Says; short: boolean }) {
+function Words({ says, short }: { says: Says; short: boolean }) {
   const { episode, meta, over } = says;
   return (
     <>
@@ -98,7 +100,7 @@ const Words = memo(function Words({ says, short }: { says: Says; short: boolean 
       )}
     </>
   );
-});
+}
 
 function Doing({ info, className, alone }: { info: InfoView; className: string; alone?: boolean }) {
   const text = useStore(info.store, s => s.doing),
@@ -107,7 +109,7 @@ function Doing({ info, className, alone }: { info: InfoView; className: string; 
 }
 
 /** Who is in the room: their faces, then in words, in the live green once someone else is here. */
-const People = memo(function People({ here: { faces, more, text, live } }: { here: Here }) {
+function People({ here: { faces, more, text, live } }: { here: Here }) {
   return (
     <p className={cn('m-0 inline-flex items-center gap-2.5 text-[13.5px]', live ? 'text-live' : 'text-dim')}>
       {faces.length > 0 && (
@@ -127,7 +129,7 @@ const People = memo(function People({ here: { faces, more, text, live } }: { her
       <span>{text}</span>
     </p>
   );
-});
+}
 
 function Actions({ says, info }: { says: Says; info: InfoView }) {
   const starting = useStore(info.store, s => s.starting);
@@ -164,7 +166,7 @@ const OVERLAY = cn(
  * The overlay's call, chat and stickers as plain buttons: quieter than Play, louder than the dock. Who is in a call
  * already leads.
  */
-const Overlay = memo(function Overlay({ together }: { together: Together }) {
+function Overlay({ together }: { together: Together }) {
   const { who, inCall, canCall, chat, unread } = together;
   const button = (k: string, icon: string, label: string, does: (e: MouseEvent) => void, badge?: ReactNode) => (
     <Button key={k} data-k={k} variant="ghost" className={OVERLAY} onClick={does}>
@@ -210,7 +212,7 @@ const Overlay = memo(function Overlay({ together }: { together: Together }) {
       })}
     </Row>
   );
-});
+}
 
 export function Info({ info }: { info: InfoView }) {
   const says = useStore(info.store, s => s.says);

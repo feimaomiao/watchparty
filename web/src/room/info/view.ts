@@ -1,10 +1,11 @@
 // The info view: which of its pages is up (the lobby, a title card, or the picture), and what it says. What is drawn
-// is in its store: what says the same is the same object.
+// is in its store.
 import type { Item } from '../../shared/jellyfin.ts';
 import type { ShowWire } from '../../shared/protocol.gen.ts';
 import { createStore, type Readable } from '../../ui/store.ts';
 import { el } from '../dom.ts';
 import { titleLinger } from '../info.ts';
+import { keyOf } from '../shows.ts';
 import { targetPos } from '../timeline.ts';
 import { R } from './from-room.ts';
 import { createItems } from './items.ts';
@@ -40,26 +41,6 @@ export interface InfoView {
 
 const CARD_LATE_S = 3; // further into the item than this when it came on here: no title card
 const START_MS = 4000;
-
-const said = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
-/** `now`, with what says the same as in `was` out of it; `was` itself when all of it does. */
-export function sameParts(was: Says | null, now: Says | null): Says | null {
-  if (!was || !now) return now;
-  const keep = <K extends keyof Says>(k: K): Says[K] => (said(was[k], now[k]) ? was[k] : now[k]);
-  const next: Says = {
-    title: keep('title'),
-    episode: keep('episode'),
-    meta: keep('meta'),
-    over: now.over,
-    allWatched: now.allWatched,
-    acts: keep('acts'),
-    doing: now.doing,
-    here: keep('here'),
-    together: keep('together'),
-    strip: keep('strip')
-  };
-  return said(was, next) ? was : next;
-}
 
 export function createInfoView(stage: Stage): InfoView {
   const items = createItems(draw),
@@ -102,12 +83,11 @@ export function createInfoView(stage: Stage): InfoView {
     if (placesOf !== undefined && placesOf !== on) for (const x of R.SHOWS) items.old(x.next);
     placesOf = on;
     for (const x of R.SHOWS) {
-      items.ask(x.series ?? x.movie);
+      items.ask(keyOf(x));
       items.ask(x.next);
     }
   }
-  const showOf = (id: string | null): ShowWire | undefined =>
-    id ? R.SHOWS.find(x => (x.series ?? x.movie) === id) : undefined;
+  const showOf = (id: string | null): ShowWire | undefined => (id ? R.SHOWS.find(x => keyOf(x) === id) : undefined);
 
   function lobby(): Drawn {
     items.ask(R.TL?.item);
@@ -146,7 +126,7 @@ export function createInfoView(stage: Stage): InfoView {
     const { says, art } = now === 'lobby' ? lobby() : titleCard();
     if (art !== undefined) stage.backdrop(art);
     stage.look(now, isShort());
-    store.set({ says: sameParts(store.get().says, says), doing: doing() });
+    store.set({ says, doing: doing() });
   }
   function leaveHome() {
     if (!home) return false;

@@ -1,12 +1,12 @@
 // The room's shows, each a picture to look at instead of the one that is there.
 import { cn } from 'cn';
-import { memo, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Icon } from '../../ui/icon.tsx';
 import { turn, watchReel, type More } from './reel.ts';
 import type { Strip, Tile } from './words.ts';
 
-const Show = memo(function Show(p: { tile: Tile; i: number; on: boolean; lookAt: (id: string) => void }) {
+function Show(p: { tile: Tile; i: number; on: boolean; lookAt: (id: string) => void }) {
   const { tile, i, on, lookAt } = p;
   return (
     <Button
@@ -34,7 +34,7 @@ const Show = memo(function Show(p: { tile: Tile; i: number; on: boolean; lookAt:
       <span className="wp-info-tnext truncate text-xs text-dim">{tile.next}</span>
     </Button>
   );
-});
+}
 
 /** Only for a mouse: the keyboard goes from show to show, and each comes into sight. */
 function Arrow(p: { k: string; icon: string; label: string; hidden: boolean; className: string; onClick: () => void }) {

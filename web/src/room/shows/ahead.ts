@@ -2,9 +2,8 @@
 // browser downloads ahead (feed.ts), and where a show moves on to.
 import { readItems, type Item } from '../../shared/jellyfin.ts';
 import type { ShowWire } from '../../shared/protocol.gen.ts';
-import { healNext } from '../shows.ts';
+import { healNext, keyOf } from '../shows.ts';
 import { R } from './from-room.ts';
-import { keyOf } from './list.ts';
 
 const OLD_MS = 600000;
 const infos = new Map<string, Item>(); // a series or a movie, by its id
@@ -18,6 +17,8 @@ export function aheadN(): number {
     n = v === '' ? 2 : Math.floor(+v);
   return n >= 0 && n <= 9 ? n : 2;
 }
+/** Those looked up: at least each show's next, which Download now picks from. */
+export const feedN = (): number => Math.max(1, aheadN());
 export const infoOf = (key: string): Item | undefined => infos.get(key);
 export function nameOf(key: string): string {
   const it = infos.get(key);
@@ -66,7 +67,7 @@ function heal(x: ShowWire & { series: string }, episodes: readonly Item[]) {
 export async function lookUp(list: readonly ShowWire[]): Promise<void> {
   const me = R.A?.user;
   if (!me) return;
-  const n = Math.max(1, aheadN()),
+  const n = feedN(),
     unknown = list.map(keyOf).filter(key => !infos.has(key));
   async function names() {
     if (!unknown.length) return;
@@ -80,6 +81,7 @@ export async function lookUp(list: readonly ShowWire[]): Promise<void> {
     if (known?.from === from && known.n >= n && Date.now() - known.at < OLD_MS) return;
     // (at least two: a next already watched moves on to the one after it)
     const all = await episodesFrom(series, from, `limit=${Math.max(2, n)}&fields=MediaSources`);
+    if (R.showOf(series)?.next !== from) return; // (it has moved on, or went)
     next.set(series, { from, n, episodes: all, at: Date.now() });
     heal({ ...x, series }, all);
   }

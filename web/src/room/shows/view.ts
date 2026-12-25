@@ -2,13 +2,14 @@
 // it is out of sight. A row that says the same is the same object.
 import { createEpisodePicker, type EpisodePicker } from '../../shows/episode-picker.ts';
 import { libraryOf, type Library } from '../../shows/library.ts';
+import { createSearch, type Search } from '../../shows/search.ts';
 import { sizeText, wholeText } from '../../shows/words.ts';
 import type { ShowWire } from '../../shared/protocol.gen.ts';
 import { createStore, type Readable } from '../../ui/store.ts';
-import { epWhere, movieLine } from '../shows.ts';
+import { epWhere, keyOf, movieLine } from '../shows.ts';
 import { episodesOf, infoOf, nameOf } from './ahead.ts';
 import { R } from './from-room.ts';
-import { keyOf, rowKeys, type ShowList } from './list.ts';
+import { rowKeys, type ShowList } from './list.ts';
 import { badgeOf, holdersLine, nowSays, type Badge, type NowState } from './words.ts';
 
 export interface MovieSays {
@@ -42,6 +43,8 @@ export interface ShowsState {
 export interface ShowsView {
   readonly store: Readable<ShowsState>;
   readonly library: Library;
+  /** What there is to add. */
+  readonly search: Search;
   /** Up, or out of sight. */
   readonly show: (up: boolean) => void;
   readonly draw: () => void;
@@ -118,20 +121,19 @@ export function createShowsView(list: ShowList): ShowsView {
     if (!up) return;
     const all = list.get(),
       ids = all.map(keyOf),
-      { rows: was, now: wasNow } = store.get();
+      { rows: was, used } = store.get();
     for (const id of pickers.keys()) if (!ids.includes(id)) pickers.delete(id);
     const keys = rowKeys(was, ids, held),
       old = new Map(was.map(r => [r.id, r])),
       rows = all.map((x, i) => row(x, i, keys[i] ?? '', old.get(keyOf(x))));
 
     const lc = window.__wpLocalCopy,
-      nowState = lc?.nowState() ?? NOT_READY,
-      now = { can: nowState.can, ...nowSays(nowState, Date.now() < sureUntil) };
+      nowState = lc?.nowState() ?? NOT_READY;
     store.set({
-      rows: rows.length === was.length && rows.every((r, i) => r === was[i]) ? was : rows,
+      rows,
       holders: holdersLine(R.HOLDERS, R.TL?.item),
-      used: lc ? `${sizeText(lc.usedBytes())} of ${lc.budgetSet()} GB used` : store.get().used,
-      now: JSON.stringify(now) === JSON.stringify(wasNow) ? wasNow : now
+      used: lc ? `${sizeText(lc.usedBytes())} of ${lc.budgetSet()} GB used` : used,
+      now: { can: nowState.can, ...nowSays(nowState, Date.now() < sureUntil) }
     });
     for (const x of all) if (x.series) pickerOf(x.series).follow(x.next, again);
     again = false;
@@ -139,6 +141,7 @@ export function createShowsView(list: ShowList): ShowsView {
   return {
     store,
     library,
+    search: createSearch(library),
     show(on) {
       up = again = on;
       draw();

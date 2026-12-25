@@ -1,11 +1,11 @@
-// What the view says: the lobby, one of the room's shows, or the title card of what is on. No page in here.
+// What the view says: the lobby, one of the room's shows, or the title card of what is on. It draws nothing.
 import type { OverlayView } from '../../overlay/app.ts';
 import type { Item } from '../../shared/jellyfin.ts';
 import { colorForUser, picPath } from '../../shared/person.ts';
 import type { ShowWire } from '../../shared/protocol.gen.ts';
 import type { Timeline } from '../app.ts';
 import { callLine, episodePlace, hereLine, imageUrl, infoArt, infoMeta } from '../info.ts';
-import { epWhere } from '../shows.ts';
+import { epWhere, keyOf } from '../shows.ts';
 import { epLabel } from '../words.ts';
 import { R } from './from-room.ts';
 import type { Items } from './items.ts';
@@ -54,7 +54,7 @@ export interface Says {
   readonly over: string;
   readonly allWatched: boolean;
   readonly acts: readonly Act[];
-  /** What the room is doing (its words are the store's `state`): by the actions, or alone on a short card. */
+  /** What the room is doing (its words are the store's `doing`): by the actions, or alone on a short card. */
   readonly doing: 'beside' | 'alone' | null;
   readonly here: Here | null;
   readonly together: Together | null;
@@ -82,7 +82,6 @@ const LOGO_W = 800;
 const TILE_W = 480;
 const FACES = 4;
 
-const idOf = (x: ShowWire): string => x.series ?? x.movie ?? '';
 const backdrop = (it: Item) => imageUrl(R.JF, infoArt(it).backdrop, ART_W);
 const titleOf = (it: Item, name = it.Name ?? '') => ({ name, logo: imageUrl(R.JF, infoArt(it).logo, LOGO_W) });
 const where = (it: Item) => epWhere(it, R.TL, R.sNow());
@@ -92,7 +91,7 @@ export function showOn(items: Items): string | null {
   const on = R.TL?.item,
     series = items.get(on)?.SeriesId;
   const x = on && R.SHOWS.find(y => y.movie === on || y.next === on || (!!y.series && y.series === series));
-  return x ? idOf(x) : null;
+  return x ? keyOf(x) : null;
 }
 function episodeOf(ep: Item, upNext: boolean): Says['episode'] {
   const place = episodePlace(ep),
@@ -119,7 +118,7 @@ function togetherNow(): Together | null {
 const people = () => ({ here: hereNow(), together: togetherNow() });
 
 function tileOf(x: ShowWire, items: Items, on: string | null): Tile {
-  const id = idOf(x),
+  const id = keyOf(x),
     it = items.get(id),
     ep = items.get(x.next),
     isOn = id === on;
@@ -160,9 +159,9 @@ const back = (items: Items, primary: boolean): Act => ({
  * Play switches the room to it, and Back returns to what is on; the show that is on has only that.
  */
 export function showSays(items: Items, x: ShowWire, beside: boolean): Drawn {
-  const show = items.get(idOf(x)),
+  const show = items.get(keyOf(x)),
     on = beside ? showOn(items) : null,
-    isOn = on === idOf(x);
+    isOn = on === keyOf(x);
   // (of the show that is on, the episode on, not the one up next)
   const ep = (isOn && !x.movie && items.get(R.TL?.item)) || items.get(x.next);
   const art = show ? backdrop(show) : undefined;
@@ -193,7 +192,7 @@ export function showSays(items: Items, x: ShowWire, beside: boolean): Drawn {
       allWatched: !isOn && !id,
       acts,
       ...people(),
-      strip: R.SHOWS.length > 1 || beside ? stripOf(items, idOf(x), on) : null
+      strip: R.SHOWS.length > 1 || beside ? stripOf(items, keyOf(x), on) : null
     }
   };
 }

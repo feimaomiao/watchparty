@@ -92,7 +92,7 @@ global.window = {
   setTimeout: (...a) => setTimeout(...a)
 };
 
-const { createInfoView, sameParts } = require('../../web/src/room/info/view.ts');
+const { createInfoView } = require('../../web/src/room/info/view.ts');
 const { wheelBy } = require('../../web/src/room/info/reel.ts');
 
 /** A view of its own on a stage that writes down what it was told. */
@@ -199,32 +199,23 @@ const LIST = [{ series: 'a', next: 'a-2' }, { movie: 'film' }, { series: 'b', ne
     eq('one that went: the first; a list of one has no strip', [v.says().title.name, v.tiles()], ['Show a', null]);
   }
 
-  // ---- what says the same is the same ----
+  // ---- the overlay's call, chat and stickers ----
   {
     fresh({ SHOWS: LIST });
     const v = make();
     v.view.draw();
     await settle();
-    const was = v.says();
-    v.view.draw();
-    eq('nothing new: the same object', v.says() === was, true);
     let overlay = { chat: false, unread: 2, inCall: false, members: ['Bob'], canCall: true };
     window.__wpOverlay = { view: () => ({ ...overlay }) };
     v.view.draw();
     const now = v.says();
     eq('the overlay', [now.together.who, now.together.unread], ['Bob is in a call', 2]);
-    eq(
-      'the rest is as it was',
-      ['title', 'episode', 'meta', 'acts', 'here', 'strip'].filter(k => now[k] !== was[k]),
-      []
-    );
     overlay = { ...overlay, inCall: true };
     v.view.draw();
     eq('in the call oneself: nobody to join', v.says().together.who, '');
     delete window.__wpOverlay;
     v.view.draw();
     eq('no overlay, no buttons for it', v.says().together, null);
-    eq('sameParts: of nothing', [sameParts(null, was) === was, sameParts(was, null)], [true, null]);
   }
 
   // ---- an item comes on by itself ----
