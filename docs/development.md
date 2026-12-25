@@ -317,7 +317,7 @@ measure anything.
 - **Where things go**: what the view does in `.ts` modules over a store (`model.ts`), its components in `.tsx` beside them,
   and the entry `web/src/<name>.tsx` puts the two together with `mount()`. What more than one view can use goes in
   `web/src/ui/`: buttons, fields, dialogs, tooltips, icons. Its props are what a view needs today, no more.
-- **A new part of an npm package** (`@base-ui/react/menu`): a line in `web/src/ui-base.ts`, under the name it is imported
+- **A new part of an npm package** (`@base-ui/react/popover`): a line in `web/src/ui-base.ts`, under the name it is imported
   by, and a component in `web/src/ui/`. A component made for Base UI's parts takes `data-slot`, as those there do: that is what
   gives it `box-sizing` and the page's font.
 - **The page** loads `ui-base.js` before the entry, and `ui-base.css` after its own stylesheets. An entry a script loads
@@ -336,9 +336,10 @@ measure anything.
 - **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those
   names, and a browser finds no package.
 - **Popups**: a `Portal` is written `<Dialog.Portal {...usePopupPlace(anchor)}>`, under no other name, and what is in it has `z-(--wp-z-ui)`.
-- **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog` keeps those pressed in it.
-  A new popup that takes the focus (a menu) does the same at its `Popup`: `stopPropagation()` for all three key events,
-  Escape too, as Base UI hears it on the same element, and `keepLost` for those pressed with the focus nowhere. A button in a dialog
+- **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog`, `Popover` and `Menu` keep those
+  pressed in them. A new popup that takes the focus does the same at its `Popup`, with `ui/popup-keys.ts`: `KEEP_KEYS`, Escape
+  too, as Base UI hears it on the same element, and `keepLost` for those pressed with the focus nowhere (it goes by the popup's
+  `data-slot`: add yours). A button in a dialog
   that goes away when it is pressed puts the focus on something that stays (Safari leaves it nowhere): `ui/row-list.tsx`
   does it for the rows of a list.
 - **A closed popup is off the page.** Settings makes all that is in the body `inert` as it opens. A popup Base UI keeps there,

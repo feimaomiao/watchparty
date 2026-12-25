@@ -10,7 +10,7 @@ export const KEEP_KEYS: Readonly<Record<'onKeyDown' | 'onKeyPress' | 'onKeyUp', 
   onKeyUp: keep
 };
 
-const OPEN = '[data-slot=dialog], [data-slot=popover]:not([hidden])';
+const OPEN = '[data-slot=dialog], [data-slot=menu], [data-slot=popover]:not([hidden])';
 /**
  * For as long as it is up. With the focus nowhere (what had it is gone from the popup, or Safari took it off a text field as the
  * popup shuts) a key is the body's. It is pressed in there instead, in the last one of several.

@@ -5,6 +5,7 @@
 import './ui/base.css';
 import * as button from '@base-ui/react/button';
 import * as dialog from '@base-ui/react/dialog';
+import * as menu from '@base-ui/react/menu';
 import * as popover from '@base-ui/react/popover';
 import * as tooltip from '@base-ui/react/tooltip';
 import * as variants from 'class-variance-authority';
@@ -18,6 +19,7 @@ import * as jsx from 'react/jsx-runtime';
 const uiBase = {
   '@base-ui/react/button': button,
   '@base-ui/react/dialog': dialog,
+  '@base-ui/react/menu': menu,
   '@base-ui/react/popover': popover,
   '@base-ui/react/tooltip': tooltip,
   'class-variance-authority': variants,
