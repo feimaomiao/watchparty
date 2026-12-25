@@ -4,7 +4,7 @@
 'use strict';
 const fs = require('fs'),
   path = require('path');
-const { quiet, roomPage } = require('./fake-room.js');
+const { quiet, roomPage, inline, head } = require('./fake-room.js');
 const from = (dir, names) =>
   Object.assign({}, ...names.split(' ').map(name => require(`../../web/src/${dir}/${name}.ts`)));
 // the room's pure modules
@@ -252,16 +252,7 @@ function finish() {
     [{ accent: '#93b5ff' }, { accent: '#93b5ff', bg: '#101820' }, { bg: '#101820' }, { accent: '#93b5ff' }, null, null]
   );
   // room.html's first script, before the first paint, in the room at `path`: [property, value]s it sets
-  const early = (at, store) => {
-    const code = /\(function \(\) \{\s*try \{\s*var id = [\s\S]*?\}\)\(\);/.exec(read('web/room.html'))[0],
-      set = [];
-    new Function('location', 'localStorage', 'document', code)(
-      { pathname: at },
-      { getItem: k => store[k] ?? null },
-      { documentElement: { style: { setProperty: (k, v) => set.push([k, v]) } } }
-    );
-    return set;
-  };
+  const early = (at, store) => head('room.html', { at, get: k => store[k] ?? null }).set;
   const kept = {};
   const ls = { getItem: k => kept[k] ?? null, setItem: (k, v) => (kept[k] = v), key: i => Object.keys(kept)[i] };
   r.roomSettingPut(ls, 'abc123', 'wp_room_theme', colors.keptColors({ accent: '#93b5ff' }), 1);
@@ -403,25 +394,18 @@ function finish() {
     ['.wp-panel { color: #fff }', '.x { background: rgba(0, 0, 0, .5) }', '.y { box-shadow: 0 0 9px black }']
   );
 
-  // Who chooses it: room.html's script, the same in the guide and in the harness that has the buttons
-  const modeScripts = ['web/room.html', 'web/help.html', 'tests/harness/render-test-room-home.html'].map(
-    p => /\/\/ Light or dark: [\s\S]*?\}\)\(\);/.exec(read(p))[0]
-  );
+  // Who chooses it: the first script of room.html, and the same in the guide
+  const PAGES = ['room.html', 'help.html'],
+    modeScripts = PAGES.map(p => /\tfunction followMode\(\) \{[\s\S]*?\n\t\}/.exec(inline(p, 0))[0]);
   eq('light or dark: one script, the same in every page', new Set(modeScripts).size, 1);
   // a page opened with `kept` in the browser's storage, on a device set to light or not (null: it can't say)
   const opened = (kept, device) => {
-    const heard = Object.create(null),
-      attr = Object.create(null),
-      on = (k, f) => (heard[k] = f);
-    const media = device === null ? undefined : () => ({ matches: device, addEventListener: on });
-    const get = kept instanceof Error ? () => { throw kept; } : () => kept; // prettier-ignore
-    new Function('window', 'matchMedia', 'localStorage', 'document', modeScripts[0])(
-      { matchMedia: media, addEventListener: on },
-      media,
-      { getItem: get },
-      { documentElement: { setAttribute: (k, v) => (attr[k] = v), removeAttribute: k => delete attr[k] } }
-    );
-    return [attr['data-wp-mode'] || 'dark', Object.keys(heard).sort().join()];
+    const get = kept instanceof Error ? () => { throw kept; } : k => k === 'wp_mode' ? kept : null; // prettier-ignore
+    const [room, help] = PAGES.map(p => {
+      const { attr, heard } = head(p, { get, device });
+      return [attr['data-wp-mode'] || 'dark', Object.keys(heard).sort().join()];
+    });
+    return JSON.stringify(room) === JSON.stringify(help) ? room : { room, help };
   };
   const LISTENS = 'change,storage,wp-mode';
   eq(
@@ -455,9 +439,10 @@ function finish() {
 }
 // ---- the room page's base address: never another host's ----
 {
-  const html = require('fs').readFileSync(require('path').join(__dirname, '../../web/room.html'), 'utf8');
-  const line = /window\.__WATCHPARTY_BASE = (location\.pathname[^;\n]*);/.exec(html)[1];
-  const base = address => new Function('location', 'return ' + line)(new URL(address));
+  const base = address => {
+    const { pathname } = new URL(address);
+    return head('room.html', { at: pathname }).window.__WATCHPARTY_BASE;
+  };
   eq(
     'base: at the root, under a sub-path, and a //host address stays on this site',
     [

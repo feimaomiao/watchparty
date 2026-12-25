@@ -4,6 +4,9 @@
 //   web/src/ui-base.ts           an entry too: React and what else of npm a page has once (`onePage`), and ui-base.css
 //   the packages in all of them  packages-NOTICE.txt, their licenses
 //   web/<file>                   copied byte for byte: what hasn't moved to web/src/ yet, and vendored files
+//   web/<page>.html              copied too, but for <script data-inline="<name>.ts"></script>: that is
+//                                web/src/inline/<name>.ts, bundled as an entry is, in the page itself (it runs before
+//                                the first paint, and nothing has to be loaded for it)
 // `npm run build`, or `npm run watch` to build again at every change (both through tests/toolchain.js,
 // which finds Vite from a worktree too). The Dockerfile runs this file itself.
 //
@@ -178,6 +181,25 @@ async function compile(root, entry, { inputsTime, stylesTime, shared, packages }
   return made;
 }
 
+// A page of web/, with its inline scripts in their places; as new as the newest of all that.
+const INLINE = /<script data-inline="([\w-]+\.ts)"><\/script>/;
+async function page(root, name, all) {
+  const from = path.join(root, 'web', name);
+  let time = fs.statSync(from).mtimeMs,
+    html = fs.readFileSync(from, 'utf8');
+  for (let at; (at = INLINE.exec(html));) {
+    const [script, ...more] = await compile(root, path.join(root, 'web/src/inline', at[1]), all);
+    if (more.length) throw new Error(`web/src/inline/${at[1]} makes a ${more[0].name}, which ${name} has no place for`);
+    const code = script.bytes.toString();
+    if (/<\/script|<!--/i.test(code))
+      throw new Error(`web/src/inline/${at[1]} has </script or <!-- in it, and would end there in ${name}`);
+    html = html.slice(0, at.index) + `<script>\n${code}</script>` + html.slice(at.index + at[0].length);
+    time = Math.max(time, script.time);
+  }
+  if (html.includes('data-inline')) throw new Error(`web/${name}: write <script data-inline="<name>.ts"></script>`);
+  return { name, bytes: Buffer.from(html), time };
+}
+
 // File by file, each put in place whole: a server running on dist/ never misses one. Its ETag is a file's time
 // and size, so the same bytes keep the time they have (`differs`), and other bytes always get a newer one, by the
 // whole seconds (rounded up) of its Last-Modified.
@@ -217,12 +239,15 @@ async function buildWeb(root = __dirname) {
   const packages = new Set();
   const all = { inputsTime, stylesTime, shared: inUiBase(root), packages };
   const compiled = (await Promise.all(entries.map(e => compile(root, path.join(src, e.name), all)))).flat();
+  const pages = files(web).filter(e => e.name.endsWith('.html'));
+  const written = await Promise.all(pages.map(e => page(root, e.name, all)));
   if (packages.size) compiled.push({ name: NOTICE, bytes: Buffer.from(notice(packages)), time: inputsTime });
   const out = new Map();
   for (const f of compiled) {
     if (out.has(f.name)) throw new Error('two entries of web/src/ make a ' + f.name);
     out.set(f.name, f);
   }
+  for (const f of written) out.set(f.name, f);
   for (const { name } of files(web)) {
     // (a host whose files are copied over one by one can still have the .js this .ts replaced)
     if (out.has(name)) continue;

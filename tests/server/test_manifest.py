@@ -4,7 +4,7 @@ Or a deploy crash-loops (a module left out of the image) or serves a 404 (a web 
 Review S12, 2026-10-31.
 - every served file (assets.WEB_ASSETS) has one source: web/<name>, or web/src/<name>.ts(x) that is built into
   it. web/ holds nothing else but src/, dist/ and NOTICE files, so the build can copy it whole
-- web/dist/ is built, whole, and carries what isn't compiled byte for byte
+- web/dist/ is built, whole, and carries what isn't compiled byte for byte, but for the inline scripts of a page
 - the Dockerfile copies the whole server package and its launcher
 - when a deploy file list is named (git config watchparty.deployConf, or WP_DEPLOY_CONF): it carries
   every server module and all the image is built from, and what it verifies is on it.
@@ -113,9 +113,15 @@ def test_every_served_file_has_one_source_and_web_holds_nothing_else() -> None:
 
 def test_web_dist_is_built_and_what_is_not_compiled_is_copied_byte_for_byte() -> None:
     assert files_in("web/dist") == files_in("web") | compiled()
+    inline = re.compile(rb'<script data-inline="[^"]+"></script>')  # (a script of web/src/inline/ takes its place)
     for name in files_in("web"):
         with open(os.path.join(ROOT, "web", name), "rb") as a, open(os.path.join(ROOT, "web/dist", name), "rb") as b:
-            assert a.read() == b.read(), name
+            around, built = inline.split(a.read()), b.read()
+        if around[1:]:
+            page = rb"<script>.*?</script>".join(re.escape(part) for part in around)
+            assert re.fullmatch(page, built, re.S), name
+        else:
+            assert around == [built], name
 
 
 def test_the_image_has_all_the_build_uses() -> None:

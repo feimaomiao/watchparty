@@ -224,6 +224,9 @@ Vite) makes it out of `web/`:
   `ui-base.css` ([React views](#react-views)).
 - **The packages in all of them** have their licenses in `packages-NOTICE.txt`, which is served. One without a license in
   its folder stops the build.
+- **`web/src/inline/<name>.ts`** goes into a page: where `web/<page>.html` has
+  `<script data-inline="<name>.ts"></script>`, the built one has the script itself, bundled as an entry is. For what has to run
+  before the first paint, without a request of its own.
 - **Every other file of `web/`** is copied byte for byte: the vendored libraries, styles, pages, and the scripts
   not ported yet, which are plain ES5-style IIFEs.
 
@@ -291,8 +294,8 @@ and the tests hear it as one nobody caught.
 
 ### Boot chain and split-file namespaces
 
-1. `web/room.html` computes `window.__WATCHPARTY_BASE`, prefetches `/emotes.json?room=<id>` on
-   room URLs (`window.__wpEmotesPrefetch`), and loads two scripts in order (`async = false`):
+1. `web/room.html`'s inline scripts (`web/src/inline/`: `room-head.ts`, `room-end.ts`) compute `window.__WATCHPARTY_BASE`, prefetch `/emotes.json?room=<id>` on
+   room URLs (`window.__wpEmotesPrefetch`), and load two scripts in order (`async = false`):
    `ui-base.js` ([React views](#react-views)) → `room.js`, which is the homepage and the room whole. Its modules share
    `R` (`room/page/core.ts`), and `web/src/room.ts` puts it together and starts the page, in the order written there:
    `R` with what each part gives it, the bar and the other views, then `boot()`. No module reads `R` as it loads: there
@@ -313,7 +316,7 @@ and the tests hear it as one nobody caught.
 Every shade of the page comes from `--wp-accent-rgb` and `--wp-base-rgb`. What is set on `<html>` is where those two
 come from, for a dark page and for a light one, always both (`themeVars`, `web/src/colors/math.ts`): `--wp-dark-accent-rgb`,
 `--wp-dark-base-rgb`, `--wp-light-accent-rgb`, `--wp-light-base-rgb` and `--wp-light-fill-rgb` (the bright accent, for
-solid buttons on a light page). Before anything is painted, `room.html`'s script sets the ones this browser kept with its
+solid buttons on a light page). Before anything is painted, `room.html`'s first script (`web/src/inline/kept-colors.ts`) sets the ones this browser kept with its
 settings for the room (`wp_room_theme`), if there is a saved sign-in. From then on `room/parts/colors.tsx` alone sets them (`colors/paint.ts`):
 from the room's `theme`, on the homepage from the featured room's, or from a color being picked, which only this page
 shows (`R.previewTheme`) until it is sent. One that can't be sent is taken back, with a pop-up. The sign-in is always in
@@ -324,7 +327,7 @@ copies the two dark values there when it opens and at each `wp-theme`.
 ### Light and dark
 
 Each viewer's own choice, in one browser: `wp_mode` in `localStorage` (`light`, `auto` for the device's; none: dark).
-The first script of `room.html` and `help.html` (the same in both) puts it on `<html>` as `data-wp-mode="light"`,
+The first script of `room.html` and `help.html` (`followMode()`, `web/src/inline/mode.ts`) puts it on `<html>` as `data-wp-mode="light"`,
 before the stylesheet is in, and again on `wp-mode` (picked here), `storage` (picked in another tab) and when the device
 changes. `room.css` alone has the light colors.
 

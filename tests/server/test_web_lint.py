@@ -276,9 +276,9 @@ def imports(file: Path) -> list[Path]:
 
 
 def entries_of(src: Path) -> dict[str, set[str]]:
-    """Each module of web/src/ that an entry's bundle brings along, with the entries that do."""
+    """Each module of web/src/ that an entry's bundle (or a page's inline script) has, with the entries that do."""
     entries: dict[Path, set[str]] = {}
-    for entry in [*src.glob("*.ts"), *src.glob("*.tsx")]:
+    for entry in [*src.glob("*.ts"), *src.glob("*.tsx"), *src.glob("inline/*.ts")]:
         todo = [entry]
         while todo:
             file = todo.pop()

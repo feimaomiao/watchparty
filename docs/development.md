@@ -129,9 +129,10 @@ The layers, individually:
   `--virtual-time-budget` is required, not cosmetic: harnesses replay seconds of timers and `<video>`
   events, and virtual time compresses them. For a look at the chat panel, screenshot one
   (`--screenshot=`), e.g. `render-test-reply.html`.
-- **With a real mouse and keyboard** (`tests/harness/run-dock-hover.js`, `run-chat.js`; Playwright, in real time) —
+- **With a real mouse and keyboard** (`tests/harness/run-dock-hover.js`, `run-chat.js`, `run-room.js`; Playwright, in real time) —
   hover, Tab, the wheel, pictures the server holds back, a `ResizeObserver`. `node tests/harness/run-chat.js webkit`
-  is the same in WebKit, which `run-tests.sh` doesn't start.
+  is the same in WebKit, which `run-tests.sh` doesn't start. `run-room.js` opens the served `room.html` and `help.html`
+  themselves and plays the server: what is there before the first paint, and what takes the whole page.
 
 - **Real-time harnesses** (`tests/harness/realtime-*.html`) — real `RTCPeerConnection`s never settle
   under virtual time, and `--dump-dom` dumps at the load event, so these run through
@@ -591,6 +592,8 @@ web/                            # what the browser loads; nothing else lives her
     local-copy-dialog.tsx       # another: the window that lists the copies, and their settings, loaded when first needed
     stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
     css.d.ts                    # lets an entry import a stylesheet
+    inline/                     # the scripts in room.html and help.html themselves: room-head.ts, help-head.ts (before the
+                                #   first paint: the base path, light or dark, the room's colors, early requests), room-end.ts
     ui-base.ts                  # React and what else of npm a page has once (window.__wpUiBase), and ui-base.css
     ui/                         # the components of every React view (button, field, dialog, menu, setting, icon, ...);
                                 #   base.css: the tokens; store.ts, use-store.ts, draw.ts (only what is new, and at once);
@@ -692,7 +695,8 @@ tests/
     run-realtime.js             #   Playwright runner for realtime-*.html
     pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse, its menu by keyboard
     pw-chat.html, run-chat.js   #   the chat with a real keyboard and mouse, and pictures that come late
-    serve.js                    #   the server of these two
+    run-room.js                 #   the real room.html and help.html, with a server played to them
+    serve.js                    #   the server of these three
   fixtures/                     # frag.mp4 (a real fMP4 fragment)
   e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
   e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server

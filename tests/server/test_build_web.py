@@ -71,6 +71,43 @@ def test_an_entry_becomes_one_script_and_the_rest_is_copied(site: Path) -> None:
     assert build(site).returncode != 0
 
 
+def test_a_page_has_its_inline_scripts_in_it(site: Path) -> None:
+    dist, page, code = site / "web/dist", site / "web/page.html", site / "web/src/inline/early.ts"
+    code.parent.mkdir()
+    code.write_text("import { sum } from '../part/sum.ts';\nconsole.log(sum(2, 3), '$&');\n", encoding="utf-8")
+    marker = '<script data-inline="early.ts"></script>'
+    page.write_text(f"<head>{marker}</head>\n<body>{marker}</body>\n", encoding="utf-8")
+    assert build(site).returncode == 0
+    assert set(served(site)) == {"page.js", "page.css", "old.js", "page.html"}
+    html = (dist / "page.html").read_text(encoding="utf-8")
+    head, body = re.findall(r"<script>(.*?)</script>", html, re.S)
+    assert head == body and re.sub(r"<script>.*?</script>", "", html, flags=re.S) == "<head></head>\n<body></body>\n"
+    assert subprocess.run(["node", "-e", head], capture_output=True, text=True).stdout == "5 $&\n"
+    # a page is as new as the scripts in it
+    was = served(site)["page.html"][0]
+    (site / "web/src/part/sum.ts").write_text("export const sum = (): number => 6;\n", encoding="utf-8")
+    assert build(site).returncode == 0 and served(site)["page.html"][0] > was
+
+
+@pytest.mark.parametrize(
+    ("code", "marker", "said"),
+    [
+        ("console.log('<!--<script>');", '<script data-inline="early.ts"></script>', "would end there in page.html"),
+        ("import '../part/look.css';", '<script data-inline="early.ts"></script>', "early.css"),
+        ("", '<script data-inline="gone.ts"></script>', "gone.ts"),
+        ("", '<script data-inline="early.ts" ></script>', 'write <script data-inline="<name>.ts"></script>'),
+    ],
+)
+def test_an_inline_script_that_cannot_be_in_a_page_stops_the_build(
+    site: Path, code: str, marker: str, said: str
+) -> None:
+    (site / "web/src/inline").mkdir()
+    (site / "web/src/inline/early.ts").write_text(code + "\n", encoding="utf-8")
+    (site / "web/page.html").write_text(marker, encoding="utf-8")
+    got = build(site)
+    assert got.returncode != 0 and said in got.stderr, got.stderr
+
+
 def test_import_in_a_function_works(site: Path) -> None:
     """Vite adds modules of its own for it, which are no files."""
     (site / "web/src/page.ts").write_text(

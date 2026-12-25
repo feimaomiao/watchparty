@@ -5,62 +5,7 @@
 <title>Watch Party</title>
 <!-- inline, so the browser asks no /favicon.ico (a 404) -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
-<script>
-  // The page is served at <base>/room and <base>/room/<id>; everything else sits beside it at <base>/.
-  // (the homepage is <base>/ itself). One leading slash: a link to //other.host/… that a proxy tidied
-  // on its way here must not make the scripts below load from that host.
-  window.__WATCHPARTY_BASE = location.pathname.replace(/^\/+/, '/').replace(/\/room(\/[^\/]*)?\/?$/, '').replace(/\/+$/, '');
-  // Light or dark: this viewer's choice for this browser (wp_mode; Settings, Appearance: room/parts/colors.tsx), on <html>
-  // before the stylesheet is in, so nothing flashes. Dark without one. 'auto' follows the device as it changes.
-  // (the same script in room.html and help.html)
-  (function () {
-    var device = window.matchMedia && matchMedia('(prefers-color-scheme: light)');
-    function show() {
-      var mode = null;
-      try { mode = localStorage.getItem('wp_mode'); } catch (e) {}
-      if (mode === 'light' || (mode === 'auto' && device && device.matches)) document.documentElement.setAttribute('data-wp-mode', 'light');
-      else document.documentElement.removeAttribute('data-wp-mode');
-    }
-    show();
-    window.addEventListener('wp-mode', show);             // picked on this page,
-    window.addEventListener('storage', show);             // or in another tab
-    if (device && device.addEventListener) device.addEventListener('change', show);
-  })();
-  // (ui-base.css stays the last one: chat-overlay.js puts the chat's before it)
-  ['room.css', 'ui-base.css'].forEach(function (f) {
-    document.write('<link rel="stylesheet" href="' + window.__WATCHPARTY_BASE + '/' + f + '">');
-  });
-  // The chat's emote map, asked for now: the room's own socket sends its history as soon as the chat
-  // joins, and the chat (chat-overlay.js, loaded much later) takes this request over when the URL is
-  // the one it wants (its emotesUrl; a new room's id isn't known yet, so it asks again then).
-  (function () {
-    var m = /\/room\/([a-z0-9]{6,32})\/?$/.exec(location.pathname), url;
-    if (!m || typeof fetch !== 'function') return;
-    url = window.__WATCHPARTY_BASE + '/emotes.json?room=' + m[1];
-    window.__wpEmotesPrefetch = { url: url, p: fetch(url) };
-    window.__wpEmotesPrefetch.p.catch(function () {});    // (the chat sees a failure itself and asks again)
-  })();
-  // The room's colors from the first paint on, as this browser had them last (room.js roomTheme keeps them with
-  // its settings for the room, and puts them right once the room answers). Not without a sign-in: the page then
-  // asks for one, in the default colors.
-  (function () {
-    try {
-      var id = /\/room\/([^\/]*)\/?$/.exec(location.pathname)[1],
-        c = JSON.parse(JSON.parse(localStorage.getItem('wp_room_set:' + id)).v.wp_room_theme);
-      if (!JSON.parse(localStorage.getItem('wp_room_auth')).token) return;
-      for (var k in c) document.documentElement.style.setProperty(k, c[k]);
-    } catch (e) {}                                       // (no room, none kept, or signed out)
-  })();
-  // The server's settings, asked for now rather than once the scripts are in: room.js's boot takes this
-  // over, and hands the same answer to the chat and local-copy.js (window.__wpHost.config()).
-  if (typeof fetch === 'function') {
-    window.__wpConfigP = fetch(window.__WATCHPARTY_BASE + '/config.json', { cache: 'no-store' }).then(function (r) {
-      if (!r.ok) throw new Error(r.status);
-      return r.json();
-    });
-    window.__wpConfigP.catch(function () {});             // (boot sees a failure itself and says so)
-  }
-</script>
+<script data-inline="room-head.ts"></script>
 </head><body>
 <!-- the homepage, with New room; and the side panel and Settings, there and in a room (web/src/home/) -->
 <div id="wp-home" hidden></div>
@@ -103,19 +48,5 @@ like this</span></div>
   <p id="wp-signin-note"></p>
   <p><a data-wp-help href="help.html" target="_blank" rel="noopener">What is Watch Party?</a></p>
 </div>
-<script>
-  // the help links: help.html sits at <base>/, which a relative link from /room/<id> would miss
-  Array.prototype.forEach.call(document.querySelectorAll('[data-wp-help]'), function (a) {
-    a.href = window.__WATCHPARTY_BASE + '/help.html';
-  });
-  // the npm packages (React) and the page itself, run in this order (async = false)
-  (function () {
-    ['ui-base.js', 'room.js'].forEach(function (f) {
-      var s = document.createElement('script');
-      s.src = window.__WATCHPARTY_BASE + '/' + f;
-      s.async = false;
-      document.body.appendChild(s);
-    });
-  })();
-</script>
+<script data-inline="room-end.ts"></script>
 </body></html>

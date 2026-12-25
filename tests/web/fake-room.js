@@ -277,4 +277,38 @@ function roomPage(o) {
 /** Stand-ins that do nothing, by their names. */
 const quiet = names => Object.fromEntries(names.split(' ').map(name => [name, () => {}]));
 
-module.exports = { quiet, roomPage };
+/** The code of a page's nth inline script, as the build put it there (web/src/inline/). */
+const inline = (page, n) =>
+  [...fs.readFileSync(path.join(WEB_DIST, page), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)][n][1];
+
+/**
+ * A page's first script, run. at: the address; get: what the browser's storage has under a key; device: set to light
+ * or not (null: it can't say). -> its window, the properties it set on <html> in turn, the attributes there, the events
+ * it hears.
+ */
+function head(page, { at = '/', get = () => null, device = false }) {
+  const heard = Object.create(null),
+    attr = Object.create(null),
+    set = [],
+    on = (type, f) => (heard[type] = f);
+  const window = vm.createContext({
+    location: { pathname: at },
+    localStorage: { getItem: get },
+    matchMedia: device === null ? undefined : () => ({ matches: device, addEventListener: on }),
+    addEventListener: on,
+    fetch: () => new Promise(() => {}),
+    document: {
+      write() {},
+      documentElement: {
+        style: { setProperty: (k, v) => set.push([k, v]) },
+        setAttribute: (k, v) => (attr[k] = v),
+        removeAttribute: k => delete attr[k]
+      }
+    }
+  });
+  window.window = window;
+  vm.runInContext(inline(page, 0), window);
+  return { window, set, attr, heard };
+}
+
+module.exports = { quiet, roomPage, inline, head };

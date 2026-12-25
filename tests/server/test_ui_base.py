@@ -9,7 +9,7 @@ from helpers import own_scripts
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "web" / "dist"  # (conftest.py: built from web/ as it is now)
-PAGES = [*(ROOT / "web").glob("*.html"), *(ROOT / "watchparty/pages").glob("*.html")]
+PAGES = [*DIST.glob("*.html"), *(ROOT / "watchparty/pages").glob("*.html")]
 REACT = b"react.transitional.element"  # (what each of its parts knows an element by)
 
 
@@ -145,7 +145,7 @@ def test_each_page_loads_it_before_the_scripts_that_take_it() -> None:
     seen: set[str] = set()
     for page in PAGES:
         html = page.read_text(encoding="utf-8")
-        # (as an attribute, or in room.html's lists of what it loads)
+        # (as an attribute, or in the lists of room.html's inline scripts)
         scripts = re.findall(r"""["'](?:\./)?([\w.-]+\.js)["']""", html)
         sheets = re.findall(r"""["'](?:\./)?([\w.-]+\.css)["']""", html)
         scripts += [name for name, on in LATER.items() if on == page.name]
@@ -154,6 +154,13 @@ def test_each_page_loads_it_before_the_scripts_that_take_it() -> None:
             assert sheets[-1:] == ["ui-base.css"], f"{page.name}: ui-base.css is its last stylesheet"
             seen.add(name)
     assert seen == takes_it, f"on no page: {takes_it - seen}"
+
+
+def test_no_script_is_written_in_a_page() -> None:
+    """In web/src/inline/ tsc and eslint look at it, and two pages have it from one source."""
+    for page in (ROOT / "web").glob("*.html"):
+        found = re.findall(r"<script[^>]*>", page.read_text(encoding="utf-8"))
+        assert found and all(re.fullmatch(r'<script data-inline="[\w-]+\.ts">', s) for s in found), page.name
 
 
 def test_tailwinds_classes_are_none_of_the_older_views() -> None:
