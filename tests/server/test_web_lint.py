@@ -422,7 +422,7 @@ def in_a_circle(src: Path) -> list[str]:
 # scripts were one each, their files shared such a name on window.
 HOOK = re.compile(r"__wp(?:Room|Overlay|Call|LocalCopy)App\b|__W\w+_TEST__")
 SETS_A_HOOK = re.compile(
-    r"window\.__wpRoomApp = R;|\s+__wpRoomApp\?: RoomApp;|Object\.assign\(\(window\.__WATCHPARTY_TEST__ \?\?= \{\}\), \{"
+    r"window\.__wpRoomApp = R;|\s+__wpRoomApp\?: RoomApp;|Object\.assign\(\(window\.__WATCHPARTY_TEST__ \?\?= \{\}\), forTests\);"
     r"|\s+const T = window\.__WATCHPARTY_TEST__;|window\.__WP_\w+_TEST__ = |\s+__W\w+_TEST__\?: "
 )
 

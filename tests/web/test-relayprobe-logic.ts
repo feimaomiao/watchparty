@@ -7,10 +7,9 @@ import vm from 'node:vm';
 import type { CallForTests } from '../../web/src/call/api.ts';
 import { PROBE, summarize, workerSource } from '../../web/src/call/probe-worker.ts';
 import type { RelayStats, ToProbe } from '../../web/src/call/probe-worker.ts';
-import type { relayStart, relayTake } from '../../web/src/call/relay-probe.ts';
 import { dict } from '../../web/src/shared/dict.ts';
 import toolchain from '../toolchain.ts';
-import { there } from './typed.ts';
+import { loosely, there } from './typed.ts';
 
 let failures = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -325,7 +324,7 @@ interface CallWindow {
   addEventListener: () => void;
   dispatchEvent: () => void;
   __wpCall?: Pick<CallForTests, 'attach'>;
-  __WP_CALL_TEST__?: { relayStart: typeof relayStart; relayTake: typeof relayTake };
+  __WP_CALL_TEST__?: Window['__WP_CALL_TEST__'];
 }
 {
   const texts: string[] = [],
@@ -376,7 +375,7 @@ interface CallWindow {
   // (what goes wrong in the call is told the server: state.ts reportError)
   there(window.__wpCall).attach(m => errors.push(JSON.stringify(m)));
   C.relayStart({ path: 'https://elsewhere/', ticket: 'T1' });
-  Reflect.apply(C.relayStart, undefined, [{ path: '/probe/ws' }]);
+  loosely(C.relayStart, { path: '/probe/ws' });
   eq('served: an offer it can make nothing of starts nothing', workers.length, 0);
   C.relayStart({ path: '/probe/ws', ticket: 'T1' });
   const worker = there(workers[0]),

@@ -112,7 +112,7 @@ def test_no_script_picks_a_port_itself() -> None:
 
 def test_a_script_that_starts_the_server_takes_its_port_from_us() -> None:
     """freePort() builds web/dist/ first: a server started on another port could answer with old pages."""
-    asks = re.compile(r"\bfreePort\(\)|\bfreePort\b.*\btoolchain\b|['\"]\./addresses(\.[jt]s)?['\"]")
+    asks = re.compile(r"\bfreePort\(\)|\bfreePort\b.*\btoolchain\b|['\"]\./addresses\.ts['\"]")
     e2e = [f for f in scripts() if f.startswith("tests/e2e_") and not f.endswith(".sh")]
     start = [f for f in e2e if re.search(r"spawn\(\s*(?:\w+\.)?PY\b", read(f))]
     assert "tests/e2e_sim/lib.ts" in start and "tests/e2e_call/admin_check.ts" in start

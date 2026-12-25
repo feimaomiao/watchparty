@@ -25,7 +25,7 @@ import { roomSetting } from '../../web/src/shared/room-settings.ts';
 import { recordOf } from '../../web/src/shared/shape.ts';
 import { ID as MOVIE, MB, indexOf, page as moviePage, script, started, until } from './copies-page.ts';
 import type { CopiesWindow, PageOptions } from './copies-page.ts';
-import { there } from './typed.ts';
+import { loosely, there } from './typed.ts';
 import { nothing } from './no-react.ts';
 
 const h = {
@@ -190,7 +190,7 @@ const ok = (name: string, c: unknown, info?: unknown) =>
   eq(
     "qualityPref: Auto by default and for the old 'small'; 'full' and '0' the original; a level as is",
     [undefined, '', 'auto', 'small', 'full', '0', '3000000', '40000000', 'junk'].map((v): unknown =>
-      Reflect.apply(h.qualityPref, undefined, [v])
+      loosely(h.qualityPref, v)
     ),
     ['auto', 'auto', 'auto', 'auto', 0, 0, 3e6, 40e6, 'auto']
   );
@@ -1099,7 +1099,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   eq('reloadFree clears it from the record', 'lease' in rec, false);
   eq('reloadFree: nothing to free a second time', h.reloadFree(rec), null);
   eq('reloadFree: a record that never booked', h.reloadFree(never), null);
-  eq('reloadFree: junk booking', Reflect.apply(h.reloadFree, undefined, [{ lease: 7 }]), null);
+  eq('reloadFree: junk booking', loosely(h.reloadFree, { lease: 7 }), null);
   eq('reloadFree: no record', h.reloadFree(undefined), null);
 }
 // ---- the copy check's deadline counts only time the tab is in front (2026-11-08: a hidden tab
@@ -1257,7 +1257,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     ]),
     '23+19:body:11.3:hn;50+2:connect:0:oex;61+45:stall:0.3:'
   );
-  eq('cutsNote: none', [h.cutsNote([]), Reflect.apply(h.cutsNote, undefined, [null])], ['', '']);
+  eq('cutsNote: none', [h.cutsNote([]), loosely(h.cutsNote, null)], ['', '']);
   {
     const worst: Parameters<typeof h.cutsNote>[0] = [];
     for (let i = 0; i < h.CUTS_MAX; i++)

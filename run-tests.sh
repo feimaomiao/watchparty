@@ -103,7 +103,7 @@ if [ -n "$browser" ]; then
   # The auto-hidden dock under a real mouse (hover can't be faked with synthetic events), the chat in real time, and
   # the real room page.
   for t in dock-hover chat room; do
-    node tests/harness/run-$t.[jt]s; rc=$?
+    node tests/harness/run-$t.ts; rc=$?
     if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }$t (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
   done
 fi
@@ -119,10 +119,10 @@ if [ -n "$others" ]; then
     case ${PIPESTATUS[0]} in 0) ;; 2) skipped="${skipped:+$skipped; }$(sed -n 's/^SKIP //p' "$said" | grep . || echo "$*")" ;; *) fail=1 ;; esac
   }
   for b in firefox webkit; do
-    for t in chat dock-hover room; do other tests/harness/run-$t.[jt]s $b; done
+    for t in chat dock-hover room; do other tests/harness/run-$t.ts $b; done
   done
   other tests/harness/run-realtime.ts firefox realtime-test-copies.html
-  other tests/harness/run-safari.[jt]s
+  other tests/harness/run-safari.ts
   rm -f "$said"
   if [ $fail = 0 ] && [ -n "$skipped" ]; then echo "NOT ALL OF IT RAN — SKIPPED: $skipped"; exit 2; fi
 fi

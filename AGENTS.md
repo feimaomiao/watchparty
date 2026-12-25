@@ -80,7 +80,6 @@ another process is editing.
 | Tests in two worktrees never meet: a server's port comes from `freePort()`, never a number. It builds `web/dist/` first, as `CHROME`, `playwright` and `WEB_DIST` do, so no check runs on old pages; no script names that folder itself | `test_toolchain.py` |
 | The throwaway Jellyfin's address and container come from `tests/e2e_jellyfin/instance.ts`: each worktree has its own. `throwaway_jellyfin.sh down` when done, two is all there are | `test_throwaway_jellyfin.py`; you for the `down` |
 | A script that runs in Node is a `.ts` file, an ES module as strict as `web/src/` (the rows on `any`, on what can be erased and on maps below), checked with `tests/tsconfig.json`: [how](docs/development.md#writing-a-script-that-runs-in-node). Only three that harness pages load are `.js` | `tsc` and `eslint`; `test_web_lint.py` that none is a `.js` |
-| A check over scripts takes `.ts` beside `.js`, and is seen failing on one of each | You |
 | `pytest` runs on a `web/dist/` built from `web/` as it is now | `conftest.py` stops it |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |

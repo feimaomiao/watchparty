@@ -98,11 +98,11 @@ The layers, individually:
   end-to-end scripts use `web/dist/`. Run by themselves, scripts build it when they take Chrome, Playwright,
   `WEB_DIST` or a port from `tests/toolchain.ts`, and `pytest` stops with the command to run when it is missing or old.
 - **tsc and eslint** (`tsconfig.json`, `tests/tsconfig.json`, `eslint.config.ts`) — `web/src/`, and what runs in Node
-  and is a `.ts` (`tests/`, `build-web.ts`, `eslint.config.ts`): strict types, no `any`, no casts, no plain
+  (`tests/`, `build-web.ts`, `eslint.config.ts`, the git guard in `.claude/hooks/`, the script in `docs/screenshots/staging/`): strict types, no `any`, no casts, no plain
   object as a map; in a `.tsx` also React's rules, no written-out color, and no popup without its place.
   `tests/server/test_web_lint.py` shows each rule on a file that breaks it.
   `node tests/toolchain.ts tsc -b tests` checks both (`-p .` the pages alone), and
-  `node tests/toolchain.ts eslint web/src tests build-web.ts eslint.config.ts`. The two have a project each: with Node's
+  `node tests/toolchain.ts eslint web/src tests build-web.ts eslint.config.ts .claude/hooks docs/screenshots/staging`. The two have a project each: with Node's
   types, `setTimeout()` in a page would return no number. The tests see the pages through the types `tsc` writes to
   `node_modules/.cache/`, so a type that something exported of `web/src/` uses is exported as well. TypeScript stays on 6.0 until
   typescript-eslint takes a newer one.
@@ -321,7 +321,7 @@ measure anything.
   15 s of virtual time.
 - **A React view**: [Writing a React view](#writing-a-react-view).
 - **A check over all our browser code**: take the files from `own_scripts()` (`tests/server/helpers.py`), which has
-  them in `web/` and in `web/src/`, so none drops out by moving. `node_scripts()` has the `.ts` files that run in Node.
+  all of `web/src/`. `node_scripts()` has those that run in Node.
 - **Manifest checks (`tests/server/test_manifest.py`)**: verifies that every file in `web/` or directly in
   `web/src/` is on `WEB_ASSETS` (or a `*-NOTICE.txt`), that no served file has two sources, that `web/dist/` is built, and that every Python folder under `watchparty/` has an
   `__init__.py`. If a host maintains a separate deploy file list (`FILES=(...)` / `VERIFY_PAIRS=(...)`),
@@ -691,7 +691,7 @@ tests/
   on-commit.ts                  # runs a command on another commit's code, in a throwaway worktree
   tsconfig.json                 # types of what runs in Node; tsconfig.pages.json: web/src/'s, for it to see
   pages.d.ts                    # what the pages put on `window`, for scripts that run code in one
-  web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
+  web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.ts
   harness/                      # browser harnesses, loaded from file:// against ../../web/dist
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
     no-motion.css, render-*.css #   the harness pages' own styles

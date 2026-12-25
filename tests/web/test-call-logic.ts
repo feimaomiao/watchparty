@@ -60,7 +60,7 @@ import type { PeerView } from '../../web/src/call/view.ts';
 import { dict } from '../../web/src/shared/dict.ts';
 import type { CallOkOut, MemberView } from '../../web/src/shared/protocol.gen.ts';
 import type { PlayHealth } from '../../web/src/telemetry/health.ts';
-import { there } from './typed.ts';
+import { loosely, there } from './typed.ts';
 
 let failures = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -293,7 +293,7 @@ const routes: [dc: RTCDataChannelState, ice: RTCPeerConnectionState, want: strin
   ['connecting', 'new', 'ws']
 ];
 for (const [dc, ice, want] of routes) eq(`route: channel ${dc}, ICE ${ice} -> ${want}`, sigRoute(dc, ice), want);
-eq('route: channel undefined, ICE connected -> ws', Reflect.apply(sigRoute, undefined, [undefined, 'connected']), 'ws');
+eq('route: channel undefined, ICE connected -> ws', loosely(sigRoute, undefined, 'connected'), 'ws');
 
 // ---- parseCaps / capsIdx ----
 const DEF = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
@@ -660,7 +660,7 @@ const shown: [px: number, ceil: number | undefined, want: number][] = [
 ];
 for (const [px, ceil, want] of shown)
   eq(`display tier: ${px} px, ceiling ${ceil} -> ${want}`, tierForDisplay(px, ceil), want);
-eq('display tier: undefined px, ceiling undefined -> 1', Reflect.apply(tierForDisplay, undefined, [undefined]), 1);
+eq('display tier: undefined px, ceiling undefined -> 1', loosely(tierForDisplay, undefined), 1);
 eq('receive ceiling: 720p unless pure call or a free link', [receiveCeil(false), receiveCeil(true)], [3, 4]);
 // a free link (10-31): the movie plays from a party copy (or enough pieces) and nothing is downloading
 const links: [name: string, health: Partial<PlayHealth> | null, coming: boolean, want: boolean][] = [
@@ -698,7 +698,7 @@ const people: [px: number | undefined, ceil: number | undefined, want: number][]
 ];
 for (const [px, ceil, want] of people)
   eq(`per-person tier: ${px}, ceiling ${ceil} -> ${want}`, displayTier(px, ceil), want);
-eq('per-person tier: null, ceiling undefined -> 0', Reflect.apply(displayTier, undefined, [null]), 0);
+eq('per-person tier: null, ceiling undefined -> 0', loosely(displayTier, null), 0);
 // ---- captureTarget: the camera goes to 1080p only while a link is sent 1080p, +30 s ----
 eq('capture: nobody wants full -> 720', captureTarget(false, null, 1000), { h: 720, fullAt: null });
 eq('capture: a link at full -> 1080, remembered', captureTarget(true, null, 1000), { h: 1080, fullAt: 1000 });
@@ -763,8 +763,8 @@ const marks: [name: string, mark: RejoinMark | null, room: string, want: object 
   ['no mark', null, 'g1', null]
 ];
 for (const [name, mark, room, want] of marks) eq(`rejoin: ${name}`, rejoinPlan(mark, room, RJ), want);
-eq('rejoin: no room', Reflect.apply(rejoinPlan, undefined, [{ room: 'g1', t: RJ }, null, RJ]), null);
-eq('rejoin: malformed mark', Reflect.apply(rejoinPlan, undefined, [{ room: 'g1', t: 'x' }, 'g1', RJ]), null);
+eq('rejoin: no room', loosely(rejoinPlan, { room: 'g1', t: RJ }, null, RJ), null);
+eq('rejoin: malformed mark', loosely(rejoinPlan, { room: 'g1', t: 'x' }, 'g1', RJ), null);
 
 // ---- withDtx: Opus DTX asked for in the description this side sends ----
 const SDP = [
@@ -797,7 +797,7 @@ eq(
   withDtx('a=rtpmap:111 opus/48000/2\r\na=fmtp:111 usedtx=0'),
   'a=rtpmap:111 opus/48000/2\r\na=fmtp:111 usedtx=0'
 );
-eq('dtx: no sdp -> as is', [Reflect.apply(withDtx, undefined, [undefined]), withDtx('')], [undefined, '']);
+eq('dtx: no sdp -> as is', [loosely(withDtx, undefined), withDtx('')], [undefined, '']);
 
 // ---- the movie's duck: the envelope, fed a level in dB each poll ----
 const D = DUCK,
@@ -810,7 +810,7 @@ const near = (x: number, want: number) => Math.abs(x - want) < 1e-9;
 eq('dbOf: full scale, a tenth, the floor', [dbOf(1), Math.round(dbOf(0.1) * 1e6) / 1e6, dbOf(1e-9)], [0, -20, -127]);
 eq(
   'dbOf: silence, nothing, garbage read as silent',
-  [0, undefined, null, NaN, -1].map((level): unknown => Reflect.apply(dbOf, undefined, [level])),
+  [0, undefined, null, NaN, -1].map(level => loosely(dbOf, level)),
   [-127, -127, -127, -127, -127]
 );
 eq('duck: silence stays at 0', feed(DUCK0, -127, 60000), DUCK0);
@@ -984,7 +984,7 @@ eq(
   const turn = [{ urls: ['turn:t.example:3478'], username: 'u', credential: 'p' }];
   eq('ice: none from the server = no servers (tailnet)', rtcConfig(null, false), { iceServers: [] });
   eq("ice: the server's STUN/TURN", rtcConfig(turn, false), { iceServers: turn });
-  eq('ice: a malformed server answer = none', Reflect.apply(rtcConfig, undefined, [{ urls: 'x' }]), { iceServers: [] });
+  eq('ice: a malformed server answer = none', loosely(rtcConfig, { urls: 'x' }), { iceServers: [] });
   eq('ice: relay only (Always use the relay)', rtcConfig(turn, true), {
     iceServers: turn,
     iceTransportPolicy: 'relay'

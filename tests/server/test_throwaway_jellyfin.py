@@ -195,7 +195,7 @@ def test_no_script_names_a_jellyfin_itself() -> None:
     bad = []
     for folder in ("e2e_room", "e2e_sim", "e2e_jellyfin"):
         for f in sorted(Path(ROOT, "tests", folder).iterdir()):
-            if f.suffix in (".js", ".ts", ".sh", ".py") and str(f) not in (SCRIPT, INSTANCE):
+            if f.suffix in (".ts", ".sh", ".py") and str(f) not in (SCRIPT, INSTANCE):
                 lines = f.read_text(encoding="utf-8").splitlines()
                 bad += ["%s/%s:%d" % (folder, f.name, n) for n, line in enumerate(lines, 1) if fixed.search(line)]
     assert not bad, "ask tests/e2e_jellyfin/instance.ts for JF and NAME at %s" % bad

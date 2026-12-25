@@ -5,16 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import toolchain from '../toolchain.ts';
 import type { LocalCopy } from '../../web/src/copies/app.ts';
-import type { brings, callOn } from '../../web/src/copies/feed.ts';
 import type { CopyIndex } from '../../web/src/copies/index-file.ts';
-import type { standAside } from '../../web/src/copies/pieces/end.ts';
-import type { open as openPieces } from '../../web/src/copies/pieces/open.ts';
-import type { pieces } from '../../web/src/copies/pieces/state.ts';
-import type { getPlan } from '../../web/src/copies/plans.ts';
-import type { storageReport } from '../../web/src/copies/report.ts';
-import type { quality } from '../../web/src/copies/settings.ts';
-import type { rollDir } from '../../web/src/copies/store.ts';
-import type { Engine } from '../../web/src/copies/window/engine.ts';
 import { dict } from '../../web/src/shared/dict.ts';
 import { number, recordOf, shape, text } from '../../web/src/shared/shape.ts';
 import { there } from './typed.ts';
@@ -30,17 +21,7 @@ export const script = new vm.Script(fs.readFileSync(path.join(toolchain.WEB_DIST
 export interface CopiesWindow {
   [ofThePage: string]: unknown;
   __wpLocalCopy?: LocalCopy;
-  __WP_LC_TEST__?: Engine & {
-    brings: typeof brings;
-    callOn: typeof callOn;
-    getPlan: typeof getPlan;
-    openPieces: typeof openPieces;
-    pieces: typeof pieces;
-    quality: typeof quality;
-    rollDir: typeof rollDir;
-    standAside: typeof standAside;
-    storageReport: typeof storageReport;
-  };
+  __WP_LC_TEST__?: Window['__WP_LC_TEST__'];
 }
 /** Those two, once it ran; idx(): the index as the page has it. */
 export function started(win: CopiesWindow) {

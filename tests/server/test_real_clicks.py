@@ -33,7 +33,7 @@ def scripted(code: str) -> list[int]:
 
 
 def test_the_end_to_end_scripts_click_like_a_person() -> None:
-    files = [f for f in TESTS.glob("e2e_*/**/*") if f.suffix in (".js", ".mjs", ".cjs", ".ts", ".py")]
+    files = [f for f in TESTS.glob("e2e_*/**/*") if f.suffix in (".ts", ".py")]
     assert len(files) > 25
     bad = [f"{f.relative_to(TESTS)}:{n}" for f in files for n in scripted(f.read_text(encoding="utf-8"))]
     assert not bad, (

@@ -66,12 +66,10 @@ import { cleanNick, displayName, validColor } from '../../web/src/shared/person.
 import type { EmoteGroup } from '../../web/src/overlay/emotes.ts';
 import { dict, lookUp } from '../../web/src/shared/dict.ts';
 import type { Gif, KlipyAttached, MemberView, MineAttached } from '../../web/src/shared/protocol.gen.ts';
-import { there } from './typed.ts';
+import { loosely, there } from './typed.ts';
 
 /** An empty map as JSON makes one, with a prototype: `toString` is in it, and is nobody's name. */
 const none = <T>(): Record<string, T> => structuredClone(dict<T>());
-/** A function given what its types refuse, as a page of another version may. */
-const given = (f: (...args: never[]) => unknown, ...args: unknown[]): unknown => Reflect.apply(f, undefined, args);
 
 assert.strictEqual(newMsgLabel(1), '1 new message'); // (its arrow is an icon after the text)
 assert.strictEqual(newMsgLabel(3), '3 new messages');
@@ -274,7 +272,7 @@ assert.deepStrictEqual(groupEmoteStacks([{ type: 'text', value: '' }]), [{ type:
 assert.deepStrictEqual(groupEmoteStacks([]), []);
 assert.deepStrictEqual(groupEmoteStacks(null), []); // non-array input -> []
 assert.deepStrictEqual(groupEmoteStacks(undefined), []);
-assert.deepStrictEqual(given(groupEmoteStacks, 'x'), []);
+assert.deepStrictEqual(loosely(groupEmoteStacks, 'x'), []);
 
 // ---- emoteChangeLines ----
 const _m = function (names: string[]) {
@@ -597,7 +595,7 @@ const member = (id: string, user: string, more?: Partial<MemberView>): MemberVie
   assert.deepStrictEqual(floatPlace(0, 0, 320, 200, 1280, 800), { left: 8, top: 8 });
   assert.deepStrictEqual(floatPlace(1, 1, 320, 200, 1280, 800), { left: 952, top: 592 });
   assert.deepStrictEqual(floatPlace(5, -2, 320, 200, 1280, 800), { left: 952, top: 8 }); // clamped
-  assert.deepStrictEqual(given(floatPlace, 'x', undefined, 320, 200, 1280, 800), { left: 8, top: 8 });
+  assert.deepStrictEqual(loosely(floatPlace, 'x', undefined, 320, 200, 1280, 800), { left: 8, top: 8 });
   // bigger than the window: pinned at the margin, never negative
   assert.deepStrictEqual(floatPlace(1, 1, 2000, 900, 1280, 800), { left: 8, top: 8 });
   // round trip, and a corner stays a corner after the window grows (e.g. entering fullscreen)
@@ -987,8 +985,8 @@ console.log('review 2026-10-10 overlay helpers ok');
     { id: 'c4' }, // no user: never counted
     null
   ];
-  assert.deepStrictEqual(plain(given(callRoster, M, 'c1', 'zed')), { bob: 'bob', cara: 'Cara' }); // me by call id
-  assert.deepStrictEqual(plain(given(callRoster, M, null, 'alice')), { bob: 'bob', cara: 'Cara' }); // me by name
+  assert.deepStrictEqual(plain(loosely(callRoster, M, 'c1', 'zed')), { bob: 'bob', cara: 'Cara' }); // me by call id
+  assert.deepStrictEqual(plain(loosely(callRoster, M, null, 'alice')), { bob: 'bob', cara: 'Cara' }); // me by name
   assert.deepStrictEqual(plain(callRoster(null, null, '')), none());
   assert.deepStrictEqual(plain(callRoster([member('x', 'hasOwnProperty')], null, '')), {
     hasOwnProperty: 'hasOwnProperty'
@@ -1026,7 +1024,7 @@ console.log('review 2026-10-10 overlay helpers ok');
     { ...cat, ext: 'svg' },
     { ...cat, ext: 'gif?x' }
   ];
-  assert.deepStrictEqual([...new Set(refused.map(g => given(gifPath, g)))], ['']);
+  assert.deepStrictEqual([...new Set(refused.map(g => loosely(gifPath, g)))], ['']);
 
   const map7: EmoteMap = {
     cat: { url: '7tv', srcset: '7tv 1x', zw: true },
@@ -1071,14 +1069,14 @@ console.log('review 2026-10-10 overlay helpers ok');
     { ...att, id: '../x' },
     { ...att, ext: 'svg' }
   ];
-  assert.deepStrictEqual([...new Set(later.map(g => given(gifPath, g)))], ['']);
+  assert.deepStrictEqual([...new Set(later.map(g => loosely(gifPath, g)))], ['']);
   const drawn = gifTokens(att, 'https://x.test/wp');
   const word = there(drawn[0]);
   assert.strictEqual(word.type === 'emote' && word.url, 'https://x.test/wp/profile-gifs/' + id(3) + '.webp');
   assert.strictEqual(onlyGif(drawn), word); // large, as a room's is alone
   assert.deepStrictEqual(word.type === 'emote' && [word.w, word.h], [100, 50]);
   // its name when there is no picture: a word, never the room's GIF of that name
-  for (const t of [gifTokens(att, '', true), given(gifTokens, later[0], '')])
+  for (const t of [gifTokens(att, '', true), loosely(gifTokens, later[0], '')])
     assert.deepStrictEqual(t, [{ type: 'text', value: 'cat' }]);
 
   // one from KLIPY: its picture is only ever KLIPY's, whatever the message says
@@ -1111,7 +1109,11 @@ console.log('review 2026-10-10 overlay helpers ok');
     { toString: () => at }
   ];
   for (const url of elsewhere)
-    assert.deepStrictEqual(given(gifTokens, { ...pick, url }, ''), [{ type: 'text', value: 'Party Cat' }], String(url));
+    assert.deepStrictEqual(
+      loosely(gifTokens, { ...pick, url }, ''),
+      [{ type: 'text', value: 'Party Cat' }],
+      String(url)
+    );
   // gone by its address: the id is the sender's word, and could be that of somebody's own GIF
   assert.strictEqual(gifKey({ ...pick, id: id(3) }), at);
   assert.strictEqual(gifKey(att), id(3));

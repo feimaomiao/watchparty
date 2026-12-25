@@ -178,9 +178,7 @@ function chrome(env = process.env, platform: string = process.platform): string 
 }
 
 /** What this checkout or machine doesn't have. */
-export class Missing extends Error {
-  missing = true;
-}
+export class Missing extends Error {}
 function need(what: string, found: string | false | null, fix: string): string {
   if (found) return found;
   throw new Missing('no ' + what + ': ' + fix);

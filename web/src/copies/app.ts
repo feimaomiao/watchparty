@@ -150,7 +150,5 @@ declare global {
     __wpLocalCopy?: LocalCopy;
     /** A download shares the connection with the stream now, or did a moment ago. */
     __wpLcShare?: () => boolean;
-    /** For the tests. */
-    __WP_LC_TEST__?: object;
   }
 }

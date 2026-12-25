@@ -123,7 +123,7 @@ window.__wpOverlay = {
   stickers: () => void (state.dock && toggleTray(true))
 };
 // for the tests: nothing of ours reads it. (notices.ts writes down in it what popped up)
-Object.assign((window.__WATCHPARTY_TEST__ ??= {}), {
+const forTests = {
   state,
   call: V,
   addMessage,
@@ -134,7 +134,9 @@ Object.assign((window.__WATCHPARTY_TEST__ ??= {}), {
   toggleTray,
   wheelRange,
   movieVideo
-});
+};
+export type ChatForTests = typeof forTests;
+Object.assign((window.__WATCHPARTY_TEST__ ??= {}), forTests);
 
 // 2. who does what is asked for from below, and draws what comes only now and then
 setDoers({ relayout, redrawNames: redrawEmotes });
