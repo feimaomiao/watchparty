@@ -101,7 +101,7 @@ function redrawMsgEmotes(): void {
   }
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
-// ---- account pictures (Settings > You, room-home.js) ----
+// ---- account pictures (Settings > You, home/you.tsx) ----
 // user -> picture ids from `joined` (the history's authors) and `who` (joined, present: everyone here,
 // '' when they have none). What's on screen follows: the chat's rows here, the call's name cards at
 // their next drawing (overlay-call.js).

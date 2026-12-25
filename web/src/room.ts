@@ -19,7 +19,6 @@ import { shape, text } from './shared/shape.ts';
 import type { RoomApp, RoomCore } from './room/app.ts';
 import { wireUi } from './room/page/controls.ts';
 import { BASE, R } from './room/page/core.ts';
-import { el } from './room/dom.ts';
 import { helpers } from './room/helpers.ts';
 import { newRoomId, roomIdFrom } from './room/home.ts';
 import { abs, authHeader, deviceId, err, item, jf, withKey } from './room/page/jellyfin.ts';
@@ -97,7 +96,6 @@ function boot(): void {
       R.jfMin = cfg.jellyfinMin;
       if (cfg.instanceName) {
         R.appName = cfg.instanceName;
-        el('wp-home-title').textContent = R.appName;
         document.title = R.appName;
       }
       if (!R.JF) {

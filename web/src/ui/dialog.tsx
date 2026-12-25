@@ -4,19 +4,23 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from 'cn';
 import type { ReactNode, RefObject } from 'react';
 import { Button, type ButtonProps } from './button.tsx';
+import { emptiesSearch } from './keys.ts';
 import { KEEP_KEYS, keepLost } from './popup-keys.ts';
 import { usePopupPlace } from './use-container.ts';
 
 export function Dialog({
+  id,
   open,
   onClose,
   from,
   back,
   first,
   label,
+  form,
   className,
   children
 }: {
+  id?: string;
   open: boolean;
   onClose: () => void;
   /** What it is opened from: it lies where that shows, and the focus goes back there. */
@@ -26,20 +30,31 @@ export function Dialog({
   /** What has the focus first, when it isn't the first thing in it. */
   first?: () => HTMLElement | null;
   label: string;
+  /** It is filled in: a click beside it doesn't lose that, nor an Escape that empties a search in it. */
+  form?: boolean;
   /** Where it is and how it comes: data-starting-style: and data-ending-style: are how it looks before and after. */
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <BaseDialog.Root open={open} onOpenChange={now => now || onClose()}>
+    <BaseDialog.Root
+      open={open}
+      disablePointerDismissal={form}
+      onOpenChange={(now, why) => {
+        if (now) return;
+        if (form && why.reason === 'escape-key' && emptiesSearch(why.event.target)) why.cancel();
+        else onClose();
+      }}
+    >
       <BaseDialog.Portal {...usePopupPlace(from)}>
         <BaseDialog.Backdrop
           data-slot="dialog-backdrop"
-          className="fixed inset-0 z-(--wp-z-ui) bg-scrim"
+          className={cn('fixed inset-0 z-(--wp-z-ui)', form ? 'bg-scrim-form' : 'bg-scrim')}
           onMouseDown={e => e.preventDefault()} // (a right click would take the focus out, and the keys go with it)
         />
         <BaseDialog.Popup
           ref={keepLost}
+          id={id}
           data-slot="dialog"
           aria-label={label}
           initialFocus={first}

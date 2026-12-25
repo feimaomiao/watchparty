@@ -163,7 +163,7 @@
           return z;
         };
         const z = [dialog(), document.querySelector('[data-slot=dialog-backdrop]')].map(e => +look(e).zIndex);
-        const under = ['wp-navscrim', 'wp-nav', 'wp-settings', 'wp-edit'].map(id => height(id));
+        const under = ['wp-navscrim', 'wp-nav', 'wp-settings'].map(id => height(id));
         const over = [height('wp-signin'), height('wp-lc-toast', 'className')];
         ok('a dialog: over the menu, Settings and the older dialogs', Math.max(...under) < Math.min(...z), [z, under]);
         ok('a dialog: under the sign-in, and what a toast says', Math.max(...z) < Math.min(...over), [z, over]);

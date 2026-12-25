@@ -51,6 +51,7 @@
   --color-on-face: rgb(var(--wp-dark-base-rgb)); /* an initial on a person's own color */
 
   --color-scrim: rgb(0 0 0 / calc(0.5 * var(--wp-scrim))); /* over the page, behind a dialog */
+  --color-scrim-form: rgb(0 0 0 / calc(0.8 * var(--wp-scrim))); /* one that is filled in */
 
   --font-*: initial;
   --font-sans: var(--wp-sans);

@@ -2,6 +2,7 @@
 // functions on it, and R.ready starts the page once the last one has. State any part changes lives on R. A part calls
 // the others' functions through R, when it needs them: they are there once the page has started, not as it loads.
 import type { CopyAnswer, RollSession } from '../copies/app.ts';
+import type { Api } from '../home/api.ts';
 import type { CodedError } from '../shared/errors.ts';
 import type { DeviceProfile, Item, ItemSource } from '../shared/jellyfin.ts';
 import type { Search } from '../shows/search.ts';
@@ -312,19 +313,26 @@ export interface RoomInfo {
   leaveHome: () => boolean;
 }
 
-/** What TypeScript uses of what the parts still in JavaScript put on R. */
+/** What room-home.tsx puts on R. */
+export interface RoomHome {
+  /** The homepage, or a room's menu: once this browser is signed in. */
+  startHome: () => void;
+  startRoomNav: () => void;
+  openSettings: (part?: SettingsPart) => void;
+  closeSettings: () => void;
+  /** Where the chat's own parts of Settings go. */
+  settingsSlot: () => HTMLElement | null;
+  /** A part came or went. */
+  settingsChanged: () => void;
+  renderRoomName: () => void;
+  /** Settings, This room, as the room is now; `fresh`: it is only just up. */
+  renderRoomSet: (fresh?: boolean) => void;
+  isAdmin: () => Promise<boolean>;
+  roomsApi: Api;
+}
+
+/** What room-gifs.ts and room-colors.tsx put on R. */
 export interface RoomParts {
-  // room-home.js
-  startHome(): void;
-  startRoomNav(): void;
-  openSettings(part: SettingsPart): void;
-  closeSettings(): void;
-  settingsSlot(): HTMLElement | null;
-  settingsChanged(): void;
-  renderRoomName(): void;
-  renderRoomSet(fresh?: boolean): void;
-  /** One of the server's routes that wants the sign-in. Its refusal is a CodedError with the answer as `res`. */
-  roomsApi(method: string, path: string, body?: object): Promise<unknown>;
   // room-gifs.ts
   renderGifs(gifs?: Gif[]): void;
   renderMyGifs(gifs: OwnGif[]): void;
@@ -332,10 +340,20 @@ export interface RoomParts {
   // room-colors.tsx
   showTheme(theme: Theme | null | undefined): void;
   resetTheme(): void;
+  /** One being picked, on this page only; undefined: no longer. */
+  previewTheme(theme: Theme | null | undefined): void;
   keptColors(theme: Theme | null | undefined): string | null;
 }
 
-export type RoomApp = RoomState & RoomCore & RoomSync & RoomPlayer & RoomShows & RoomInfo & RoomParts & typeof helpers;
+export type RoomApp = RoomState &
+  RoomCore &
+  RoomSync &
+  RoomPlayer &
+  RoomShows &
+  RoomHome &
+  RoomInfo &
+  RoomParts &
+  typeof helpers;
 
 declare global {
   interface Window {
@@ -344,7 +362,7 @@ declare global {
     __wpRoomApp?: RoomApp;
   }
   interface WindowEventMap {
-    /** Settings opened, shut, or at another part (room-home.js). */
+    /** Settings opened, shut, or at another part (home/sheets.ts). */
     'wp-settings': CustomEvent<{ open: boolean; part: string }>;
   }
 }

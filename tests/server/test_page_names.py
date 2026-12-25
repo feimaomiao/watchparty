@@ -41,7 +41,7 @@ OWN = {
     *("wp_admin", "__wpSettingsPart", "__wpSocket"),
     *("#box", "#c", "#l", "#movie", "#other", "#stage", "#v", "#vol", "#settings"),  # (the last is an address's)
     *("data-wp=setadmin", "data-wp=sethelp", "data-wp=setsignout"),  # looked for because they must not be there
-    "data-base-ui-portal",  # (Base UI's own, around each popup)
+    *("data-base-ui-portal", "data-open"),  # (Base UI's own, around each popup and on it)
 }
 # these hold what people made (a name, a color), so a test's value for one is its own
 PEOPLES = {"data-user", "data-name", "data-hex", "data-d"}
@@ -59,6 +59,8 @@ COMPOSED = {
 ADMIN_PAGES = {f"#{part}-{page}": page for part in ("nav", "page") for page in ("calls", "chat", "general", "rooms")}
 ADMIN_PAGES |= {"#nav-dashboard": "dashboard", "#page-dashboard": "dashboard"}
 FIELD_ERRORS = {"#historySizeErr": "historySize"}
+# ...and the parts of Settings that web/src/home/side.tsx makes
+SETTINGS_PARTS = {f"wp-set-{part}": part for part in ("shows", "room", "appearance", "downloads")}
 
 # a hook the pages read and the tests set: the others have to be assigned to somewhere, a type alone is no hook
 SET_BY_TESTS = {"__wpCallDebug"}
@@ -90,12 +92,16 @@ def in_source(name: str, pages: str) -> bool:
         return has(rf"\bid={{`{name[1:].split('-')[0]}-\$") and has(rf'page="{ADMIN_PAGES[name]}"')
     if name in FIELD_ERRORS:
         return has(r"\bid={`\$\{id}Err`") and in_source("#" + FIELD_ERRORS[name], pages)
+    if name in SETTINGS_PARTS:
+        return has(r"= `wp-set-\$\{id}`") and has(rf"<Part\s+id=\"{SETTINGS_PARTS[name]}\"")
     if name.startswith("__") and name not in SET_BY_TESTS:
         return has(rf"\b{name}\s*=(?![=>])|\bObject\.assign\(window, \{{ {name}:")
     if name.startswith("#"):
         return name[1:] in pages and has(rf"(?:\bid(?:=\{{?|', |\", )|\.id\s*=\s*)\\?['\"]{name[1:]}['\"\\]")
     if "=" in name:
         attr, value = name.split("=")
+        if value in SETTINGS_PARTS:
+            return in_source(value, pages) and has(rf"\b{attr}=\{{`wp-set-\$")
         return in_source(attr, pages) and has(rf"['\"`=]{re.escape(value)}['\"`\\ >]")
     camel = re.sub(r"-(\w)", lambda m: m[1].upper(), name.removeprefix("data-"))
     return (name in pages and has(rf"(?<![\w-]){re.escape(name)}(?![\w-])")) or (
@@ -142,7 +148,7 @@ def test_no_name_is_excused_for_nothing() -> None:
     names, pages = names_by_test(), pages_source()
     both = sorted(n for n in OWN if in_source(n, pages))
     assert not both, f"in OWN, but the pages have it, and nobody would see them drop it: {both}"
-    unused = sorted(n for n in (*OWN, *COMPOSED, *FIELD_ERRORS) if n not in names)
+    unused = sorted(n for n in (*OWN, *COMPOSED, *FIELD_ERRORS, *SETTINGS_PARTS) if n not in names)
     assert not unused, f"in OWN or COMPOSED, and no test uses it any more: {unused}"
 
 
@@ -168,13 +174,16 @@ def test_what_the_pages_have() -> None:
       window.__wpOverlay =
         api; if (window.__wpRoom === undefined) window.__wpRoom => 1;
       <a id={`nav-${page}`} /> <Link page="chat" /> <p id={`${id}Err`} /> <Text id="historySize" />
+      const at = `wp-set-${id}`; <b data-for={`wp-set-${id}`} /> <Part
+ id="room" />
     """
     there = ("wp-pp", "__wpCall", "wp-set-chat", "data-k", "data-k=go", "#qc", "data-lc-total", "#adminForm")
     there += ("data-lc", "data-wp=callbtn", "#made", "#braced", "wp-info-lobby", "__wpOverlay")
-    there += ("#nav-chat", "#historySizeErr")
+    there += ("#nav-chat", "#historySizeErr", "wp-set-room", "data-for=wp-set-room")
     assert [n for n in there if not in_source(n, pages)] == []
     gone = ("wp-p", "wp-pp-x", "__wpCallApp", "#v", "wp-info-card", "data-k=join", "data-wp=go-on", "data-lc-x")
     gone += ("__wpNotice", "__wpHost", "__wpRoom", "#local", "wp_pop_peer", "#page-chat", "#nav-calls")
+    gone += ("wp-set-shows", "data-for=wp-set-shows")
     assert [n for n in gone if in_source(n, pages)] == []
 
 

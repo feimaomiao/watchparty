@@ -7,51 +7,9 @@
 <link rel="stylesheet" href="../../web/dist/ui-base.css">
 <link rel="stylesheet" href="render-test-room-home.css"></head>
 <body>
-<!-- the homepage, as room.html has it -->
-<div id="wp-home" hidden>
-  <header class="wp-home-top">
-    <button id="wp-navbtn" class="wp-icon" type="button" aria-controls="wp-nav" aria-expanded="false" aria-label="Menu"><span class="material-icons">menu</span></button>
-    <h1 id="wp-home-title">Watch Party</h1><span class="wp-sp"></span>
-    <button id="wp-newroom" class="wp-primary" type="button">New room</button>
-  </header>
-  <main class="wp-home-main">
-    <section id="wp-roomlist" class="wp-home-rooms" aria-label="Rooms"><div class="wp-hero wp-hero-wait"></div></section>
-  </main>
-</div>
-<div id="wp-navscrim"></div>
-<nav id="wp-nav" aria-label="Menu" inert>
-  <button id="wp-me" class="wp-nav-item" type="button"><span id="wp-meface"></span><b id="wp-mename" class="wp-named"></b></button>
-  <button id="wp-nav-rooms" class="wp-nav-item" type="button">Rooms</button>
-  <button id="wp-nav-settings" class="wp-nav-item" type="button">Settings</button>
-  <a id="wp-nav-admin" class="wp-nav-item" hidden><span>Server settings</span></a>
-  <button id="wp-home-signout" class="wp-nav-item" type="button">Sign out</button>
-</nav>
-<aside id="wp-settings" aria-labelledby="wp-settings-h" hidden>
-  <header class="wp-sheet-top">
-    <button id="wp-settings-back" class="wp-icon" type="button" aria-label="Back to the menu">back</button>
-    <h2 id="wp-settings-h">Settings</h2>
-    <button id="wp-settings-close" class="wp-icon" type="button" aria-label="Close Settings">close</button>
-  </header>
-  <div id="wp-set-side">
-    <nav id="wp-set-jump" aria-label="Parts of Settings"></nav>
-    <div id="wp-set-server" hidden><a id="wp-set-admin" class="wp-set-go">Server settings</a></div>
-  </div>
-  <div id="wp-set-body">
-    <section id="wp-set-you" class="wp-set-part" data-jump="You" data-icon="person"><h3>You</h3><div id="wp-you"></div></section>
-    <section id="wp-set-shows" class="wp-set-part" data-jump="Shows" data-icon="video_library" data-group="Everyone here" hidden><h3>Shows</h3>
-      <div id="wp-showsview"></div></section>
-    <section id="wp-set-room" class="wp-set-part" data-jump="This room" data-icon="group" data-group="Everyone here" hidden><h3>This room</h3>
-      <label for="wp-set-roomname">Name</label><input id="wp-set-roomname" type="text" maxlength="60">
-      <div id="wp-roomcolors"></div><div id="wp-roomset"></div>
-      <div id="wp-roomowner" hidden><div id="wp-roomguests"></div><span id="wp-guests-note"></span><button id="wp-guests-save" type="button" disabled>Save</button>
-        <button id="wp-delroom" type="button">Delete room</button></div></section>
-    <section id="wp-set-downloads" class="wp-set-part" data-jump="Downloads" data-icon="download" data-group="This browser" hidden><h3>Downloads</h3><div id="wp-dlsettings"></div></section>
-    <div id="wp-set-overlay"></div>
-  </div>
-</aside>
-<div id="wp-edit" hidden>
-  <div class="wp-edit-box"><h2 id="wp-edit-title">New room</h2><p id="wp-edit-note" class="wp-dim">A note</p><div id="wp-editor"></div></div>
-</div>
+<!-- the homepage's place, and the side panel's and Settings', as room.html has them -->
+<div id="wp-home" hidden></div>
+<div id="wp-side"></div>
 <div id="wp-room">
   <header id="wp-top"><a id="wp-homelink" href="/" title="The homepage: all rooms"><span id="wp-homelink-t">Home page</span></a><button id="wp-showsbtn" type="button">Shows</button><button id="wp-dl" type="button" hidden></button></header>
   <main id="wp-stage">
@@ -244,7 +202,6 @@
 </script>
 <!-- The homepage: the page's real code. room.js makes a new window.__wpRoomApp (H below); the part above
      keeps the stub it was loaded with. Nothing starts by itself: the page only boots with all its parts in. -->
-<div id="wp-mode" hidden></div>
 <script>
   // a device that is set to light or dark as a check wants
   var device = { matches: false, heard: [], addEventListener: function (type, f) { this.heard.push(f); },
@@ -289,7 +246,8 @@
       var was = on[name];
       on[name] = function () { var got = was.apply(this, arguments); flush(); return got; };
     }
-    [[HTMLElement.prototype, 'click'], [EventTarget.prototype, 'dispatchEvent']].concat(['showTheme', 'resetTheme'].map(function (n) { return [R, n]; }))
+    [[HTMLElement.prototype, 'click'], [HTMLElement.prototype, 'focus'], [HTMLElement.prototype, 'blur'], [EventTarget.prototype, 'dispatchEvent']]
+      .concat(['showTheme', 'resetTheme', 'renderRoomSet'].map(function (n) { return [R, n]; }))
       .forEach(function (at) { atOnce(at[0], at[1]); });
   })();
   // room-home.js's homepage: the side panel (the menu button; the viewer's name in its color at its top,
@@ -400,16 +358,19 @@
     var auto = function () { return colors().querySelector('.wp-set-btn'); };
     var ownBg = function () { return colors().querySelector('.wp-swatch-bg input'); };
     var themesSent = function () { return toRoom.splice(0).map(function (m) { return JSON.stringify(JSON.parse(m).theme); }).join(); };
+    // typed into a field, which isn't left yet (React doesn't hear field.value = ...)
+    function typed(field, text) {
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     function drag(inp, v) { inp.focus(); inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); }
     // Settings, Shows: what the room says it has now; a row's name, its lists (what each shows), its buttons
     // (React draws a moment after a change, before anything else runs: `now` waits for it)
     var now = function (f) { window.__wpUiBase['react-dom'].flushSync(f); };
     var room = function (list) { now(function () { H.onShows(list); }); };
     var press = function (b) { now(function () { b.click(); }); };
-    var type = function (text) {                                    // (React doesn't hear field.value = ...)
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(find(), text);
-      now(function () { find().dispatchEvent(new Event('input', { bubbles: true })); });
-    };
+    var type = function (text) { typed(find(), text); };
     var rowOf = function (id) { var i = H.SHOWS.map(function (x) { return x.series || x.movie; }).indexOf(id); return el('wp-showlist').children[i]; };
     var names = function () { return [].map.call(el('wp-showlist').querySelectorAll('b'), function (b) { return b.textContent; }).join('|'); };
     var pickOf = function (id, n) { return rowOf(id).querySelectorAll('select')[n]; };
@@ -424,11 +385,15 @@
     var people = function () { return [].map.call(el('wp-roomguests').querySelectorAll('.wp-ed-people input'), function (c) { return c.value; }).join('+'); };
     var on = function () { return [].filter.call(el('wp-roomguests').querySelectorAll('.wp-ed-people input'), function (c) { return c.checked; }).map(function (c) { return c.value; }).join('+'); };
     var BLUE = '#93b5ff', ROSE = '#f7a1cf', LEMON = '#eedb6c', VIOLET = '#b9a0ff', NAVY = '#102040';
+    // New room's dialog, there with the keyboard in it, and off the page again
+    var upNow = function () { return shown(el('wp-edit')) && el('wp-edit').contains(document.activeElement); };
+    var goneNow = function () { return !el('wp-edit'); };
     var got = {}, evil = '<img src=x onerror="window.__xss=1"><b>bold</b>', asked0 = 0;
     var steps = [
       function () {
         H.A = { user: 'u1', name: 'alice', token: 'tok-home-0001' };
         H.JF = 'http://jf.invalid';
+        el('wp-set-appearance').hidden = true;                     // (one part alone, and later others)
         H.startHome();
         ck('the homepage is up, on its rooms', document.body.classList.contains('wp-home-mode') && !el('wp-home').hidden && view() === 'rooms' && current('wp-nav-rooms') && !current('wp-nav-settings'), view());
         ck('the side panel starts closed: out of sight, out of reach', navShut() && !shown(el('wp-nav')));
@@ -463,7 +428,7 @@
         ck('you: the overlay\'s colors, and any color', el('wp-you').querySelectorAll('.wp-swatch[data-hex]').length === 15 && !!q('setcolorown') && !!sw('Any color'));
         ck('you: a color that is no swatch marks the any-color one', own.classList.contains('wp-swatch--on') && !el('wp-you').querySelector('.wp-swatch[aria-pressed="true"]') && !q('setcolor0').disabled);
         ck('you: the preview', q('setme').textContent === 'Ali' && rgb(q('setme')) === 'rgb(127,209,192)', [q('setme').textContent, rgb(q('setme'))]);
-        nick.focus(); nick.value = '  Allie ';
+        typed(nick, '  Allie ');
         key(nick, 'Enter');                                        // saves, and leaves the field:
         change(nick);                                              // ...the browser's change then says the same again
         ck('you: Enter saves the name, tidied, once', JSON.stringify(posts()) === '[{"nick":"Allie"}]', posts());
@@ -530,32 +495,31 @@
         ck('picture: saved as a small JPEG, with the sign-in', srv.pics.length === 2 && s.method === 'POST' && s.body instanceof Blob && s.body.type === 'image/jpeg' && s.type === 'image/jpeg' &&
           s.body.size > 500 && s.body.size < 100000 && s.token === 'tok-home-0001', s && [s.method, s.type, s.body && s.body.size]);
         ck('picture: then Change and Remove', !shown(q('setpicbox')) && !shown(q('setmenote')) && /Change/.test(q('setpicpick').textContent) && shown(q('setpic0')));
-        var f = H.face({ user: 'bob', name: 'Bobby', pic: PIC }, 'wp-card-face'), im = f.querySelector('img');
-        ck('face: the picture over the initial', !!im && im.getAttribute('src') === '/pictures/' + PIC + '.jpg' && f.textContent === 'B');
-        im.dispatchEvent(new Event('error'));
-        ck('face: one that can\'t load leaves the initial', !f.querySelector('img') && f.textContent === 'B' && f.style.background !== '');
-        ck('face: an id that is none is no address', !H.face({ user: 'b', name: 'b', pic: '//evil/x' }, 'x').querySelector('img'));
+        var f = el('wp-meface').firstElementChild, im = f.querySelector('img');
+        ck('face: the picture over the initial', !!im && im.getAttribute('src') === '/pictures/' + PIC + '.jpg' && f.textContent === 'A', f.outerHTML);
+        now(function () { im.dispatchEvent(new Event('error')); });
+        ck('face: one that can\'t load leaves the initial', !f.querySelector('img') && f.textContent === 'A' && f.style.background !== '', f.outerHTML);
         q('setpic0').click();
       } },
       function () {
         ck('picture: Remove', srv.pics[2] && srv.pics[2].method === 'DELETE' && !shown(q('setpic0')) && /Upload/.test(q('setpicpick').textContent));
         srv.down = true;                                           // the server can't be reached
-        var nick = q('setnick'); nick.focus(); nick.value = 'Nobody'; change(nick);
+        var nick = q('setnick'); typed(nick, 'Nobody'); nick.blur();
       },
       function () {
         ck('you: a save that fails says so, and the name goes back', shown(q('setmenote')) && /name was not changed/.test(q('setmenote').textContent) &&
           q('setnick').value === 'Allie' && el('wp-mename').textContent === 'Allie', [q('setmenote').textContent, q('setnick').value]);
         srv.down = false;
-        q('setnick').value = evil; change(q('setnick'));
+        typed(q('setnick'), evil); q('setnick').blur();
       },
       function () {
         var n = posts().length;
         ck('you: a name is text, never markup', el('wp-mename').textContent === evil && q('setme').textContent === evil && !el('wp-me').querySelector('img') &&
           el('wp-mename').children.length === 0 && q('setme').children.length === 0 && window.__xss === undefined);
         ck('you: a save that works clears the note', !shown(q('setmenote')));
-        q('setnick').focus(); q('setnick').value = 'Mistake'; key(q('setnick'), 'Escape');
+        typed(q('setnick'), 'Mistake'); key(q('setnick'), 'Escape');
         ck('you: Escape in the field puts the name back, and stays on Settings', q('setnick').value === evil && view() === 'settings' && posts().length === n, q('setnick').value);
-        q('setnick').value = 'Ally';                               // typed, the field not left yet
+        typed(q('setnick'), 'Ally');                               // typed, the field not left yet
         el('wp-settings-back').click();
         ck('Settings\' back arrow: the panel, on Settings', navOpen() && document.activeElement === el('wp-nav-settings') && view() === 'rooms', [document.activeElement.id, view()]);
         el('wp-nav-rooms').click();
@@ -606,16 +570,16 @@
         pick.value = 'high'; change(pick);
         ck('room: the filter, at once', sent() === '{"type":"room-meta","gifFilter":"high"}');
         pick.blur();
-        sets.focus(); sets.value = 'abc xyz';                      // (typed, and somebody changes a setting before it is left)
+        typed(sets, 'abc xyz');                      // (typed, and somebody changes a setting before it is left)
         meta({ emoteSets: ['abc'], duck: { on: true, db: 20 } });
         change(sets); sets.blur();
         ck('room: what was typed meanwhile is sent, and stays', sent() === '{"type":"room-meta","emoteSets":["abc","xyz"]}' && sets.value === 'abc xyz', sets.value);
         var amount = f('input[type="range"]');
-        amount.focus(); amount.value = 25;
+        typed(amount, 25);
         meta({ emoteSets: ['abc', 'xyz'], duck: { on: true, db: 20 }, dropPause: false });
         change(amount); amount.blur();
         ck('room: and a slider being dragged', sent() === '{"type":"room-meta","duck":{"on":true,"db":25}}', amount.value);
-        H.roomId = ''; H.roomMeta = meta0; H.gifSearch = false; set.innerHTML = '';
+        H.roomId = ''; H.roomMeta = meta0; H.gifSearch = false;
         el('wp-set-room').hidden = true; H.settingsChanged();
         ck('parts: the one shown taken away: the first', on() === 'you', on());
         window.removeEventListener('wp-settings', hear);
@@ -825,21 +789,21 @@
         H.roomMeta = { by: 'alice', name: 'Movie Night', access: 'list', allowed: ['bob', 'dave'] };
         H.openSettings('room'); H.renderRoomSet(true);
         ck('name: the room\'s', name.value === 'Movie Night', name.value);
-        name.focus(); name.value = 'Film Night '; key(name, 'Enter'); change(name);
+        typed(name, 'Film Night '); key(name, 'Enter'); change(name);
         ck('name: Enter saves it alone, once', sentNow() === '{"type":"room-meta","name":"Film Night"}' && name.value === 'Film Night' && document.activeElement !== name, name.value);
         H.roomMeta = Object.assign({}, H.roomMeta, { name: 'Film Night' }); H.renderRoomSet();
-        name.focus(); name.value = 'Oops'; key(name, 'Escape');
+        typed(name, 'Oops'); key(name, 'Escape');
         ck('name: Escape puts it back, and stays on Settings', name.value === 'Film Night' && shown(el('wp-settings')) && !toRoom.length, name.value);
         H.roomMeta = Object.assign({}, H.roomMeta, { name: 'Bob\'s Night' }); H.renderRoomSet();
         ck('name: someone else\'s change waits for a field in use', name.value === 'Film Night');
         name.blur();
         ck('name: ...and shows once it is left, theirs kept', name.value === 'Bob\'s Night' && !toRoom.length, [name.value, toRoom]);
-        name.focus(); name.value = 'Unsaved';
+        typed(name, 'Unsaved');
         H.openSettings('you');
         ck('name: another part of Settings: leaving the field saves it', sentNow() === '{"type":"room-meta","name":"Unsaved"}');
         H.openSettings('room');
         H.roomMeta = Object.assign({}, H.roomMeta, { by: 'bob', name: 'Unsaved' }); H.renderRoomSet();
-        name.focus(); name.value = ''; change(name); name.blur();
+        typed(name, ''); change(name); name.blur();
         ck('name: only its creator takes it away', name.value === 'Unsaved' && !toRoom.length, name.value);
         ck('guests: not for anyone but its creator, nor Delete', !shown(el('wp-roomguests')) && !shown(el('wp-delroom')));
         H.roomMeta = Object.assign({}, H.roomMeta, { by: 'alice' }); H.renderRoomSet();
@@ -878,7 +842,6 @@
         H.roomId = got.keep[0]; H.roomMeta = got.keep[1]; H.me = got.keep[2]; H.startItem = got.keep[3]; H.notice = got.keep[4];
         said.length = 0;
         delete window.__wpLocalCopy;
-        el('wp-roomset').innerHTML = '';
         el('wp-set-shows').hidden = true;
         document.body.classList.add('wp-home-mode');
         room([]);
@@ -1011,31 +974,40 @@
         ck('admin: ...a row of its own there', r.width > 0 && r.left >= n.left && r.right <= n.right && r.top >= el('wp-nav-settings').getBoundingClientRect().bottom, [r.left, r.top, r.right]);
         // New room: the room editor in its dialog, from the button at the top
         el('wp-newroom').click();
+      } },
+      { until: upNow, fn: function () {
         var name = el('wp-editor').querySelector('.wp-ed-name'), save = el('wp-editor').querySelector('.wp-ed-foot .wp-primary');
         ck('New room: the button opens the editor in its dialog, the panel closed', shown(el('wp-edit')) && navShut() && el('wp-edit-title').textContent === 'New room' &&
           shown(el('wp-edit-note')) && !!name && !!save && save.textContent === 'Create room', [el('wp-edit-title').textContent, save && save.textContent]);
         ck('New room: the name first, the page behind out of reach', document.activeElement === name && el('wp-home').inert === true, document.activeElement.className);
         ck('New room: the extras folded away, who can join among them', !!el('wp-editor').querySelector('details.wp-ed-more:not([open]) .wp-ed-access'));
         var find = el('wp-editor').querySelector('.wp-ed-find input');
-        find.value = 'tit'; key(find, 'Escape');                   // (the browser empties a search field first)
-        ck('New room: Escape in a search with text stays', shown(el('wp-edit')));
-        find.value = ''; key(find, 'Escape');
-        ck('New room: Escape closes it, back on the button', !shown(el('wp-edit')) && el('wp-editor').children.length === 0 && el('wp-home').inert === false &&
+        typed(find, 'tit'); key(find, 'Escape');                   // (the browser empties a search field first)
+        ck('New room: Escape in a search with text stays', shown(el('wp-edit')) && el('wp-edit').hasAttribute('data-open'));
+        typed(find, ''); key(find, 'Escape');
+      } },
+      { until: goneNow, fn: function () {
+        ck('New room: Escape closes it, back on the button', !shown(el('wp-edit')) && !el('wp-editor') && el('wp-home').inert === false &&
           document.activeElement === el('wp-newroom'), document.activeElement.id);
         // no rooms, nothing to suggest: the invitation's own button opens it too
         var set = el('wp-roomlist').querySelector('button.wp-hero-go');
         ck('no rooms: the invitation to set one up', !!set && /Set up a room/.test(set.textContent));
         if (set) set.click();
+      } },
+      { until: upNow, fn: function () {
         ck('New room: from the invitation', shown(el('wp-edit')) && el('wp-edit-title').textContent === 'New room');
         var cancel = el('wp-editor').querySelector('.wp-ed-foot button:not(.wp-primary)');
         ck('New room: Cancel', !!cancel && cancel.textContent === 'Cancel');
         ck('New room: no rooms: the default colors', inTheme(null) && hue('Amber').getAttribute('aria-pressed') === 'true', drawn());
         if (cancel) cancel.click();
+      } },
+      { until: goneNow, fn: function () {
         ck('New room: Cancel closes it', !shown(el('wp-edit')) && el('wp-home').inert === false);
         // a show in it: what is sent is what its lists say, a season that can't be looked up or has no episodes too
         el('wp-newroom').click();
-        got.look = el('wp-editor').querySelector('.wp-ed-find input');
-        got.look.value = 'alpha'; got.look.dispatchEvent(new Event('input', { bubbles: true }));
+      } },
+      { until: upNow, fn: function () {
+        typed(el('wp-editor').querySelector('.wp-ed-find input'), 'alpha');
       } },
       { wait: 400, fn: function () {
         el('wp-editor').querySelector('.wp-ed-res button').click();
@@ -1064,7 +1036,7 @@
         ck('New room: a season with no episodes: none chosen, none sent', got.at[1].value === '' && srv.made.shows[0].next === null, [got.at[1].value, srv.made]);
         el('wp-editor').querySelector('.wp-ed-foot button:not(.wp-primary)').click();
       } },
-      { wait: 0, fn: function () {
+      { until: goneNow, fn: function () {
         // rooms come: the rooms view is one screen, the featured room's title card and every room in a listing
         for (var i = 0; i < 9; i++)
           srv.rooms.push({ id: 'room' + i, name: 'Room ' + i, by: 'alice', access: 'any', allowed: [], people: i === 0 ? ['Bob'] : [],
@@ -1135,6 +1107,8 @@
           box.querySelector('.wp-hero-title').textContent === 'Room 4', [rows.length, lr.height]);
         // New room takes the suggestion used least, and the page shows it while the dialog is up
         el('wp-newroom').click();
+      } },
+      { until: upNow, fn: function () {
         ck('New room: Colors first among the extras', el('wp-editor').querySelector('.wp-ed-more > summary').nextElementSibling.contains(colors()));
         ck('New room: a color no room has yet, on the page', inTheme({ accent: LEMON }) && hue('Lemon').getAttribute('aria-pressed') === 'true', drawn());
         hue('Rose').click();
@@ -1148,11 +1122,17 @@
         drag(bg, NAVY);
         ck('New room: a drag shows too', inTheme({ accent: ROSE, bg: NAVY }), drawn());
         el('wp-editor').querySelector('.wp-ed-foot button:not(.wp-primary)').click();
+      } },
+      { until: goneNow, fn: function () {
         ck('New room: Cancel: the featured room\'s colors, as the poll brought them', !shown(el('wp-edit')) && inTheme({ accent: VIOLET }), drawn());
         el('wp-newroom').click();
+      } },
+      { until: upNow, fn: function () {
         ck('New room: the least used again, by the latest answer', inTheme({ accent: ROSE }), drawn());
         drag(ownBg(), NAVY);
         key(ownBg(), 'Escape');
+      } },
+      { until: goneNow, fn: function () {
         ck('New room: Escape: the same', !shown(el('wp-edit')) && inTheme({ accent: VIOLET }), drawn());
       } },
       { wait: 400, fn: function () {

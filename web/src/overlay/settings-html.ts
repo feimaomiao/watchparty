@@ -1,4 +1,4 @@
-// ---- Settings: the chat's own parts of the room's Settings sheet (room-home.js) ----
+// ---- Settings: the chat's own parts of the room's Settings sheet (home/side.tsx) ----
 // Chat: how it sits, what shows over the video, when the dock's buttons hide. Call: how its video sits
 // and, in a call, its people and quality. Devices: microphone, camera, speaker. They are parts of the
 // sheet, under "This browser" after Downloads (window.__wpHost.settingsSlot), drawn while the sheet is

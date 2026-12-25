@@ -159,7 +159,7 @@ const disk = p =>
     }
     return out;
   });
-// this browser's download settings: Settings at its Downloads (room-home.js; local-copy-dialog.tsx draws
+// this browser's download settings: Settings at its Downloads (web/src/home/side.tsx; local-copy-dialog.tsx draws
 // them), opened, read or changed, and closed again (the sheet would lie over the room)
 // (or left up at Shows, if it was)
 const withDownloads = async (p, use) => {

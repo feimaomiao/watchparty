@@ -13,9 +13,7 @@ import re
 from helpers import own_scripts
 
 PLAIN = re.compile(r"([\w$]+)\s*[=:]\s*\{\}")
-LEFT = {
-    "room-home.js": 4,
-}
+LEFT: dict[str, int] = {}
 
 
 def plain_maps(code: str) -> list[int]:

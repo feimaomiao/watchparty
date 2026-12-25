@@ -1863,12 +1863,12 @@ eq(
   [r.ago(30), r.ago(600), r.ago(3 * 3600), r.ago(5 * 86400)],
   ['just now', '10 min ago', '3 h ago', '5 days ago']
 );
-const items = {
-    m1: { Type: 'Movie', Name: 'Airplane!' },
-    s1: { Type: 'Series', Name: 'Frasier' },
-    s2: { Type: 'Series', Name: 'Cheers' },
-    s3: { Type: 'Series', Name: 'Taxi' }
-  },
+const items = new Map([
+    ['m1', { Type: 'Movie', Name: 'Airplane!' }],
+    ['s1', { Type: 'Series', Name: 'Frasier' }],
+    ['s2', { Type: 'Series', Name: 'Cheers' }],
+    ['s3', { Type: 'Series', Name: 'Taxi' }]
+  ]),
   room = (people, phase, active = 0, item = 'm1', shows) => ({ people, item, phase, active, shows });
 [
   ["people and what's on", room(['alice', 'bob'], 'playing'), 100, 'alice, bob here · watching Airplane!'],

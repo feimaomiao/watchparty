@@ -87,6 +87,9 @@ export type Item = Shaped<typeof readItem>;
 /** Every list Jellyfin gives: a search, a show's episodes, Next Up. */
 export const readItems = shape({}, { Items: listOf(readItem) });
 
+/** Its accounts. */
+export const readUsers = listOf(shape({ Name: text }, {}));
+
 /** The answer to /MediaSegments/<id>. */
 export const readSegments = shape(
   {},

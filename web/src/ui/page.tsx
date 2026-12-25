@@ -33,8 +33,8 @@ export class Boundary extends Component<{ children: ReactNode }, { broken: boole
 }
 
 /**
- * Draws a view in `node`, in place of what is there: it is on the page when this returns. Returns how to take it away again. `data-ui-view` is for base.css:
- * what is `hidden` in a view is not there, whatever its classes say.
+ * Draws a view in `node`, in place of what is there: it is on the page once this returns. -> how to take it away again.
+ * `data-ui-view` is for base.css: what is `hidden` in a view is not there, whatever its classes say.
  */
 export function mount(node: Element, view: ReactNode): () => void {
   const root = createRoot(node, { onCaughtError: () => {} }); // (componentDidCatch has it)
@@ -45,6 +45,9 @@ export function mount(node: Element, view: ReactNode): () => void {
     node.removeAttribute('data-ui-view');
   };
 }
+
+/** Draws what the stores say now, not a moment later: for a script that gives the focus to what it has just shown. */
+export const drawNow = (): void => flushSync(() => {});
 
 const HELD = 'data-base-ui-scroll-locked'; // on <html> while a Dialog holds the page still, where a scrollbar takes room
 

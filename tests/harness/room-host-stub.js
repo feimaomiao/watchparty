@@ -169,7 +169,7 @@ function tileSigns(tile) {
 (function () {
   // the modules load their siblings from beside themselves: ../../web/dist, as room.html's base is its own
   if (window.__WATCHPARTY_BASE == null) window.__WATCHPARTY_BASE = new URL('../../web/dist', location.href).href;
-  // The room's Settings sheet (room-home.js), as much of it as the overlay sees: the slot its parts go in,
+  // The room's Settings sheet (web/src/home/side.tsx), as much of it as the overlay sees: the slot its parts go in,
   // opened at a part (the last one asked for: window.__wpSettingsPart) with its wp-settings event, and
   // closeSettings() for a page to close it (the real one closes by its own ✕, Escape or Back).
   var sheet = null;

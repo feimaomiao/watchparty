@@ -34,7 +34,7 @@ SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</ti
 <script>
   window.__WATCHPARTY_BASE = location.origin;   // the app serves this page
   var U = %(uj)s, movie = document.getElementById('movie');
-  // the room's Settings sheet (room-home.js), as much of it as the overlay sees: a slot for its parts, opened
+  // the room's Settings sheet (web/src/home/side.tsx), as much of it as the overlay sees: a slot for its parts, opened
   // at one (the dock's gear) with its wp-settings event, closed by its Close
   function sheet(up, part) {
     document.getElementById('wp-settings').hidden = !up;

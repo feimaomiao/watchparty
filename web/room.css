@@ -319,7 +319,7 @@ body.wp-open.wp-side-left #wp-room { margin-left: var(--wp-w); }
 body.wp-home-mode #wp-room { display: none; }
 #wp-home { --wp-gut: clamp(16px, 5vw, 72px); position: relative; min-height: 100vh; padding-bottom: 64px; }
 #wp-home, #wp-edit { color-scheme: var(--wp-scheme); accent-color: var(--accent); }
-#wp-home[hidden], #wp-edit[hidden] { display: none; }
+#wp-home[hidden] { display: none; }
 .wp-home-top { position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 14px var(--wp-gut); }
 .wp-home-top h1 { margin: 0 0 0 4px; font: 600 20px/1.2 var(--wp-serif); text-shadow: 0 1px 12px rgba(var(--wp-paper-rgb), .5); }
@@ -332,7 +332,7 @@ body.wp-home-mode #wp-room { display: none; }
 .wp-home-gone { position: absolute; z-index: 2; top: 58px; left: var(--wp-gut); margin: 0; padding: 6px 10px; border-radius: 6px;
   background: rgba(var(--wp-base-rgb), .82); }
 
-/* The side panel (room-home.js toggleNav), on the homepage and in a room: off the left edge until a menu
+/* The side panel (web/src/home/side.tsx), on the homepage and in a room: off the left edge until a menu
    button brings it in, over a scrim. Closed, it is inert (toggleNav), and hidden once it has slid out.
    Above the page's pop-ups and the chat overlay's dock and chat, below the room editor's dialog. */
 #wp-navscrim, #wp-nav { color-scheme: var(--wp-scheme); }
@@ -361,7 +361,7 @@ body.wp-home-mode #wp-room { display: none; }
   #wp-nav, #wp-nav.wp-nav-in, #wp-navscrim { transition: none; }
 }
 
-/* Settings (room-home.js): a sheet from the left edge over the page and the side panel's scrim, on the
+/* Settings (web/src/home/side.tsx): a sheet from the left edge over the page and the side panel's scrim, on the
    homepage and in a room. A list of its parts down the left, the one picked beside it (its name stays at
    the top while it scrolls). With one part (the homepage) there is no list; on a phone the list and a part
    take turns (.wp-set-list: the list). */
@@ -399,7 +399,7 @@ body.wp-home-mode #wp-room { display: none; }
 #wp-settings .wp-colors > b:first-child { margin-top: 14px; }
 .wp-set-lede { margin: 0 0 8px; color: var(--dim); font-size: 13px; line-height: 1.45; }
 
-/* A setting, whoever draws it (room-home.js, chat-overlay.js, web/src/copies/window/): its name, with at most
+/* A setting, whoever draws it (web/src/home/, chat-overlay.js, web/src/copies/window/): its name, with at most
    one short line about it, at the left; its control at the right; a hairline to the next. */
 .wp-set-item { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px; min-height: 34px; padding: 10px 0;
   border-bottom: 1px solid var(--line); }
@@ -502,14 +502,14 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 .wp-set-del { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 #wp-settings .wp-danger { color: var(--wp-alert); }
 
-/* the rest of This room (room-home.js roomSettings) laid out as the rows above, each change saved at once */
+/* the rest of This room (web/src/home/watch-settings.tsx) laid out as the rows above, each change saved at once */
 #wp-roomset .wp-ed-set { margin: 0; padding: 0; border: 0; }
 #wp-roomset .wp-ed-set > label, #wp-roomset .wp-ed-amount { display: flex; align-items: center; justify-content: space-between; gap: 8px 24px;
   min-height: 34px; margin: 0; padding: 10px 0; border-bottom: 1px solid var(--line); }
 #wp-roomset .wp-ed-set > label { flex-direction: row-reverse; cursor: pointer; }
 #wp-roomset .wp-ed-amount label { flex: 1 1 0; }
 #wp-roomset .wp-ed-amount { gap: 8px; }
-#wp-roomset .wp-ed-amount input { flex: 0 0 164px; margin: 0; }
+#wp-roomset .wp-ed-amount input { flex: 0 0 184px; margin: 0; }
 #wp-roomset .wp-ed-amount span { flex: 0 0 40px; min-width: 0; }
 #wp-roomset .wp-ed-sub { margin: 12px 0 8px; font-weight: 400; }
 #wp-roomset .wp-ed-sets, #wp-roomset .wp-ed-filter { padding: 7px 9px; }
@@ -558,7 +558,7 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
   .wp-person input { flex: 1 1 0; }
 }
 
-/* The rooms view is one screen that never scrolls (room-home.js renderRooms): the picture fills it, the
+/* The rooms view is one screen that never scrolls (web/src/home/homepage.tsx): the picture fills it, the
    featured room's words sit at its lower left, and the listing (or the invitation's row of cards) beside or
    under them. Everything in it sizes to the window's height as well as its width, so all of it stays in sight. */
 #wp-home[data-view="rooms"] { height: 100vh; height: 100dvh; min-height: 0; padding-bottom: 0; overflow: hidden; }
@@ -597,7 +597,7 @@ a.wp-hero-go, button.wp-hero-go { display: inline-flex; align-items: center; gap
 .wp-hero-go .material-icons { font-size: 20px; }
 a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid rgba(var(--wp-accent-rgb), .6); outline-offset: 3px; }
 
-/* the first drawing only (renderRooms): the picture settles, then the words and the row come up; a later
+/* the first drawing only : the picture settles, then the words and the row come up; a later
    picture (another card pointed at) fades in over the one before */
 @media (prefers-reduced-motion: no-preference) {
   .wp-enter .wp-art-first { animation: wp-hero-art 2.2s cubic-bezier(.2, .7, .2, 1) both; }
@@ -606,12 +606,13 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
   .wp-hero-art:not(.wp-art-first):not(.wp-art-still) { animation: wp-hero-art-in .45s ease both; }
   .wp-rail-track { transition: transform .38s cubic-bezier(.2, .7, .2, 1); }
 }
+@media (prefers-reduced-motion: reduce) { .wp-hero-art:has(+ .wp-hero-art) { display: none; } }
 @keyframes wp-hero-art { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
 @keyframes wp-hero-art-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes wp-hero-body { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 
 /* the row: the invitation's picks (no rooms yet) as cards, a page of them at a time. How many fit
-   side by side is room-home.js layoutRail's sum from --wp-card-min; the track slides a page over. */
+   side by side is web/src/home/rail.ts's sum from --wp-card-min; the track slides a page over. */
 .wp-rail { flex: none; margin-top: clamp(14px, 4vh, 40px); }
 .wp-rail-head { display: flex; align-items: center; gap: 12px; margin-bottom: clamp(8px, 1.6vh, 14px); }
 .wp-rail-h { flex: 1; display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; font: 600 17px/1.3 var(--wp-serif);
@@ -647,13 +648,10 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-card-live { position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; padding: 3px 8px 3px 9px; border-radius: 999px;
   background: rgba(var(--wp-base-rgb), .82); box-shadow: 0 0 0 1px rgba(var(--wp-live-rgb), .35); }
 .wp-card-live .wp-hero-dot { width: 7px; height: 7px; margin-right: 8px; box-shadow: 0 0 0 3px rgba(var(--wp-live-rgb), .18); }
-/* a face (room-home.js face): the account picture over the person's initial in their chat color */
-.wp-face-pic { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
-.wp-me-face { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
-  color: rgb(var(--wp-dark-base-rgb)); font: 700 14px/1 var(--wp-sans); }
+/* a face's size and place (web/src/ui/face.tsx draws it) */
+.wp-me-face { width: 28px; height: 28px; font-size: 14px; }
 .wp-me-face--big { width: 64px; height: 64px; font-size: 28px; }
-.wp-card-face { position: relative; display: grid; place-items: center; width: 20px; height: 20px; margin-left: -4px; border-radius: 50%;
-  box-shadow: 0 0 0 2px rgb(var(--wp-base-rgb)); color: rgb(var(--wp-dark-base-rgb)); font: 700 11px/1 var(--wp-sans); }
+.wp-card-face { width: 20px; height: 20px; margin-left: -4px; box-shadow: 0 0 0 2px rgb(var(--wp-base-rgb)); font-size: 11px; }
 .wp-faces { display: flex; align-items: center; }
 .wp-faces .wp-card-face:first-child { margin-left: 0; }
 .wp-card-n { margin-left: 4px; color: var(--wp-live); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -665,7 +663,7 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-card-line { color: var(--dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wp-card-line.wp-live { color: var(--wp-live); }
 
-/* Rooms, with more than one (room-home.js roomsLobby): the featured room's title card at the lower left, and
+/* Rooms, with more than one (web/src/home/homepage.tsx): the featured room's title card at the lower left, and
    a listing of every room down the right, like the board outside a cinema. The picture darkens toward
    both sides so the middle of it stays clear; the listing scrolls inside itself, the page never does. */
 .wp-hero.wp-hero-prog { --wp-listing: clamp(300px, 31vw, 440px); display: grid; grid-template-columns: minmax(0, 1fr) var(--wp-listing); grid-template-rows: minmax(0, 1fr);
@@ -740,7 +738,7 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
   .wp-hero-who { font-size: 15px; }
 }
 
-/* New room (room-home.js makeEditor), in its dialog (#wp-edit, at the foot of this file) */
+/* New room (web/src/home/new-room.tsx), in its dialog (#wp-edit) */
 .wp-ed-more { margin: 14px 0 0; border-top: 1px solid var(--line); }
 .wp-ed-more > summary { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; padding: 12px 0 4px; cursor: pointer; list-style: none; }
 .wp-ed-more > summary::-webkit-details-marker { display: none; }
@@ -752,22 +750,8 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-ed-lbl { display: block; margin: 12px 0 4px; color: var(--dim); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .wp-ed-lbl:first-child { margin-top: 0; }
 .wp-ed-name { width: 100%; box-sizing: border-box; }
-/* a show: its name (with ↑ ✕), then season and episode on a line of their own */
-.wp-ed-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.wp-ed-row b { grid-column: 1 / 3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px var(--wp-serif); }
-.wp-ed-row select:nth-of-type(1) { grid-column: 1; grid-row: 2; max-width: 140px; }
-.wp-ed-row select:nth-of-type(2) { grid-column: 2 / -1; grid-row: 2; min-width: 0; width: 100%; }
-.wp-ed-row button { padding: 2px 6px; }
-.wp-ed-row.wp-ed-movie select:nth-of-type(1) { grid-column: 1 / -1; max-width: none; justify-self: start; }
-/* (the React ones, with a data-slot, have their own looks: web/src/shows/) */
-.wp-ed-find:where(:not([data-slot])) { position: relative; margin: 10px 0; }
-.wp-ed-find input:where(:not([data-slot])) { width: 100%; box-sizing: border-box; }
-.wp-ed-res:where(:not([data-slot])) { position: absolute; left: 0; right: 0; top: 105%; z-index: var(--wp-z-pop); background: var(--wp-elev); border: 1px solid var(--line); border-radius: 8px; max-height: 40vh; overflow: auto; box-shadow: 0 12px 32px rgba(0, 0, 0, calc(.5 * var(--wp-shadow))); }
-.wp-ed-res button:where(:not([data-slot])) { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 8px 10px; white-space: normal; }
-.wp-ed-res button:where(:not([data-slot])):hover { background: var(--wp-elev-2); }
-.wp-ed-res .wp-dim { margin: 0; padding: 8px 10px; }
 /* stays at the dialog's bottom edge while a long form scrolls under it: Save is always in reach */
-.wp-ed-foot { display: flex; gap: 8px; justify-content: flex-end; position: sticky; bottom: 0; z-index: 1; margin: 12px -16px -16px; padding: 12px 16px 16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
+.wp-ed-foot { display: flex; gap: 8px; justify-content: flex-end; position: sticky; bottom: -16px; z-index: 1; margin: 12px -16px -16px; padding: 12px 16px 16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
 .wp-ed-access { margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
 .wp-ed-access > label { display: block; margin: 4px 0; }
 .wp-ed-people { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 6px 22px; }
@@ -779,11 +763,9 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-ed-set > label { display: block; margin: 4px 0; }
 .wp-ed-sub { display: block; margin-top: 10px; }
 .wp-ed-sets, .wp-ed-filter { width: 100%; box-sizing: border-box; margin-top: 4px; }
-.wp-ed-amount { display: flex; align-items: center; gap: 8px; margin-left: 22px; }
-.wp-ed-amount input { flex: 1; min-width: 0; }
+.wp-ed-amount { display: flex; align-items: center; gap: 8px; min-height: 31px; margin-left: 22px; }
+.wp-ed-amount input { flex: 1; min-width: 0; margin: 0 4px; }
 .wp-ed-amount span { min-width: 3.5em; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
-#wp-edit { position: fixed; inset: 0; z-index: 2147483100; background: rgba(5, 5, 8, calc(.8 * var(--wp-scrim))); display: flex; align-items: center; justify-content: center; padding: 16px; }
-.wp-edit-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; width: min(640px, 100%); max-height: 90vh; overflow: auto; }
 .wp-edit-box h2 { margin: 0 0 10px; font: 600 18px var(--wp-serif); }
 #wp-edit-note { margin: 0 0 14px; line-height: 1.5; }
 

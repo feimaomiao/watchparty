@@ -25,7 +25,7 @@ export const ACCENTS: readonly (readonly [name: string, hex: string])[] = [
   ['Violet', '#b9a0ff'],
   ['Coral', '#ff9a7d']
 ];
-const THEME_DEFAULT = { accent: '255, 180, 84', base: '16, 16, 20' }; // (as in room.css and chat-overlay.css)
+const THEME_DEFAULT = { accent: '255, 180, 84', base: '16, 16, 20' } as const; // (as in room.css and chat-overlay.css)
 const ACCENT_CONTRAST = 7, // the accent on the background, at least (WCAG's ratio)
   ACCENT_L_MAX = 0.93, // lighter than this and it is white, whatever its hue
   ACCENT_L_STEP = 0.01,

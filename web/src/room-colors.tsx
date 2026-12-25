@@ -1,10 +1,11 @@
 /* The room's colors: an accent and a background, everyone's in the room (its meta's `theme`). What the page is drawn in,
- * and the Colors block that picks them in Settings, This room (New room has one of its own); and light or dark (Settings,
- * Appearance). A part of room.ts: room.html loads it after room-home.js. Its modules are in colors/.
+ * and the Colors block that picks them in Settings, This room (New room has one of its own: home/create.ts); and light
+ * or dark (Settings, Appearance). A part of room.ts: room.html loads it after room-home.js, which makes the places in
+ * Settings that these go in. Its modules are in colors/.
  */
 import { createBlock } from './colors/block.ts';
 import { Colors } from './colors/colors.tsx';
-import { keptColors, leastUsedAccent, themeColors, themeWith } from './colors/math.ts';
+import { keptColors, themeColors } from './colors/math.ts';
 import { createMode } from './colors/mode.ts';
 import { Mode } from './colors/mode-view.tsx';
 import { createPaint } from './colors/paint.ts';
@@ -38,25 +39,7 @@ const mode = createMode(R, () => window.dispatchEvent(new CustomEvent('wp-mode')
 window.addEventListener('storage', mode.read);
 mount(el('wp-mode'), <Mode mode={mode} />);
 
-/** A block of its own for New room, until that is a view too (room-home.js): its node, for the form to put in. */
-function colorsBlock(
-  theme: Theme | null,
-  onPreview: (theme: Theme | null | undefined) => void,
-  onPick: (theme: Theme | null) => void
-) {
-  const its = createBlock(theme, onPreview, picked => {
-      onPick(picked);
-      return true;
-    }),
-    node = document.createElement('div');
-  mount(node, <Colors block={its} />);
-  return { el: node, end: its.end, get: () => its.store.get().theme };
-}
-
 Object.assign(R, {
-  colorsBlock,
-  themeWith,
-  leastUsedAccent,
   showTheme,
   /** The default colors, whatever was shown or being picked (the sign-in). */
   resetTheme() {

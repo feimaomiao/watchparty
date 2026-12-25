@@ -107,7 +107,7 @@ export function open(): void {
     () => {}
   );
 }
-// the download settings drawn into the page's Settings (room-home.js), kept up to date from then on;
+// the download settings drawn into the page's Settings (web/src/home/side.tsx), kept up to date from then on;
 // the dialog's part draws them, loaded here if it isn't yet
 export function settingsInto(box: HTMLElement): void {
   part('dialog').then(

@@ -141,6 +141,7 @@ Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-d
 `restart`, `big` or `photos` for a part of it, on a call of its own). It's
 the only check that runs the **real** server, overlay, `call.js` and UI together (every
 harness stubs one side):
+
 - two Chrome pages and one WebKit page (a Safari stand-in; `npx playwright install webkit`)
   join through the real buttons and turn cameras on;
 - it asserts live remote tiles and a visible self inset;
@@ -160,6 +161,7 @@ More end-to-end scripts, for what no harness can fake. [CI](#ci) runs all of the
 for a pull request that touches the browser code, the server or the scripts, once it is ready for review. By hand, start
 the throwaway Jellyfin anew (`up`) before each script that uses it: an episode one script played is an episode the next
 one finds watched. One at a time: they sign in as the same two people.
+
 - `node tests/e2e_call/relayprobe_check.js`: the relay probe in a real call. The real server with
   the probe on, two Chromes in a call: each caller's `call-stats` rows carry the probe's numbers
   beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
@@ -233,18 +235,19 @@ The end-to-end scripts and the harnesses find their way in the pages by names. T
 through a rewrite of what is behind them, and when one has to go, change how the tests find the thing, never
 what they check.
 
-| Names | For example |
-| --- | --- |
-| Ids | `#wp-pp`, `#wp-signin`, `#wp-video`; without `wp-` on `/admin` and its sign-in page: `#adminForm`, `#page-rooms`, `#qc` |
-| Classes, also those that say a state | `.wp-tile--self`, `.wp-ed-row`, `body.wp-callslot`, `body.wp-pure` |
-| Attributes, with the values the tests select by | `[data-wp="callbtn"]`, `[data-k="play"]`, `[data-mode="float"]`, `[data-for="klipyKey"]`, `data-lc`, `data-name`, `data-user`, `data-wp-help` |
-| Hooks on `window`, with the members the tests use | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpCallApp`, `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpOverlayApp`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
-| Keys in `localStorage`, which tests set before a page loads | `wp_room_auth`, `wp_room_sets_at`, `wp_lc_partsize`, `wp_lc_room_quiet_ms` |
+| Names                                                       | For example                                                                                                                                                                                                                                                             |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ids                                                         | `#wp-pp`, `#wp-signin`, `#wp-video`; without `wp-` on `/admin` and its sign-in page: `#adminForm`, `#page-rooms`, `#qc`                                                                                                                                                 |
+| Classes, also those that say a state                        | `.wp-tile--self`, `.wp-ed-row`, `body.wp-callslot`, `body.wp-pure`                                                                                                                                                                                                      |
+| Attributes, with the values the tests select by             | `[data-wp="callbtn"]`, `[data-k="play"]`, `[data-mode="float"]`, `[data-for="klipyKey"]`, `data-lc`, `data-name`, `data-user`, `data-wp-help`                                                                                                                           |
+| Hooks on `window`, with the members the tests use           | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpCallApp`, `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpOverlayApp`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
+| Keys in `localStorage`, which tests set before a page loads | `wp_room_auth`, `wp_room_sets_at`, `wp_lc_partsize`, `wp_lc_room_quiet_ms`                                                                                                                                                                                              |
 
 `node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 490) and the tests that use it.
 The same file is a test: it fails, in the fast layers, on a name that is no longer in any source of the pages. It looks
 through all of our own files under `web/` and `watchparty/pages/` but the stylesheets, so how they are laid out or built
 doesn't matter.
+
 - **A name** only has to be written somewhere. It passes while one place still has it: `data-k` taken off the room's
   cards alone.
 - **A hook** has to be assigned to somewhere (`window.__wpCall = `): a type alone doesn't make one.
@@ -276,7 +279,7 @@ measure anything.
 - **What the browser number leaves out**:
   - The headless-Chrome layers (`tests/harness/*`, run by Chrome from the command line) aren't
     measured, so 26.8% isn't the whole picture of the browser code's testing. Several files at 0%
-    here, such as `web/src/callview/stage.ts` and `room-home.js`, are exercised by those harnesses.
+    here, such as `web/src/callview/stage.ts`, are exercised by those harnesses.
   - Code a test loads with `vm.runInNewContext` and no filename isn't credited to its file. That is how
     `test-localcopy-logic.js` runs `local-copy.js` and `local-copy-roll.js` as built, so what of
     `web/src/copies/` only a page reaches reads low.
@@ -345,6 +348,11 @@ measure anything.
 - **A view of the player** reads `R.shown` (`room/shown.ts`): what is on, what the bar's lists hold, what lies over the
   picture. The player says all it knows through `say()`, 4 times a second too, and only what is new changes the store.
   What moves with the film is in `clock` alone, and only the seek bar and the time read it.
+- **A dialog that is filled in** is `<Dialog form>`: a click beside it doesn't close it, nor does the Escape that empties a search.
+- **The focus on what is only just shown**: `drawNow()` (`ui/page.tsx`) after the store is set, then `focus()`. The module says where
+  to, and a file of its own does it to the page (`home/sheets-page.ts`), so that Node can test the module.
+- **A place for an older script's nodes** is an element with an id and nothing in it (`home/side.tsx`). React leaves what others put
+  in there alone, as long as it never draws children of its own in it, and its key stays.
 - **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
   and React calls that when the effect ends.
 - **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
@@ -360,6 +368,7 @@ measure anything.
     return kept.map(c => <Row key={c.id} copy={c} />);
   }
   ```
+
 - **Names**: the ids, classes and attributes the tests use stay ([The names tests hold on to](#the-names-tests-hold-on-to)). A name put together
   in a component (`nav-${page}`) is listed in `test_page_names.py`, with what must be in the source instead.
 
@@ -437,6 +446,7 @@ the path to `web/` in front: `url("../../material-icons.woff2")`.
 
 `.github/workflows/ci.yml` runs on GitHub's Ubuntu runners, and `./run-tests.sh --no-browser` on Windows
 too (`windows` job):
+
 - **Pull requests**: jobs side by side, each of which looks at the PR's changed files itself and stops when
   none concerns it (the lists are in the `Classify changed files` step):
   - `checks`: `uv sync --locked`, the commit hooks over every tracked file (`pre-commit run --all-files`, the
@@ -454,6 +464,7 @@ too (`windows` job):
 
 `.github/workflows/e2e.yml` runs the end-to-end scripts for pull requests that touch `web/`, `watchparty/`, the
 build or the scripts:
+
 - `e2e`, on every push, drafts too: the ones that need no Jellyfin: `tests/e2e_hls/` and `tests/e2e_call/`, with `e2e_call.js` in
   four parts, a job each, and without its WebKit page. The short ones share a job.
 - `jellyfin`, when a pull request is marked ready for review and on every push after that, **not while it is a
@@ -482,7 +493,7 @@ never showed (`/copies/file` before the server's fetch had made its `.part`, a 4
   GitHub runner (`ubuntu-24.04-arm` for arm64; the image's ffmpeg would take hours under emulation),
   and published to the GitHub Container Registry as `ghcr.io/<owner>/<repo>`, tagged `sha-<commit>`
   and, unless a newer run on `main` has published or is under way, `latest`.
-- **Manual *Run workflow*** (`workflow_dispatch`): runs every test job in full first (which also warms
+- **Manual _Run workflow_** (`workflow_dispatch`): runs every test job in full first (which also warms
   `main`'s `uv`/`npm`/`pre-commit` caches when run on `main`), then builds and publishes (`sha-`
   tag only off `main`). Pull requests never publish.
 
@@ -510,7 +521,7 @@ one built from the same files, and it waits up to 30 minutes for a build still u
 image never changes afterwards, and `latest` stays the newest build of `main`, released or not.
 
 To fix an old release without the rest of `main`: branch from its tag (`git switch -c release/1.2
-v1.2.3`), cherry-pick the fix, push, and start *Run workflow* for CI on that branch (it runs the tests
+v1.2.3`), cherry-pick the fix, push, and start _Run workflow_ for CI on that branch (it runs the tests
 and publishes `sha-<commit>`). Then release `v1.2.4` with `--target release/1.2`.
 
 ## File layout
@@ -579,7 +590,14 @@ web/                            # what the browser loads; nothing else lives her
                                 #   adds one (search.ts, search-box.tsx), the lists a show's episode is picked in
                                 #   (episode-picker.ts, lists.tsx), a row's name and buttons (row.tsx), library.ts (what is
                                 #   asked of Jellyfin)
-    room-colors.tsx             # a part of the room page: its colors, and light or dark
+    room-home.tsx               # a part of the room page: the homepage, the side panel, New room, and Settings' shell with
+                                #   You and This room
+    home/                       # its modules. Without React: sheets.ts (which of panel and Settings is up, at which part;
+                                #   sheets-page.ts: the page around them), rooms.ts, rail.ts (the homepage's), create.ts
+                                #   (New room), profile.ts, picture.ts, picture-file.ts (You), this-room.ts, guests.ts,
+                                #   api.ts (what is asked). Components: side.tsx, you.tsx, room-part.tsx, homepage.tsx,
+                                #   rail-view.tsx, new-room.tsx, watch-settings.tsx, guest-picker.tsx, text-setting.tsx, face.tsx
+    room-colors.tsx             # another: its colors, and light or dark
     colors/                     # its modules: math.ts (the colors made readable), block.ts and colors.tsx (the Colors block,
                                 #   New room's too), swatch.tsx, paint.ts (sets them on <html>), mode.ts, mode-view.tsx
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
@@ -635,7 +653,6 @@ web/                            # what the browser loads; nothing else lives her
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
   admin.css                     # /admin's palette, Jellyfin's, and the page itself
   room.html, room.css           # the party room page
-  room-home.js                  # its last part in JavaScript: the homepage, Settings, New room
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)

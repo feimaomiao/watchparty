@@ -15,6 +15,7 @@ const SRC = path.join(__dirname, '../../web/src').replace(/\\/g, '/');
 // .bad in signin-view.tsx's own [&>.bad]).
 const HOOKS = [
   ...['bad', 'changed', 'clr', 'material-icons', 'nav', 'note', 'on', 'page', 'save', 'saveNote'],
+  ...['wp-ed-row', 'wp-ed-movie'],
   ...['wp-ed-find', 'wp-ed-res', 'wp-res', 'wp-add', 'wp-whole', 'wp-show', 'wp-play', 'wp-eps', 'wp-badge-dl'],
   ...['wp-done', 'wp-show-n', 'wp-lc-dlg', 'wp-info-act', 'wp-info-epname', 'wp-info-strip', 'wp-info-tile'],
   ...['wp-info-tname', 'wp-info-tnext', 'wp-info-face', 'wp-face-pic']

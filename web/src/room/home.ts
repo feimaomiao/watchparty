@@ -13,11 +13,11 @@ export function newRoomId(rand = Math.random): string {
 export function roomIdFrom(pathname: string | null | undefined): string | null {
   return /\/room\/([a-z0-9]{6,32})\/?$/.exec(pathname || '')?.[1] ?? null;
 }
-// -- the viewer's own name and color, for the homepage's editor (room-home.js startProfile). These
+// -- the viewer's own name and color, for the homepage's editor (home/you.tsx). These
 // are chat-overlay.js's (its Settings > You), copied because the homepage doesn't load the overlay;
 // a test checks the copies agree. --
 // The colors offered: the overlay's named ones, once each (only the hex goes to the server).
-const COLOR_SWATCHES: [name: string, hex: string][] = [
+const COLOR_SWATCHES: readonly (readonly [name: string, hex: string])[] = [
   ['red', '#ff4d4d'],
   ['orange', '#ff9f40'],
   ['yellow', '#ffd93d'],
@@ -61,23 +61,24 @@ export function cropSquare(
 export interface Card {
   item?: string | null;
   phase?: string;
-  shows?: ShowWire[];
+  shows?: readonly Pick<ShowWire, 'series' | 'movie'>[];
   people: string[];
   active: number; // when it was last used, s
 }
-/** What Jellyfin has said of the items on it, by id: a plain object of room-home.js's. */
-type Items = Readonly<Record<string, Item | null | undefined>>;
+/** What Jellyfin has said of the items on it, by id. */
+type Items = Pick<ReadonlyMap<string, Item>, 'get'>;
 
 // what a room holds, by name: the item on, else its shows ('' while Jellyfin's names are still coming)
 function roomOn(card: Card, items: Items): string {
-  if (card.item && items[card.item]) return itemTitle(items[card.item]);
-  const names = (card.shows ?? []).map(x => items[x.series || x.movie || '']?.Name).filter(Boolean);
+  const on = itemTitle(items.get(card.item ?? ''));
+  if (on) return on;
+  const names = (card.shows ?? []).map(x => items.get(x.series || x.movie || '')?.Name).filter(Boolean);
   return names.length > 2 ? names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' more' : names.join(', ');
 }
 // the homepage list's line under a room's name: who's in it and what's on, or what it holds and when
 // it was last used
 export function cardLine(card: Card, items: Items, nowS: number): string {
-  const on = card.item && items[card.item] ? itemTitle(items[card.item]) : '';
+  const on = itemTitle(items.get(card.item ?? ''));
   if (card.people.length)
     return card.people.join(', ') + ' here' + (on ? (card.phase === 'playing' ? ' · watching ' : ' · on ') + on : '');
   const holds = roomOn(card, items) || (card.shows?.length ? '' : 'Nothing on yet');
@@ -90,10 +91,10 @@ const HERO_DOING: ReadonlyMap<string, string> = new Map([
   ['starting', 'Starting '],
   ['waiting', 'Starting ']
 ]);
-// the homepage's featured room (room-home.js featureRoom), in sentences: what's on (the line under its
+// the homepage's featured room (home/homepage.tsx Hero), in sentences: what's on (the line under its
 // name), and who's in it or when it was last used
 export function heroLines(card: Card, items: Items, nowS: number): { live: boolean; who: string; on: string } {
-  const on = card.item && items[card.item] ? itemTitle(items[card.item]) : '',
+  const on = itemTitle(items.get(card.item ?? '')),
     ppl = card.people,
     live = ppl.length > 0;
   const names = ppl.length > 1 ? ppl.slice(0, -1).join(', ') + ' and ' + ppl[ppl.length - 1] : ppl[0];

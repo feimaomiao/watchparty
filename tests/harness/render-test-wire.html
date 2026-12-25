@@ -47,7 +47,7 @@
       res.profileNick = T.state.nick;
       res.profileColor = T.state.color;
 
-      // 2b. Your name and color: Settings' You (room-home.js, render-test-room-home.html), or the chat's
+      // 2b. Your name and color: Settings' You (web/src/home/you.tsx, render-test-room-home.html), or the chat's
       // /nickname and /color, which send the same frames; the answering `profile` frame is who you are
       var inp0 = document.querySelector('[data-wp="input"]'), b0 = sock.sent.length;
       inp0.value = '/nickname  Allie '; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));

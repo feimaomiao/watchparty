@@ -358,7 +358,7 @@ async def profile_post(request: web.Request) -> web.Response:
 
 
 async def profile_picture_post(request: web.Request) -> web.Response:
-    """The caller's account picture: the body is the JPEG itself, as the page made it (room-home.js savePicture).
+    """The caller's account picture: the body is the JPEG itself, as the page made it (web/src/home/picture-file.ts).
 
     Their rooms hear it. -> the profile as it stands now.
     """
