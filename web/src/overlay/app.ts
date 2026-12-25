@@ -315,7 +315,6 @@ export interface OverlayCore {
   // people
   myNames(): string[];
   picUrl(user: string): string;
-  /** Puts `user`'s picture before their name `who`. */
   mkPic(url: string, cls: string, doc: Document): HTMLImageElement;
   // emotes and GIFs
   /** An icon of the icon font before an element's text, or after it; '' takes it off. */

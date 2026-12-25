@@ -1,5 +1,6 @@
 // The arrow keys among the cells of a picker, and its tab stops: one a section, or Tab would go through 1500 emotes.
 import type { KeyboardEvent } from 'react';
+import { isPlain } from '../ui/walk.ts';
 
 export const CELL_IS = 'button[data-slot="cell"]';
 
@@ -34,7 +35,7 @@ function cellsOf(root: Element): { cell: HTMLElement; place: DOMRect }[] {
 
 /** For the onKeyDown of what holds the sections. `out`: up from the first row. */
 export function walkCells(e: KeyboardEvent<HTMLElement>, out: () => void): void {
-  if (!/^Arrow/.test(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (!/^Arrow/.test(e.key) || !isPlain(e)) return;
   const all = cellsOf(e.currentTarget),
     at = all.findIndex(({ cell }) => cell === e.target);
   if (at < 0) return;
@@ -52,7 +53,7 @@ export function walkCells(e: KeyboardEvent<HTMLElement>, out: () => void): void 
 }
 /** The first cell in `root`, for the arrow key that goes there from the search box. */
 export function intoCells(e: KeyboardEvent<HTMLElement>, root: Element | null): void {
-  const [first] = e.key === 'ArrowDown' && root ? cellsOf(root) : [];
+  const [first] = e.key === 'ArrowDown' && isPlain(e) && root ? cellsOf(root) : [];
   if (!first) return;
   e.preventDefault();
   first.cell.focus();

@@ -90,7 +90,15 @@ function FewCells({ head, cells, hand }: { head: string; cells: readonly Cell[];
   );
 }
 const Sections = memo(function Sections({ model, hand }: { model: PickerModel; hand: Hand }) {
-  const { q, room, mine, recent, reactions, emoticons, all } = useStore(model.store, s => s),
+  // (each on its own: what is typed is in there too, and changes none of them until it pauses)
+  const { store } = model,
+    q = useStore(store, s => s.q),
+    room = useStore(store, s => s.room),
+    mine = useStore(store, s => s.mine),
+    recent = useStore(store, s => s.recent),
+    reactions = useStore(store, s => s.reactions),
+    emoticons = useStore(store, s => s.emoticons),
+    all = useStore(store, s => s.all),
     gifs = howMany(room, q) + howMany(mine, q),
     some = howMany(all, q) > 0,
     above = !q || gifs > 0 || emoticons.length > 0;

@@ -274,8 +274,11 @@
     list([WIDE, DANCE], 'remove', 'party_dog', 'Alice');
     ok('the list follows, the form stays', all('.wp-gif-row', box).length === 2 && all('.wp-gif-row', box)[0] === rows[0] &&
       document.activeElement === name && name.value === 'half-typed');
+    var heard = 0;
+    document.addEventListener('keydown', function () { heard++; }, { once: true });
     var esc = key(name, 'Escape');
-    ok('Escape gives it up, not Settings', esc.defaultPrevented && !one('.wp-gifform', box));
+    ok('Escape gives it up', esc.defaultPrevented && !one('.wp-gifform', box));
+    ok('and Settings, which hears keys on the document, stays', heard === 0);
     // -- your own --
     list([WIDE, CAT], 'add', 'cat', 'bob');
     myList([MYCAT, SNAIL]);
@@ -370,6 +373,9 @@
     function stops() { return all('[data-slot="cell"][tabindex="0"]', wp('emotescroll')).map(function (b) { return b.title || b.textContent; }); }
     var first = stops();
     ok('one stop of Tab a section, on its first', first.length === heads('.wp-emote-scroll').length && first.indexOf('snail') === 1, first);
+    var ends = new KeyboardEvent('keydown', { key: 'ArrowDown', metaKey: true, bubbles: true, cancelable: true });
+    on().dispatchEvent(ends);
+    ok("\u2318\u2193 stays the search's own", on() === wp('emotesearch') && !ends.defaultPrevented);
     key(on(), 'ArrowDown');
     ok('down from the search: the first', on().dataset.name === names(wp('emotescroll'))[0], on().title);
     key(on(), 'ArrowRight');

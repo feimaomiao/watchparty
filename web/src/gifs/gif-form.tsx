@@ -37,7 +37,8 @@ function GifForm({ form, label }: { form: Form; label: string }) {
       className="wp-gifform grid grid-cols-[112px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-2.5 text-sm"
       onKeyDown={e => {
         if (e.key !== 'Escape' || saving || isIme(e)) return;
-        e.preventDefault(); // (Settings stays up, and so does the picker)
+        e.preventDefault(); // (the picker stays up)
+        e.stopPropagation(); // (and so does Settings: the form is gone by the time it would look at the key)
         form.giveUp();
       }}
     >
