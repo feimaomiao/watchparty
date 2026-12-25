@@ -5,7 +5,8 @@
      each peer in its own iframe (call-peer-fixture.html). This page plays the watchparty
      server: call roster, call-ok / call-state, rtc relay — and can go DOWN (drops every frame)
      or RESTART (forgets everything, sends joined). Needs chrome flags
-     --use-fake-device-for-media-stream --use-fake-ui-for-media-stream (run-tests.sh passes them).
+     --use-fake-device-for-media-stream --use-fake-ui-for-media-stream, or Firefox's settings for
+     the same (run-realtime.js passes them).
      Title: CALL_OK / CALL_FAIL: <reasons>. -->
 <body>
 <iframe id="A" src="call-peer-fixture.html#A" allow="camera *; microphone *; autoplay *"></iframe>
@@ -14,7 +15,7 @@
 <script>
 (function () {
   'use strict';
-  var NAMES = ['A', 'B', 'C'];
+  var NAMES = ['A', 'B', 'C'], FIREFOX = /Firefox/.test(navigator.userAgent);
   var fails = [], log = [];
   function ck(name, cond, info) { if (!cond) fails.push(name + (info ? ' [' + info + ']' : '')); }
   function finish() { document.title = fails.length ? 'CALL_FAIL: ' + fails.join('; ') : 'CALL_OK'; }
@@ -120,6 +121,9 @@
     .then(function (sts) {
       t0 = { inV: peerOf(sts[1], 'A').inV, ufrag: peerOf(sts[0], 'B').ufrag };
       ck('3 cam on -> A video sender has a track again', peerOf(sts[0], 'B').outV.track === true);
+      // (a pair restarted while it is well, which call.js never does: Firefox calls it "connecting" at once, and
+      // its signals go by the server then)
+      relay.up = FIREFOX;
       return cmd('A', 'restartIce', { peer: relay.cidOf.B });
     })
     .then(function () {
@@ -300,7 +304,8 @@
     .then(function () { return sleep(2600); })
     .then(duckState)
     .then(function (st) {
-      ck('15 on a short hold the depth rises on each beep and falls between them', st.rises >= 3 && st.falls >= 3, JSON.stringify(st));
+      if (FIREFOX) ck('15 on a short hold the depth stays up through a steady tone', st.rises === 1 && st.falls === 0, JSON.stringify(st)); // (its fake mic doesn't beep)
+      else ck('15 on a short hold the depth rises on each beep and falls between them', st.rises >= 3 && st.falls >= 3, JSON.stringify(st));
       return cmd('C', 'gate', { on: false });
     })
     .then(function () { return cmd('B', 'duckCfg', { cfg: { holdMs: 600, releaseMs: 500 } }); })

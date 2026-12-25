@@ -134,7 +134,8 @@ The layers, individually:
 
 - **Real-time harnesses** (`tests/harness/realtime-*.html`) — real `RTCPeerConnection`s never settle
   under virtual time, and `--dump-dom` dumps at the load event, so these run through
-  `node tests/harness/run-realtime.js` (Playwright, system Chrome, fake camera/mic).
+  `node tests/harness/run-realtime.js` (Playwright, system Chrome, fake camera/mic; `run-realtime.js moz-firefox` is the
+  same in the Firefox that is installed).
   `realtime-test-call.html` puts three `call.js` peers in iframes around a fake relay that can
   go down or restart. It checks the mesh, media, caps, pressure shedding, reconnect, server
   restart, P2P loss from either side, leave/rejoin with a lost first offer, and a room change.

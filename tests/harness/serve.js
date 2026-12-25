@@ -1,6 +1,7 @@
 // The pages of this folder and web/dist/ on a server of their own, for the scripts here with a real mouse and keyboard:
 // from loopback, not file://, so that localStorage and the page's origin are ordinary ones.
-// launch(args): the browser the script was asked for, `webkit`, `firefox` or none for Chrome, which gets the args.
+// launch(args): the browser the script was asked for: `webkit`, `firefox` (Playwright's), `moz-firefox` (the one that is
+// installed), or none for Chrome, which gets the args.
 // serve() -> {url, close()}. slow(path): how many ms an answer waits, a picture's for one. /<w>x<h>.svg: a picture.
 'use strict';
 const fs = require('fs'),
@@ -17,7 +18,9 @@ function answer(name) {
   const file = [__dirname, WEB_DIST].map(dir => path.join(dir, name)).find(f => fs.existsSync(f));
   return file ? [TYPES[path.extname(file)] || 'application/octet-stream', fs.readFileSync(file)] : null;
 }
-exports.BROWSER = process.argv[2] || 'chrome';
+const [, , first = 'chrome'] = process.argv;
+const asked = first.endsWith('.html') ? 'chrome' : first; // (run-realtime.js takes files too)
+exports.BROWSER = asked === 'moz-firefox' ? 'firefox' : asked;
 /** The key that goes from button to button. */
 exports.TAB = exports.BROWSER === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Safari's own: Tab goes to fields alone)
 // Chrome's fake camera and microphone are arguments, Firefox's are settings
@@ -30,10 +33,12 @@ const FIREFOX = {
 exports.launch = (args = []) => {
   const { BROWSER } = exports;
   if (!['chrome', 'webkit', 'firefox'].includes(BROWSER))
-    throw new Error(`no browser "${BROWSER}" here: webkit, firefox, or none for Chrome`);
+    throw new Error(`no browser "${BROWSER}" here: webkit, firefox, moz-firefox, or none for Chrome`);
   return BROWSER === 'chrome'
     ? playwright.chromium.launch({ executablePath: toolchain.CHROME, args })
-    : playwright[BROWSER].launch(BROWSER === 'firefox' ? { firefoxUserPrefs: FIREFOX } : {});
+    : BROWSER === 'firefox'
+      ? playwright.firefox.launch({ firefoxUserPrefs: FIREFOX, channel: asked === 'firefox' ? undefined : asked })
+      : playwright.webkit.launch();
 };
 
 exports.serve = (slow = () => 0) =>
