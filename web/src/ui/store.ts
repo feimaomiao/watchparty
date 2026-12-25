@@ -28,6 +28,9 @@ export function createStore<T extends object>(first: T): Store<T> {
   };
 }
 
+/** `was` again, if `now` says the same: plain data made anew is then no change. */
+export const same = <T>(was: T, now: T): T => (JSON.stringify(was) === JSON.stringify(now) ? was : now);
+
 interface Keyed {
   readonly key: string | number;
 }
@@ -41,7 +44,7 @@ export function keepRows<T extends Keyed>(was: readonly T[], now: readonly T[]):
   const before = new Map(was.map(row => [row.key, row]));
   const rows = now.map(row => {
     const old = before.get(row.key);
-    return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
+    return old ? same(old, row) : row;
   });
   return rows.length === was.length && rows.every((row, i) => row === was[i]) ? was : rows;
 }

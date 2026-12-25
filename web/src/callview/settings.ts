@@ -2,10 +2,10 @@
 // each of their controls does. They are parts of the sheet of the room's page, which says so as it opens, shows another
 // part or closes (`wp-settings`).
 import type { DeviceKind } from '../call/types.ts';
-import { createStore, keepRows } from '../ui/store.ts';
+import { createStore, keepRows, same } from '../ui/store.ts';
 import { refreshDevices } from './devices.ts';
 import { drawDock, toggleCallMenu } from './dock.ts';
-import { draw, same } from './draw.ts';
+import { draw } from './draw.ts';
 import { O, state } from './from-overlay.ts';
 import { startMicMeter, startMicTest, stopMicMeter, stopMicTest } from './mic.ts';
 import { setPureCall } from './pure-call.ts';

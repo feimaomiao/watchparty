@@ -13,6 +13,3 @@ export function draw<T extends object>(store: Store<T>, next: Partial<T>): boole
     }
   return false;
 }
-
-/** `was` again, if `now` says the same: a row or a list made anew is then no change. */
-export const same = <T>(was: T, now: T): T => (JSON.stringify(was) === JSON.stringify(now) ? was : now);

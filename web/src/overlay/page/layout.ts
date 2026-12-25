@@ -3,9 +3,17 @@ import { renderBadge } from './badge.ts';
 import { armChatIdle, placeChat, unplaceChat } from './chat-box.ts';
 import { O, state } from './core.ts';
 import { placeDock } from './dock-hide.ts';
-import { get } from './find.ts';
+import { find } from './find.ts';
 import { columnWidth } from './float.ts';
 import { applyChatAlpha, chatVisible, currentLayout, sidePref } from './prefs.ts';
+
+/** The cameras' place in the chat's panel: over the messages. (There are none while the panel is broken.) */
+export function seatCameras(panel: HTMLElement, call: HTMLElement): void {
+  const messages = find(panel, 'msgs');
+  if (!messages || messages.previousSibling === call) return;
+  panel.insertBefore(call, messages);
+  O.callReattach(call);
+}
 
 // Runs on every call.js snapshot (~1/s while anyone talks): nothing here may restart timers
 // or re-place boxes unless something actually changed.
@@ -51,9 +59,9 @@ export function applyLayout(): void {
   const call = state.callRoot;
   if (call) {
     const home = camColumn ? O.ensureCamCol() : p;
-    if (call.parentNode !== home) {
-      if (home === p) p.insertBefore(call, get(p, 'msgs'));
-      else home.appendChild(call);
+    if (home === p) seatCameras(p, call);
+    else if (call.parentNode !== home) {
+      home.appendChild(call);
       O.callReattach(call); // a moved <video> pauses: re-attach + play
     }
   }

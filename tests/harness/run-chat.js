@@ -5,7 +5,7 @@
 //      that grows, a reply, reactions, another window,
 //   2. whoever scrolled up is left there, and told of what is new,
 //   3. what is in use stays: an open reaction picker, the focus and a selection, through messages, reactions and a new
-//      map; the call's cameras are never drawn again,
+//      map; the call's cameras are never drawn again, nor when the chat breaks,
 //   4. all of it by keyboard, no key of which reaches the room's player.
 // Usage: node tests/harness/run-chat.js [webkit]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 'use strict';
@@ -287,6 +287,24 @@ const TAB = WEBKIT && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Saf
       (await p.evaluate(() => window.outside.join())) === '',
       await p.evaluate(() => window.outside)
     );
+
+    // ---- 3. again: the chat breaks as it is drawn, and "Try again" makes it anew ----
+    at = 'broken: ';
+    await p.evaluate(() => {
+      window.addEventListener('error', e => e.preventDefault(), { once: true }); // (ours)
+      __WATCHPARTY_TEST__.state.reactionSet = [{}]; // what can't be drawn
+    });
+    await p.locator('.wp-react-add').last().focus();
+    await p.keyboard.press('Enter');
+    await p.waitForSelector('.wp-panel [data-slot="broken"]');
+    await p.evaluate(() => void (__WATCHPARTY_TEST__.state.reactionSet = ['👍']));
+    await p.click('.wp-panel [data-slot="broken"] button');
+    await p.waitForSelector(wp('msgs'));
+    const place = await p.evaluate(() => {
+      const cameras = document.querySelector('.wp-panel [data-wp="call"]');
+      return [cameras?.contains(window.camera), cameras?.nextElementSibling.dataset.wp];
+    });
+    ok('the cameras are over the messages again, never made anew', place.join() === 'true,msgs', place);
     await p.close();
   } catch (e) {
     fails.push(at + 'RUNNER_ERROR: ' + e.message);

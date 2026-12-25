@@ -1,13 +1,14 @@
 import { cn } from 'cn';
+import { useLayoutEffect } from 'react';
 import { mount } from '../../ui/page.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import { chat } from './chat.ts';
 import { wirePicker } from './chat-picker.tsx';
 import { chatPointerDown, wakeChat } from './chat-box.ts';
 import { O, state } from './core.ts';
-import { get } from './find.ts';
 import { contain } from './float.ts';
 import { Form } from './form.tsx';
+import { seatCameras } from './layout.ts';
 import { Messages, NewBar } from './list.tsx';
 
 /** (Floating, the chat is dragged by it.) */
@@ -33,10 +34,23 @@ function Head() {
   );
 }
 
+/**
+ * The cameras are the call's: the node is made once, and nothing here draws it, or a video would lose its picture. It is put
+ * in whenever the panel is made: at first, and after a break.
+ */
+function Cameras() {
+  useLayoutEffect(() => {
+    const { panel, callRoot } = state;
+    if (panel && callRoot && (!callRoot.isConnected || panel.contains(callRoot))) seatCameras(panel, callRoot);
+  }, []);
+  return null;
+}
+
 function Panel() {
   return (
     <>
       <Head />
+      <Cameras />
       <Messages />
       <NewBar />
       <Form />
@@ -45,7 +59,7 @@ function Panel() {
   );
 }
 
-/** The cameras' place, above the messages or in a column of its own (layout.ts): the call's, which nothing here draws. */
+/** What the cameras are in, above the messages or in a column of its own (layout.ts). */
 function mkCallRoot(): HTMLElement {
   const call = document.createElement('div'),
     grid = document.createElement('div');
@@ -62,10 +76,9 @@ export function buildPanel(): void {
   const p = document.createElement('div');
   p.className = 'wp-panel';
   document.body.appendChild(p);
-  mount(p, <Panel />);
   state.panel = p;
   state.callRoot = mkCallRoot();
-  p.insertBefore(state.callRoot, get(p, 'msgs'));
+  mount(p, <Panel />);
   // Floating chat goes see-through when idle; hover, focus and new messages make it solid.
   p.addEventListener('mouseenter', function () {
     state.chatHover = true;

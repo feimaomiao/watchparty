@@ -23,6 +23,7 @@
   };
   try { localStorage.clear(); } catch (e) {}
   fakeSocket();
+  callStub();
 </script>
 <script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
@@ -160,6 +161,16 @@
           check(by[0] + ': nothing sent', sentOf('sticker').length === n0 && !document.querySelector('.wp-stk-ghost'));
         });
         check('the tray is still there', tray.style.display !== 'none');
+        // what the button shows of the tray and of a wait is set from outside of the dock's view: it is there still when
+        // the call has the dock drawn again
+        var said = function () { return [btn.classList.contains('wp-cb--on'), btn.getAttribute('aria-expanded'), btn.classList.contains('wp-stk-cool'), btn.getAttribute('data-cool')].join(); };
+        frame({ type: 'sticker-no', reason: 'cooldown', retry_ms: 30000 });
+        check('the button is lit, and counts', said() === 'true,true,true,30');
+        ['Bob', 'Carol'].forEach(function (name, i) {
+          emit({ inCall: i === 0, id: 'me', local: { stream: null, mic: false, cam: false },
+                 peers: { b: { name: name, user: name, state: 'connected', level: 1, remoteMic: false } } });
+          check('...' + (i ? 'out of' : 'in') + ' a call too', document.querySelector('[data-wp="callmic"]').getClientRects().length === 1 - i && document.querySelector('[data-wp="stickbtn"]') === btn && said() === 'true,true,true,30');
+        });
       },
       function () {
         // 7. my own sticker: click to remove
