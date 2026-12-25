@@ -1,15 +1,17 @@
 // web/src/shared/: what several scripts have in common. Run: node tests/web/test-shared-logic.ts
 // A script still in web/ can't import it: one that keeps a copy of its own has a test that holds it to these.
-'use strict';
-const shared = name => require(`../../web/src/shared/${name}.ts`);
-const { isServerMessage, readServerMessage } = shared('message');
-const { flag, listOf, number, shape, text } = shared('shape');
-const { directSound, readItem, readItems, readPlaybackInfo } = shared('jellyfin');
-const { dict, lookUp, own } = shared('dict');
-const { CodedError, codeOf, thrown } = shared('errors');
-const { lsGet, lsSet } = shared('storage');
+import { readConfig } from '../../web/src/shared/config.ts';
+import { dict, lookUp, own } from '../../web/src/shared/dict.ts';
+import { CodedError, codeOf, thrown } from '../../web/src/shared/errors.ts';
+import { directSound, readItem, readItems, readPlaybackInfo } from '../../web/src/shared/jellyfin.ts';
+import { isServerMessage, readServerMessage } from '../../web/src/shared/message.ts';
+import { cleanNick, colorForUser, displayName, picPath, validColor } from '../../web/src/shared/person.ts';
+import { flag, listOf, number, shape, text } from '../../web/src/shared/shape.ts';
+import { lsGet, lsSet } from '../../web/src/shared/storage.ts';
+import { loosely, there } from './typed.ts';
+
 let failures = 0;
-function eq(name, got, want) {
+function eq(name: string, got: unknown, want: unknown) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
   if (!ok) {
     failures++;
@@ -59,19 +61,22 @@ eq('shape: what came in is left as it was', came, { id: 'a', n: 'x' });
 
 // ---- Jellyfin ----
 eq('item: a season number that is null', readItem({ Id: 'i', Name: 'N', IndexNumber: null }), { Id: 'i', Name: 'N' });
-eq('items: none', [readItems({}), readItems({ Items: [] }), readItems('x')], [{}, { Items: [] }, undefined]);
-const pi = readPlaybackInfo({
-  PlaySessionId: 'p',
-  MediaSources: [{ Id: 's', MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'aac' }], ETag: 'e' }]
-});
+const nothing: object = {};
+eq('items: none', [readItems({}), readItems({ Items: [] }), readItems('x')], [nothing, { Items: [] }, undefined]);
+const [source] = there(
+  readPlaybackInfo({
+    PlaySessionId: 'p',
+    MediaSources: [{ Id: 's', MediaStreams: [{ Index: 1, Type: 'Audio', Codec: 'aac' }], ETag: 'e' }]
+  })?.MediaSources
+);
 eq(
   'playback info: down to its tracks, a field we do not know kept',
-  [directSound(pi.MediaSources[0]).Index, pi.MediaSources[0].ETag],
+  [directSound(source)?.Index, there(source).ETag],
   [1, 'e']
 );
 eq('direct sound: no source', [directSound(null), directSound({ Id: 's' })], [null, null]);
 
-eq('config: a part of it is one', shared('config').readConfig({ partyCopies: true }), { partyCopies: true });
+eq('config: a part of it is one', readConfig({ partyCopies: true }), { partyCopies: true });
 
 // ---- errors, storage ----
 eq(
@@ -88,17 +93,20 @@ eq("error: a browser's number stays one", codeOf(new DOMException('', 'AbortErro
 eq('error: none', [codeOf(new Error('x')), codeOf(null), codeOf('slot')], ['', '', '']);
 eq('storage: a browser that keeps nothing', [lsGet('a'), lsSet('a', '1')], [null, undefined]);
 {
-  const kept = new Map();
-  global.localStorage = {
-    getItem: k => kept.get(k) ?? null,
-    setItem: (k, v) => void kept.set(k, v),
-    removeItem: k => void kept.delete(k)
-  };
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k)
+    }
+  });
   lsSet('a', '1');
   const was = lsGet('a');
   lsSet('a', null);
   eq('storage: kept, then forgotten', [was, lsGet('a')], ['1', null]);
-  delete global.localStorage;
+  Reflect.deleteProperty(globalThis, 'localStorage');
 }
 
 eq(
@@ -115,7 +123,7 @@ eq(
 
 // ---- a map as an object ----
 {
-  const d = dict();
+  const d = dict<number>();
   eq(
     'dict: nobody is in it from the start',
     ['constructor', '__proto__', 'toString'].map(k => d[k] === undefined),
@@ -124,7 +132,7 @@ eq(
   const m = { a: 1, constructor: 2 };
   eq(
     'lookUp, own: only what is there itself',
-    [lookUp(m, 'a'), lookUp(m, 'constructor'), lookUp({}, 'constructor') === undefined, own({}, 'toString')],
+    [lookUp(m, 'a'), lookUp(m, 'constructor'), lookUp({ a: 1 }, 'constructor') === undefined, own({}, 'toString')],
     [1, 2, true, false]
   );
   eq('lookUp: no map', lookUp(null, 'a') === undefined, true);
@@ -132,10 +140,10 @@ eq(
 
 // ---- how a person is shown ----
 {
-  const { cleanNick, colorForUser, displayName, picPath, validColor } = shared('person');
   const grin = String.fromCodePoint(0x1f600),
     pid = '0123456789abcdef'.repeat(2);
-  const cases = [
+  type Case = [f: (x: never) => string, x: unknown, want: string];
+  const cases: Case[] = [
     [cleanNick, 'Ally', 'Ally'],
     [cleanNick, '  spaced  ', 'spaced'],
     [cleanNick, 'new\nline', 'newline'],
@@ -151,21 +159,21 @@ eq(
     [cleanNick, 7, '7'],
     [validColor, '#ff00aa', '#ff00aa'],
     [validColor, '#FF00AA', '#FF00AA'],
-    ...['#fff', 'red', '#12345g', ' #ff00aa', '', null, undefined, 5].map(x => [validColor, x, '']),
+    ...['#fff', 'red', '#12345g', ' #ff00aa', '', null, undefined, 5].map((x): Case => [validColor, x, '']),
     [colorForUser, 'alice', 'hsl(0, 70%, 66%)'],
     [colorForUser, 'Bob', 'hsl(5, 70%, 66%)'],
     [colorForUser, '', 'hsl(0, 70%, 66%)'],
     [colorForUser, null, 'hsl(0, 70%, 66%)'],
     [colorForUser, 'a much longer account name ' + grin, 'hsl(58, 70%, 66%)'],
     [picPath, pid, '/pictures/' + pid + '.jpg'],
-    ...['', null, undefined, pid + '0', '../config.json', pid.toUpperCase(), 'javascript:alert(1)'].map(x => [
+    ...['', null, undefined, pid + '0', '../config.json', pid.toUpperCase(), 'javascript:alert(1)'].map((x): Case => [
       picPath,
       x,
       ''
     ])
   ];
-  for (const [f, x, want] of cases) eq(`${f.name}: ${JSON.stringify(x)}`, f(x), want);
-  const pairs = [
+  for (const [f, x, want] of cases) eq(`${f.name}: ${JSON.stringify(x)}`, loosely(f, x), want);
+  const pairs: Parameters<typeof displayName>[] = [
     ['Bob', 'alice'],
     ['', 'alice'],
     ['   ', 'alice'],

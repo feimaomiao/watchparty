@@ -4,146 +4,230 @@
 // the room's own function, before the page starts. That does it for what is called through R; what the page itself does
 // (web/src/room/page/: to send, to ask Jellyfin, to keep a setting) shows where it comes out: at the socket, at fetch,
 // in the storage, in R.shown.
-'use strict';
-const fs = require('fs'),
-  path = require('path'),
-  vm = require('vm');
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import type { RoomApp } from '../../web/src/room/app.ts';
+import type { Host } from '../../web/src/room/host.ts';
+import type { roomDebug } from '../../web/src/room/page/page-host.ts';
+import toolchain from '../toolchain.ts';
+import { dict } from '../../web/src/shared/dict.ts';
+import { nothing } from './no-react.ts';
+import { there } from './typed.ts';
 
-const { WEB_DIST } = require('../toolchain.ts');
-const { nothing } = require('./no-react.ts');
+const { WEB_DIST } = toolchain;
 const ROOM = path.join(WEB_DIST, 'room.js'),
   room = new vm.Script(fs.readFileSync(ROOM, 'utf8'), { filename: ROOM });
 
-function storage(kept = new Map()) {
+function storage(kept = new Map<string, string>()) {
   return {
     kept,
     get length() {
       return kept.size;
     },
-    key: i => [...kept.keys()][i] ?? null,
-    getItem: k => (kept.has(k) ? kept.get(k) : null),
-    setItem: (k, v) => void kept.set(k, String(v)),
-    removeItem: k => void kept.delete(k)
+    key: (i: number) => [...kept.keys()][i] ?? null,
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: unknown) => void kept.set(k, String(v)),
+    removeItem: (k: string) => void kept.delete(k)
   };
+}
+
+type Listener = (this: HTMLElement, e: object) => void;
+/** What an element can be given: another one, a text, an option. */
+interface Child {
+  text?: string;
+  isOption?: boolean;
+  parentNode?: HTMLElement | null;
+  parentElement?: HTMLElement | null;
+  // a script's
+  src?: string;
+  onload?: () => void;
+  onerror?: () => void;
 }
 
 class Node {}
 class Element extends Node {}
-class HTMLElement extends Element {}
+/** An element that keeps what is done to it. fire(type, event) calls its listeners. */
+class HTMLElement extends Element implements Child {
+  readonly #heard = new Map<string, Listener[]>();
+  readonly #classes = new Set<string>();
+  readonly tagName: string;
+  parentNode?: HTMLElement | null;
+  parentElement?: HTMLElement | null;
+  firstChild?: HTMLElement;
+  firstElementChild?: HTMLElement;
+  src?: string;
+  onload?: () => void;
+  onerror?: () => void;
+  children: Child[] = [];
+  options: Child[] = [];
+  style: { setProperty?: (k: string, v: string) => void } = {};
+  hidden = false;
+  textContent = '';
+  innerHTML = '';
+  title = '';
+  value = '';
+  classList = {
+    add: (c: string) => this.#classes.add(c),
+    remove: (c: string) => this.#classes.delete(c),
+    contains: (c: string) => this.#classes.has(c),
+    toggle: (c: string, on = !this.#classes.has(c)) => (on ? this.#classes.add(c) : this.#classes.delete(c), on)
+  };
+  constructor(tag: string) {
+    super();
+    this.tagName = tag.toUpperCase();
+  }
+  addEventListener = (type: string, f: Listener): void =>
+    void this.#heard.set(type, [...(this.#heard.get(type) ?? []), f]);
+  removeEventListener = (type: string, f: Listener): void =>
+    void this.#heard.set(
+      type,
+      (this.#heard.get(type) ?? []).filter(x => x !== f)
+    );
+  fire = (type: string, e: object = {}): void => {
+    for (const f of this.#heard.get(type) ?? []) f.call(this, { type, target: this, currentTarget: this, ...e });
+  };
+  appendChild = (c: Child): unknown => {
+    this.children.push(c);
+    if (c.isOption) this.options.push(c);
+    c.parentNode = c.parentElement = this;
+    return c;
+  };
+  remove = (): void => {
+    const all = this.parentNode?.children;
+    if (all?.includes(this)) all.splice(all.indexOf(this), 1);
+    this.parentNode = this.parentElement = null;
+  };
+  append = (...all: (Child | string)[]): void =>
+    all.forEach(c => this.appendChild(typeof c === 'string' ? { text: c } : c));
+  contains = (): boolean => false;
+  querySelectorAll = (): HTMLElement[] => [];
+  setAttribute = (): void => {};
+  toggleAttribute = (): void => {};
+  getAttribute = (): string | null => null;
+  focus = (): void => {};
+  load = (): unknown => undefined;
+}
 class HTMLInputElement extends HTMLElement {}
 class HTMLSelectElement extends HTMLElement {}
 const DOM = { Node, Element, HTMLElement, HTMLInputElement, HTMLSelectElement };
-const KINDS = { input: HTMLInputElement, select: HTMLSelectElement };
-
-/** An element that keeps what is done to it. fire(type, event) calls its listeners. */
-function element(tag = 'div') {
-  const heard = new Map();
-  const classes = new Set();
-  const el = Object.assign(new (KINDS[tag] ?? HTMLElement)(), {
-    tagName: tag.toUpperCase(),
-    children: [],
-    options: [],
-    style: {},
-    hidden: false,
-    textContent: '',
-    innerHTML: '',
-    title: '',
-    value: '',
-    classList: {
-      add: c => classes.add(c),
-      remove: c => classes.delete(c),
-      contains: c => classes.has(c),
-      toggle: (c, on = !classes.has(c)) => (on ? classes.add(c) : classes.delete(c), on)
-    },
-    addEventListener: (type, f) => void heard.set(type, [...(heard.get(type) ?? []), f]),
-    listeners: type => (heard.get(type) ?? []).length,
-    removeEventListener: (type, f) =>
-      void heard.set(
-        type,
-        (heard.get(type) ?? []).filter(x => x !== f)
-      ),
-    fire(type, e = {}) {
-      for (const f of heard.get(type) ?? []) f.call(el, { type, target: el, currentTarget: el, ...e });
-    },
-    appendChild(c) {
-      el.children.push(c);
-      if (c.isOption) el.options.push(c);
-      c.parentNode = c.parentElement = el;
-      return c;
-    },
-    remove() {
-      const all = el.parentNode?.children;
-      if (all?.includes(el)) all.splice(all.indexOf(el), 1);
-      el.parentNode = el.parentElement = null;
-    },
-    append: (...all) => all.forEach(c => el.appendChild(typeof c === 'string' ? { text: c } : c)),
-    contains: () => false,
-    querySelectorAll: () => [],
-    setAttribute() {},
-    toggleAttribute() {},
-    getAttribute: () => null,
-    focus() {},
-    load() {}
-  });
-  return el;
-}
+const KINDS = new Map<string, typeof HTMLElement>([
+  ['input', HTMLInputElement],
+  ['select', HTMLSelectElement]
+]);
+const element = (tag = 'div'): HTMLElement => new (KINDS.get(tag) ?? HTMLElement)(tag);
 
 // what room.html has, by id: its tags; and the ids in the views, which are places for other parts of the room
-const WEB = path.join(__dirname, '../../web'),
-  text = file => fs.readFileSync(path.join(WEB, file), 'utf8'),
-  views = fs.readdirSync(path.join(WEB, 'src'), { recursive: true }).filter(f => f.endsWith('.tsx'));
-const TAGS = new Map([
-  ...views.flatMap(f => [...text('src/' + f).matchAll(/\sid="(wp-[^"]+)"/g)].map(m => [m[1], 'div'])),
-  ...[...text('room.html').matchAll(/<([a-z]+)\b[^>]*?\sid="([^"]+)"/g)].map(m => [m[2], m[1]])
+const WEB = path.join(import.meta.dirname, '../../web'),
+  text = (file: string) => fs.readFileSync(path.join(WEB, file), 'utf8'),
+  views = fs.readdirSync(path.join(WEB, 'src'), { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.tsx'));
+const TAGS = new Map<string, string>([
+  ...views.flatMap(f =>
+    [...text('src/' + f).matchAll(/\sid="(wp-[^"]+)"/g)].map(([, id = '']): [string, string] => [id, 'div'])
+  ),
+  ...[...text('room.html').matchAll(/<([a-z]+)\b[^>]*?\sid="([^"]+)"/g)].map(
+    ([, tag = '', id = '']): [string, string] => [id, tag]
+  )
 ]);
 
 /** The element the page has by this id, null when it has none. */
-function roomElement(id) {
-  if (!TAGS.has(id)) return null;
-  const el = element(TAGS.get(id));
+function roomElement(id: string): HTMLElement | null {
+  const tag = TAGS.get(id);
+  if (tag === undefined) return null;
+  const el = element(tag);
   el.parentNode = el.parentElement = element();
   el.firstChild = el.firstElementChild = element();
   return el;
 }
 
 /** An answer that is there already: with it as /config.json, start() returns with the room's socket asked for. */
-const answered = value => ({ then: f => answered(f(value)), catch: () => answered(value) });
+const answered = (value: unknown): object => ({
+  then: (f: (value: unknown) => unknown) => answered(f(value)),
+  catch: () => answered(value)
+});
+
+/** What the page sent on a socket. */
+export interface Frame {
+  readonly type: string;
+  readonly [key: string]: unknown;
+}
+const isFrame = (x: unknown): x is Frame =>
+  typeof x === 'object' && x !== null && 'type' in x && typeof x.type === 'string';
+
+/** What a test puts on R in place of the room's own. A player or a timeline has no more in it than the test is about. */
+export type Stubs = Partial<Omit<RoomApp, 'P' | 'TL'>> & { P?: object | null; TL?: object | null };
+
+/** What the scripts and the tests put on the page's window. */
+interface Hooks {
+  __WATCHPARTY_BASE: string;
+  __wpConfigP: object;
+  __wpUiBase: object;
+  innerWidth: number;
+  dispatchEvent: (e: { type: string }) => void;
+  __wpRoomApp?: RoomApp;
+  __wpHost?: Host;
+  __wpRoom?: { _debug: typeof roomDebug };
+  __wpLocalCopy?: object;
+  Hls?: object;
+  SubtitlesOctopus?: object;
+}
+
+interface Asked {
+  method?: string;
+  body?: string;
+}
+interface Options {
+  kept?: Map<string, string>;
+  now?: number;
+  config?: object;
+  search?: string;
+  answers?: (url: string, options: Asked) => unknown;
+  world?: object;
+}
 
 /**
  * The page at /room/<id>, signed in. o: {kept: another page's storage; now: ms; config: what of /config.json;
  * answers: (url, options) -> what fetch gets, or a promise of it; world: globals of the test's own}. It starts with
  * start(), as a page does that has been read to its end.
  */
-function roomPage(o) {
-  const byId = new Map(),
-    timers = new Map(),
-    sockets = [],
-    scripts = [],
-    reported = [];
+export function roomPage(o: Options) {
+  const byId = new Map<string, HTMLElement | null>(),
+    timers = new Map<number, { f: () => void; at: number; every: number }>(),
+    sockets: FakeSocket[] = [],
+    asked: string[] = [];
   let ids = 1;
-  const page = { now: o.now ?? 1.7e12, sockets, scripts, reported, asked: [] };
-  const $ = id => {
-    if (!byId.has(id)) byId.set(id, roomElement(id));
-    return byId.get(id);
+  const page = { now: o.now ?? 1.7e12, sockets, asked };
+  const $ = (id: string): HTMLElement | null => {
+    let el = byId.get(id);
+    if (el === undefined) byId.set(id, (el = roomElement(id)));
+    return el;
   };
   const local = storage(o.kept);
   if (!local.getItem('wp_room_auth'))
     local.setItem('wp_room_auth', JSON.stringify({ server: 's', user: 'u1', name: 'alice', token: 'tok' }));
   class FakeDate extends Date {
-    constructor(...a) {
-      super(...(a.length ? a : [page.now]));
+    constructor(at: number | string | Date = page.now) {
+      super(at);
     }
-    static now() {
+    static override now() {
       return page.now;
     }
   }
   class FakeSocket {
-    constructor(url) {
-      Object.assign(this, { url, readyState: 0, sent: [] });
+    readonly url: string;
+    readyState = 0;
+    readonly sent: Frame[] = [];
+    onopen: ((e: object) => void) | null = null;
+    onmessage: ((e: { data: string }) => void) | null = null;
+    onclose: ((e: object) => void) | null = null;
+    constructor(url: string) {
+      this.url = url;
       sockets.push(this);
     }
-    send(text) {
-      this.sent.push(JSON.parse(text));
+    send(text: string) {
+      const frame: unknown = JSON.parse(text);
+      if (!isFrame(frame)) throw new Error('no frame: ' + text);
+      this.sent.push(frame);
     }
     close() {
       this.readyState = 3;
@@ -151,14 +235,14 @@ function roomPage(o) {
     // the server's side
     open() {
       this.readyState = 1;
-      this.onopen({});
+      there(this.onopen)({});
     }
-    say(m) {
-      this.onmessage({ data: typeof m === 'string' ? m : JSON.stringify(m) });
+    say(m: unknown) {
+      there(this.onmessage)({ data: typeof m === 'string' ? m : JSON.stringify(m) });
     }
     drop(e = { code: 1006, wasClean: false }) {
       this.readyState = 3;
-      if (this.onclose) this.onclose(e);
+      this.onclose?.(e);
     }
   }
   const document = Object.assign(element('document'), {
@@ -168,10 +252,10 @@ function roomPage(o) {
     fullscreenElement: null,
     body: element('body'),
     documentElement: element('html'),
-    head: Object.assign(element('head'), { appendChild: s => void scripts.push(s) }),
+    head: Object.assign(element('head'), { appendChild: () => {} }),
     getElementById: $,
     createElement: element,
-    createTextNode: text => ({ text }),
+    createTextNode: (text: string) => ({ text }),
     title: ''
   });
   const location = {
@@ -181,21 +265,24 @@ function roomPage(o) {
     href: 'http://wp/room/abcdefgh23' + (o.search ?? ''),
     pathname: '/room/abcdefgh23',
     search: o.search ?? '',
-    reload: () => page.asked.push('reload'),
-    replace: to => page.asked.push(to)
+    reload: () => asked.push('reload'),
+    replace: (to: string) => asked.push(to)
   };
-  const timer = every => (f, ms) => {
-    timers.set(ids, { f, at: page.now + (ms || 0), every: every ? ms : 0 });
-    return ids++;
-  };
-  const clear = id => void timers.delete(id);
-  const window = Object.assign(element('window'), {
+  const timer =
+    (every: boolean) =>
+    (f: () => void, ms = 0) => {
+      timers.set(ids, { f, at: page.now + ms, every: every ? ms : 0 });
+      return ids++;
+    };
+  const clear = (id: number) => void timers.delete(id);
+  const hooks: Hooks = {
     __WATCHPARTY_BASE: '',
     __wpConfigP: answered({ jellyfinPublicUrl: 'http://jf', ...o.config }),
     __wpUiBase: nothing,
     innerWidth: 1280,
-    dispatchEvent: e => void page.asked.push(e.type)
-  });
+    dispatchEvent: e => void asked.push(e.type)
+  };
+  const window = Object.assign(element('window'), hooks);
   const context = vm.createContext({
     window,
     document,
@@ -214,19 +301,23 @@ function roomPage(o) {
     URL,
     URLSearchParams,
     CustomEvent: class {
-      constructor(type, init) {
+      constructor(type: string, init?: object) {
         Object.assign(this, { type }, init);
       }
     },
     Option: class {
-      constructor(text, value) {
+      constructor(text: string, value: string) {
         Object.assign(this, { text, value, isOption: true });
       }
     },
-    fetch: (url, opt = {}) => {
-      page.asked.push((opt.method ?? 'GET') + ' ' + url);
-      const answer = (o.answers ?? (() => ({ Id: 'u1', Name: 'alice' })))(String(url), opt);
-      return Promise.resolve(answer).then(x => ({ ok: true, status: 200, text: async () => JSON.stringify(x) }));
+    fetch: (url: string, opt: Asked = {}) => {
+      asked.push((opt.method ?? 'GET') + ' ' + url);
+      const answer = (o.answers ?? (() => ({ Id: 'u1', Name: 'alice' })))(url, opt);
+      return Promise.resolve(answer).then(x => ({
+        ok: true,
+        status: 200,
+        text: () => Promise.resolve(JSON.stringify(x))
+      }));
     },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     Audio: class {
@@ -241,15 +332,16 @@ function roomPage(o) {
     ...o.world
   });
   room.runInContext(context);
-  const R = window.__wpRoomApp;
+  const R = there(window.__wpRoomApp);
   /** The clock goes on, and every timer that is due runs in its turn. */
-  const pass = async ms => {
+  const pass = async (ms: number) => {
     for (const end = page.now + ms; ;) {
-      const [id, next] = [...timers].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0] ?? [];
-      if (!next || next.at > end) {
+      const due = [...timers].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+      if (!due || due[1].at > end) {
         page.now = end;
         break;
       }
+      const [id, next] = due;
       page.now = next.at;
       if (next.every) next.at += next.every;
       else timers.delete(id);
@@ -261,33 +353,64 @@ function roomPage(o) {
   const settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise(done => setImmediate(done));
   };
-  const start = parts => {
-    Object.assign(R, parts);
+  const stub = (parts: Stubs) => void Object.assign(R, parts);
+  const start = (parts: Stubs) => {
+    stub(parts);
     document.readyState = 'complete';
     document.fire('DOMContentLoaded');
     return settle();
   };
-  return Object.assign(page, { R, $, window, document, location, kept: local.kept, pass, settle, start });
+  return Object.assign(page, {
+    R,
+    $: (id: string) => there($(id)),
+    window,
+    document,
+    location,
+    kept: local.kept,
+    pass,
+    settle,
+    stub,
+    start
+  });
 }
 
-/** Stand-ins that do nothing, by their names. */
-const quiet = names => Object.fromEntries(names.split(' ').map(name => [name, () => {}]));
+/** Stand-ins by their names. */
+export function standIns(names: string, make: (name: string) => (...a: unknown[]) => void): object {
+  const all = dict<(...a: unknown[]) => void>();
+  for (const name of names.split(' ')) all[name] = make(name);
+  return all;
+}
+/** Stand-ins that do nothing. */
+export const quiet = (names: string): object => standIns(names, () => () => {});
+
+/** An element the page took for one of its own, as the one of this file that it is. */
+export function fake(el: unknown): HTMLElement {
+  if (el instanceof HTMLElement) return el;
+  throw new Error('not an element of fake-room.ts');
+}
 
 /** The code of a page's nth inline script, as the build put it there (web/src/inline/). */
-const inline = (page, n) =>
-  [...fs.readFileSync(path.join(WEB_DIST, page), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)][n][1];
+export const inline = (page: string, n: number): string =>
+  there([...fs.readFileSync(path.join(WEB_DIST, page), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)][n]?.[1]);
 
+interface HeadOptions {
+  at?: string;
+  get?: (key: string) => string | null;
+  device?: boolean | null;
+}
 /**
  * A page's first script, run. at: the address; get: what the browser's storage has under a key; device: set to light
  * or not (null: it can't say). -> its window, the properties it set on <html> in turn, the attributes there, the events
  * it hears.
  */
-function head(page, { at = '/', get = () => null, device = false }) {
-  const heard = Object.create(null),
-    attr = Object.create(null),
-    set = [],
-    on = (type, f) => (heard[type] = f);
-  const window = vm.createContext({
+export function head(page: string, { at = '/', get = () => null, device = false }: HeadOptions) {
+  const heard = new Set<string>(),
+    attr = new Map<string, string>(),
+    set: [property: string, value: string][] = [],
+    on = (type: string) => void heard.add(type);
+  const window: { window?: object; __WATCHPARTY_BASE?: string } = {};
+  window.window = window;
+  Object.assign(window, {
     location: { pathname: at },
     localStorage: { getItem: get },
     matchMedia: device === null ? undefined : () => ({ matches: device, addEventListener: on }),
@@ -296,15 +419,12 @@ function head(page, { at = '/', get = () => null, device = false }) {
     document: {
       write() {},
       documentElement: {
-        style: { setProperty: (k, v) => set.push([k, v]) },
-        setAttribute: (k, v) => (attr[k] = v),
-        removeAttribute: k => delete attr[k]
+        style: { setProperty: (k: string, v: string) => set.push([k, v]) },
+        setAttribute: (k: string, v: string) => attr.set(k, v),
+        removeAttribute: (k: string) => attr.delete(k)
       }
     }
   });
-  window.window = window;
-  vm.runInContext(inline(page, 0), window);
+  vm.runInContext(inline(page, 0), vm.createContext(window));
   return { window, set, attr, heard };
 }
-
-module.exports = { quiet, roomPage, inline, head };

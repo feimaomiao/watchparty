@@ -403,7 +403,7 @@ function finish() {
     const get = kept instanceof Error ? () => { throw kept; } : k => k === 'wp_mode' ? kept : null; // prettier-ignore
     const [room, help] = PAGES.map(p => {
       const { attr, heard } = head(p, { get, device });
-      return [attr['data-wp-mode'] || 'dark', Object.keys(heard).sort().join()];
+      return [attr.get('data-wp-mode') || 'dark', [...heard].sort().join()];
     });
     return JSON.stringify(room) === JSON.stringify(help) ? room : { room, help };
   };

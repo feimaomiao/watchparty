@@ -3,13 +3,15 @@
 // room.css's or chat-overlay.css's instead: what the page is laid out by, and what a view has in common with the scripts
 // still in web/.
 // Run: node tests/web/test-view-classes.ts
-'use strict';
-const assert = require('assert'),
-  fs = require('fs'),
-  path = require('path');
-const ts = require('typescript');
-const { WEB_DIST } = require('../toolchain.ts');
-const SRC = path.join(__dirname, '../../web/src').replace(/\\/g, '/');
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+import toolchain from '../toolchain.ts';
+import { there } from './typed.ts';
+
+const { WEB_DIST } = toolchain;
+const SRC = path.join(import.meta.dirname, '../../web/src').replace(/\\/g, '/');
 
 // What has no rule there: the tests find an element by it, or another stylesheet has the rule (.material-icons, and
 // .bad in signin-view.tsx's own [&>.bad]).
@@ -27,42 +29,48 @@ const HOOKS = [
  * word -> where it is written, for the classes in `files` (`made`: a file that is on no disk, for the test of this): what
  * a className is, and what cn() and cva() are given, through the names of constants. Something it can't read is an error.
  */
-function classes(files, made = {}) {
-  const options = { jsx: ts.JsxEmit.ReactJSX, allowImportingTsExtensions: true, noEmit: true, types: [] };
-  options.module = ts.ModuleKind.ESNext;
-  options.moduleResolution = ts.ModuleResolutionKind.Bundler;
+function classes(files: string[], made = new Map<string, string>()) {
+  const options: ts.CompilerOptions = {
+    jsx: ts.JsxEmit.ReactJSX,
+    allowImportingTsExtensions: true,
+    noEmit: true,
+    types: [],
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler
+  };
   const host = ts.createCompilerHost(options),
-    { readFile, fileExists } = host;
-  host.readFile = f => made[f] ?? readFile(f);
-  host.fileExists = f => f in made || fileExists(f);
+    disk = { ...host };
+  host.readFile = f => made.get(f) ?? disk.readFile(f);
+  host.fileExists = f => made.has(f) || disk.fileExists(f);
   host.getSourceFile = (f, how) => {
     const text = host.readFile(f);
     return text === undefined ? undefined : ts.createSourceFile(f, text, how, true);
   };
   const program = ts.createProgram(files, options, host),
     checker = program.getTypeChecker();
-  const found = new Map(),
-    read = new Set();
-  const calls = (node, ...names) => ts.isCallExpression(node) && names.includes(node.expression.getText());
-  const at = node => {
+  const found = new Map<string, string>(),
+    read = new Set<ts.Node>();
+  const calls = (node: ts.Node, ...names: string[]): node is ts.CallExpression =>
+    ts.isCallExpression(node) && names.includes(node.expression.getText());
+  const at = (node: ts.Node) => {
     const file = node.getSourceFile();
     return `${path.basename(file.fileName)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
   };
-  function declared(name) {
+  function declared(name: ts.Node) {
     let symbol = checker.getSymbolAtLocation(name);
     if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
     return symbol?.valueDeclaration;
   }
   // What a component was given is read where it is written, which is where it is called className. A default value
   // is written here.
-  const ofPart = from => ts.isParameter(from) && !ts.isCallExpression(from.parent.parent); // (LIST.map(x => ...))
-  const isGiven = from => ts.isBindingElement(from) && ofPart(from.parent.parent);
+  const ofPart = (from: ts.Node) => ts.isParameter(from) && !ts.isCallExpression(from.parent.parent); // (LIST.map(x => ...))
+  const isGiven = (from: ts.Node): from is ts.BindingElement => ts.isBindingElement(from) && ofPart(from.parent.parent);
   /** All that a component was given, or the rest of it: props, ...props. */
-  function isProps(node) {
+  function isProps(node: ts.Node) {
     const from = ts.isIdentifier(node) && declared(node);
     return !!from && (ofPart(from) || (isGiven(from) && !!from.dotDotDotToken));
   }
-  function take(node) {
+  function take(node: ts.Node) {
     if (read.has(node)) return;
     read.add(node);
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) {
@@ -87,7 +95,7 @@ function classes(files, made = {}) {
     } else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
       take(node.expression); // (TONES[tone]: any of them)
     } else if (ts.isParenthesizedExpression(node) || ts.isJsxExpression(node)) {
-      take(node.expression);
+      take(there(node.expression));
     } else if (calls(node, 'cn', 'cva')) {
       node.arguments.forEach(take);
     } else if (ts.isIdentifier(node) && node.text !== 'undefined') {
@@ -103,15 +111,15 @@ function classes(files, made = {}) {
     } else if (!/^(undefined|null|false)$/.test(node.getText())) unread(node);
   }
   // { size: 'big', class: 'flex' }: the others say when
-  function compound(node) {
+  function compound(node: ts.Expression) {
     if (!ts.isObjectLiteralExpression(node) || !node.properties.every(ts.isPropertyAssignment)) unread(node);
     for (const p of node.properties) if (/^class(Name)?$/.test(p.name.getText())) take(p.initializer);
   }
-  const unread = node => {
+  function unread(node: ts.Node): never {
     throw new Error(`${at(node)}: which classes are these? ${node.getText()}`);
-  };
-  function look(node) {
-    if (ts.isJsxAttribute(node) && node.name.getText() === 'className') take(node.initializer);
+  }
+  function look(node: ts.Node) {
+    if (ts.isJsxAttribute(node) && node.name.getText() === 'className') take(there(node.initializer));
     if (calls(node, 'cn', 'cva')) take(node);
     if (ts.isJsxSpreadAttribute(node) && !isProps(node.expression)) {
       const type = checker.getTypeAtLocation(node.expression);
@@ -119,7 +127,7 @@ function classes(files, made = {}) {
     }
     ts.forEachChild(node, look);
   }
-  for (const file of files) look(program.getSourceFile(file));
+  for (const file of files) look(there(program.getSourceFile(file)));
   return found;
 }
 
@@ -127,34 +135,39 @@ function classes(files, made = {}) {
  * The classes a stylesheet has rules for: of each selector the first, as another one in it has none by that. `any`: each
  * of them, for a stylesheet written by hand.
  */
-function ruled(css, any) {
-  const found = new Set(),
+function ruled(css: string, any = false) {
+  const found = new Set<string>(),
     plain = css.replace(/\/\*[^]*?\*\/|(?<!\\)"[^"\n]*"/g, '');
-  for (const [, heads] of plain.matchAll(/((?:\\.|[^\\{};])+)\{/g))
+  for (const [, heads = ''] of plain.matchAll(/((?:\\.|[^\\{};])+)\{/g))
     for (const head of heads.split(/(?<!\\),(?![^()]*\))/)) {
       const names = [...head.matchAll(/\.(?=[a-z_\\-])((?:\\[0-9a-f]{1,6} |\\.|[\w-])+)/gi)];
       // (\: is a colon, and a digit that comes first is written \32 with a space)
-      const letter = (_, code, as) => as ?? String.fromCodePoint(parseInt(code, 16));
-      for (const [, name] of any ? names : names.slice(0, 1))
+      const letter = (_: string, code: string, as?: string) => as ?? String.fromCodePoint(parseInt(code, 16));
+      for (const [, name = ''] of any ? names : names.slice(0, 1))
         found.add(name.replace(/\\(?:([0-9a-f]{1,6}) |(.))/gi, letter));
     }
   return found;
 }
-const there = ruled(fs.readFileSync(path.join(WEB_DIST, 'ui-base.css'), 'utf8'));
+const base = ruled(fs.readFileSync(path.join(WEB_DIST, 'ui-base.css'), 'utf8'));
 const byHand = ['room.css', 'chat-overlay.css'].map(f => ruled(fs.readFileSync(path.join(WEB_DIST, f), 'utf8'), true));
-const has = word => there.has(word) || (word.startsWith('wp-') && byHand.some(sheet => sheet.has(word)));
-const unknown = found => [...found.keys()].filter(word => !HOOKS.includes(word) && !has(word));
+const has = (word: string) => base.has(word) || (word.startsWith('wp-') && byHand.some(sheet => sheet.has(word)));
+const unknown = (found: Map<string, string>) => [...found.keys()].filter(word => !HOOKS.includes(word) && !has(word));
 
 // ---- it finds one, wherever a view can have it ----
 const view = `${SRC}/made.tsx`;
-const inView = (body, top = '') =>
-  classes([view], {
-    [view]:
-      `import { cn } from 'cn';\nimport { cva } from 'class-variance-authority';\nimport { TONE } from './tone.ts';\n${top}\n` +
-      `export const A = ({ on, className }: { on: string; className?: string }) => ${body};\n`,
-    [`${SRC}/tone.ts`]: "export const TONE = { a: 'text-white', b: 'flex' };"
-  });
-for (const [body, top] of [
+const inView = (body: string, top = '') =>
+  classes(
+    [view],
+    new Map([
+      [
+        view,
+        `import { cn } from 'cn';\nimport { cva } from 'class-variance-authority';\nimport { TONE } from './tone.ts';\n${top}\n` +
+          `export const A = ({ on, className }: { on: string; className?: string }) => ${body};\n`
+      ],
+      [`${SRC}/tone.ts`, "export const TONE = { a: 'text-white', b: 'flex' };"]
+    ])
+  );
+const bodies: [body: string, top?: string][] = [
   ['<p className="flex text-white" />'],
   ["<p className={cn('flex', className, 'text-white')} />"],
   ["<p className={on === 'grid-x' ? 'flex' : 'text-white'} />"],
@@ -172,8 +185,8 @@ for (const [body, top] of [
     "<p className={box()} />;\nexport const b = cn(cva('text-white', { defaultVariants: { size: 'big' } }))",
     'const box = cva("flex");'
   ]
-])
-  assert.deepStrictEqual(unknown(inView(body, top)), ['text-white'], body);
+];
+for (const [body, top] of bodies) assert.deepStrictEqual(unknown(inView(body, top)), ['text-white'], body);
 for (const body of [
   '<p className={on.trim()} />',
   "<p className={cn({ 'text-white': on })} />",
@@ -197,7 +210,7 @@ for (const body of [
   "<p {...more} />;\nconst more = { id: 'text-white' }"
 ])
   assert.deepStrictEqual(unknown(inView(body)), [], body);
-for (const [word, is] of [
+const words: [word: string, is: boolean][] = [
   ['flex', true],
   ['fle', false],
   ['hover:bg-ink/8', true],
@@ -210,8 +223,8 @@ for (const [word, is] of [
   ['wp-swatch--on', true], // (and there only together with another)
   ['wp-emote-zw', true], // (chat-overlay.css's)
   ['wp-set-itme', false]
-])
-  assert.strictEqual(has(word), is, word);
+];
+for (const [word, is] of words) assert.strictEqual(has(word), is, word);
 
 assert.deepStrictEqual(
   [...ruled('.\\32 xl\\:flex, :where(.space-x > :not(.last)) {} @media (width) { .a\\,b:is(.c, .d *) { top: .5px } }')],
@@ -220,7 +233,7 @@ assert.deepStrictEqual(
 
 // ---- our views ----
 const views = fs
-  .readdirSync(SRC, { recursive: true })
+  .readdirSync(SRC, { recursive: true, encoding: 'utf8' })
   .filter(f => f.endsWith('.tsx'))
   .map(f => `${SRC}/${f.replace(/\\/g, '/')}`);
 const ours = classes(views);

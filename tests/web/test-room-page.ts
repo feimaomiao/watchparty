@@ -1,8 +1,12 @@
 // room.js as it is served, on a page of its own (fake-room.ts): what its controls do.
 // Run: node tests/web/test-room-page.ts
-'use strict';
-const assert = require('assert');
-const { quiet, roomPage } = require('./fake-room.ts');
+import assert from 'node:assert';
+import { parseJson } from '../../web/src/shared/json.ts';
+import { number, recordOf, shape, text } from '../../web/src/shared/shape.ts';
+import { fake, quiet, roomPage, standIns } from './fake-room.ts';
+import { there } from './typed.ts';
+
+type Page = ReturnType<typeof roomPage>;
 
 // what the page calls of its parts as it starts, and here has no use for
 const NO_PARTS = quiet(
@@ -10,18 +14,16 @@ const NO_PARTS = quiet(
 );
 
 async function quality() {
-  const open = async kept => {
+  const open = async (kept?: Map<string, string>) => {
     const page = roomPage({ kept });
-    const loads = [];
+    const loads: [string, number | null][] = [];
     await page.start({ ...NO_PARTS, loadAgain: p => loads.push([p.item, page.R.bitrate]) });
-    page.R.P = { item: 'i1' };
+    page.stub({ P: { item: 'i1' } });
     return Object.assign(page, { loads });
   };
-  const pick = (page, level) => {
-    page.R.pickQuality(level);
-  };
-  const kept = page => JSON.parse(page.kept.get('wp_room_set:abcdefgh23')).v;
-  const shown = page => {
+  const readKept = shape({ v: recordOf(text) }, {});
+  const kept = (page: Page) => ({ ...there(readKept(parseJson(page.kept.get('wp_room_set:abcdefgh23')))).v });
+  const shown = (page: Page) => {
     page.R.qualityMenu(); // (asked again as it is opened)
     return page.R.shown.bar.get().quality.value;
   };
@@ -29,18 +31,18 @@ async function quality() {
   let page = await open();
   assert.strictEqual(shown(page), '0', 'Auto to begin with');
   page.R.bitrate = 9e6;
-  pick(page, '4000000');
+  page.R.pickQuality('4000000');
   assert.deepStrictEqual(kept(page), { wp_room_bitrate: '4000000' }, 'the level picked is kept, for this room');
   assert.strictEqual(shown(page), '4000000', 'and shown');
   assert.deepStrictEqual(page.loads, [['i1', null]], 'the stream is loaded again, at the new level');
   page.R.search.type('ab'); // (a search under way counts its requests)
   await page.pass(300);
-  pick(page, '3000000');
+  page.R.pickQuality('3000000');
   assert.strictEqual(kept(page).wp_room_bitrate, '3000000', 'a search changes nothing about that');
 
   page = await open(page.kept);
   assert.strictEqual(shown(page), '3000000', 'a reload keeps the pick');
-  pick(page, '0');
+  page.R.pickQuality('0');
   assert.deepStrictEqual([kept(page), shown(page)], [{}, '0'], 'Auto forgets it');
 
   // what a pick left in browsers until 2026-12-24
@@ -51,12 +53,19 @@ async function quality() {
 /** The player's keys, and the bars over the picture in full screen: what is open or held is asked of what they show. */
 async function keysAndBars() {
   const page = roomPage({}),
-    did = [];
-  const note = name => [name, (...a) => void did.push([name, ...a])];
-  await page.start({ ...NO_PARTS, ...Object.fromEntries('leaveHome setVolume togglePlay'.split(' ').map(note)) });
+    did: unknown[] = [];
+  await page.start({
+    ...NO_PARTS,
+    ...standIns(
+      'leaveHome setVolume togglePlay',
+      name =>
+        (...a) =>
+          void did.push([name, ...a])
+    )
+  });
   const { bar, clock } = page.R.shown,
     { document } = page;
-  const press = key => {
+  const press = (key: string) => {
     document.fire('keydown', { key, target: document.body, preventDefault() {} });
     return JSON.stringify(did.splice(0));
   };
@@ -75,13 +84,14 @@ async function keysAndBars() {
     return classList.contains('wp-idle');
   };
   assert.strictEqual(await idle(), true, 'the bars go');
-  for (const [store, busy, free] of [
-    [bar, { open: true }, { open: false }],
-    [clock, { held: 500 }, { held: null }]
-  ]) {
-    store.set(busy);
-    assert.strictEqual(await idle(), false, 'not while in use: ' + JSON.stringify(busy));
-    store.set(free);
+  const uses: [busy: () => void, free: () => void, what: string][] = [
+    [() => bar.set({ open: true }), () => bar.set({ open: false }), 'open'],
+    [() => clock.set({ held: 500 }), () => clock.set({ held: null }), 'held']
+  ];
+  for (const [busy, free, what] of uses) {
+    busy();
+    assert.strictEqual(await idle(), false, 'not while in use: ' + what);
+    free();
     await page.pass(3100);
     assert.strictEqual(classList.contains('wp-idle'), true, 'and after that they do');
   }
@@ -90,35 +100,39 @@ async function keysAndBars() {
 /** A page left open while its server was updated, or put back to an older build. */
 async function otherServer() {
   // (the page's objects are of a realm of its own)
-  const same = (x, y, ...why) => assert.deepStrictEqual(JSON.parse(JSON.stringify(x)), y, ...why);
-  const calls = [];
-  const note = name => [name, (...a) => void calls.push([name, ...a])];
+  const same = (x: unknown, y: unknown, why?: string) => assert.deepStrictEqual(parseJson(JSON.stringify(x)), y, why);
+  const calls: [string, ...unknown[]][] = [];
   const page = roomPage({});
   const heard =
     'onTimeline onWaiting onShows heardStates rejoined notice renderShows renderInfo renderGifs renderMyGifs';
   await page.start({
     ...NO_PARTS,
-    ...Object.fromEntries(
-      (heard + ' setSub renderSubStyle renderRoomName renderRoomSet showTheme').split(' ').map(note)
+    ...standIns(
+      heard + ' setSub renderSubStyle renderRoomName renderRoomSet showTheme',
+      name =>
+        (...a) =>
+          void calls.push([name, ...a])
     ),
     keptColors: theme => (theme ? JSON.stringify(theme) : null)
   });
-  const called = name => calls.filter(c => c[0] === name).map(c => c.slice(1));
-  const overlay = [];
-  const channel = page.window.__wpHost.socket();
+  const called = (name: string) => calls.filter(c => c[0] === name).map(c => c.slice(1));
+  const overlay: (string | undefined)[] = [];
+  const readFrame = shape({}, { type: text });
+  const channel = there(page.window.__wpHost).socket();
   Object.assign(channel, {
     onopen: () => channel.send('{"type":"hello"}'),
-    onmessage: e => overlay.push(JSON.parse(e.data).type)
+    onmessage: (e: { data: unknown }) => overlay.push(readFrame(parseJson(e.data))?.type)
   });
 
-  const [ws] = page.sockets;
+  const ws = there(page.sockets[0]);
   ws.open();
   const timeline = { rev: 3, item: 'i1', phase: 'paused', pos: 12 };
   const joined = { type: 'joined', you: 'alice', now: page.now, shows: [], timeline };
   ws.say({ ...joined, meta: { name: 7, allowed: 'bob', created: 'x', duck: 3, subStyle: [], theme: { accent: 1 } } });
   await page.pass(0);
   same(called('onTimeline'), [[timeline, true]], 'settings of another kind: the room goes on');
-  same([page.R.joined, page.R.roomMeta], [true, { theme: {} }]);
+  const noTheme: object = {};
+  same([page.R.joined, page.R.roomMeta], [true, { theme: noTheme }]);
   same([page.R.present, page.R.HOLDERS], [[], []], 'and so it does without what came later');
 
   ws.say({
@@ -143,16 +157,17 @@ async function otherServer() {
   }
 
   // the socket was away: the film stays on, and somebody synced its subtitles, or put them back
-  page.R.P = { item: 'i1', subNow: 2 };
+  page.stub({ P: { item: 'i1', subNow: 2 } });
   const setSubs = () => called('setSub').length;
   const subfiles = { i1: { sub: 2, key: 'k1', fmt: 'srt' } };
-  for (const [files, more] of [
+  const rejoins: [files: object, more: number][] = [
     [{}, 0],
     [subfiles, 1],
     [subfiles, 0],
     [{ i1: { ...subfiles.i1, key: 'k2' } }, 1],
     [{}, 1]
-  ]) {
+  ];
+  for (const [files, more] of rejoins) {
     const before = setSubs();
     ws.say({ ...joined, subfiles: files });
     assert.strictEqual(setSubs() - before, more, 'joined again: the subtitle is put on again if its file is another');
@@ -172,16 +187,16 @@ async function signedOut() {
   const noop =
     'stopItem dropFrame infoState infoShown onTimeline onShows renderShows renderInfo renderGifs renderMyGifs';
   for (const closed of ['before', 'while signing in', 'after']) {
-    const answers = url => {
+    const answers = (url: string) => {
       if (url.includes('Initiate')) return { Code: '123456', Secret: 's' };
       if (url.includes('AuthenticateWith')) return { AccessToken: 'new', User: { Id: 'u1', Name: 'alice' } };
       return url.includes('Connect?') ? { Authenticated: true } : { Id: 'u1', Name: 'alice' };
     };
     const page = roomPage({ answers });
     await page.start({ ...NO_PARTS, ...quiet(noop) });
-    const [ws] = page.sockets;
+    const ws = there(page.sockets[0]);
     ws.open();
-    const gone = ws.onclose; // (a browser says so a moment after close(), or a good while)
+    const gone = there(ws.onclose); // (a browser says so a moment after close(), or a good while)
     ws.say({ type: 'error', reason: 'auth' });
     assert.deepStrictEqual([ws.readyState, page.$('wp-signin').hidden], [3, false], 'the sign-in is up');
     if (closed === 'before') gone({ code: 1000, wasClean: true });
@@ -193,8 +208,9 @@ async function signedOut() {
     await page.pass(3000);
     const open = page.sockets.filter(s => s.readyState !== 3);
     assert.strictEqual(open.length, 1, 'one socket, its close heard ' + closed);
-    open[0].open();
-    assert.strictEqual(open[0].sent[0].token, 'new', 'with the new sign-in');
+    const again = there(open[0]);
+    again.open();
+    assert.strictEqual(again.sent[0]?.token, 'new', 'with the new sign-in');
   }
 }
 
@@ -202,7 +218,7 @@ async function signedOut() {
 async function signedOutConnecting() {
   const page = roomPage({});
   await page.start(NO_PARTS);
-  const [ws] = page.sockets;
+  const ws = there(page.sockets[0]);
   page.R.A = null;
   ws.open();
   assert.deepStrictEqual([ws.sent, ws.readyState], [[], 3]);
@@ -214,16 +230,21 @@ async function playerBack() {
     'applyVolume applyOffset wireShows sendCopyState startRoomNav resetTheme toggleFullscreen duckLease renderBar ' +
     'renderInfo renderShows renderGifs renderMyGifs renderSubStyle renderRoomName renderRoomSet showTheme feedCopies ' +
     'askItem onShows infoState';
-  const on = (item, rev) => ({ type: 'timeline', rev, item, phase: 'paused', pos: 12 });
-  const film = id => ({ Id: id, Name: id, Type: 'Movie' });
+  const on = (item: string, rev: number) => ({ type: 'timeline', rev, item, phase: 'paused', pos: 12 });
+  const film = (id?: string) => ({ Id: id, Name: id, Type: 'Movie' });
+  const retry = (p: Page) => {
+    const action = p.R.shown.stage.get().said?.action;
+    if (!action || !('fn' in action)) throw new Error('no Retry');
+    action.fn();
+  };
   // how, and what the room hears and the player does then
-  const ways = [
-    ['Retry', p => p.R.shown.stage.get().said.action.fn(), ['tl-player true'], ['load i1']],
-    ["the room's next item", p => p.sockets[0].say(on('i2', 4)), ['tl-player true'], ['load i2']],
+  const ways: [string, (p: Page) => void, string[], string[]][] = [
+    ['Retry', retry, ['tl-player true'], ['load i1']],
+    ["the room's next item", p => there(p.sockets[0]).say(on('i2', 4)), ['tl-player true'], ['load i2']],
     ['something put on', p => p.R.startItem('i3'), ['tl-player true', 'tl-load i3'], ['stop']]
   ];
   for (const [way, go, heard, does] of ways) {
-    const done = [];
+    const done: string[] = [];
     const page = roomPage({
       answers: url => (url.includes('/Items/') ? film(url.split('/').pop()) : { Id: 'u1', Name: 'alice' })
     });
@@ -234,16 +255,16 @@ async function playerBack() {
       loadItem: id => done.push('load ' + id),
       stopItem: () => done.push('stop')
     });
-    const [ws] = page.sockets;
+    const ws = there(page.sockets[0]);
     ws.open();
     ws.say({ type: 'joined', you: 'alice', now: page.now, shows: [], timeline: on('i1', 3) });
     assert.deepStrictEqual(done.splice(0), ['load i1']);
-    page.window.__wpRoom._debug.fail('No.');
-    assert.match(page.R.shown.stage.get().said.text, /^No\./);
+    there(page.window.__wpRoom)._debug.fail('No.');
+    assert.match(page.R.shown.stage.get().said?.text ?? '', /^No\./);
     ws.sent.length = 0;
     go(page);
     await page.settle();
-    const said = ws.sent.filter(m => m.type.startsWith('tl-')).map(m => `${m.type} ${m.on ?? m.item}`);
+    const said = ws.sent.filter(m => m.type.startsWith('tl-')).map(m => m.type + ' ' + String(m.on ?? m.item));
     assert.deepStrictEqual([said, done], [heard, does], way);
     assert.deepStrictEqual([page.R.failed, page.R.shown.stage.get().said], [false, null], way);
   }
@@ -257,9 +278,16 @@ async function subtitleTiming() {
     'renderRoomName renderRoomSet showTheme rejoined onShows onTimeline notice';
   await page.start({ ...quiet(noop), keptColors: () => null });
   const ass = { timeOffset: 0 };
-  page.R.P = { item: 'i1', octo: ass };
-  const joined = suboffsets => ({ type: 'joined', you: 'alice', now: page.now, shows: [], timeline: null, suboffsets });
-  const [ws] = page.sockets;
+  page.stub({ P: { item: 'i1', octo: ass } });
+  const joined = (suboffsets: object) => ({
+    type: 'joined',
+    you: 'alice',
+    now: page.now,
+    shows: [],
+    timeline: null,
+    suboffsets
+  });
+  const ws = there(page.sockets[0]);
   ws.open();
   ws.say(joined({ i1: 1 }));
   assert.strictEqual(ass.timeOffset, 1, 'as the page came in');
@@ -271,7 +299,8 @@ async function subtitleTiming() {
 
 /** Another sound, another quality: the item loaded again as it was, but for the pick. */
 async function loadedAgain() {
-  const asked = []; // what Jellyfin was asked, how it would play the item
+  const readAsk = shape({ AudioStreamIndex: number, SubtitleStreamIndex: number }, {});
+  const asked: [audio: number, sub: number][] = []; // what Jellyfin was asked, how it would play the item
   const source = {
     Id: 'm1',
     SupportsDirectPlay: false,
@@ -285,12 +314,13 @@ async function loadedAgain() {
   const page = roomPage({
     answers: (url, { body }) => {
       if (!url.includes('/PlaybackInfo')) return { Id: 'i1', Name: 'Film', Type: 'Movie', MediaSources: [source] };
-      asked.push(JSON.parse(body));
+      const ask = there(readAsk(parseJson(body)));
+      asked.push([ask.AudioStreamIndex, ask.SubtitleStreamIndex]);
       return { MediaSources: [source], PlaySessionId: 'ps' };
     }
   });
   const make = page.document.createElement;
-  page.document.createElement = tag =>
+  page.document.createElement = (tag?: string) =>
     Object.assign(make(tag), { canPlayType: () => '', remove() {}, removeAttribute() {}, load() {} });
   const { R } = page;
   const noop = 'tick wireShows sendCopyState startRoomNav resetTheme togglePlay playNext infoPlayed apply checkReady';
@@ -311,15 +341,15 @@ async function loadedAgain() {
     tries: 1
   });
   await page.settle();
-  const pick = async does => {
+  const pick = async (does: () => void) => {
     asked.length = 0;
     does();
-    const { audioPick, subPick, startAt, h264, noDirect, noCopy, why, trigger, tries } = R.P;
+    const { audioPick, subPick, startAt, h264, noDirect, noCopy, why, trigger, tries } = there(R.P);
     await page.settle();
-    R.P.v.fire('loadedmetadata'); // (its subtitle goes on)
+    fake(R.P?.v).fire('loadedmetadata'); // (its subtitle goes on)
     await page.settle();
     return {
-      asked: asked.map(b => [b.AudioStreamIndex, b.SubtitleStreamIndex]),
+      asked: [...asked],
       load: [audioPick, subPick, startAt, h264, noDirect, noCopy, why, trigger, tries]
     };
   };
@@ -350,14 +380,16 @@ async function loadedAgain() {
 /** A player at the very end of its film counts for the room's start, though Firefox has nothing after it: readyState 2. */
 async function readyAtTheEnd() {
   const page = roomPage({});
-  await page.start({ ...NO_PARTS, soundCheck() {} });
-  const [ws] = page.sockets,
+  await page.start(NO_PARTS);
+  const ws = there(page.sockets[0]),
     { R } = page;
   ws.open();
   const told = () => ws.sent.filter(m => m.type === 'tl-ready').length;
-  R.TL = { item: 'i1', phase: 'loading', pos: 300, at: 0, rev: 4, waitingFor: [] }; // (longer, as Jellyfin has it)
   const v = { duration: 120, currentTime: 120, readyState: 2, ended: false, buffered: { length: 0 } };
-  R.P = { item: 'i1', kind: 'file', meta: true, v };
+  page.stub({
+    TL: { item: 'i1', phase: 'loading', pos: 300, at: 0, rev: 4, waitingFor: [] }, // (longer, as Jellyfin has it)
+    P: { item: 'i1', kind: 'file', meta: true, v }
+  });
   R.checkReady();
   assert.strictEqual(told(), 0, 'not while it still loads');
   v.ended = true;
@@ -365,20 +397,13 @@ async function readyAtTheEnd() {
   assert.strictEqual(told(), 1);
 }
 
-(async () => {
-  await quality();
-  await keysAndBars();
-  await loadedAgain();
-  await subtitleTiming();
-  await otherServer();
-  await signedOut();
-  await signedOutConnecting();
-  await playerBack();
-  await readyAtTheEnd();
-})().then(
-  () => console.log('all room page tests passed'),
-  e => {
-    console.error(e);
-    process.exitCode = 1;
-  }
-);
+await quality();
+await keysAndBars();
+await loadedAgain();
+await subtitleTiming();
+await otherServer();
+await signedOut();
+await signedOutConnecting();
+await playerBack();
+await readyAtTheEnd();
+console.log('all room page tests passed');

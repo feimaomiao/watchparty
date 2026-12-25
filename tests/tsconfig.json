@@ -7,15 +7,10 @@
   },
   "include": [".", "../build-web.ts", "../eslint.config.ts"],
   "exclude": [
-    "web/fake-room.ts",
     "web/test-home-logic.ts",
     "web/test-info-logic.ts",
     "web/test-room-logic.ts",
-    "web/test-room-page.ts",
-    "web/test-shared-logic.ts",
-    "web/test-shows-logic.ts",
-    "web/test-ui-logic.ts",
-    "web/test-view-classes.ts"
+    "web/test-shows-logic.ts"
   ],
   "references": [{ "path": "tsconfig.pages.json" }]
 }
