@@ -1,6 +1,5 @@
-// What the call's view keeps (V), for as long as the page is there. The tests read it at state.call.
+// What the call's view keeps (V), for as long as the page is there.
 import { dict } from '../shared/dict.ts';
-import { O } from './from-overlay.ts';
 import type { CallView } from './types.ts';
 
 export const V: CallView = {
@@ -15,7 +14,6 @@ export const V: CallView = {
   popZ: 0,
   camRot: null,
   camExtra: [],
-  camMoreOpen: false,
   camPlace: '',
   tileBad: dict(),
   tileHealAt: dict(),
@@ -29,4 +27,3 @@ export const V: CallView = {
   meter: null,
   micTestGen: 0
 };
-O.state.call = V;

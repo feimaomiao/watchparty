@@ -8,11 +8,12 @@ import type { MessageRow, Quote, Row, Rows, SystemRow } from '../rows.ts';
 import { newMsgLabel } from '../words.ts';
 import { chat } from './chat.ts';
 import { BASE, state } from './core.ts';
+import { gifGone } from './draw.ts';
 import { follow, following, stay, toEnd } from './follow.ts';
 import { focusBox } from './input.ts';
 import { clearNewbar } from './lines.ts';
 import { startReply } from './reply.ts';
-import { gifGone, jumpTo } from './rows.ts';
+import { jumpTo } from './rows.ts';
 import { sendReact } from './wire.ts';
 
 declare module 'react' {

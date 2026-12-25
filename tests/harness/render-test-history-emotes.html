@@ -44,7 +44,7 @@
     T.addMessage({ id: 3, user: 'carol', nick: 'Carol', text: 'agreed', ts: T0 + 20,
                    replyTo: { id: 1, user: 'bob', nick: 'Bob', text: 'KEKW' } }, true);
     // the board's replayed stickers, also before the map: one emote, one plain glyph
-    var O = window.__wpOverlayApp;
+    var O = window.__WATCHPARTY_TEST__;
     O.addSticker({ id: 's1', user: 'bob', nick: 'Bob', e: 'KEKW', x: 0.5, y: 0.5, s: 1, ttl_ms: 60000, replayed: true });
     O.addSticker({ id: 's2', user: 'bob', nick: 'Bob', e: '🎉', x: 0.3, y: 0.3, s: 1, ttl_ms: 60000, replayed: true });
     c.stkBefore = document.querySelectorAll('.wp-stk .wp-stk-img').length;              // want 0

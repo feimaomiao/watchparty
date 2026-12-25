@@ -432,7 +432,7 @@ const ck = (n, c, info) => {
             open: T.state.open,
             err,
             snapIn: !!(T.state.callSnap && T.state.callSnap.inCall),
-            bad: T && T.state && T.state.call.tileBad,
+            bad: T && T.call.tileBad,
             hidden: document.hidden,
             peers: Object.keys(sn.peers).map(k => [
               k,
@@ -441,7 +441,7 @@ const ck = (n, c, info) => {
               sn.peers[k].remoteCam,
               JSON.stringify(sn.peers[k].inTier)
             ]),
-            tiles: T && T.state && Object.keys(T.state.call.callTiles || {})
+            tiles: T && Object.keys(T.call.callTiles || {})
           };
         }))
     );

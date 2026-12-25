@@ -1,12 +1,13 @@
 // The chat's emote picker (picker/), in the form (form.tsx), open while chat.picker says so: what a pick does here.
-import { host } from '../../room/host.ts';
 import { leaveForm, openPicker, Picker, type PickerPlace } from '../../picker/picker.tsx';
 import type { What } from '../../picker/sections.ts';
+import { host } from '../../room/host.ts';
 import { useStore } from '../../ui/use-store.ts';
 import { chat, show } from './chat.ts';
 import { sendGif } from './compose.ts';
-import { O, state } from './core.ts';
+import { state } from './core.ts';
 import { get, isElement } from './find.ts';
+import { gifSearch } from './gif-search.ts';
 import { focusBox, insertText } from './input.ts';
 import { noteRecent } from './recent.ts';
 import { hideAc } from './suggest.ts';
@@ -47,9 +48,8 @@ const HERE: PickerPlace = {
   }
 };
 
-/** (O.gifSearch is there once the overlay's parts are, and so at its first opening.) */
 export function ChatPicker() {
-  return useStore(picker.store, s => s.opened) && <Picker model={picker} gifs={O.gifSearch} at={HERE} />;
+  return useStore(picker.store, s => s.opened) && <Picker model={picker} gifs={gifSearch} at={HERE} />;
 }
 export function togglePicker(panel: HTMLElement): void {
   if (chat.get().picker) return close();

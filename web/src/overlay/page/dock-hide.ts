@@ -1,9 +1,10 @@
+import { dockStore } from '../../callview/dock-store.ts';
 import { host } from '../../room/host.ts';
+import { floatPlace } from '../places.ts';
 import { state } from './core.ts';
 import { within } from './find.ts';
 import { floatView, savedPos } from './float.ts';
 import { dockIdleMs, sidePref } from './prefs.ts';
-import { floatPlace } from '../places.ts';
 
 const DOCK_SHOW_GUARD_MS = 600; // clicks the dock ignores right after reappearing (renderDockLook)
 // Kept in the area over the movie. Default: the screen edge on the sidebar's side, middle —
@@ -27,22 +28,15 @@ function dockHideMs(): number {
 }
 function dockBusy(): boolean {
   const d = state.dock,
-    t = state.tray;
-  if (state.stkDrag || (t && t.style.display !== 'none')) return true;
+    { menu, settings, tray } = dockStore.get();
+  if (state.stkDrag || tray) return true;
   // keyboard focus only: a clicked button keeps focus too, and must not pin the dock open
   const at = document.activeElement;
   let focused = !!d && !!at && d.contains(at);
   try {
     focused &&= !!at?.matches(':focus-visible');
   } catch {}
-  return (
-    !!d &&
-    (d.classList.contains('wp-box--drag') ||
-      focused ||
-      state.setOpen ||
-      state.menuOpen ||
-      !!state.callSnap?.audioBlocked)
-  );
+  return !!d && (d.classList.contains('wp-box--drag') || focused || settings || menu || !!state.callSnap?.audioBlocked);
 }
 export function renderDockLook(): void {
   const d = state.dock;

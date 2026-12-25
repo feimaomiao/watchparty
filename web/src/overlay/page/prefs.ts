@@ -6,7 +6,8 @@ import { lsGet, lsSet } from '../../shared/storage.ts';
 import type { Layout, LayoutPrefs } from '../app.ts';
 import { CAM_MAX } from '../cams.ts';
 import { effectiveLayout } from '../places.ts';
-import { O, state } from './core.ts';
+import { relayout } from './asks.ts';
+import { state } from './core.ts';
 
 // ---- layout (see effectiveLayout): where the chat and the cameras go ----
 export function prefGet(key: string, otherwise: string): string;
@@ -49,7 +50,7 @@ export function setCamPick(user: string, v: string): void {
   else delete o[user];
   prefSet('wp_cam_pick', JSON.stringify(o));
   if (v === 'hide' && state.camSpot === user) state.camSpot = null;
-  O.relayout();
+  relayout();
 }
 // How far this viewer turned someone's picture, clockwise (0, 90, 180 or 270), by user name: for a
 // camera that is mounted sideways or upside down. Only on this viewer's screen; nothing is sent.
@@ -63,7 +64,7 @@ export function setCamTurn(user: string, deg: number): void {
   if (deg) o[user] = deg;
   else delete o[user];
   prefSet('wp_cam_turn', JSON.stringify(o));
-  O.relayout();
+  relayout();
 }
 export function currentLayout(): Layout {
   return effectiveLayout(layoutPrefs(), !!state.callSnap?.inCall);

@@ -1,7 +1,10 @@
 // Which cameras this viewer sees, and what each one's tile says of the person.
 import type { Snapshot } from '../call/view.ts';
 import type { Cam, LayoutPrefs } from '../overlay/app.ts';
-import { O, state } from './from-overlay.ts';
+import { linkNote, rotateCams } from '../overlay/cams.ts';
+import { state } from '../overlay/page/core.ts';
+import { setIcon } from '../overlay/page/notices.ts';
+import { camTurn } from '../overlay/page/prefs.ts';
 import { attachStream, setText, setTitle } from './page.ts';
 import { V } from './state.ts';
 import { dropTile, makeTile } from './tiles.ts';
@@ -21,7 +24,7 @@ export const camsOn = (snap: Snapshot): Cam[] =>
 export function renderTiles(snap: Snapshot, cams: Cam[], prefs: LayoutPrefs, now: number): string[] {
   const speaker = prefs.view === 'speaker',
     wasExtra = V.camExtra;
-  const rot = O.rotateCams(cams, { max: prefs.camMax, pick: prefs.pick, spot: state.camSpot, speaker }, V.camRot, now);
+  const rot = rotateCams(cams, { max: prefs.camMax, pick: prefs.pick, spot: state.camSpot, speaker }, V.camRot, now);
   V.camRot = rot.st;
   V.camExtra = rot.extra;
   const { large } = rot,
@@ -57,14 +60,14 @@ function renderTile(id: string, snap: Snapshot, is: TileState): void {
   }
   t.user = pr.user || pr.name || null;
   setText(t.label, nameOf(pr));
-  O.setIcon(t.label, pr.remoteMic ? '' : 'mic_off'); // muted; before the name, where a long one can't cut it off
+  setIcon(t.label, pr.remoteMic ? '' : 'mic_off'); // muted; before the name, where a long one can't cut it off
   attachStream(t.video, pr.stream);
   // a camera that just rotated IN (it wasn't being sent) takes a moment to start again: no alarm
-  const note = O.linkNote(pr, is.now - t.shownAt),
+  const note = linkNote(pr, is.now - t.shownAt),
     who = whoOf(id, pr);
   setText(t.note, note.text);
   t.el.classList.toggle('wp-tile--weak', note.over);
-  const deg = String(O.camTurn(who) || '');
+  const deg = String(camTurn(who) || '');
   if ((t.el.getAttribute('data-turn') || '') !== deg) {
     if (deg) t.el.setAttribute('data-turn', deg);
     else t.el.removeAttribute('data-turn');
@@ -79,7 +82,7 @@ function renderTile(id: string, snap: Snapshot, is: TileState): void {
   setTitle(pin, pinned ? 'Unpin' : 'Pin (always show this camera)');
   spot.hidden = is.large === null;
   const spotOn = !!state.camSpot && state.camSpot === who;
-  O.setIcon(spot, spotOn ? 'close_fullscreen' : 'open_in_full');
+  setIcon(spot, spotOn ? 'close_fullscreen' : 'open_in_full');
   setTitle(spot, spotOn ? 'Back to whoever is talking' : 'Keep this camera large');
   shot.hidden = !(snap.photos?.allOn && pr.hasVideo);
   shot.disabled = !!pr.shooting;

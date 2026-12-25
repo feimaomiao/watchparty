@@ -1,17 +1,22 @@
 // What the chat does with each message on the room's socket.
-import { neverHeard } from '../../shared/message.ts';
+import { toCall } from '../../callview/bridge.ts';
 import { dict } from '../../shared/dict.ts';
+import { neverHeard } from '../../shared/message.ts';
 import { displayName } from '../../shared/person.ts';
 import type { ErrorOut, JoinedOut, ProfileOut, ServerMessage } from '../../shared/protocol.gen.ts';
+import { addSticker, clearStickers, removeSticker } from '../../stickers/board.ts';
+import { onStickerNo } from '../../stickers/drop.ts';
 import { renderBadge } from './badge.ts';
-import { draw, show } from './chat.ts';
-import { O, state } from './core.ts';
+import { show, together } from './chat.ts';
+import { state } from './core.ts';
+import { gifGone } from './draw.ts';
 import { loadEmotes, setGifs, setMyGifs } from './emote-map.ts';
 import { toEnd } from './follow.ts';
+import { gifSearch } from './gif-search.ts';
 import { noteBuild, renderTyping, say, setPresence } from './lines.ts';
 import { notice } from './notices.ts';
 import { cancelReply } from './reply.ts';
-import { addMessage, gifGone, notePics, setReaction, showHistory } from './rows.ts';
+import { addMessage, notePics, setReaction, showHistory } from './rows.ts';
 
 // The server is the only keeper of nick/color (profiles.json, per Jellyfin account): the browser
 // keeps no copy, so a sign-out leaves nothing of one viewer's profile for the next.
@@ -57,21 +62,21 @@ function onJoined(m: JoinedOut): void {
   cancelReply();
   state.goneGifs = new Set(m.goneGifs);
   setGifs(m.gifs); // (before the history's rows)
-  O.gifFilterIs(m.meta?.gifFilter);
-  O.gifSearchIs(m.gifSearch);
+  gifSearch.filterIs(m.meta?.gifFilter);
+  gifSearch.keyIs(m.gifSearch);
   setMyGifs(m.myGifs);
   showHistory(m.history ?? []);
   toEnd();
   state.unread = 0;
   renderBadge();
   if (typeof m.emoteRev === 'number' && m.emoteRev !== state.emoteRev) loadEmotes();
-  O.toCall({ type: 'joined', room: m.room, call: m.call });
-  O.clearStickers();
-  for (const x of m.stickers ?? []) O.addSticker({ ...x, replayed: true });
+  toCall({ type: 'joined', room: m.room, call: m.call });
+  clearStickers();
+  for (const x of m.stickers ?? []) addSticker({ ...x, replayed: true });
   noteBuild(m.build);
 }
 /** All that a frame changes in the chat is drawn once, or twice with a pop-up in it (which draws at once). */
-export const onFrame = (m: ServerMessage): void => draw(() => heard(m));
+export const onFrame = (m: ServerMessage): void => together(() => heard(m));
 
 function heard(m: ServerMessage): void {
   switch (m.type) {
@@ -108,15 +113,15 @@ function heard(m: ServerMessage): void {
     case 'gif-gone':
       return gifGone(m.id);
     case 'gif-search':
-      return O.gifSearchIs(m.id);
+      return gifSearch.keyIs(m.id);
     case 'room-meta':
-      return O.gifFilterIs(m.meta?.gifFilter);
+      return gifSearch.filterIs(m.meta?.gifFilter);
     case 'sticker':
-      return O.addSticker(m);
+      return addSticker(m);
     case 'unsticker':
-      return O.removeSticker(m.id, true);
+      return removeSticker(m.id, true);
     case 'sticker-no':
-      return O.onStickerNo(m);
+      return onStickerNo(m);
     // the call's (web/src/call/session.ts)
     case 'call-state':
     case 'call-ok':
@@ -126,7 +131,7 @@ function heard(m: ServerMessage): void {
     case 'call-photo-part':
     case 'call-photo-end':
     case 'call-photo-no':
-      return O.toCall(m);
+      return toCall(m);
     // the room's page's own (web/src/room/page/heard.ts)
     case 'suboffset':
     case 'subfile':

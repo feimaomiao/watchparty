@@ -1,5 +1,6 @@
 // What the chat shows (list.tsx, form.tsx, panel.tsx draw it).
 import { flushSync } from 'react-dom';
+import { draw } from '../../ui/draw.ts';
 import { createStore } from '../../ui/store.ts';
 import type { Emoticon, NamedEmote } from '../app.ts';
 import type { ReplyTo } from '../messages.ts';
@@ -28,15 +29,19 @@ export const chat = createStore<Chat>({
   picker: false
 });
 
-let batches = 0;
-/** What `does` changes is on the page when this returns, in one drawing: one in another is part of it. */
-export function draw(does: () => void): void {
-  if (batches) return does();
-  batches++;
+let frame = false;
+/** It is on the page when this returns, or as the frame that brought it ends (`together`). */
+export function show(change: Partial<Chat>): void {
+  if (frame) chat.set(change);
+  else draw(chat, change);
+}
+/** What `does` changes in the chat is drawn once, as it ends: one in another is part of it. */
+export function together(does: () => void): void {
+  if (frame) return does();
+  frame = true;
   try {
     flushSync(does);
   } finally {
-    batches--;
+    frame = false;
   }
 }
-export const show = (change: Partial<Chat>): void => draw(() => chat.set(change));

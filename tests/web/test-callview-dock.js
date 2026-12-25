@@ -34,29 +34,19 @@ const dock = {
   querySelector: sel => [...controls.values()].find(el => el.matches(sel)),
   getBoundingClientRect: () => ({ top })
 };
-const laid = { pure: false };
-let looks = 0,
-  picked = [];
-const state = { callSnap: null, dock, menuOpen: false, stickers: {}, setOpen: false };
-const O = {
-  state,
-  currentLayout: () => laid,
-  layoutPrefs: () => laid,
-  callButtonView: snap => snap?.button ?? { state: 'idle', text: 'Call', title: 'x', disabled: false },
-  camPicks: () => ({}),
-  chatAlpha: () => 0.42,
-  dockIdleMs: () => 3000,
-  prefGet: (key, otherwise) => otherwise,
-  setCamPick: (who, pick) => picked.push([who, pick]),
-  relayout() {},
-  notice() {},
-  renderDockLook: () => void looks++
-};
+let looks = 0; // how often it is seen to where it is, and whether it hides
+Object.assign(dock, {
+  offsetWidth: -1, // (as wide as it was: state.dockW)
+  classList: { contains: () => false, toggle: cls => void (cls === 'wp-dock--gone' && looks++) }
+});
+const kept = new Map();
+global.localStorage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) };
+global.location = { origin: 'https://wp.example' };
 global.HTMLMediaElement = class {};
 global.document = { activeElement: null, body: {} };
 const called = [];
 global.window = {
-  __wpOverlayApp: O,
+  __wpHost: { infoUp: () => true }, // (no movie to keep out of: it stays)
   innerHeight: 800,
   addEventListener() {},
   __wpCall: {
@@ -66,11 +56,15 @@ global.window = {
   }
 };
 const D = require('../../web/src/callview/dock.ts');
+const { dockStore } = require('../../web/src/callview/dock-store.ts');
 const { V } = require('../../web/src/callview/state.ts');
+const { state } = require('../../web/src/overlay/page/core.ts');
+const { camPicks } = require('../../web/src/overlay/page/prefs.ts');
 const { addShot, dropShot, shotsStore } = require('../../web/src/callview/shots.ts');
-const now = () => D.dockStore.get();
+Object.assign(state, { dock, dockAwake: true });
+const now = () => dockStore.get();
 let drawn = 0;
-D.dockStore.subscribe(() => drawn++);
+dockStore.subscribe(() => drawn++);
 
 const person = more => ({ name: 'Bob', user: 'bob', state: 'connected', level: 0, remoteMic: true, ...more });
 const inCall = (peers, more) => ({ inCall: true, pressure: 0, peers, local: { mic: true, cam: false }, ...more });
@@ -87,22 +81,20 @@ eq('the microphone of a call that is over is no one’s', [now().mic, now().cam]
 
 // ---- its menu ----
 D.toggleCallMenu();
-eq('open, and it keeps the dock', [now().menu, now().menuUp, state.menuOpen], [true, false, true]);
+eq('open', [now().menu, now().menuUp], [true, false]);
 D.toggleCallMenu(false);
 top = 700;
 D.toggleCallMenu();
 eq('upwards from the lower half', [now().menu, now().menuUp], [true, true]);
 D.join(true);
-eq(
-  'it closes, and the join is asked for in the same click',
-  [now().menu, state.menuOpen, called],
-  [false, false, ['join true']]
-);
+eq('it closes, and the join is asked for in the same click', [now().menu, called], [false, ['join true']]);
 D.toggleCallMenu(true);
-say({ ...state.callSnap, button: { state: 'busy', text: 'Joining…', title: 'x', disabled: true } });
-eq('nothing to choose while it joins', [now().menu, now().callOff], [false, true]);
+const was = state.callSnap;
+say(null);
+eq('nothing to choose once there is no call to join', [now().menu, now().callOff], [false, true]);
 D.toggleCallMenu();
 eq('nor to open', now().menu, false);
+say(was);
 
 // ---- in it ----
 controls.get('callbtn').focus();
@@ -154,7 +146,7 @@ gone.add('campick');
 D.renderMoreChips(snap);
 eq(
   'a pick closes the list, and the focus goes to what opened it',
-  [now().moreOpen, now().more.length, picked, document.activeElement.name],
+  [now().moreOpen, now().more.length, Object.entries(camPicks()), document.activeElement.name],
   [false, 1, [['bob', 'pin']], 'camsmore']
 );
 gone.add('camsmore').add('callmic').delete('callbtn');

@@ -1,6 +1,6 @@
 // The microphone's test in Settings, before a join.
+import { state } from '../overlay/page/core.ts';
 import { refreshDevices } from './devices.ts';
-import { state } from './from-overlay.ts';
 import { stopMicMeter } from './mic.ts';
 import { callNotify } from './page.ts';
 import { renderSettings } from './settings-draw.ts';

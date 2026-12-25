@@ -8,6 +8,7 @@ const { beforeEach, mock, test } = require('node:test');
 // ---- the page, as much of it as these modules touch ----
 const classes = new Set(['wp-chat-off']);
 const prefs = new Map();
+let videos = []; // the movie, when there is one
 globalThis.window = globalThis;
 globalThis.location = { origin: 'https://wp.example', href: 'https://wp.example/room/r1' };
 globalThis.document = {
@@ -15,6 +16,7 @@ globalThis.document = {
   readyState: 'complete',
   activeElement: null,
   querySelector: () => null,
+  getElementsByTagName: () => videos,
   body: {
     classList: {
       contains: c => classes.has(c),
@@ -27,6 +29,7 @@ Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: { getItem: k => prefs.get(k) ?? null, setItem: (k, v) => prefs.set(k, v), removeItem: k => prefs.delete(k) }
 });
+globalThis.HTMLMediaElement = class {};
 globalThis.fetch = () => new Promise(() => {}); // (/emotes.json: each test gives its map)
 globalThis.dispatchEvent = () => true;
 let playing = null;
@@ -37,13 +40,15 @@ globalThis.__wpHost = {
   nowItem: () => playing,
   deviceId: () => 'dev',
   streamOnly: () => undefined,
-  infoUp: () => false
+  infoUp: () => false,
+  picture: () => null
 };
 
 const src = '../../web/src/overlay/';
-const { chat, draw, show } = require(src + 'page/chat.ts'),
+const { setDoers } = require(src + 'page/asks.ts'),
+  { chat, show, together } = require(src + 'page/chat.ts'),
   { refreshNowPlaying, sendGif, submit } = require(src + 'page/compose.ts'),
-  { O, state } = require(src + 'page/core.ts'),
+  { state } = require(src + 'page/core.ts'),
   { onFrame } = require(src + 'page/heard.ts'),
   { clearDivider } = require(src + 'page/lines.ts'),
   { notice, notices } = require(src + 'page/notices.ts'),
@@ -51,21 +56,10 @@ const { chat, draw, show } = require(src + 'page/chat.ts'),
   { redrawEmotes } = require(src + 'page/rows.ts'),
   { hideAc, moveAc, suggestFor, takeAc } = require(src + 'page/suggest.ts'),
   { stopTyping, typedNow } = require(src + 'page/wire.ts'),
-  { withLine, withMessage } = require(src + 'rows.ts');
+  { withLine, withMessage } = require(src + 'rows.ts'),
+  { toasts } = require('../../web/src/stickers/state.ts');
 
-// what the overlay's other scripts put there, noted
-const calls = [];
-for (const name of [
-  'toCall',
-  'clearStickers',
-  'addSticker',
-  'gifFilterIs',
-  'gifSearchIs',
-  'refreshStickerFaces',
-  'trayChanged'
-])
-  O[name] = (...args) => void calls.push([name, ...args]);
-O.maybeToast = (m, replay) => void calls.push(['toast', m.id, !!replay]);
+setDoers({ relayout() {}, redrawNames: redrawEmotes }); // (chat-overlay.ts)
 
 const T0 = 1770000000;
 const msg = (id, text, more) => ({ type: 'msg', id, user: 'bob', nick: 'Bob', text, ts: T0 + Number(id), ...more });
@@ -82,7 +76,6 @@ let sent = [];
 
 beforeEach(() => {
   sent = [];
-  calls.length = 0;
   prefs.clear();
   Object.assign(state, { user: 'alice', nick: '', color: '', open: true, unread: 0, build: '', authFail: null });
   Object.assign(state, { emoteMap: {}, emotes7: {}, nowPlaying: null });
@@ -216,13 +209,31 @@ test('joined empties and fills the list, also after every reconnect', () => {
   startReply(rows()[0]);
   onFrame({ type: 'typing', users: [{ user: 'bob', name: 'Bob' }] });
   assert.strictEqual(chat.get().typing, 'Bob is typing…');
-  calls.length = 0;
   onFrame(joined({ history: [msg('1', 'one'), msg('2', 'two')], present: ['alice', 'bob', 'carol'] }));
   assert.deepStrictEqual(messages().map(said), ['one', 'two']);
   const { reply, typing, status, fresh } = chat.get();
   assert.deepStrictEqual([reply, state.replyTo, typing, fresh, state.unread], [null, null, '', 0, 0]);
   assert.deepStrictEqual(status, { text: '3 here', tip: 'alice\nbob\ncarol', live: true });
-  assert.ok(!calls.some(c => c[0] === 'toast' && !c[2])); // (nothing of it pops up)
+});
+test('closed, a message pops up over the picture, and nothing of the history does', () => {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  videos = [{ closest: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 360 }) }];
+  try {
+    state.open = false;
+    onFrame(joined({ history: [msg('1', 'one'), msg('2', 'two')] }));
+    assert.deepStrictEqual(toasts.get().toasts, []);
+    onFrame(msg('3', 'three'));
+    assert.deepStrictEqual(
+      toasts.get().toasts.map(t => [t.who, t.tokens[0].value]),
+      [['Bob', 'three']]
+    );
+    mock.timers.tick(20000); // it goes,
+    mock.timers.tick(1000); // and is gone
+    assert.deepStrictEqual(toasts.get().toasts, []);
+  } finally {
+    videos = [];
+    mock.timers.reset();
+  }
 });
 test('closed: the first unread one gets a rule and its author’s name, and each is counted', () => {
   onFrame(joined({ history: [msg('1', 'one')] }));
@@ -356,18 +367,18 @@ test('suggestions for the word being typed', () => {
 // ---- drawn once ----
 test('what one frame changes is one batch, and one in another is part of it', () => {
   const order = [];
-  draw(() => {
+  together(() => {
     order.push('a');
-    draw(() => order.push('b'));
+    together(() => order.push('b'));
     order.push('c');
   });
   assert.deepStrictEqual(order, ['a', 'b', 'c']);
   assert.throws(() =>
-    draw(() => {
+    together(() => {
       throw new Error('x');
     })
   );
-  draw(() => order.push('d')); // (an error leaves no batch open)
+  together(() => order.push('d')); // (an error leaves no batch open)
   assert.strictEqual(order.length, 4);
 });
 

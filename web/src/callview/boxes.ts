@@ -1,22 +1,15 @@
 // ---- video windows (Floating video): one per camera, remembered per person ----
 import type { At, CamBox, View } from '../overlay/app.ts';
+import { state } from '../overlay/page/core.ts';
+import { NO_DRAG, contain, dragBox, floatView, savePos, savedPos } from '../overlay/page/float.ts';
+import { FLOAT_MARGIN, floatPlace, floatWidth } from '../overlay/places.ts';
 import { dict } from '../shared/dict.ts';
-import { FLOAT_MARGIN, NO_DRAG, O, state } from './from-overlay.ts';
+import { reportDisplaySize } from './display-size.ts';
 import { hit } from './page.ts';
 import { SELF, SPK } from './types.ts';
 import type { Tile } from './types.ts';
 
-// (chat-overlay.js from before it was TypeScript asks the map itself what is its own: this goes with the last of those)
-const noBoxes = (): Record<string, CamBox> =>
-  Object.defineProperty(dict<CamBox>(), 'hasOwnProperty', {
-    value(this: object, key: string): boolean {
-      return Object.hasOwn(this, key);
-    },
-    writable: true,
-    configurable: true
-  });
-const boxes = (): Record<string, CamBox> => (state.boxes ??= noBoxes());
-export const boxOf = (key: string): CamBox | undefined => state.boxes?.[key];
+export const boxOf = (key: string): CamBox | undefined => state.boxes[key];
 
 interface BoxOptions {
   width?: number; // a first-timer's
@@ -33,16 +26,16 @@ function makeBox(key: string, o: BoxOptions): CamBox {
   grip.className = 'wp-box-size';
   grip.title = 'Drag to resize';
   el.appendChild(grip);
-  O.contain(el);
+  contain(el);
   const prefKey = 'wp_box_' + key;
   function place(): void {
     if (el.classList.contains('wp-box--drag') || !el.parentNode) return;
-    const v = O.floatView(),
-      pos = O.savedPos(prefKey);
-    const w = O.floatWidth(pos?.[2] || o.width || 320, v.w);
+    const v = floatView(),
+      pos = savedPos(prefKey);
+    const w = floatWidth(pos?.[2] || o.width || 320, v.w);
     el.style.width = w + 'px';
     const h = el.offsetHeight || Math.round((w * 9) / 16);
-    const at = pos ? O.floatPlace(pos[0], pos[1], w, h, v.w, v.h, v.x0) : o.defaultAt(w, h, v);
+    const at = pos ? floatPlace(pos[0], pos[1], w, h, v.w, v.h, v.x0) : o.defaultAt(w, h, v);
     el.style.left = at.left + 'px';
     el.style.top = at.top + 'px';
     // resize grip on the side facing the middle, so it never sits against an edge
@@ -51,14 +44,14 @@ function makeBox(key: string, o: BoxOptions): CamBox {
   el.addEventListener('pointerdown', function (e) {
     const resize = e.target === grip;
     if (e.button !== 0 || (!resize && hit(e, NO_DRAG))) return;
-    O.dragBox(
+    dragBox(
       e,
       el,
-      { resize, left: el.classList.contains('wp-box--grip-left'), width: (w, room) => O.floatWidth(w, room) },
+      { resize, left: el.classList.contains('wp-box--grip-left'), width: (w, room) => floatWidth(w, room) },
       function (q) {
-        O.savePos(prefKey, el, Math.round(q.width));
+        savePos(prefKey, el, Math.round(q.width));
         place();
-        if (resize) O.reportDisplaySize(); // a bigger window may want a sharper picture
+        if (resize) reportDisplaySize(); // a bigger window may want a sharper picture
       }
     );
   });
@@ -69,7 +62,7 @@ function makeBox(key: string, o: BoxOptions): CamBox {
 // camera starts bottom-left.
 export function tileBox(t: Tile, index: number): CamBox {
   const self = t.key === SELF;
-  return (boxes()[t.key] ??= makeBox(self ? 'self' : 'peer:' + (t.user || t.key), {
+  return (state.boxes[t.key] ??= makeBox(self ? 'self' : 'peer:' + (t.user || t.key), {
     defaultAt(w, h, v) {
       const M = FLOAT_MARGIN;
       if (self) return { left: v.x0 + 16, top: Math.max(M, v.h - h - 110) };
@@ -78,14 +71,14 @@ export function tileBox(t: Tile, index: number): CamBox {
   }));
 }
 export function dropBox(key: string): void {
-  const bx = state.boxes?.[key];
+  const bx = state.boxes[key];
   if (!bx) return;
   bx.el.remove();
-  delete state.boxes?.[key];
+  delete state.boxes[key];
 }
 export function dropAllBoxes(): void {
-  for (const k of Object.keys(boxes())) dropBox(k);
-  state.boxes = noBoxes();
+  for (const k of Object.keys(state.boxes)) dropBox(k);
+  state.boxes = dict();
 }
 // Speaker view, Floating: ONE window holding the large picture and the strip (a grid inside).
 export type SpeakerBox = CamBox & { inner: HTMLElement };
@@ -106,6 +99,6 @@ export function speakerBox(): SpeakerBox {
   inner.className = 'wp-call-grid wp-call-grid--speaker';
   made.el.insertBefore(inner, made.grip);
   const bx = { ...made, inner, fresh: true };
-  boxes()[SPK] = bx;
+  state.boxes[SPK] = bx;
   return bx;
 }

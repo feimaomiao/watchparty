@@ -22,9 +22,6 @@ _ASSET_HEADERS = {"Cache-Control": "private, no-cache"}
 # Everything the pages load from us, served from web/dist/ at the same basename.
 WEB_ASSETS = (
     "chat-overlay.js",
-    "overlay-call.js",
-    "overlay-stickers.js",
-    "overlay-gifsearch.js",
     "chat-overlay.css",
     "stall-telemetry.js",
     "call.js",

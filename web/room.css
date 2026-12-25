@@ -220,7 +220,7 @@ body.wp-info-on #wp-skipbox { display: none; }
    title card: the logo (or the title in the serif), the episode, the facts, the overview, one
    action. It sits over the <video> and under the page's messages; the picture comes up from behind
    it as it fades; a short card's words (the next episode's) stay --wp-linger longer, over the picture. In a call the
-   cameras take the right half (#wp-infocall, staged by overlay-call.js). Here is the box alone: the words are drawn in
+   cameras take the right half (#wp-infocall, staged by callview/stage.ts). Here is the box alone: the words are drawn in
    web/src/room/info/, which has their looks. */
 #wp-info { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden;
   animation: wp-info-in .45s ease both; }

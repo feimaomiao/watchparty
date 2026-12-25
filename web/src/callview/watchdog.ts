@@ -4,9 +4,12 @@
 // (re-render, re-place its window, re-attach the stream) and report what was wrong, so the
 // cause shows up in telemetry instead of as "toggle your camera".
 import type { PeerView } from '../call/view.ts';
+import { tileTrouble } from '../overlay/cams.ts';
+import { relayout } from '../overlay/page/asks.ts';
+import { state } from '../overlay/page/core.ts';
+import { currentLayout, layoutPrefs } from '../overlay/page/prefs.ts';
 import { dict } from '../shared/dict.ts';
 import { boxOf } from './boxes.ts';
-import { O, state } from './from-overlay.ts';
 import { reattach } from './page.ts';
 import { renderStageNote } from './stage.ts';
 import { V } from './state.ts';
@@ -22,7 +25,7 @@ export function checkTiles(): void {
   // the video tab closed without a pagehide: the tiles come home
   const hadPop = !!V.pop,
     popW = popWin();
-  if (hadPop && !popW) O.relayout();
+  if (hadPop && !popW) relayout();
   // the pictures are in the video tab while it's open: judged while THAT is in sight
   if (!snap?.inCall || (popW ? popW.document : document).hidden) {
     V.tileBad = dict();
@@ -31,9 +34,9 @@ export function checkTiles(): void {
   const stale = syncPip();
   if (stale.length) {
     for (const k of stale) reportTileHeal(k, ['pip-stale'], Date.now());
-    O.relayout();
+    relayout();
   }
-  const lay = O.currentLayout(),
+  const lay = currentLayout(),
     nowMs = Date.now(),
     floatMode = lay.videoMode === 'float' || lay.pure || !!popW;
   renderStageNote();
@@ -61,7 +64,7 @@ export function checkTiles(): void {
   }
   for (const k of Object.keys(V.tileBad)) if (!seen.has(k)) delete V.tileBad[k];
   if (!heal.length) return;
-  O.relayout();
+  relayout();
   for (const id of heal) {
     const t = V.callTiles[id];
     if (!t) continue;
@@ -78,14 +81,14 @@ function checkStage(nowMs: number): void {
     const p = t.el.parentElement;
     if (p && p === V.stage) continue;
     reportTileHeal(t.key, ['off-stage:' + (!p ? 'none' : p.getAttribute('data-wp') || p.className || '?')], nowMs);
-    O.relayout();
+    relayout();
     break;
   }
 }
 function troubleOf(t: Tile, pr: PeerView, lastFrames: number | null): string[] {
   const { width, height, left, top, right, bottom } = t.el.getBoundingClientRect(),
     win = t.el.ownerDocument.defaultView ?? window;
-  return O.tileTrouble({
+  return tileTrouble({
     connected: t.el.isConnected,
     hidden: !!boxOf(t.key)?.el.classList.contains('wp-box--hidden') || !t.el.getClientRects().length,
     w: width,
@@ -127,6 +130,6 @@ export function reportTileHeal(id: string, flags: string[], nowMs: number): void
   const vis = document.fullscreenElement ? ' fs=' + document.fullscreenElement.tagName.toLowerCase() : '';
   window.__wpCall?.reportEvent?.({
     ev: 'tile-heal',
-    detail: why + vis + ' view=' + O.layoutPrefs().view + '/' + O.currentLayout().videoMode
+    detail: why + vis + ' view=' + layoutPrefs().view + '/' + currentLayout().videoMode
   });
 }

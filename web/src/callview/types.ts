@@ -62,7 +62,6 @@ export interface CallView {
   // the rotation: which cameras this viewer sees
   camRot: CamState | null;
   camExtra: string[]; // on, and not shown
-  camMoreOpen: boolean; // "+N" lists them
   camPlace: CamPlace; // where the cameras are, '': no call
   // the watchdog's
   tileBad: Record<string, Look>;

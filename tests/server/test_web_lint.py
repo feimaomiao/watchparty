@@ -302,34 +302,51 @@ def state_held_twice(src: Path) -> list[str]:
     )
 
 
+# Whose alone the modules of a folder are: they are bound to what that entry keeps.
+OWNERS = {
+    r"room/.+/": "room.ts",
+    r"(overlay/page|callview|stickers)/": "chat-overlay.ts",
+}
+
+
 def from_anothers_folder(src: Path) -> list[str]:
-    """The modules of a folder of web/src/room/ or web/src/overlay/ that others than the entry it belongs to bring along.
-
-    Every folder of the room is room.ts's, whatever way another entry came to it. The overlay's are imported by their
-    own entry alone: overlay/page/ by chat-overlay.ts, any other one by its part's (overlay/chat/: overlay-chat.ts).
-    """
-    found: list[str] = []
-    for name, by in entries_of(src).items():
-        if re.match(r"room/.+/", name):
-            found += [f"{entry}: {name}" for entry in by - {"room.ts"}]
-    for file in [*src.rglob("*.ts"), *src.rglob("*.tsx")]:
-        for module in imports(file):
-            top, *below = module.relative_to(src).parts
-            if top != "overlay" or len(below) < 2 or file.is_relative_to(src / top / below[0]):
-                continue
-            entry = "chat-overlay" if below[0] == "page" else f"overlay-{below[0]}"
-            if file.relative_to(src).with_suffix("").as_posix() != entry:
-                found.append(f"{file.relative_to(src).as_posix()}: {module.relative_to(src).as_posix()}")
-    return sorted(found)
+    """The modules of an entry's own folder that another entry brings along, whatever way it came to them."""
+    return sorted(
+        f"{entry}: {name}"
+        for name, by in entries_of(src).items()
+        for folder, owner in OWNERS.items()
+        if re.match(folder, name)
+        for entry in by - {owner}
+    )
 
 
-def readers_of_the_rooms_hook(src: Path) -> list[str]:
-    """The lines of web/src/ that name window.__wpRoomApp, but for the one that sets it and its type."""
+def in_a_circle(src: Path) -> list[str]:
+    """The modules of web/src/ that import each other in a circle, all of one circle in one line."""
+    left = {file: set(imports(file)) for file in [*src.rglob("*.ts"), *src.rglob("*.tsx")]}
+    while free := {file for file, needs in left.items() if not needs & left.keys()}:
+        left = {file: needs for file, needs in left.items() if file not in free}
+    # (what is left stands on a circle, or is in one: those that nobody left imports are in none)
+    while tops := left.keys() - {needed for needs in left.values() for needed in needs}:
+        left = {file: needs for file, needs in left.items() if file not in tops}
+    return sorted(file.relative_to(src).as_posix() for file in left)
+
+
+# What the tests take of a script, and the lines that may name it: the one that sets it, and its type. Before the
+# scripts were one each, their files shared such a name on window.
+HOOK = re.compile(r"__wp(?:Room|Overlay)App\b|__W\w+_TEST__")
+SETS_A_HOOK = re.compile(
+    r"window\.__wpRoomApp = R;|\s+__wpRoomApp\?: RoomApp;|Object\.assign\(\(window\.__WATCHPARTY_TEST__ \?\?= \{\}\), \{"
+    r"|\s+const T = window\.__WATCHPARTY_TEST__;|window\.__WP_\w+_TEST__ = |\s+__W\w+_TEST__\?: "
+)
+
+
+def readers_of_a_hook(src: Path) -> list[str]:
+    """The lines of web/src/ that name what is there for the tests, but for the one that sets it and its type."""
     return sorted(
         f"{file.relative_to(src).as_posix()}: {line.strip()}"
         for file in [*src.rglob("*.ts"), *src.rglob("*.tsx")]
         for line in COMMENT.sub("", file.read_text(encoding="utf-8")).splitlines()
-        if "__wpRoomApp" in line and not re.match(r"window\.__wpRoomApp = R;|\s+__wpRoomApp\?: RoomApp;", line)
+        if HOOK.search(line.split(" // ")[0]) and not SETS_A_HOOK.match(line)
     )
 
 
@@ -380,13 +397,13 @@ def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
     assert state_held_twice(src) == ["ui/new.tsx (one.ts)"]
     held = state_held_twice(ROOT / "web/src")
     assert not held, (
-        "keep it on the namespace the scripts share (window.__wp...App), or in one entry; what nobody changes has a "
+        "keep it in one entry, and let the others ask it (window.__wpCall and the like); what nobody changes has a "
         f"Readonly type: {held}"
     )
 
 
-def test_a_folder_of_the_room_or_the_overlay_is_one_entrys(tmp_path: Path) -> None:
-    """What its modules keep is there once: another entry has the room from window.__wpHost, a part the overlay's app."""
+def test_an_entrys_own_folder_is_its_alone(tmp_path: Path) -> None:
+    """What its modules keep is there once: another entry has the room from window.__wpHost, the chat from __wpOverlay."""
     src = tmp_path.resolve() / "src"
     shutil.copytree(ROOT / "web/src", src)
     assert not from_anothers_folder(src)
@@ -399,23 +416,45 @@ def test_a_folder_of_the_room_or_the_overlay_is_one_entrys(tmp_path: Path) -> No
     (src / "room/timeline.ts").write_text(text, encoding="utf-8")
     (src / "room-new.ts").write_text("import type { RoomApp } from './room/page/core.ts';\n", encoding="utf-8")
     assert not from_anothers_folder(src)
-    (src / "overlay-new.ts").write_text("import { state } from './overlay/page/core.ts';\n", encoding="utf-8")
-    assert from_anothers_folder(src) == ["overlay-new.ts: overlay/page/core.ts"]
+    for name in ("overlay/page/core.ts", "stickers/state.ts", "callview/types.ts"):
+        (src / "room-new.ts").write_text(f"import './{name}';\n", encoding="utf-8")
+        assert f"room-new.ts: {name}" in from_anothers_folder(src)
 
 
-def test_nothing_of_ours_reads_the_rooms_hook(tmp_path: Path) -> None:
-    """window.__wpRoomApp is for the tests: room.js's modules import R, and what is loaded later has window.__wpHost."""
+def test_modules_import_in_one_direction(tmp_path: Path) -> None:
+    """In a circle, what is there first depends on which module was asked for first.
+
+    What a lower one asks of an upper one goes through a module that both know (overlay/page/asks.ts), or what they share
+    moves into a third.
+    """
     src = tmp_path.resolve() / "src"
     shutil.copytree(ROOT / "web/src", src)
-    assert not readers_of_the_rooms_hook(src)
+    assert not in_a_circle(src)
+    core, dock = "overlay/page/core.ts", "callview/dock.ts"
+    text = (src / core).read_text(encoding="utf-8")
+    (src / core).write_text(f"import type {{ Dock }} from '../../{dock}';\n{text}", encoding="utf-8")
+    assert not in_a_circle(src)  # (a type is gone from what is built)
+    (src / core).write_text(f"import '../../{dock}';\n{text}", encoding="utf-8")
+    assert {core, dock} <= set(in_a_circle(src))
+    assert "chat-overlay.ts" not in in_a_circle(src)
+
+
+def test_nothing_of_ours_reads_what_is_there_for_the_tests(tmp_path: Path) -> None:
+    """A script's modules import each other, and the scripts know of each other what window.__wpHost and the like have."""
+    src = tmp_path.resolve() / "src"
+    shutil.copytree(ROOT / "web/src", src)
+    assert not readers_of_a_hook(src)
     for name, line in (
         ("room/sync/skip.ts", "const R = window.__wpRoomApp;"),
         ("local-copy.ts", "window.__wpRoomApp = undefined;"),
         ("overlay/page/core.ts", "const { __wpRoomApp: R } = window;"),
+        ("callview/dock.ts", "const { state } = window.__WATCHPARTY_TEST__;"),
+        ("callview/dock.ts", "window.__wpOverlayApp = {};"),
+        ("copies/ahead.ts", "const { st } = window.__WP_LC_TEST__;"),
     ):
         text = (src / name).read_text(encoding="utf-8")
         (src / name).write_text(f"{text}\n{line}\n", encoding="utf-8")
-        assert readers_of_the_rooms_hook(src) == [f"{name}: {line}"]
+        assert readers_of_a_hook(src) == [f"{name}: {line}"]
         (src / name).write_text(text, encoding="utf-8")
 
 

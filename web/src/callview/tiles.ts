@@ -1,12 +1,12 @@
 // ---- tiles: one per camera (people, then you) ----
-import { dict } from '../shared/dict.ts';
-import { O, state } from './from-overlay.ts';
+import { relayout } from '../overlay/page/asks.ts';
+import { state } from '../overlay/page/core.ts';
+import { camPicks, camTurn, setCamPick, setCamTurn } from '../overlay/page/prefs.ts';
 import { dropAllBoxes, dropBox } from './boxes.ts';
 import { flyEnd } from './glide.ts';
 import { reattach } from './page.ts';
 import { shootTile } from './photos.ts';
 import { V } from './state.ts';
-import { SELF } from './types.ts';
 import type { Tile } from './types.ts';
 
 export function makeTile(key: string, self: boolean): Tile {
@@ -50,11 +50,11 @@ export function makeTile(key: string, self: boolean): Tile {
   // would end the picture-in-picture.
   v.addEventListener('enterpictureinpicture', function () {
     t.pip = true;
-    O.relayout();
+    relayout();
   });
   v.addEventListener('leavepictureinpicture', function () {
     t.pip = false;
-    O.relayout();
+    relayout();
   });
   return t;
 }
@@ -84,10 +84,10 @@ function addButtons(t: Tile): Tile['buttons'] {
   // pin (always in this viewer's rotation) and, in Speaker view, keep-large
   const spot = tileButton(t, { name: 'spot', cls: 'wp-tile-spot', label: 'Keep large', hidden: true }, function () {
     state.camSpot = state.camSpot === who() ? null : who();
-    O.relayout();
+    relayout();
   });
   const pin = tileButton(t, { name: 'pin', cls: 'wp-tile-pin', icon: 'push_pin', label: 'Pin' }, function () {
-    O.setCamPick(who(), O.camPicks()[who()] === 'pin' ? '' : 'pin');
+    setCamPick(who(), camPicks()[who()] === 'pin' ? '' : 'pin');
   });
   // call photos: shown only while everyone in the call allows them (renderCall)
   const photo = 'Take a photo';
@@ -110,7 +110,7 @@ function addButtons(t: Tile): Tile['buttons'] {
       title: 'Rotate this camera (only for you)',
       label: 'Rotate this camera'
     },
-    () => O.setCamTurn(who(), (O.camTurn(who()) + 90) % 360)
+    () => setCamTurn(who(), (camTurn(who()) + 90) % 360)
   );
   return { pin, spot, shot };
 }
@@ -154,26 +154,4 @@ export function homeTile(t: Tile, parent: HTMLElement, before?: HTMLElement | nu
   if (t.el.parentNode === parent && (before === undefined || t.el.nextSibling === before)) return;
   parent.insertBefore(t.el, before ?? null);
   reattach(t.video);
-}
-
-// Tell call.js how big the other people's pictures really are on screen, so they send no more
-// than that (see tierForDisplay): the tallest visible remote picture in device pixels, any
-// picture-in-picture window counts as full size, hidden video as nothing.
-// Per person when call.js supports it: a camera outside this viewer's rotation (no tile) isn't
-// sent at all; a tile tucked away (PiP / hidden) keeps the smallest live tier (1 px).
-// A tile in the video tab (popOut) is measured in that window; while that tab is out of sight
-// it counts as hidden.
-function tileHeight(t: Tile): number {
-  const d = t.el.ownerDocument,
-    w = d.defaultView;
-  if (!w || (d !== document && d.hidden) || !t.el.isConnected || !t.el.getClientRects().length) return 0;
-  return t.el.getBoundingClientRect().height * (w.devicePixelRatio || 1);
-}
-export function reportDisplaySize(): void {
-  const C = window.__wpCall;
-  if (!C?.setDisplayHeights || !state.callSnap?.inCall) return;
-  const per = dict<number>();
-  for (const [id, t] of Object.entries(V.callTiles))
-    if (id !== SELF) per[id] = t.pip ? Infinity : Math.max(1, tileHeight(t));
-  C.setDisplayHeights(per);
 }

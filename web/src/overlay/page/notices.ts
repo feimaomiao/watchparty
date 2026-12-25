@@ -1,4 +1,4 @@
-import { flushSync } from 'react-dom';
+import { draw } from '../../ui/draw.ts';
 import { createStore } from '../../ui/store.ts';
 import { sysDisplayText } from '../words.ts';
 
@@ -21,7 +21,7 @@ export const notices = createStore<{ all: readonly Notice[] }>({ all: [] });
 const timers = new Map<string, number>(); // by key: until it fades, then until it is gone
 let made = 0;
 
-const put = (all: readonly Notice[]): void => flushSync(() => notices.set({ all }));
+const put = (all: readonly Notice[]): boolean => draw(notices, { all });
 const others = (key: string): Notice[] => notices.get().all.filter(n => n.key !== key);
 
 export function notice(said: string | null | undefined, wanted?: string | null, icon = ''): string | null {

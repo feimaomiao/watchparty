@@ -1,8 +1,7 @@
 // ---- call photos: the shutter on a tile, the saved file, the pop-ups ----
 import { photoFailure } from '../call/errors.ts';
 import type { PhotoOfMe } from '../call/types.ts';
-import { O } from './from-overlay.ts';
-import { mountShots } from './mount.tsx';
+import { photoFileName } from '../overlay/call.ts';
 import { callNotify } from './page.ts';
 import { addShot } from './shots.ts';
 import { V } from './state.ts';
@@ -20,7 +19,7 @@ export function shootTile(t: Tile, shutter: HTMLButtonElement): void {
   c.takePhoto(t.key).then(
     function (shot) {
       const name = shot.name || who,
-        url = savePhoto(shot.blob, O.photoFileName(name, new Date()));
+        url = savePhoto(shot.blob, photoFileName(name, new Date()));
       photoCard(url, 'Photo of ' + name + ' saved', shot.w + '×' + shot.h);
       callNotify('Photo of ' + name + ' saved (' + shot.w + '×' + shot.h + ')', 'photo_camera');
     },
@@ -51,6 +50,5 @@ function savePhoto(blob: Blob, filename: string): string {
   return url;
 }
 function photoCard(url: string, text: string, size: string): void {
-  mountShots();
   addShot(url, text, size);
 }

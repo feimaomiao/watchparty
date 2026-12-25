@@ -1,7 +1,8 @@
 // Where each tile goes: the stage, one grid (Speaker view), or a place each.
 import type { Snapshot } from '../call/view.ts';
+import { gridLayout, speakerCols } from '../overlay/cams.ts';
+import { stageRects } from '../overlay/stage.ts';
 import { dropBox, speakerBox, tileBox } from './boxes.ts';
-import { O } from './from-overlay.ts';
 import { named } from './page.ts';
 import { ensureSlotStage, ensureStage, renderStageNote, renderStagePeople, stagePlace, unstage } from './stage.ts';
 import { V } from './state.ts';
@@ -36,7 +37,7 @@ export function placeTiles(snap: Snapshot, h: Homes, grid: HTMLElement): number 
   // Sidebar: each section is its 16:9 picture (you smaller, see the CSS); two across from 4
   if (spk && !h.floatMode) grid.classList.remove('wp-call-grid--scroll');
   else {
-    const lay = O.gridLayout(n);
+    const lay = gridLayout(n);
     grid.style.gridTemplateColumns = lay.cols ? 'repeat(' + lay.cols + ', minmax(0, 1fr))' : '';
     grid.classList.remove('wp-call-grid--speaker');
     grid.classList.toggle('wp-call-grid--scroll', lay.scroll);
@@ -52,7 +53,7 @@ function onStage(stg: HTMLElement, snap: Snapshot, { tiles, popW, speaker, noCam
     t.el.classList.toggle('wp-tile--pip', t.pip);
   }
   const vis = tiles.filter(t => t.key !== SELF && !t.pip);
-  const rects = O.stageRects(
+  const rects = stageRects(
     vis.length,
     popW ? popW.innerWidth : stg.clientWidth,
     popW ? popW.innerHeight : stg.clientHeight,
@@ -88,7 +89,7 @@ function inOneGrid({ tiles, floatMode }: Homes, grid: HTMLElement): number {
     homeTile(t, home, nextIn(home, tiles, i));
   });
   const n = tiles.filter(t => !t.pip).length;
-  home.style.gridTemplateColumns = 'repeat(' + O.speakerCols(n) + ', minmax(0, 1fr))';
+  home.style.gridTemplateColumns = 'repeat(' + speakerCols(n) + ', minmax(0, 1fr))';
   home.classList.add('wp-call-grid--speaker');
   if (sb?.fresh) {
     sb.fresh = false;

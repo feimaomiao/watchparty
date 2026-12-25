@@ -196,7 +196,7 @@
   }).then(function () {
     ok('a new 7TV map keeps them, and says nothing of them', T.state.emoteMap.cat.gif && T.state.emoteMap.KEKW.gif && notices().length === 4, notices());
     // -- stickers --
-    var O = window.__wpOverlayApp;
+    var O = window.__WATCHPARTY_TEST__;
     O.toggleTray(true);
     ok('first in the tray', one('.wp-stktray .wp-emote-head').textContent === "This room's GIFs" && names(one('.wp-stktray')).join() === 'cat,wide,party_dog,KEKW');
     ok('no section for your own while there are none', heads('.wp-stktray').indexOf('Your GIFs') < 0, heads('.wp-stktray'));
@@ -321,7 +321,7 @@
     T.state.open = true;
     ok('a kind from a later version: its name', one('.wp-text', say('later', { gif: { kind: 'search', name: 'later', id: rep('d'), ext: 'gif', w: 9, h: 9 } })).textContent === 'later');
     // as stickers
-    var O = window.__wpOverlayApp, s0 = sent('sticker').length;
+    var O = window.__WATCHPARTY_TEST__, s0 = sent('sticker').length;
     O.toggleTray(true);
     ok('yours are in the tray', heads('.wp-stktray').slice(0, 2).join() === "This room's GIFs,Your GIFs" && names(mineIn(one('.wp-stktray'))).join() === 'cat,snail');
     enter(one('[data-name="cat"]', mineIn(one('.wp-stktray'))));

@@ -3,8 +3,9 @@
 // Frames that arrive before call.js has loaded wait here (bounded), then flush in order.
 import type { Call } from '../call/api.ts';
 import type { CallFrame } from '../call/app.ts';
+import { state } from '../overlay/page/core.ts';
+import { currentLayout, layoutPrefs } from '../overlay/page/prefs.ts';
 import type { PageMessage } from '../shared/protocol.gen.ts';
-import { O, state } from './from-overlay.ts';
 import { onPhotoEvent } from './photos.ts';
 import { renderCall } from './render.ts';
 import { V } from './state.ts';
@@ -18,8 +19,8 @@ function callSend(m: PageMessage): void {
 // call telemetry: the stats reports carry the layout this viewer is using (the overlay
 // owns those settings; call.js only relays them)
 function layoutNow(): object {
-  const e = O.currentLayout(),
-    p = O.layoutPrefs();
+  const e = currentLayout(),
+    p = layoutPrefs();
   const shown = Object.values(V.callTiles).filter(
     t => t.key !== SELF && t.el.isConnected && t.el.getClientRects().length
   );

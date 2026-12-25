@@ -1,6 +1,9 @@
-// What the chat's emote picker shows (picker/model.ts). chat-picker.tsx opens it, and says what a pick does.
+// What there is to pick (picker/model.ts): in the chat's emote picker, and in the sticker tray. chat-picker.tsx and
+// stickers/tray.tsx open them, and say what a pick does.
 import { createPicker } from '../../picker/model.ts';
 import { toPick } from '../../picker/sections.ts';
-import { O, state } from './core.ts';
+import { state } from './core.ts';
+import { gifSearch } from './gif-search.ts';
 
-export const picker = createPicker(() => toPick(state, false), { get: () => O.gifSearch.store.get() }, false);
+export const picker = createPicker(() => toPick(state, false), gifSearch.store, false);
+export const trayPicker = createPicker(() => toPick(state, true), gifSearch.store, true);

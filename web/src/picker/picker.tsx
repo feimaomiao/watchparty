@@ -5,7 +5,7 @@ import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { GifSearch } from '../gif-search/search.ts';
 import { Input } from '../ui/input.tsx';
 import { isIme } from '../ui/keys.ts';
-import { drawNow, mount } from '../ui/page.tsx';
+import { drawNow } from '../ui/page.tsx';
 import { useStore } from '../ui/use-store.ts';
 import { CELL, CellButton, Cells, GIF, Grid, type Hand } from './cells.tsx';
 import { BAR, FIELD, GifSearchView, MoreGifs, SCROLL, TALLER } from './gif-search.tsx';
@@ -191,10 +191,6 @@ export function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearc
   );
 }
 
-/** Fills `node` with one, for a script with a place of its own: with nothing in it until `openPicker`. */
-export function showPicker(node: Element, model: PickerModel, gifs: GifSearch, at: PickerPlace): void {
-  mount(node, <Picker model={model} gifs={gifs} at={at} />);
-}
 /** It opens, `node` being on the page: what of it is up has the focus. */
 export function openPicker(node: Element, model: PickerModel): void {
   model.open();

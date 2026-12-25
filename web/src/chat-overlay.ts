@@ -1,90 +1,49 @@
 /* Watch Party chat overlay: the chat, the dock, stickers and the call's UI over the party room page
- * (room.js loads it once it has set window.__wpHost). */
-import { callButtonView, callRoster, moviePlaying, photoFileName, rosterStep } from './overlay/call.ts';
-import { gridLayout, linkNote, rotateCams, speakerCols, tileTrouble } from './overlay/cams.ts';
-import { tokenizeEmotes } from './overlay/emotes.ts';
-import { emoticonList } from './overlay/emoticons.ts';
-import { gifAsk, gifKey, klipyUrl } from './overlay/gifs.ts';
-import { overlayView, renderBadge } from './overlay/page/badge.ts';
-import { wakeChat } from './overlay/page/chat-box.ts';
+ * (room.js loads it once it has set window.__wpHost).
+ *
+ * One script: the chat and the dock (overlay/), the call as it is seen (callview/; the call itself is call.js), stickers
+ * (stickers/), the emote picker (picker/) and its GIF search (gif-search/). Their modules import one another, in one
+ * direction (test_web_lint.py); what one asks of those that stand on it goes through overlay/page/asks.ts. A module does
+ * nothing as it loads but make what is its own. The rest is called from here, in the order it is written in. */
+import { checkTiles } from './callview/watchdog.ts';
+import { callBridge } from './callview/bridge.ts';
+import { reportDisplaySize } from './callview/display-size.ts';
+import { joinCall } from './callview/join.ts';
+import { setPureCall } from './callview/pure-call.ts';
+import { relayout } from './callview/render.ts';
+import { hearShots } from './callview/shots-view.tsx';
+import { V } from './callview/state.ts';
+import { closePop, popTheme } from './callview/video-tab.ts';
+import { setDoers } from './overlay/page/asks.ts';
+import { overlayView } from './overlay/page/badge.ts';
 import { refreshNowPlaying } from './overlay/page/compose.ts';
-import { BASE, O, accessToken, state } from './overlay/page/core.ts';
-import { host } from './room/host.ts';
-import { dict, own } from './shared/dict.ts';
-import { movieVideo } from './shared/movie-video.ts';
-import { colorForUser, displayName, validColor } from './shared/person.ts';
-import type { OverlayCore, OverlayPure } from './overlay/app.ts';
-import { placeDock, renderDockLook, wakeDock } from './overlay/page/dock-hide.ts';
+import { BASE, state } from './overlay/page/core.ts';
+import { renderDockLook } from './overlay/page/dock-hide.ts';
 import { buildDock } from './overlay/page/dock.ts';
-import { attachedTokens, mkPic, myNames, picUrl } from './overlay/page/draw.ts';
 import { loadEmotes } from './overlay/page/emote-map.ts';
-import { NO_DRAG, contain, dragBox, floatView, savePos, savedPos, wheelRange } from './overlay/page/float.ts';
+import { wheelRange } from './overlay/page/float.ts';
 import { applyLayout, oncePerFrame } from './overlay/page/layout.ts';
-import { addSystemLine, clearDivider, clearNewbar } from './overlay/page/lines.ts';
+import { say } from './overlay/page/lines.ts';
 import { mountNotices } from './overlay/page/notice-list.tsx';
-import { notice, setIcon } from './overlay/page/notices.ts';
+import { notice } from './overlay/page/notices.ts';
 import { buildPanel } from './overlay/page/panel.tsx';
-import { loadParts, ready } from './overlay/page/parts.ts';
-import {
-  applyChatAlpha,
-  camPicks,
-  camTurn,
-  chatAlpha,
-  chatVisible,
-  currentLayout,
-  dockIdleMs,
-  layoutPrefs,
-  prefGet,
-  prefSet,
-  setCamPick,
-  setCamTurn
-} from './overlay/page/prefs.ts';
-import { loadRecent, noteRecent, plainEmote } from './overlay/page/recent.ts';
-import { addMessage, gifGone } from './overlay/page/rows.ts';
+import { loadRecent } from './overlay/page/recent.ts';
+import { addMessage, redrawEmotes } from './overlay/page/rows.ts';
 import { connect } from './overlay/page/socket.ts';
 import { watchErrors } from './overlay/page/telemetry.ts';
-import { FLOAT_MARGIN, floatFrac, floatPlace, floatWidth } from './overlay/places.ts';
-import { flyBox, stageRects } from './overlay/stage.ts';
-import {
-  STICKER_BASE,
-  STICKER_BUDGET,
-  STICKER_S_STEP,
-  contentRect,
-  snapScale,
-  stickerBox,
-  stickerCost,
-  stickerFrac,
-  toastDurationMs,
-  toastShouldShow
-} from './overlay/stickers.ts';
-import { mentionsMe } from './overlay/words.ts';
+import { toggle } from './overlay/page/toggle.ts';
+import { host } from './room/host.ts';
+import { movieVideo } from './shared/movie-video.ts';
+import { addSticker } from './stickers/board.ts';
+import { placeFx } from './stickers/layer.ts';
+import { hearToasts } from './stickers/toasts-view.tsx';
+import { placeTray, toggleTray } from './stickers/tray.tsx';
 
 const POLL_MS = 4000;
 
-window.__wpBase = BASE; // call.js loads the voice-isolation worklet/wasm from here
-window.__wpNotice = { show: notice };
-mountNotices();
-
-// Debug/test hook: lets the render harnesses drive the panel without a server or a
-// WebSocket.
-Object.assign((window.__WATCHPARTY_TEST__ ??= {}), {
-  addMessage,
-  checkTiles: () => O.checkTiles(),
-  addSystemLine: (text: string) => addSystemLine(state.panel, text),
-  state,
-  setPureCall: (on: boolean) => O.setPureCall(on)
-});
-window.__wpOverlay = {
-  view: overlayView,
-  chat: () => O.toggle(),
-  call: cam => O.joinCall(!!cam), // (in the click: the mic prompt)
-  stickers: () => O.toggleTray(true)
-};
-
-// ---- main poll loop ----
 function tick(): void {
   state.user = host().user() || null; // (another account can sign in, when this one's sign-in ends)
-  O.callBridge(); // subscribes the call UI once call.js has loaded
+  callBridge(); // subscribes the call UI once call.js has loaded
   refreshNowPlaying();
 }
 
@@ -109,130 +68,41 @@ function loadCall(): void {
   document.head.appendChild(s);
 }
 
-// what the parts use of the core: the page's
-const core: OverlayCore = {
-  accessToken,
-  addSystemLine,
-  applyChatAlpha,
-  applyLayout,
-  attachedTokens,
-  camPicks,
-  camTurn,
-  chatAlpha,
-  chatVisible,
-  clearDivider,
-  clearNewbar,
-  contain,
-  currentLayout,
-  dockIdleMs,
-  dragBox,
-  FLOAT_MARGIN,
-  floatView,
-  gifGone,
-  host,
-  layoutPrefs,
-  mkPic,
-  myNames,
-  NO_DRAG,
-  noteRecent,
-  notice,
-  picUrl,
-  placeDock,
-  plainEmote,
-  prefGet,
-  prefSet,
-  ready,
-  renderBadge,
-  renderDockLook,
-  savedPos,
-  savePos,
-  setCamPick,
-  setCamTurn,
-  setIcon,
-  state,
-  wakeChat,
-  wakeDock,
-  wheelRange
-};
-// ...and what is pure, for those still in JavaScript
-const pure: OverlayPure = {
-  callButtonView,
-  callRoster,
-  colorForUser,
-  contentRect,
-  dict,
-  displayName,
-  emoticonList,
-  floatFrac,
-  floatPlace,
-  floatWidth,
-  flyBox,
-  gifAsk,
-  gifKey,
-  gridLayout,
-  klipyUrl,
-  linkNote,
-  mentionsMe,
-  moviePlaying,
-  movieVideo,
-  own,
-  photoFileName,
-  rosterStep,
-  rotateCams,
-  snapScale,
-  speakerCols,
-  stageRects,
-  STICKER_BASE,
-  STICKER_BUDGET,
-  STICKER_S_STEP,
-  stickerBox,
-  stickerCost,
-  stickerFrac,
-  tileTrouble,
-  toastDurationMs,
-  toastShouldShow,
-  tokenizeEmotes,
-  validColor
-};
-window.__wpOverlayApp = Object.assign(O, core, pure);
+// Everything floating keeps its corner through window resizes and fullscreen (which resizes
+// too): a changed view re-places it all.
+function onView(): void {
+  state.viewSig = null;
+  applyLayout();
+  reportDisplaySize();
+  placeFx();
+  placeTray();
+}
 
 let started = false;
 function start(): void {
   if (started) return;
   started = true;
   watchErrors();
-  loadParts(startRest);
-}
-function startRest(): void {
   state.recentEmotes = loadRecent();
   loadCall();
-  window.addEventListener('wp-call-ready', () => O.callBridge());
+  window.addEventListener('wp-call-ready', () => callBridge());
   loadEmotes();
   setInterval(tick, POLL_MS);
-  setInterval(() => O.checkTiles(), POLL_MS);
+  setInterval(checkTiles, POLL_MS);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) tick();
   }); // back in front: check now
-  // Everything floating keeps its corner through window resizes and fullscreen (which resizes
-  // too): a changed view re-places it all.
-  const onView = function (): void {
-    state.viewSig = null;
-    applyLayout();
-    O.reportDisplaySize();
-    O.placeFx();
-    O.placeTray();
-  };
   const onResize = oncePerFrame(onView);
   window.addEventListener('resize', onResize);
   document.addEventListener('fullscreenchange', onResize);
   // Placed by its size, so again once it has its styles: without them the dock is as wide as the window,
   // and it stayed at the left edge, over the room's words, until a resize (2026-12-19).
   ensureStyles(onView);
-  window.addEventListener('wp-callslot', () => O.relayout()); // the room's place for the call came or went
-  window.addEventListener('wp-theme', () => O.popTheme()); // the room's colors changed: the video tab's too
+  window.addEventListener('wp-callslot', relayout); // the room's place for the call came or went
+  window.addEventListener('wp-theme', popTheme); // the room's colors changed: the video tab's too
   window.addEventListener('wp-infoview', function () {
     renderDockLook();
-    O.placeFx();
+    placeFx();
   }); // its info view came or went
   state.groupId = host().group(); // the page's one room, for its life
   buildPanel();
@@ -240,5 +110,38 @@ function startRest(): void {
   tick();
   connect();
 }
+
+// 1. what the other scripts of the page have of it, from the moment it is loaded
+window.__wpBase = BASE; // call.js loads the voice-isolation worklet/wasm from here
+window.__wpNotice = { show: notice };
+mountNotices();
+// (the room's page has buttons for these: before the dock is there they do nothing)
+window.__wpOverlay = {
+  view: overlayView,
+  chat: () => void (state.dock && toggle()),
+  call: cam => (state.dock ? joinCall(!!cam) : Promise.resolve(false)), // (in the click: the mic prompt)
+  stickers: () => void (state.dock && toggleTray(true))
+};
+// for the tests: nothing of ours reads it. (notices.ts writes down in it what popped up)
+Object.assign((window.__WATCHPARTY_TEST__ ??= {}), {
+  state,
+  call: V,
+  addMessage,
+  addSystemLine: say,
+  addSticker,
+  checkTiles,
+  setPureCall,
+  toggleTray,
+  wheelRange,
+  movieVideo
+});
+
+// 2. who does what is asked for from below, and draws what comes only now and then
+setDoers({ relayout, redrawNames: redrawEmotes });
+hearShots();
+hearToasts();
+window.addEventListener('pagehide', closePop);
+
+// 3. the page starts: the panel, the dock, the call's script, the socket
 window.addEventListener('DOMContentLoaded', start);
 if (document.readyState !== 'loading') start();

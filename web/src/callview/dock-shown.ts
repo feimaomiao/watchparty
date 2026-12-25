@@ -32,6 +32,8 @@ export interface DockShown {
   settings: boolean; // the page's Settings are up
   menu: boolean; // voice or video
   menuUp: boolean; // it opens upwards
+  tray: boolean; // the stickers' is open
+  cool: number; // s until the next sticker may be dropped
 }
 export const NOTHING: DockShown = {
   chat: false,
@@ -52,7 +54,9 @@ export const NOTHING: DockShown = {
   saving: false,
   settings: false,
   menu: false,
-  menuUp: false
+  menuUp: false,
+  tray: false,
+  cool: 0
 };
 
 /** What of it the call says. */

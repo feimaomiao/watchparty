@@ -243,7 +243,7 @@ what they check.
 | Ids                                                         | `#wp-pp`, `#wp-signin`, `#wp-video`; without `wp-` on `/admin` and its sign-in page: `#adminForm`, `#page-rooms`, `#qc`                                                                                                                                                 |
 | Classes, also those that say a state                        | `.wp-tile--self`, `.wp-ed-row`, `body.wp-callslot`, `body.wp-pure`                                                                                                                                                                                                      |
 | Attributes, with the values the tests select by             | `[data-wp="callbtn"]`, `[data-k="play"]`, `[data-mode="float"]`, `[data-for="klipyKey"]`, `data-lc`, `data-name`, `data-user`, `data-wp-help`                                                                                                                           |
-| Hooks on `window`, with the members the tests use           | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpCallApp`, `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpOverlayApp`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
+| Hooks on `window`, with the members the tests use           | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpCallApp`, `__wpLocalCopy`, `__wpLocalCopyApp`, `__wpPlayHealth`, `__wpOverlay`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WATCHPARTY_TEST__`, `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
 | Keys in `localStorage`, which tests set before a page loads | `wp_room_auth`, `wp_room_sets_at`, `wp_lc_partsize`, `wp_lc_room_quiet_ms`                                                                                                                                                                                              |
 
 `node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 490) and the tests that use it.
@@ -427,9 +427,17 @@ What to know while typing:
 
 - **Two entries that import a module each hold a copy of it.** `call.ts` and `call-photos.ts` are two, and so are the
   copies' files. State they share stays on the namespace (`C`, `LC`), never in a module. An entry's own modules, bound
-  to its state, get a folder: `overlay/page/` is `chat-overlay.ts`'s, and every folder of `room/` is `room.ts`'s. In `call/`, only `call.ts` may bring along `state.ts` and `parts.ts`, by whatever
+  to its state, get a folder: `overlay/page/`, `callview/` and `stickers/` are `chat-overlay.ts`'s, and every folder of `room/`
+  is `room.ts`'s. In `call/`, only `call.ts` may bring along `state.ts` and `parts.ts`, by whatever
   way; its parts import the pure modules. `test_web_lint.py` refuses both, and finds the plain cases of state elsewhere; a
   constant object, array or `Map` that two entries import has a `Readonly` type.
+- **Modules import in one direction** (`test_web_lint.py`). When a lower one needs something of one that stands on it, move
+  what both need into a third, or let the lower one ask: in the overlay `asks.ts` has the two asks there are, the call's
+  layout again and the chat's names again, and `chat-overlay.ts` says who does them. Another such module needs a reason:
+  who answers is no longer in the code that asks.
+- **An entry starts its script, and nothing else does.** Imports are read first, all of them, so what a module does as it
+  loads runs before the entry's first line. A module makes only what is its own (a store, a constant); the entry calls
+  the rest, in the order written there.
 - **What enters is checked where it enters**: `readServerMessage()` for a frame of `/ws`, `readItem()`, `readPlaybackInfo()`
   and the rest of `shared/jellyfin.ts` for Jellyfin's answers, `readConfig()` for `/config.json`, `parseJson()` and a
   `shape()` of your own for what the browser kept or another browser sent.
@@ -586,9 +594,9 @@ web/                            # what the browser loads; nothing else lives her
     stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
     css.d.ts                    # lets an entry import a stylesheet
     ui-base.ts                  # React and what else of npm a page has once (window.__wpUiBase), and ui-base.css
-    ui/                         # the components of every React view (button, field, dialog, menu, setting, icon, ...); base.css:
-                                #   the tokens; store.ts, use-store.ts; container.ts: where a popup goes; page.tsx:
-                                #   mount(), and what is there when a view breaks
+    ui/                         # the components of every React view (button, field, dialog, menu, setting, icon, ...);
+                                #   base.css: the tokens; store.ts, use-store.ts, draw.ts (only what is new, and at once);
+                                #   container.ts: where a popup goes; page.tsx: mount(), and what is there when a view breaks
     admin.tsx, admin-signin.tsx # /admin and its sign-in page (the HTML around them: watchparty/pages/)
     admin/                      # theirs. Without React: model.ts (what is typed, Save), settings.ts (the fields, what is
                                 #   sent), session.ts, signin.ts, watch-calls.ts (asks for the calls), calls.ts (their
@@ -616,16 +624,15 @@ web/                            # what the browser loads; nothing else lives her
                                 #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send),
                                 #   errors.ts (how a join or a photo fails, for the overlay to read). Of call photos: photo-channel.ts,
                                 #   still.ts. The probe's Worker: probe-worker.ts
-    overlay-call.ts             # the chat overlay's call UI (loaded beside it, on window.__wpOverlayApp)
-    callview/                   # its modules. render.ts draws a snapshot of the call: look.ts (which cameras), tiles.ts,
-                                #   homes.ts (where each tile lives), stage.ts, boxes.ts, video-tab.ts, glide.ts.
-                                #   In React: the dock, Settings' Chat, Call and Devices, the photos' cards. Of each what it
-                                #   shows, as data (dock-shown.ts, settings-shown.ts), its store and what the controls do
-                                #   (dock.ts, settings.ts with settings-draw.ts, shots.ts) and its view (*-view.tsx); mount.tsx
-                                #   puts them on the page. Besides: join.ts, said.ts (what it says as things change),
-                                #   watchdog.ts, photos.ts, mic.ts, mic-test.ts, devices.ts, bridge.ts (to call.js),
-                                #   state.ts (V, what they keep), draw.ts (only what is new, and at once). Pure: words,
-                                #   chips, flight, spots, watch
+    callview/                   # chat-overlay.js's: the call as it is seen. render.ts draws a snapshot of the call: look.ts
+                                #   (which cameras), tiles.ts, homes.ts (where each tile lives), stage.ts, boxes.ts,
+                                #   video-tab.ts, glide.ts. In React: the dock, Settings' Chat, Call and Devices, the photos'
+                                #   cards. Of each what it shows, as data (dock-shown.ts, settings-shown.ts), its store and what
+                                #   the controls do (dock-store.ts and dock.ts, settings.ts with settings-draw.ts, shots.ts) and
+                                #   its view (*-view.tsx); mount.tsx puts them on the page, open-settings.ts opens Settings.
+                                #   Besides: join.ts, said.ts (what it says as things change), watchdog.ts, photos.ts, mic.ts,
+                                #   mic-test.ts, devices.ts, bridge.ts (to call.js), state.ts (V, what they keep),
+                                #   display-size.ts. Pure: words, chips, flight, spots, watch
     copies/                     # the party copies': app.ts (what others ask them), core.ts (what it puts on the namespace),
                                 #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
                                 #   alone: its parts import only what keeps nothing), pieces/ (local-copy-roll.js's), window/
@@ -642,23 +649,22 @@ web/                            # what the browser loads; nothing else lives her
                                 #   changes in it at once, part.ts, what the buttons do, ahead.ts, feed.ts, view.ts), info.tsx
                                 #   (info/, what the stage shows before there is a picture: view.ts, which page is up,
                                 #   words.ts, what it says, stage.ts, slot.ts), home.tsx, colors.tsx, gifs.tsx
-    chat-overlay.ts             # the chat over the room page (WS client, chat + dock UI), loaded by room.js
-    overlay/                    # the overlay's: app.ts (what its scripts share, O) and the modules that know no page:
-                                #   messages.ts (lines, replies, reactions, unread as data), rows.ts (the chat's list
-                                #   as data), words.ts, emotes.ts,
+    chat-overlay.ts             # the chat over the room page (WS client, chat, dock, stickers, the call as it is seen),
+                                #   loaded by room.js: starts what the four folders below and callview/ have
+    overlay/                    # the overlay's: app.ts (its types) and the modules that know no page: messages.ts (lines,
+                                #   replies, reactions, unread as data), rows.ts (the chat's list as data), words.ts, emotes.ts,
                                 #   emoticons.ts, gifs.ts, stickers.ts, cams.ts, call.ts, stage.ts, places.ts, errors.ts;
-                                #   message-text.tsx draws what a message says, for any of them.
-                                #   chat-overlay.js's own (page/): core.ts (its state, O), socket.ts, heard.ts (what each
-                                #   message does); chat.ts (what the chat shows: the store panel.tsx, list.tsx and
-                                #   form.tsx draw), changed by rows.ts, lines.ts, compose.ts, reply.ts, suggest.ts;
-                                #   follow.ts (the end of the list stays in sight), notices.ts and notice-list.tsx (the
-                                #   pop-ups), chat-picker.tsx over to-pick.ts, layout.ts, dock.ts, ...
-    overlay-stickers.ts         # a part of chat-overlay.js: what lies over the picture, and the tray (loaded beside it)
-    stickers/                   # its modules: layer.ts (where the picture is), board.ts (the stickers on it), drag.ts,
-                                #   drop.ts, toasts.ts and toasts-view.tsx (messages over the picture), tray.ts, state.ts
-                                #   (K, what they keep). Pure: cooldown.ts, cost.ts, place-tray.ts
-    overlay-gifsearch.ts        # another: the KLIPY search, in the emote picker and the sticker tray
-    gif-search/                 # its modules: search.ts (what it asks, and what there is to show), klipy.ts (its answers)
+                                #   message-text.tsx draws what a message says, for any of them. With its state (page/): core.ts
+                                #   (state), asks.ts (what lower modules ask of upper ones), socket.ts, heard.ts (what each
+                                #   message does); chat.ts (what the chat shows: the store panel.tsx, list.tsx and form.tsx
+                                #   draw), changed by rows.ts, lines.ts, compose.ts, reply.ts, suggest.ts; follow.ts (the end of
+                                #   the list stays in sight), notices.ts and notice-list.tsx (the pop-ups), chat-picker.tsx over
+                                #   to-pick.ts, layout.ts, dock.ts, toggle.ts, gif-search.ts, ...
+    stickers/                   # what lies over the picture, and the tray: layer.ts (where the picture is), board.ts (the
+                                #   stickers on it), drag.ts, drop.ts, toasts.ts and toasts-view.tsx (messages over the
+                                #   picture), tray.tsx, state.ts (K, what they keep). Pure: cooldown.ts, cost.ts, place-tray.ts
+    gif-search/                 # the KLIPY search, in the emote picker and the sticker tray: search.ts (what it asks, and
+                                #   what there is to show), klipy.ts (its answers)
     picker/                     # what the chat's emote picker and the sticker tray both draw: picker.tsx, cells.tsx,
                                 #   gif-search.tsx, over model.ts (a store of what shows), sections.ts (what there is to
                                 #   pick, and what a search finds) and walk-cells.ts (the arrow keys)

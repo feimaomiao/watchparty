@@ -1,25 +1,7 @@
-// What the overlay's scripts share on the page (window.__wpOverlayApp, O): chat-overlay.js makes it, with the state and
-// its own functions, and loads the parts beside itself (overlay-call.js, overlay-stickers.js, overlay-gifsearch.js).
-// Each puts its functions on it and says O.ready; the overlay starts once all three have. A part calls the others'
-// through O, when it needs them: they are there once the overlay has started, not as the part loads.
-//
-// A part in TypeScript imports what is pure instead of taking it from O. What only it keeps is an object of its own
-// type, which it puts at state.call or state.stk for the tests.
-import type { Call } from '../call/api.ts';
-import type { CallFrame } from '../call/app.ts';
+// The types more than one part of the overlay has: the chat (overlay/), the call (callview/), stickers and the picker.
+// What it keeps is overlay/page/core.ts's.
 import type { PeerView, Snapshot } from '../call/view.ts';
-import type { Channel, Host } from '../room/host.ts';
-import type {
-  Attached,
-  Gif,
-  MemberView,
-  MineAttached,
-  MsgOut,
-  StickerNoOut,
-  StickerWire
-} from '../shared/protocol.gen.ts';
-import type { GifSearch } from '../gif-search/search.ts';
-import type { GifAsk } from './gifs.ts';
+import type { Attached, Gif } from '../shared/protocol.gen.ts';
 
 // ---- what is drawn: emotes and GIFs ----
 
@@ -177,7 +159,7 @@ export interface CamRotation {
   large: string | null;
   st: CamState;
 }
-// ---- the state ----
+// ---- stickers ----
 
 /** A sticker on the board. No `el`: not drawn here, and counted all the same. */
 export interface BoardSticker {
@@ -199,231 +181,6 @@ export interface StickerDrag {
   cx?: number;
   cy?: number;
 }
-/** What more than one of the overlay's scripts reads or writes, and the tests (__WATCHPARTY_TEST__.state). */
-export interface OverlayState {
-  /** What only overlay-call.js keeps, and only overlay-stickers.js: they fill them in. */
-  call: object;
-  stk: object;
-  groupId: string | null; // the page's one room, for its life
-  ws: Channel | null;
-  user: string | null;
-  /** The chat is open, seen or not (chatVisible). */
-  open: boolean;
-  setOpen: boolean; // the room's Settings sheet is up: the chat's parts in it are drawn
-  unread: number;
-  reactionSet: string[];
-  recentEmotes: string[];
-  /** What names draw: 7TV's and the room's GIFs in one. */
-  emoteMap: EmoteMap;
-  gifs: Gif[]; // the room's own GIFs, in the order they were added
-  myGifs: MineAttached[]; // the viewer's own (asMine)
-  // the elements, once they are made
-  panel: HTMLElement | null;
-  dock: HTMLElement | null;
-  setPanel: HTMLElement | null; // the chat's and the call's parts of Settings
-  callRoot: HTMLElement | null; // the cameras: in the panel, or in the column of their own
-  camcol: HTMLElement | null;
-  fx: HTMLElement | null; // the layer over the picture
-  tray: HTMLElement | null;
-  /** The call's last snapshot: null until call.js is there. */
-  callSnap: Snapshot | null;
-  /** The camera windows, by call id. Nobody has made any yet: undefined. */
-  boxes?: Record<string, CamBox>;
-  camSpot: string | null; // whom this viewer made large
-  micTest: MediaStream | null;
-  stickers: Record<string, BoardSticker>;
-  stkDrag: StickerDrag | null;
-  // the dock's hiding
-  menuOpen: boolean; // the Call menu, which keeps it
-  dockShownAt: number; // when it came back last, 0: not yet
-  dockWokeAt: number;
-  dockW: number; // how wide it was when it was placed
-  chatIdleTimer: number | null;
-}
-
-// ---- the functions ----
-
-/** What chat-overlay.js puts on O. */
-export interface OverlayCore {
-  state: OverlayState;
-  /** Says a part is in: the overlay starts with the last one. */
-  ready(part: 'call' | 'stk' | 'gifsearch'): void;
-  host(): Host;
-  accessToken(): string;
-  // the pop-ups and the chat's lines
-  /** `key`: a notice with the same one takes the last one's place. Gives back the key, null for no text. */
-  notice(text: string | null | undefined, key?: string | null, icon?: string): string | null;
-  addSystemLine(panel: HTMLElement | null, text: string): void;
-  clearDivider(): void;
-  clearNewbar(panel: HTMLElement | null): void;
-  renderBadge(): void;
-  /** The chat is on screen, so its messages are seen. */
-  chatVisible(): boolean;
-  /** The floating chat is solid again for a while. fresh: there is something new in it. */
-  wakeChat(fresh?: boolean): void;
-  // settings
-  prefGet(key: string, otherwise: string): string;
-  prefGet(key: string, otherwise: null): string | null;
-  prefSet(key: string, value: string): void;
-  layoutPrefs(): LayoutPrefs;
-  currentLayout(): Layout;
-  camPicks(): Record<string, string>;
-  setCamPick(user: string, pick: string): void;
-  camTurn(user: string): number;
-  setCamTurn(user: string, deg: number): void;
-  chatAlpha(): number;
-  /** ms after which the dock hides; 0: never. */
-  dockIdleMs(): number;
-  // the layout and the dock
-  applyLayout(): void;
-  applyChatAlpha(): void;
-  placeDock(): void;
-  renderDockLook(): void;
-  wakeDock(): void;
-  // what floats over the movie
-  NO_DRAG: string;
-  FLOAT_MARGIN: number;
-  /** Keys and wheel in `el` stay in it. scrollSel: what in it may scroll. */
-  contain(el: HTMLElement, scrollSel?: string): void;
-  /** The wheel over a slider of `el` that matches `sel` moves it. */
-  wheelRange(el: HTMLElement, sel: string): void;
-  /** Moves or resizes `el` with the pointer that went down in `e`; `done` hears where it ends, unless it never moved. */
-  dragBox(e: PointerEvent, el: HTMLElement, o: DragOptions, done: (rect: DOMRect) => void): void;
-  floatView(): View;
-  savedPos(key: string): SavedPos | null;
-  savePos(key: string, el: HTMLElement, more?: string | number): void;
-  // people
-  myNames(): string[];
-  picUrl(user: string): string;
-  mkPic(url: string, cls: string, doc: Document): HTMLImageElement;
-  // emotes and GIFs
-  /** An icon of the icon font before an element's text, or after it; '' takes it off. */
-  setIcon(el: Element | null, name: string, after?: boolean): void;
-  attachedTokens(gif: Attached): Token[];
-  /** An attached GIF's picture is gone. key: gifKey's. */
-  gifGone(key: string): void;
-  plainEmote(name: string): Emote | null;
-  noteRecent(name: string): void;
-}
-
-/** What is pure, for a part still in JavaScript. */
-export interface OverlayPure {
-  dict<T>(): Record<string, T>;
-  own(o: object, key: string): boolean;
-  displayName(nick: string | null | undefined, user: string | null | undefined): string;
-  validColor(s: unknown): string;
-  colorForUser(name: string | null | undefined): string;
-  mentionsMe(text: string | null | undefined, names: string[]): boolean;
-  movieVideo(): HTMLVideoElement | null;
-  moviePlaying(v: Pick<HTMLVideoElement, 'paused' | 'ended'> | null): boolean;
-  // emotes and GIFs
-  tokenizeEmotes(text: string | null | undefined, map: EmoteMap): Token[];
-  emoticonList(query: string, limit: number): Emoticon[];
-  klipyUrl(url: unknown): string;
-  gifKey(gif: Attached): string;
-  gifAsk(gif: Attached): GifAsk;
-  // the call's
-  callButtonView(snap: CallMembers | null | undefined): CallButton;
-  callRoster(members: MemberView[], selfId: string | null, selfUser: string | null): Roster;
-  rosterStep(seen: Roster, now: Roster, live: boolean): RosterStep;
-  tileTrouble(look: TileLook): string[];
-  linkNote(p: LinkLook, shownMs: number): TileNote;
-  gridLayout(n: number): { cols: number; rows: number; scroll: boolean };
-  speakerCols(n: number): number;
-  rotateCams(cams: Cam[], prefs: CamPrefs, prev: CamState | null, now: number): CamRotation;
-  stageRects(n: number, w: number, h: number, speaker?: boolean): Box[];
-  flyBox(from: Box, to: Box, p: number): Box;
-  photoFileName(name: string, d: Date): string;
-  // places
-  floatPlace(fx: string | number, fy: string | number, w: number, h: number, vw: number, vh: number, x0?: number): At;
-  floatFrac(
-    left: number,
-    top: number,
-    w: number,
-    h: number,
-    vw: number,
-    vh: number,
-    x0?: number
-  ): { fx: number; fy: number };
-  floatWidth(w: string | number | undefined, vw: number): number;
-  // stickers
-  STICKER_BASE: number;
-  STICKER_BUDGET: number;
-  STICKER_S_STEP: number;
-  snapScale(s: unknown): number;
-  stickerCost(s: number): number;
-  contentRect(r: Box, vw: number, vh: number): Box;
-  stickerBox(rect: Box, x: number, y: number, s: number): At & { size: number };
-  stickerFrac(rect: Box | null, cx: number, cy: number): { x: number; y: number } | null;
-  toastDurationMs(text: string | null | undefined): number;
-  toastShouldShow(m: Omit<MsgOut, 'type'>, me: string | null, replay?: boolean): boolean;
-}
-
-/** What overlay-call.js puts on O. */
-export interface OverlayCall {
-  /** The call (call.js), listened to from its first use here; null until it has loaded. */
-  callBridge(): Call | null;
-  /** A frame of the call's: kept until call.js has loaded. */
-  toCall(m: CallFrame): void;
-  /** Into the call; true once in it. */
-  joinCall(cam: boolean): Promise<boolean>;
-  setPureCall(on: boolean): void;
-  /** Opens or closes the chat; the dock's button also switches it back on. */
-  toggle(): void;
-  chatButtonClick(): void;
-  /** Lays everything out again: a setting changed. */
-  relayout(): void;
-  callReattach(root: HTMLElement): void;
-  checkTiles(): void;
-  ensureCamCol(): HTMLElement;
-  ensureStage(): HTMLElement;
-  placeStage(): void;
-  /** The place the room's page has for the call, while that is where it goes. */
-  slotEl(): HTMLElement | null;
-  popTheme(): void;
-  reportDisplaySize(): void;
-  // the dock and Settings
-  mountDock(dock: HTMLElement): void;
-  /** The dock's: whether the chat is on screen, and what is unread, '' for none. */
-  chatButton(open: boolean, unread: string): void;
-  renderDock(snap: Snapshot | null): void;
-  toggleCallMenu(open?: boolean): void;
-  mountSettings(): void;
-  /** Something they show may have changed. */
-  renderSettings(): void;
-}
-
-/** What overlay-stickers.js puts on O. */
-export interface OverlayStickers {
-  /** evicted: the ids it pushed off; replayed: it was there before this page was. */
-  addSticker(m: StickerWire & { evicted?: string[]; replayed?: boolean }): void;
-  /** quick: it fades. */
-  removeSticker(id: string, quick?: boolean): void;
-  clearStickers(): void;
-  onStickerNo(m: StickerNoOut): void;
-  /** What stickers draw may have changed. */
-  refreshStickerFaces(): void;
-  placeFx(): void;
-  /** Whether what is over the picture is on: 'wp_fx_stickers', 'wp_fx_toasts'. */
-  fxPref(key: string): boolean;
-  /** A message, over the picture, if it should be. */
-  maybeToast(m: Omit<MsgOut, 'type'>, replay?: boolean): void;
-  dropToasts(): void;
-  toggleTray(open?: boolean): void;
-  placeTray(): void;
-  /** What there is to pick in it changed. */
-  trayChanged(): void;
-}
-
-/** What overlay-gifsearch.js puts on O. */
-export interface OverlayGifSearch {
-  /** The search, the same one in the picker and the tray. */
-  gifSearch: GifSearch;
-  /** The server's search: which key it has, none for no search. */
-  gifSearchIs: (id: string | null | undefined) => void;
-  gifFilterIs: (filter: string | null | undefined) => void;
-}
-
 /** The overlay's actions and what they show, for the room's page (window.__wpOverlay): its info view has buttons for them. */
 export interface OverlayActions {
   view(): OverlayView;
@@ -446,20 +203,11 @@ interface TestHook {
   notices?: { key: string; text: string; icon: string }[];
 }
 
-export type OverlayApp = OverlayCore & OverlayPure & OverlayCall & OverlayStickers & OverlayGifSearch;
-
 declare global {
   interface Window {
-    __wpOverlayApp?: OverlayApp;
     __wpOverlay?: OverlayActions;
     __WATCHPARTY_TEST__?: TestHook;
     /** /emotes.json, asked for as the page loads (room.html); null once it is taken. */
     __wpEmotesPrefetch?: { url: string; p: Promise<Response> } | null;
   }
-}
-
-/** O, for a part: chat-overlay.js loads it, so it is there. */
-export function overlayApp(): OverlayApp {
-  if (!window.__wpOverlayApp) throw new Error('chat-overlay.js is not on this page');
-  return window.__wpOverlayApp;
 }

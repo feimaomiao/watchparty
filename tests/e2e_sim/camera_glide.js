@@ -1,4 +1,4 @@
-// The cameras glide to their new place (overlay-call.js flyTo, 2026-12-16) between the side column, the half
+// The cameras glide to their new place (callview/glide.ts, 2026-12-16) between the side column, the half
 // screen of the room's home and pure call, in a real call in a real room. Every frame of each change is
 // looked at: the picture shown for each camera (the stand-in while there is one, else its tile) is never
 // missing, moves there in steps, and ends exactly on its tile, with nothing left behind.

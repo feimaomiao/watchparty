@@ -10,46 +10,14 @@ const heard = { window: new Map(), devices: new Map() };
 const listen = to => (kind, does) => to.set(kind, does);
 const body = new Set();
 const kept = new Map(); // localStorage
-const laid = {
-  chatMode: 'sidebar',
-  videoMode: 'sidebar',
-  view: 'everyone',
-  camMax: 4,
-  self: true,
-  pure: false,
-  pick: {}
-};
-let times = { relayout: 0, dockLook: 0, listed: 0 };
-const state = {
-  callSnap: null,
-  micTest: null,
-  setOpen: false,
-  stickers: {},
-  user: 'me',
-  dock: null,
-  chatIdleTimer: null
-};
-const O = {
-  state,
-  layoutPrefs: () => laid,
-  prefGet: (key, otherwise) => kept.get(key) ?? otherwise,
-  prefSet: (key, value) => void kept.set(key, value),
-  chatAlpha: () => Number(kept.get('wp_chat_alpha') ?? 0.42),
-  dockIdleMs: () => Number(kept.get('wp_dock_hide') ?? 3) * 1000,
-  applyChatAlpha() {},
-  wakeDock() {},
-  wakeChat() {},
-  dropToasts() {},
-  notice() {},
-  setCamPick: (user, pick) => void kept.set('pick ' + user, pick),
-  renderDockLook: () => void times.dockLook++,
-  relayout() {
-    times.relayout++;
-    settings.renderSettings();
-  }
-};
+global.localStorage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) };
+global.location = { origin: 'https://wp.example' };
+let times = { dockLook: 0, listed: 0 };
 global.HTMLMediaElement = class {};
-global.document = { body: { classList: { contains: c => body.has(c), add: c => body.add(c) } } };
+global.document = {
+  activeElement: null,
+  body: { classList: { contains: c => body.has(c), add: c => body.add(c) }, style: { setProperty() {} } }
+};
 const opened = []; // microphones, each with whether it is still held
 Object.defineProperty(global, 'navigator', {
   value: {
@@ -67,13 +35,21 @@ Object.defineProperty(global, 'navigator', {
     }
   }
 });
-global.window = { __wpOverlayApp: O, addEventListener: listen(heard.window) };
+global.window = { addEventListener: listen(heard.window), __wpHost: { infoUp: () => true } }; // (the dock stays)
 const settings = {
   ...require('../../web/src/callview/settings.ts'),
   ...require('../../web/src/callview/settings-draw.ts')
 };
 const { createAsked, settingsShown } = require('../../web/src/callview/settings-shown.ts');
 const { V } = require('../../web/src/callview/state.ts');
+const { setDoers } = require('../../web/src/overlay/page/asks.ts');
+const { state } = require('../../web/src/overlay/page/core.ts');
+const { camPicks, layoutPrefs, prefGet } = require('../../web/src/overlay/page/prefs.ts');
+setDoers({ relayout: settings.renderSettings });
+const dock = { contains: () => false, offsetWidth: -1 }; // (as wide as it was: state.dockW)
+dock.classList = { contains: () => false, toggle: cls => void (cls === 'wp-dock--gone' && times.dockLook++) };
+Object.assign(state, { user: 'me', dock, dockAwake: true });
+const laid = layoutPrefs();
 const { settingsStore: store, chat, call, devices } = settings;
 const now = () => store.get();
 const settled = () => new Promise(done => setImmediate(done));
@@ -102,7 +78,7 @@ const shown = (snap, more) =>
   settingsShown({
     snap,
     layout: laid,
-    pref: O.prefGet,
+    pref: prefGet,
     alpha: 0.42,
     hideMs: 3000,
     devices: null,
@@ -240,7 +216,7 @@ void (async () => {
   );
   eq('...shown at once, though the call opens the microphone first', now().ec, true);
   call.camera('Bob', 'pin');
-  eq('a camera', kept.get('pick Bob'), 'pin');
+  eq('a camera', camPicks().Bob, 'pin');
 
   // ---- without call.js it is kept for when it comes ----
   delete window.__wpCall;

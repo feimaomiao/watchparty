@@ -1,8 +1,10 @@
 // What a snapshot of the call has that is said in a pop-up: who came and went, who switched pure call, a voice that
 // lost its boost, a microphone that stopped.
 import type { Snapshot } from '../call/view.ts';
+import { callRoster, rosterStep } from '../overlay/call.ts';
+import { state } from '../overlay/page/core.ts';
+import { notice } from '../overlay/page/notices.ts';
 import { dict } from '../shared/dict.ts';
-import { O, state } from './from-overlay.ts';
 import { V } from './state.ts';
 import type { Heard } from './types.ts';
 import { fallbackNames, pureNote } from './words.ts';
@@ -14,7 +16,7 @@ export function notePureSwitch(snap: Snapshot): void {
   if (!rp) return;
   const text = pureNote(V.pureSeen, rp);
   V.pureSeen = rp.on;
-  if (text) O.notice(text, null, 'crop_free');
+  if (text) notice(text, null, 'crop_free');
 }
 // Who joins and leaves the call: a pop-up for everyone in the room, in the call or not (user,
 // 12-10). The roster as first found (a page load, another group) is taken silently. A leave waits,
@@ -34,16 +36,16 @@ export function noteRoster(snap: Snapshot): void {
   if (!ro?.seq) return; // no roster from the server yet
   const R = V.roster,
     group = state.groupId || '',
-    now = O.callRoster(snap.members, snap.id, state.user),
+    now = callRoster(snap.members, snap.id, state.user),
     held = new Set(snap.members.filter(m => m.user && m.grace).map(m => m.user));
   if (R?.group !== group) {
     for (const timer of R?.gone.values() ?? []) clearTimeout(timer);
-    V.roster = { group, seq: ro.seq, seen: O.rosterStep(dict(), now, false).seen, held, gone: new Map() };
+    V.roster = { group, seq: ro.seq, seen: rosterStep(dict(), now, false).seen, held, gone: new Map() };
     return;
   }
   if (ro.seq === R.seq) return; // the same roster (a render for something else)
   R.seq = ro.seq;
-  const step = O.rosterStep(R.seen, now, ro.live),
+  const step = rosterStep(R.seen, now, ro.live),
     others = Object.keys(now).length;
   step.joined.forEach(function (u, i) {
     const back = R.gone.get(u);
@@ -54,7 +56,7 @@ export function noteRoster(snap: Snapshot): void {
     }
     // the first one into an empty call (as this viewer, outside it, sees it) started it
     const started = i === 0 && !snap.inCall && others === step.joined.length;
-    O.notice(now[u] + (started ? ' started a call' : ' joined the call'), 'callwho:' + u, 'call');
+    notice(now[u] + (started ? ' started a call' : ' joined the call'), 'callwho:' + u, 'call');
   });
   for (const u of step.left) noteLeft(R, u);
   for (const u of held) R.held.add(u);
@@ -70,7 +72,7 @@ function noteLeft(R: Heard, u: string): void {
       return;
     }
     R.gone.delete(u);
-    O.notice(name + ' left the call', 'callwho:' + u, 'call_end');
+    notice(name + ' left the call', 'callwho:' + u, 'call_end');
   }
   clearTimeout(R.gone.get(u));
   R.gone.set(u, setTimeout(sure, R.held.has(u) ? DROP_SURE_MS : LEAVE_SURE_MS));
@@ -81,7 +83,7 @@ export function noteSoundFallback(snap: Snapshot): void {
   if (now.key === V.soundFallback) return;
   V.soundFallback = now.key;
   if (now.fresh)
-    O.notice(
+    notice(
       now.names + ' stopped playing above 100%, so they play at 100% for now. Click anywhere to try the boost again.',
       null,
       'volume_up'
@@ -92,7 +94,7 @@ export function noteMicGone(snap: Snapshot): void {
   if (gone === V.micGone) return;
   V.micGone = gone;
   if (gone || snap.inCall)
-    O.notice(
+    notice(
       gone ? 'Your mic stopped: nobody can hear you. Trying to get it back…' : 'Your mic is back',
       null,
       gone ? 'mic_off' : 'mic'

@@ -1,10 +1,12 @@
 // Asking the server for a sticker, and what it says of one it refuses.
+import { drawDock } from '../callview/dock.ts';
+import { gifAsk } from '../overlay/gifs.ts';
+import { state } from '../overlay/page/core.ts';
+import { noteRecent } from '../overlay/page/recent.ts';
+import { snapScale } from '../overlay/stickers.ts';
 import { lookUp } from '../shared/dict.ts';
 import type { StickerNoOut } from '../shared/protocol.gen.ts';
-import { gifAsk } from '../overlay/gifs.ts';
-import { snapScale } from '../overlay/stickers.ts';
 import type { What } from './board.ts';
-import { O, state } from './from-overlay.ts';
 import { pictureRect } from './layer.ts';
 import { K, type Point } from './state.ts';
 
@@ -13,7 +15,7 @@ export function dropSticker(what: What, x: number, y: number, scale: number, at:
   if (!pictureRect()) return stickNote('Nothing playing to stick it on', at);
   if (state.ws?.readyState !== 1) return stickNote('Not connected', at);
   const m = { type: 'sticker', x, y, s: snapScale(scale) };
-  if ('e' in what && lookUp(state.emoteMap, what.e)) O.noteRecent(what.e);
+  if ('e' in what && lookUp(state.emoteMap, what.e)) noteRecent(what.e);
   K.stkLastAt = at;
   state.ws.send(JSON.stringify({ ...m, ...('gif' in what ? { gif: gifAsk(what.gif) } : what) }));
 }
@@ -32,17 +34,14 @@ export function onStickerNo(m: StickerNoOut): void {
   if (m.reason === 'cooldown') {
     const wait = m.retry_ms || 0;
     K.stkCoolUntil = Date.now() + wait;
-    renderCoolBtn();
+    countDown();
     stickNote('Cooling down — ' + Math.ceil(wait / 1000) + ' s', K.stkLastAt);
   } else if (m.reason === 'full') stickNote('Screen full — try smaller', K.stkLastAt);
   else stickNote("Can't stick that", K.stkLastAt);
 }
 /** The seconds left, on the dock's Stickers button. */
-function renderCoolBtn(): void {
-  const b = state.dock?.querySelector('[data-wp="stickbtn"]');
-  if (!b) return;
-  const left = Math.ceil(K.stkCoolUntil - Date.now());
-  b.classList.toggle('wp-stk-cool', left > 0);
-  b.setAttribute('data-cool', left > 0 ? String(Math.ceil(left / 1000)) : '');
-  if (left > 0) setTimeout(renderCoolBtn, Math.min(1000, left));
+function countDown(): void {
+  const left = K.stkCoolUntil - Date.now();
+  drawDock({ cool: Math.max(0, Math.ceil(left / 1000)) });
+  if (left > 0) setTimeout(countDown, Math.min(1000, left));
 }

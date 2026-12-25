@@ -1,6 +1,6 @@
 // The cards of the photos that were just taken: the last three, each for a while.
+import { draw } from '../ui/draw.ts';
 import { createStore } from '../ui/store.ts';
-import { draw } from './draw.ts';
 
 export interface Shot {
   readonly key: number;

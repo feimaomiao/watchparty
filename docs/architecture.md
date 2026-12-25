@@ -301,9 +301,10 @@ and the tests hear it as one nobody caught.
 2. After Jellyfin sign-in (`afterSignIn()` in `web/src/room.ts`), `room.js` populates
    `window.__wpHost`, opens the room WebSocket, and loads siblings via `loadScriptOnce`:
    - `stall-telemetry.js` (exposes `window.__wpPlayHealth`)
-   - `chat-overlay.js` → loads `overlay-call.js`, `overlay-stickers.js` and `overlay-gifsearch.js` (shared
-     `window.__wpOverlayApp`; it starts once all three are in), and lazy-loads `call.js`
-     (`window.__wpCall`) when entering a call, which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
+   - `chat-overlay.js` (`window.__wpOverlay`, `window.__wpNotice`): the chat, the dock, stickers and the call as it is
+     seen, whose modules import each other in one direction. `web/src/chat-overlay.ts` starts it, in the order written
+     there; until its dock is up, `__wpOverlay`'s buttons do nothing. It loads `call.js` (`window.__wpCall`, idle until
+     somebody joins), which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
    - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` (the copies' window and their settings) and
      `local-copy-roll.js` (`window.__wpLocalCopyApp`) when first needed.
 
@@ -317,7 +318,7 @@ settings for the room (`wp_room_theme`), if there is a saved sign-in. From then 
 from the room's `theme`, on the homepage from the featured room's, or from a color being picked, which only this page
 shows (`R.previewTheme`) until it is sent. One that can't be sent is taken back, with a pop-up. The sign-in is always in
 the default colors (`R.resetTheme`, which also ends a pick). Each time it fires `wp-theme` on `window` (no `detail`).
-The chat follows by itself, in the same document; the call's video tab is another one, always dark, so `overlay-call.js`
+The chat follows by itself, in the same document; the call's video tab is another one, always dark, so `chat-overlay.js`
 copies the two dark values there when it opens and at each `wp-theme`.
 
 ### Light and dark

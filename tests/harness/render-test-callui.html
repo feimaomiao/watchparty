@@ -148,7 +148,7 @@
       ck('6 seven cameras (All): scrolls', L.tiles.length === 7 && grid.scrollHeight > grid.clientHeight + 1, grid.scrollHeight + '/' + grid.clientHeight);
       ck('6 no horizontal overflow at panel width', p.scrollWidth <= p.clientWidth + 1, p.scrollWidth + '/' + p.clientWidth);
       ck('6 section videos carry the streams, muted', $$('.wp-tile video', grid).every(function (v) { return v.srcObject instanceof MediaStream && v.muted; }));
-      ck('6 no section is taken for the movie (no movie here)', window.__wpOverlayApp.movieVideo() === null);
+      ck('6 no section is taken for the movie (no movie here)', window.__WATCHPARTY_TEST__.movieVideo() === null);
 
       // ---- 7 self view: its own section, last, smaller than the other person ----
       emit({ peers: peers(1), members: mem(1), local: { stream: fakeStream(), mic: true, cam: true } });

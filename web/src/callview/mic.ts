@@ -1,5 +1,5 @@
 // The microphone's level in Settings.
-import { state } from './from-overlay.ts';
+import { state } from '../overlay/page/core.ts';
 import { named } from './page.ts';
 import { V } from './state.ts';
 

@@ -2,9 +2,9 @@ import { cn } from 'cn';
 import { memo, useState } from 'react';
 import { MessageText } from '../overlay/message-text.tsx';
 import { mount } from '../ui/page.tsx';
-import type { Readable } from '../ui/store.ts';
 import { useStore } from '../ui/use-store.ts';
-import type { Toast } from './toasts.ts';
+import { fxPart } from './layer.ts';
+import { toasts, type Toast } from './state.ts';
 
 const ToastView = memo(function ToastView({ toast: t }: { toast: Toast }) {
   const [broken, setBroken] = useState(false);
@@ -29,9 +29,13 @@ const ToastView = memo(function ToastView({ toast: t }: { toast: Toast }) {
   );
 });
 
-function Toasts({ store }: { store: Readable<{ readonly toasts: readonly Toast[] }> }) {
-  return useStore(store, s => s.toasts).map(t => <ToastView key={t.key} toast={t} />);
+function Toasts() {
+  return useStore(toasts, s => s.toasts).map(t => <ToastView key={t.key} toast={t} />);
 }
-export function showToasts(node: Element, store: Readable<{ readonly toasts: readonly Toast[] }>): void {
-  mount(node, <Toasts store={store} />);
+/** In the layer over the picture, from the first one on. */
+export function hearToasts(): void {
+  const stop = toasts.subscribe(() => {
+    stop();
+    mount(fxPart('wp-toasts'), <Toasts />);
+  });
 }

@@ -388,7 +388,10 @@ async function klipy(route, who) {
     await B.context().setOffline(false);
     await B.bringToFront();
     // (the chat comes back a while after the page's socket: its own next try)
-    const back = await until(() => B.evaluate(() => (window.__wpOverlayApp.state.ws || {}).readyState === 1), 20000);
+    const back = await until(
+      () => B.evaluate(() => (window.__WATCHPARTY_TEST__.state.ws || {}).readyState === 1),
+      20000
+    );
     const s6 = await search(B, '.wp-stktray', 'dog');
     ck(
       '6 the key changed while he was offline: his next search uses the new one, and only that',
@@ -414,8 +417,8 @@ async function klipy(route, who) {
                 return '';
               }
             }),
-            ...Object.values(window.__wpOverlayApp)
-              .concat(Object.values(window.__wpOverlayApp.state))
+            ...Object.values(window.__WATCHPARTY_TEST__)
+              .concat(Object.values(window.__WATCHPARTY_TEST__.state))
               .filter(x => typeof x === 'string')
           ].join('\n')
         )

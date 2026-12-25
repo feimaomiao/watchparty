@@ -1,13 +1,14 @@
 // The stickers on the picture. The server owns the board (watchparty/chat/stickers.py): budget, eviction,
 // cooldown; this side only draws it and previews a drop.
+import type { BoardSticker } from '../overlay/app.ts';
+import { gifKey, klipyUrl } from '../overlay/gifs.ts';
+import { state } from '../overlay/page/core.ts';
+import { attachedTokens, gifGone } from '../overlay/page/draw.ts';
+import { snapScale, stickerCost } from '../overlay/stickers.ts';
 import { lookUp, valuesOf } from '../shared/dict.ts';
 import { colorForUser, displayName, validColor } from '../shared/person.ts';
 import type { Attached, StickerWire } from '../shared/protocol.gen.ts';
-import type { BoardSticker } from '../overlay/app.ts';
-import { gifKey, klipyUrl } from '../overlay/gifs.ts';
-import { snapScale, stickerCost } from '../overlay/stickers.ts';
 import { ownDrops } from './cooldown.ts';
-import { O, state } from './from-overlay.ts';
 import { fxLoop, fxPart, fxPref, placeFx } from './layer.ts';
 import { K } from './state.ts';
 
@@ -20,7 +21,7 @@ export type What = { e: string } | { gif: Attached };
 export function stickerFace(what: What): HTMLImageElement | HTMLSpanElement {
   const gif = 'gif' in what ? what.gif : null,
     name = 'gif' in what ? what.gif.name : what.e,
-    is = gif ? O.attachedTokens(gif)[0] : lookUp(state.emoteMap, name);
+    is = gif ? attachedTokens(gif)[0] : lookUp(state.emoteMap, name);
   if (is && 'url' in is && is.url) {
     const img = document.createElement('img');
     img.className = 'wp-stk-img';
@@ -29,7 +30,7 @@ export function stickerFace(what: What): HTMLImageElement | HTMLSpanElement {
     if (klipyUrl(is.url)) img.referrerPolicy = 'no-referrer';
     img.src = is.url;
     if (is.srcset) img.srcset = is.srcset;
-    if (gif) img.onerror = () => O.gifGone(gifKey(gif));
+    if (gif) img.onerror = () => gifGone(gifKey(gif));
     return img;
   }
   const sp = document.createElement('span');

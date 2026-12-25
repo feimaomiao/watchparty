@@ -57,7 +57,7 @@ export function stageRects(n: number, W: number, H: number, speaker?: boolean): 
   for (let i = 1; i < n; i++) out.push({ left: R(x + (i - 1) * (sw + G)), top: R(y), width: R(sw), height: R(sh) });
   return out;
 }
-// A camera on its way from one place to another (overlay-call.js flyTiles): its box p (0..1) of the
+// A camera on its way from one place to another (callview/glide.ts): its box p (0..1) of the
 // way, quick at first and easing in.
 export function flyBox(from: Box, to: Box, p: number): Box {
   const e = 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3),

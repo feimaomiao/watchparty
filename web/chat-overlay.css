@@ -575,7 +575,7 @@ button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
 .wp-call-leave { color: #fff; background: rgba(var(--wp-alert-rgb), .22); border-color: rgba(var(--wp-alert-rgb), .45); font-size: 12px; }
 .wp-call-leave:hover { background: rgba(var(--wp-alert-rgb), .38); }
 .wp-q-meter { height: 4px; border-radius: 2px; background: rgba(var(--wp-ink-rgb), .08); overflow: hidden; }
-.wp-q-meter i {   /* scaled, not resized, every frame (overlay-call.js startMicMeter): no layout */
+.wp-q-meter i {   /* scaled, not resized, every frame (callview/mic.ts): no layout */
   display: block; height: 100%; width: 100%; background: var(--wp-live);
   transform-origin: left; transform: scaleX(0);
 }
@@ -817,7 +817,7 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
 }
 body.wp-pure .wp-stage { display: block; }
-/* a camera on its way to its new place (overlay-call.js flyTo): over the stage and the column, under the pop-ups and the dock */
+/* a camera on its way to its new place (callview/glide.ts): over the stage and the column, under the pop-ups and the dock */
 .wp-fly {
   position: fixed; left: 0; top: 0; z-index: 2147483000; transform-origin: 0 0; pointer-events: none;
   object-fit: contain; background: #000; border-radius: 10px; will-change: transform;

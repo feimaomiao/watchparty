@@ -382,7 +382,7 @@
     ok('and so does Back', seen(wp('emotescroll')));
     wp('emotebtn').click();
     // -- the sticker tray --
-    var O = window.__wpOverlayApp;
+    var O = window.__WATCHPARTY_TEST__;
     O.toggleTray(true);
     var tray = one('.wp-stktray');
     opener(tray).click();
@@ -417,15 +417,15 @@
       ok('and there is no way back in', seen(tray) && !seen(opener(tray)));
       frame({ type: 'gif-search', id: ID1 });
       opener(tray).click();
-      window.__wpOverlayApp.toggleTray(false);
+      window.__WATCHPARTY_TEST__.toggleTray(false);
       frame({ type: 'gif-search', id: null });
-      window.__wpOverlayApp.toggleTray(true);
+      window.__WATCHPARTY_TEST__.toggleTray(true);
       ok('out of sight, it is just gone', !seen(v) && seen(one('[data-wp="stkscroll"]')));
     });
   }).then(function () {
     // -- the key is nowhere to be found --
     var kept = [document.documentElement.outerHTML.replace(/<script[\s\S]*?<\/script>/g, ''), JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.cookie, window.__wpSocket.sent.join(), logged.join()],
-      O = window.__wpOverlayApp;
+      O = window.__WATCHPARTY_TEST__;
     [O, T.state, window.__wpHost].forEach(function (x) { for (var k in x) if (typeof x[k] === 'string') kept.push(x[k]); });
     for (var k in window) { try { if (typeof window[k] === 'string') kept.push(window[k]); } catch (e) {} }
     ok('the key is in no page, storage, frame or log', !/MADEUP/.test(kept.join()));

@@ -2,15 +2,18 @@
 // chat-overlay.css's (.wp-dock), and its box is chat-overlay.js's: that places, drags and hides it.
 import { cn } from 'cn';
 import { memo } from 'react';
+import { layoutPrefs } from '../overlay/page/prefs.ts';
+import { chatButtonClick } from '../overlay/page/toggle.ts';
+import { toggleTray } from '../stickers/tray.tsx';
 import { Menu, MenuItem } from '../ui/menu.tsx';
 import { useStore } from '../ui/use-store.ts';
 import type { MoreChip } from './chips.ts';
 import type { DockShown, Voice } from './dock-shown.ts';
-import { dockStore, hearCall, join, pickChip, toggleCallMenu, toggleCam, toggleMic } from './dock.ts';
-import { O } from './from-overlay.ts';
+import { dockStore } from './dock-store.ts';
+import { hearCall, join, pickChip, toggleCallMenu, toggleCam, toggleMic } from './dock.ts';
+import { openSettings } from './open-settings.ts';
 import { Press } from './press.tsx';
 import { setPureCall } from './pure-call.ts';
-import { openSettings } from './settings.ts';
 import { popOut } from './video-tab.ts';
 import { menuWords } from './words.ts';
 
@@ -25,7 +28,7 @@ function Chat() {
       title="Watch Party chat"
       aria-label="Watch Party chat"
       aria-pressed={open}
-      onClick={() => O.chatButtonClick()}
+      onClick={() => chatButtonClick()}
     >
       <span className="material-icons" aria-hidden="true">
         chat
@@ -124,7 +127,7 @@ function InCall() {
         }
         aria-label="Pure call"
         aria-pressed={pure}
-        onClick={() => setPureCall(!O.layoutPrefs().pure)}
+        onClick={() => setPureCall(!layoutPrefs().pure)}
       />
       <Press
         className={cn('wp-cb', tab && 'wp-cb--on')}
@@ -185,6 +188,24 @@ function Chips() {
   );
 }
 
+/** (cool: dropped too many. The seconds until the next one are on it.) */
+function Stickers() {
+  const open = useShown('tray'),
+    cool = useShown('cool');
+  return (
+    <Press
+      className={cn('wp-cb wp-dk-stk', open && 'wp-cb--on', cool > 0 && 'wp-stk-cool')}
+      data-wp="stickbtn"
+      data-wp-icon="emoji_emotions"
+      data-cool={cool || undefined}
+      title="Stickers: drag an emote onto the movie"
+      aria-label="Stickers"
+      aria-expanded={open}
+      onClick={() => toggleTray()}
+    />
+  );
+}
+
 function Settings() {
   return (
     <Press
@@ -211,16 +232,7 @@ export function Dock() {
         <InCall />
       </span>
       <span className="wp-dk-sep" aria-hidden="true" />
-      {/* (how it is while the tray is open, or a sticker has to wait, is overlay-stickers.js's: all of this is constant) */}
-      <Press
-        className="wp-cb wp-dk-stk"
-        data-wp="stickbtn"
-        data-wp-icon="emoji_emotions"
-        title="Stickers: drag an emote onto the movie"
-        aria-label="Stickers"
-        aria-expanded={false}
-        onClick={() => O.toggleTray()}
-      />
+      <Stickers />
       <Settings />
       <Chips />
       <Press

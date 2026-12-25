@@ -4,14 +4,14 @@ import { lookUp } from '../../shared/dict.ts';
 import type { Gif, OwnGif } from '../../shared/protocol.gen.ts';
 import { emoteChangeLines, readEmotes } from '../emotes.ts';
 import { asMine, mergeEmotes } from '../gifs.ts';
+import { sysDisplayText } from '../words.ts';
 import { show } from './chat.ts';
-import { BASE, O, state } from './core.ts';
+import { BASE, state } from './core.ts';
 import { noteBuild } from './lines.ts';
 import { notice } from './notices.ts';
 import { redrawEmotes } from './rows.ts';
 import { pageReport } from './telemetry.ts';
-import { picker } from './to-pick.ts';
-import { sysDisplayText } from '../words.ts';
+import { picker, trayPicker } from './to-pick.ts';
 
 const WARM_MAX = 300; // 7TV pictures fetched ahead (warmEmotes): ~40 KB each, so ~12 MB, once per browser
 const WARM_AT_ONCE = 3; // (a few: the movie may be starting on the same connection)
@@ -31,7 +31,7 @@ function emotesChanged(): void {
 }
 function toPickChanged(): void {
   picker.look();
-  O.trayChanged();
+  trayPicker.look();
 }
 export function setGifs(list: Gif[] | undefined): void {
   state.gifs = list ?? [];

@@ -1,17 +1,20 @@
-// The dock: what it shows (dock-shown.ts), kept, and what its buttons do. Where it is, and when it hides, are
-// chat-overlay.js's (overlay/page/dock.ts, dock-hide.ts).
+// The dock: what it shows (dock-shown.ts, dock-store.ts) as it changes, and what its buttons do. Where it is, and when it
+// hides, are overlay/page/dock.ts's and dock-hide.ts's.
 import type { Snapshot } from '../call/view.ts';
-import { createStore, keepRows } from '../ui/store.ts';
+import { callButtonView } from '../overlay/call.ts';
+import { relayout } from '../overlay/page/asks.ts';
+import { state } from '../overlay/page/core.ts';
+import { renderDockLook } from '../overlay/page/dock-hide.ts';
+import { camPicks, currentLayout, setCamPick } from '../overlay/page/prefs.ts';
+import { draw } from '../ui/draw.ts';
+import { keepRows } from '../ui/store.ts';
 import { moreChips, type MoreChip } from './chips.ts';
-import { NOTHING, callShown, type DockShown } from './dock-shown.ts';
-import { draw } from './draw.ts';
-import { O, state } from './from-overlay.ts';
+import { callShown, type DockShown } from './dock-shown.ts';
+import { dockStore } from './dock-store.ts';
 import { errText, joinCall } from './join.ts';
 import { callNotify, hit, named } from './page.ts';
 import { V } from './state.ts';
 import { popWin } from './video-tab.ts';
-
-export const dockStore = createStore<DockShown>(NOTHING);
 
 const shows = (el: Element): boolean => el.isConnected && el.getClientRects().length > 0;
 /** What has the keyboard: a button that was clicked has the focus too, but the next key is the player's again. */
@@ -46,26 +49,26 @@ export const chatButton = (chat: boolean, unread: string): void => drawDock({ ch
 
 /** The call's buttons and who is in it, at each thing the call says. */
 export function renderDock(snap: Snapshot | null): void {
-  const now = callShown(snap, O.callButtonView(snap), O.currentLayout().pure, !!popWin());
+  const now = callShown(snap, callButtonView(snap), currentLayout().pure, !!popWin());
   if (now.inCall || now.callOff) toggleCallMenu(false);
   drawDock({ ...now, voices: keepRows(dockStore.get().voices, now.voices) });
-  O.renderDockLook(); // ("Enable call audio" holds it open; and wider in a call, it is put back into the screen)
+  renderDockLook(); // ("Enable call audio" holds it open; and wider in a call, it is put back into the screen)
 }
 
 /** The cameras outside this viewer's rotation, once that is known. */
 export function renderMoreChips(snap: Snapshot): void {
   const extra = snap.inCall ? V.camExtra : [];
-  if (!extra.length) V.camMoreOpen = false;
-  const was = dockStore.get().more,
-    more = keepRows(was, moreChips(extra, V.camMoreOpen, snap.peers, O.camPicks()));
-  drawDock({ more, moreOpen: V.camMoreOpen });
-  if (more !== was) O.renderDockLook(); // (they make it wider)
+  const { more: was, moreOpen: open } = dockStore.get(),
+    moreOpen = open && extra.length > 0,
+    more = keepRows(was, moreChips(extra, moreOpen, snap.peers, camPicks()));
+  drawDock({ more, moreOpen });
+  if (more !== was) renderDockLook(); // (they make it wider)
 }
 /** A click on one: "+N" lists them, and a pick closes that list. */
 export function pickChip({ who, hidden }: MoreChip): void {
-  V.camMoreOpen = who === undefined && !V.camMoreOpen;
-  if (who === undefined) O.relayout();
-  else O.setCamPick(who, hidden ? '' : 'pin');
+  drawDock({ moreOpen: who === undefined && !dockStore.get().moreOpen });
+  if (who === undefined) relayout();
+  else setCamPick(who, hidden ? '' : 'pin');
 }
 
 /** The Call menu (voice only, or video): below the dock in the upper half of the screen, else above it. */
@@ -73,7 +76,6 @@ export function toggleCallMenu(force?: boolean): void {
   const { menu, call, callOff, inCall } = dockStore.get(),
     open = (force ?? !menu) && !callOff && !inCall && call !== 'hidden';
   if (open === menu) return;
-  state.menuOpen = open; // (the dock stays while it is open)
   const top = state.dock?.getBoundingClientRect().top ?? 0;
   drawDock(open ? { menu: true, menuUp: top > window.innerHeight / 2 } : { menu: false });
 }

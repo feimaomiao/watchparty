@@ -1,12 +1,14 @@
 // The chat's messages: what comes in, and what of them changes.
 import type { JoinedOut, PresentOut } from '../../shared/protocol.gen.ts';
+import { refreshStickerFaces } from '../../stickers/board.ts';
+import { maybeToast } from '../../stickers/toasts.ts';
 import type { ChatMessage } from '../messages.ts';
-import type { Look } from '../rows.ts';
 import { hasDivider, messageOf, redrawn, withMessage, withPics, withReaction } from '../rows.ts';
+import type { Look } from '../rows.ts';
 import { renderBadge } from './badge.ts';
-import { chat, draw, show } from './chat.ts';
 import { wakeChat } from './chat-box.ts';
-import { BASE, O, state } from './core.ts';
+import { chat, show } from './chat.ts';
+import { BASE, state } from './core.ts';
 import { wakeDock } from './dock-hide.ts';
 import { myNames } from './draw.ts';
 import { following } from './follow.ts';
@@ -28,17 +30,15 @@ export function showHistory(history: ChatMessage[]): void {
 }
 /** replay: from the history, which isn't new to anyone. */
 export function addMessage(m: ChatMessage, replay?: boolean): void {
-  draw(() => {
-    const { rows, fresh } = chat.get(),
-      // the first unread one while the chat is closed
-      first = !replay && !state.open && !hasDivider(rows);
-    chat.set({
-      rows: withMessage(rows, m, look(), first),
-      fresh: !replay && state.open && !following() ? fresh + 1 : fresh
-    });
+  const { rows, fresh } = chat.get(),
+    // the first unread one while the chat is closed
+    first = !replay && !state.open && !hasDivider(rows);
+  show({
+    rows: withMessage(rows, m, look(), first),
+    fresh: !replay && state.open && !following() ? fresh + 1 : fresh
   });
   if (!replay) unseen();
-  O.maybeToast(m, replay);
+  maybeToast(m, replay);
 }
 /** A live message is in: one more that nobody has seen, unless the chat is on screen. */
 function unseen(): void {
@@ -50,24 +50,17 @@ function unseen(): void {
 export const setReaction = (id: string, emoji: string, users: string[]): void =>
   show({ rows: withReaction(chat.get().rows, id, emoji, users, state.user) });
 
-// An attached GIF's picture is gone (its owner removed it: the server says so, or it doesn't load): its name
-// is drawn, here and on the movie. Until the next `joined`, in case only the connection was. key: gifKey's.
-export function gifGone(key: string): void {
-  if (state.goneGifs.has(key)) return;
-  state.goneGifs.add(key);
-  redrawEmotes();
-}
 // The `joined` frame (and its history) usually lands before /emotes.json does, so those
 // rows were tokenized against an empty map and show emote names as plain words. Each time
 // the map arrives or changes, what is there is read again.
 export function redrawEmotes(): void {
   show({ rows: redrawn(chat.get().rows, look()) });
-  O.refreshStickerFaces();
+  refreshStickerFaces();
 }
 // ---- account pictures (Settings > You, home/you.tsx) ----
 // user -> picture ids from `joined` (the history's authors) and `who` (joined, present: everyone here,
 // '' when they have none). What's on screen follows: the chat's rows here, the call's name cards at
-// their next drawing (overlay-call.js).
+// their next drawing (callview/stage.ts).
 export function notePics(m: Partial<Pick<JoinedOut, 'pics'>> & Pick<PresentOut, 'who'>): void {
   Object.assign(state.pics, m.pics);
   for (const p of m.who ?? []) state.pics[p.user] = p.pic || '';

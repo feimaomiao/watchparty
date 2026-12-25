@@ -1,12 +1,12 @@
 // A sticker under the pointer: from a cell of the tray onto the picture. All of it follows the pointer's own events,
 // and nothing here waits for a view.
 import type { StickerDrag } from '../overlay/app.ts';
+import { state } from '../overlay/page/core.ts';
 import { STICKER_BASE, STICKER_S_STEP, snapScale, stickerCost, stickerFrac } from '../overlay/stickers.ts';
 import { stickerFace, stickersUsed, type What } from './board.ts';
 import { coolLeft } from './cooldown.ts';
 import { costText, over } from './cost.ts';
 import { dropSticker } from './drop.ts';
-import { state } from './from-overlay.ts';
 import { pictureRect } from './layer.ts';
 import { K } from './state.ts';
 

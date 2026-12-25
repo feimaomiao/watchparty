@@ -1,6 +1,6 @@
 // The page, as the call's view finds its way in it. The video tab has a document and classes of its own: what may be
 // in there (a tile, what an event is on) is never asked for `instanceof HTMLElement`.
-import { O } from './from-overlay.ts';
+import { notice } from '../overlay/page/notices.ts';
 
 export const named = (name: string): string => '[data-wp="' + name + '"]';
 function found<T>(name: string, el: T | null): T {
@@ -21,7 +21,7 @@ export const byId = (root: ParentNode, attr: string, id: string): HTMLElement | 
   root.querySelector<HTMLElement>('[' + attr + '="' + CSS.escape(id) + '"]');
 
 export function callNotify(text: string, icon?: string): void {
-  O.notice(text, null, icon);
+  notice(text, null, icon);
 } // a pop-up (chat-overlay.js notice), not a chat line
 
 // renderCall runs about once a second in a call: writes only what changed (an unchanged

@@ -1,7 +1,11 @@
 // ---- call UI (renders call.js snapshots into the dock, the column and the windows) ----
 import type { Snapshot } from '../call/view.ts';
+import { renderBadge } from '../overlay/page/badge.ts';
+import { state } from '../overlay/page/core.ts';
+import { applyLayout } from '../overlay/page/layout.ts';
+import { currentLayout, layoutPrefs } from '../overlay/page/prefs.ts';
+import { reportDisplaySize } from './display-size.ts';
 import { renderDock, renderMoreChips } from './dock.ts';
-import { O, state } from './from-overlay.ts';
 import { camPlace, flyFrom, flyTo, noteBoxes } from './glide.ts';
 import { placeTiles } from './homes.ts';
 import { maybeRejoin } from './join.ts';
@@ -18,7 +22,7 @@ import { reportTileHeal, syncPip } from './watchdog.ts';
 // layout first), else just the layout.
 export function relayout(): void {
   if (state.callSnap) renderCall(state.callSnap);
-  else O.applyLayout();
+  else applyLayout();
 }
 export function renderCall(snap: Snapshot): void {
   state.callSnap = snap;
@@ -31,15 +35,15 @@ export function renderCall(snap: Snapshot): void {
     area = state.callRoot;
   if (!p || !area) return;
   const fly = flyFrom(snap.inCall ? camPlace() : '');
-  O.applyLayout(); // moves the call area first, so everything below renders in place
+  applyLayout(); // moves the call area first, so everything below renders in place
   renderDock(snap);
   p.classList.toggle('wp-in-call', snap.inCall);
   if (!snap.inCall) {
     clearCall(snap, area);
     return;
   }
-  const eff = O.currentLayout(),
-    prefs = O.layoutPrefs(),
+  const eff = currentLayout(),
+    prefs = layoutPrefs(),
     floatMode = eff.videoMode === 'float';
   const now = Date.now();
   // in the video tab (popOut): every picture goes to its stage, and this page's stays hidden
@@ -62,8 +66,8 @@ export function renderCall(snap: Snapshot): void {
   flyTo(fly);
   noteBoxes();
   renderMoreChips(snap);
-  O.renderBadge();
-  O.reportDisplaySize();
+  renderBadge();
+  reportDisplaySize();
 }
 function clearCall(snap: Snapshot, area: HTMLElement): void {
   closePop();
@@ -72,7 +76,6 @@ function clearCall(snap: Snapshot, area: HTMLElement): void {
   V.camRot = null;
   state.camSpot = null;
   V.camExtra = [];
-  V.camMoreOpen = false;
   renderMoreChips(snap);
   area.classList.remove('wp-has-video');
 }

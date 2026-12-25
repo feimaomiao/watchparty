@@ -1,8 +1,9 @@
 // Into the call: by its button, or again after a reload.
 import { joinFailure } from '../call/errors.ts';
 import type { Snapshot } from '../call/view.ts';
+import { callButtonView } from '../overlay/call.ts';
+import { state } from '../overlay/page/core.ts';
 import { thrown } from '../shared/errors.ts';
-import { O, state } from './from-overlay.ts';
 import { stopMicTest } from './mic-test.ts';
 import { callNotify } from './page.ts';
 import { noJoin } from './words.ts';
@@ -18,7 +19,7 @@ export function errText(e: unknown): string {
 export function joinCall(cam: boolean): Promise<boolean> {
   const c = window.__wpCall,
     snap = state.callSnap;
-  if (!c || !snap || snap.inCall || O.callButtonView(snap).disabled) return Promise.resolve(false);
+  if (!c || !snap || snap.inCall || callButtonView(snap).disabled) return Promise.resolve(false);
   stopMicTest(); // never hold the mic twice (some USB mics refuse)
   const method = cam ? 'video' : 'voice';
   const tell = function (ev: string, e?: unknown): void {

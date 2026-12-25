@@ -2,14 +2,15 @@ import { cn } from 'cn';
 import { useLayoutEffect } from 'react';
 import { mount } from '../../ui/page.tsx';
 import { useStore } from '../../ui/use-store.ts';
-import { chat } from './chat.ts';
-import { wirePicker } from './chat-picker.tsx';
 import { chatPointerDown, wakeChat } from './chat-box.ts';
-import { O, state } from './core.ts';
+import { wirePicker } from './chat-picker.tsx';
+import { chat } from './chat.ts';
+import { state } from './core.ts';
 import { contain } from './float.ts';
 import { Form } from './form.tsx';
 import { seatCameras } from './layout.ts';
 import { Messages, NewBar } from './list.tsx';
+import { toggle } from './toggle.ts';
 
 /** (Floating, the chat is dragged by it.) */
 function Head() {
@@ -28,7 +29,7 @@ function Head() {
         data-wp-icon="close"
         aria-label="Close chat"
         title="Close chat"
-        onClick={() => O.toggle()}
+        onClick={() => toggle()}
       />
     </div>
   );

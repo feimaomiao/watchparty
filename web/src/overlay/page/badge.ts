@@ -1,13 +1,14 @@
+import { chatButton } from '../../callview/dock.ts';
 import type { OverlayView } from '../app.ts';
 import { callButtonView } from '../call.ts';
 import { unreadBadge } from '../messages.ts';
-import { O, state } from './core.ts';
+import { state } from './core.ts';
 import { chatVisible } from './prefs.ts';
 
 export function renderBadge(): void {
   if (!state.btn) return;
   const seen = chatVisible();
-  O.chatButton(seen, seen ? '' : unreadBadge(state.unread));
+  chatButton(seen, seen ? '' : unreadBadge(state.unread));
   announce();
 }
 // 'wp-overlay' on window says the view changed (from renderBadge, which every

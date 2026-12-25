@@ -3,7 +3,11 @@
 // and streams) move into a stage there and back, and the call and its sound stay in this tab.
 // The window is the truth, checked on every render (popWin); its pagehide only makes that
 // sooner. It closes with the call, and with this page (a reload ends the streams it shows).
-import { FLOAT_MARGIN, NO_DRAG, O } from './from-overlay.ts';
+import { relayout } from '../overlay/page/asks.ts';
+import { NO_DRAG, dragBox } from '../overlay/page/float.ts';
+import { currentLayout, prefSet } from '../overlay/page/prefs.ts';
+import { FLOAT_MARGIN, floatFrac } from '../overlay/places.ts';
+import { reportDisplaySize } from './display-size.ts';
 import { at, callNotify, hit, named } from './page.ts';
 import { SPOT_KEYS, spotKey, spotText, spotWidth } from './spots.ts';
 import { V } from './state.ts';
@@ -24,7 +28,7 @@ export function popWin(): Window | null {
 // The video tab opened or closed, for the logs (`call pop`): pure call or not, and once a closed
 // tab's pictures had a moment to come home, where each one is (2026-12-10: after a closed tab in
 // pure call the cameras showed at the side, and no test could make them).
-const pureNow = (): string => (O.currentLayout().pure ? 'on' : 'off');
+const pureNow = (): string => (currentLayout().pure ? 'on' : 'off');
 function reportPop(what: string): void {
   const c = window.__wpCall;
   if (!c?.reportEvent) return;
@@ -70,7 +74,7 @@ function popGone(): void {
 export function popOut(): void {
   if (popWin()) {
     closePop();
-    O.relayout();
+    relayout();
     reportPop('closed how=button');
     return;
   }
@@ -85,7 +89,7 @@ export function popOut(): void {
   V.popStage = buildTab(w);
   V.pop = w;
   popTheme();
-  O.relayout();
+  relayout();
   reportPop('open');
 }
 /** The tab's page, and what is heard in it; gives back its stage. */
@@ -96,7 +100,7 @@ function buildTab(w: Window): HTMLElement {
   const css = d.createElement('link');
   css.rel = 'stylesheet';
   css.href = (window.__wpBase || '') + '/chat-overlay.css';
-  css.addEventListener('load', () => O.relayout());
+  css.addEventListener('load', () => relayout());
   d.head.appendChild(css);
   d.documentElement.className = 'wp-pop';
   d.body.innerHTML =
@@ -122,15 +126,15 @@ function buildTab(w: Window): HTMLElement {
     if (popRaf) return;
     popRaf = w.requestAnimationFrame(function () {
       popRaf = 0;
-      O.relayout();
+      relayout();
     });
   });
   // a hidden tab (another tab of its window in front) asks for the smallest picture
-  d.addEventListener('visibilitychange', () => O.reportDisplaySize());
+  d.addEventListener('visibilitychange', () => reportDisplaySize());
   w.addEventListener('pagehide', function (e) {
     if (e.target !== d || V.pop !== w) return;
     V.pop = V.popStage = null;
-    setTimeout(() => O.relayout(), 0); // the tiles come home
+    setTimeout(() => relayout(), 0); // the tiles come home
     reportPop('closed how=tab');
   });
   return stg;
@@ -163,7 +167,7 @@ function popDrag(e: PointerEvent, w: Window): void {
   s.height = '';
   s.right = 'auto';
   el.classList.add('wp-tile--moved');
-  O.dragBox(
+  dragBox(
     e,
     el,
     {
@@ -172,9 +176,9 @@ function popDrag(e: PointerEvent, w: Window): void {
       width: (wide, vw) => spotWidth(wide, vw, FLOAT_MARGIN)
     },
     function (q) {
-      const fr = O.floatFrac(q.left, q.top, q.width, q.height, w.innerWidth, w.innerHeight, 0);
-      O.prefSet(spotKey(t), spotText({ ...fr, fw: q.width / w.innerWidth }));
-      O.relayout(); // a bigger picture may want a sharper stream
+      const fr = floatFrac(q.left, q.top, q.width, q.height, w.innerWidth, w.innerHeight, 0);
+      prefSet(spotKey(t), spotText({ ...fr, fw: q.width / w.innerWidth }));
+      relayout(); // a bigger picture may want a sharper stream
     }
   );
 }
@@ -188,7 +192,7 @@ function popArrange(): void {
   } catch {}
   V.popZ = 0;
   for (const t of Object.values(V.callTiles)) t.popZ = 0;
-  O.relayout();
+  relayout();
 }
 export function closePop(): void {
   const w = V.pop;

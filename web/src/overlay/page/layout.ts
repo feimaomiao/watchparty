@@ -1,7 +1,11 @@
+import { callReattach } from '../../callview/page.ts';
+import { renderSettings } from '../../callview/settings-draw.ts';
+import { ensureCamCol, ensureStage, placeStage, slotEl } from '../../callview/stage.ts';
 import { valuesOf } from '../../shared/dict.ts';
+import { dropToasts } from '../../stickers/toasts.ts';
 import { renderBadge } from './badge.ts';
 import { armChatIdle, placeChat, unplaceChat } from './chat-box.ts';
-import { O, state } from './core.ts';
+import { state } from './core.ts';
 import { placeDock } from './dock-hide.ts';
 import { find } from './find.ts';
 import { columnWidth } from './float.ts';
@@ -12,7 +16,7 @@ export function seatCameras(panel: HTMLElement, call: HTMLElement): void {
   const messages = find(panel, 'msgs');
   if (!messages || messages.previousSibling === call) return;
   panel.insertBefore(call, messages);
-  O.callReattach(call);
+  callReattach(call);
 }
 
 // Runs on every call.js snapshot (~1/s while anyone talks): nothing here may restart timers
@@ -26,8 +30,8 @@ export function applyLayout(): void {
   // The column: the chat panel when the chat is docked and open (cameras on top of it with
   // Sidebar video); otherwise, in a call with Sidebar video, a column for the cameras alone.
   const panelDocked = eff.chat && !eff.chatFloat && state.open;
-  // the party room's info view can give the call half the page (overlay-call.js slotEl): no column then
-  const slot = !!O.slotEl();
+  // the party room's info view can give the call half the page (callview/stage.ts slotEl): no column then
+  const slot = !!slotEl();
   const camColumn = inCall && eff.videoMode === 'sidebar' && !panelDocked && !eff.pure && !slot;
   // Switching sides moves the HIDDEN panel from off-screen right to off-screen left (or back);
   // with its slide transition it would sweep across the screen. No animation for that jump.
@@ -49,7 +53,7 @@ export function applyLayout(): void {
   // pure call: the stage covers the area over the movie (shown/hidden by this class, never
   // removed: a picture-in-picture tile inside it must not be detached)
   b.classList.toggle('wp-pure', eff.pure);
-  if (eff.pure) O.ensureStage();
+  if (eff.pure) ensureStage();
   b.classList.toggle('wp-callslot', slot); // (room.css splits the info view on it)
   const C = window.__wpCall;
   if (C?.setPure && state.pureSent !== eff.pure) {
@@ -58,11 +62,11 @@ export function applyLayout(): void {
   }
   const call = state.callRoot;
   if (call) {
-    const home = camColumn ? O.ensureCamCol() : p;
+    const home = camColumn ? ensureCamCol() : p;
     if (home === p) seatCameras(p, call);
     else if (call.parentNode !== home) {
       home.appendChild(call);
-      O.callReattach(call); // a moved <video> pauses: re-attach + play
+      callReattach(call); // a moved <video> pauses: re-attach + play
     }
   }
   state.camcol?.classList.toggle('wp-in-call', camColumn);
@@ -86,15 +90,15 @@ export function applyLayout(): void {
   }
   applyChatAlpha();
   armChatIdle();
-  O.renderSettings();
+  renderSettings();
   renderBadge();
-  if (chatVisible()) O.dropToasts(); // (the chat has them now)
+  if (chatVisible()) dropToasts(); // (the chat has them now)
 }
 function placeAll(): void {
   if (document.body.classList.contains('wp-chat-float')) placeChat();
   else unplaceChat();
   for (const box of valuesOf(state.boxes)) box.place();
-  O.placeStage();
+  placeStage();
   placeDock();
 }
 // A burst of events (a drag-resize, a fullscreen change) runs fn at once for the first, then at most

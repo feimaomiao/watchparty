@@ -4,10 +4,11 @@
 // is attached again. It is in its new place at once, see-through until the stand-in lands on it, so
 // clicks, sizes and the watchdog read what's true.
 import type { Box } from '../overlay/app.ts';
+import { currentLayout } from '../overlay/page/prefs.ts';
+import { flyBox } from '../overlay/stage.ts';
 import { boxOf } from './boxes.ts';
 import { FLY_MS, HIDE_MS, onScreen, setOff, step } from './flight.ts';
 import type { CamPlace } from './flight.ts';
-import { O } from './from-overlay.ts';
 import { slotEl } from './stage.ts';
 import { V } from './state.ts';
 import { SELF } from './types.ts';
@@ -15,7 +16,7 @@ import type { Flight, Tile } from './types.ts';
 import { popWin } from './video-tab.ts';
 
 export function camPlace(): CamPlace {
-  const lay = O.currentLayout();
+  const lay = currentLayout();
   return popWin() ? 'tab' : lay.pure ? 'pure' : slotEl() ? 'slot' : lay.videoMode;
 }
 const boxFrom = (r: Box): Box => ({ left: r.left, top: r.top, width: r.width, height: r.height });
@@ -120,7 +121,7 @@ function fly(t: Tile, f: Flight, to: Box): void {
     way = now.way;
     if (t.pip || !t.el.isConnected || !(r.width > 1)) return flyEnd(t);
     flyDraw(t, f);
-    flyPut(f, O.flyBox(f.from, r, way.at / FLY_MS));
+    flyPut(f, flyBox(f.from, r, way.at / FLY_MS));
     if (now.lands) hide.cancel(); // the tile shows, under it
     if (now.fade >= 1) return flyEnd(t);
     f.el.style.opacity = String(1 - now.fade);
