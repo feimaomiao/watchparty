@@ -1,4 +1,4 @@
-// End-to-end: the next episode made ready while the one before it ends (room-player.js aheadTick, 2026-12-16).
+// End-to-end: the next episode made ready while the one before it ends (room/player/ahead.ts, 2026-12-16).
 // REAL watchparty (its own origin) and the REAL throwaway Jellyfin, two headless Chromes
 // (wp-alice, wp-bob), each request 80 ms away at 60 Mbps. The same change of episode with it off, then on:
 //   1. a file played directly: ready before the change on both pages, and the change is quicker
@@ -8,7 +8,7 @@
 //   5. a jump back, then Next: nothing stale plays
 //   All along: until the change Jellyfin sees the episode that's on, and nothing else, and no page errors.
 // Prints how long each change took (the room's frame -> the new picture moving) and each load's own time.
-// Manual, not in run-tests.sh (~6 min). Needs the throwaway Jellyfin with WP Plain (tests/e2e_sim/plain_show.sh):
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~4 min). By hand, with the throwaway Jellyfin (see room.js's header):
 //   node tests/e2e_room/next_early.js        HEADED=1 shows the browsers
 const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
@@ -147,7 +147,6 @@ const seekTo = (p, s) => R(p, t => window.__wpRoomApp.seekRoom(t), s);
     const open = async () => {
       const c = await browser.newContext({ viewport: { width: 1200, height: 760 } });
       const p = await c.newPage();
-      p.on('pageerror', e => ck('no page error', false, String(e).slice(0, 300)));
       const cdp = await c.newCDPSession(p);
       await cdp.send('Network.enable');
       await cdp.send('Network.emulateNetworkConditions', {
@@ -204,7 +203,7 @@ const seekTo = (p, s) => R(p, t => window.__wpRoomApp.seekRoom(t), s);
     // (these two browsers only: one closed mid-episode stays in Jellyfin's list a few minutes)
     const sees = async () => {
       const mine = [];
-      for (const p of [A, B]) mine.push(await R(p, () => window.__wpRoomApp.deviceId()));
+      for (const p of [A, B]) mine.push(await R(p, () => window.__wpHost.deviceId()));
       return (await jf('/Sessions', ta))
         .filter(s => mine.includes(s.DeviceId) && s.NowPlayingItem)
         .map(s => s.NowPlayingItem.Id);

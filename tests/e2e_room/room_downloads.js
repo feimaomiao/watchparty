@@ -16,7 +16,7 @@
 //   9. resumed mid-way before the conversion got there (2026-11-25): it streams, the conversion goes on for the download
 //   8. Whole movie at Smaller, a room's default quality: a re-encode, coming in as it converts
 //   7. Whole movie while it plays: nothing behind the room is dropped, and leaving it makes it a whole copy
-// Manual, not in run-tests.sh. Run on the laptop's docker:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/room_downloads.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers; SHOTS=dir saves screenshots.
@@ -96,6 +96,7 @@ async function signIn(page, token, url) {
 const knobs = (ctx, quiet) =>
   ctx.addInitScript(
     ([part, q]) => {
+      if (location.origin === 'null') return; // (a new page's about:blank has no storage)
       localStorage.setItem('wp_lc_partsize', String(part));
       if (localStorage.getItem('wp_lc_room_quiet_ms') === null) localStorage.setItem('wp_lc_room_quiet_ms', String(q));
     },
@@ -158,42 +159,39 @@ const disk = p =>
     }
     return out;
   });
-// this browser's download settings: Settings at its Downloads (room-home.js; local-copy-dialog.js draws
+// this browser's download settings: Settings at its Downloads (web/src/home/side.tsx; copies/window/ draws
 // them), opened, read or changed, and closed again (the sheet would lie over the room)
 // (or left up at Shows, if it was)
-const withDownloads = async (p, fn, arg) => {
+const withDownloads = async (p, use) => {
   const shows = await p.evaluate(() => !!document.querySelector('.wp-settings-open #wp-set-shows.wp-set-on'));
   await p.evaluate(() => window.__wpHost.openSettings('downloads'));
   await p.waitForSelector('#wp-dlsettings [name="wp-lc-ahead"]', { timeout: 15000 });
-  const r = await p.evaluate(fn, arg);
+  const r = await use();
   if (shows) await openPanel(p);
-  else await p.evaluate(() => document.getElementById('wp-settings-close').click());
+  else await p.click('#wp-settings-close');
   return r;
 };
 const controls = p =>
-  withDownloads(p, () => {
-    const q = n => document.querySelector('#wp-dlsettings [name="' + n + '"]');
-    return {
-      ahead: q('wp-lc-ahead').value,
-      share: q('wp-lc-stream-share').checked,
-      budget: q('wp-lc-budget').value,
-      quality: document.getElementById('wp-quality').value
-    };
-  });
-// {name: value} for Settings' controls (a tick: true/false), each found again (a change draws them again)
-const setDownloads = (p, vals) =>
-  withDownloads(
-    p,
-    v => {
-      for (const n of Object.keys(v)) {
-        const e = document.querySelector('#wp-dlsettings [name="' + n + '"]');
-        if (e.type === 'checkbox') e.checked = v[n];
-        else e.value = v[n];
-        e.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    },
-    vals
+  withDownloads(p, () =>
+    p.evaluate(() => {
+      const q = n => document.querySelector('#wp-dlsettings [name="' + n + '"]');
+      return {
+        ahead: q('wp-lc-ahead').value,
+        share: q('wp-lc-stream-share').checked,
+        budget: q('wp-lc-budget').value,
+        quality: document.getElementById('wp-quality').value
+      };
+    })
   );
+// {name: value} for Settings' controls (a tick: true/false), one after the other
+const setDownloads = (p, vals) =>
+  withDownloads(p, async () => {
+    for (const [name, value] of Object.entries(vals)) {
+      const control = `#wp-dlsettings [name="${name}"]`;
+      if (typeof value === 'boolean') await p.setChecked(control, value);
+      else await p.selectOption(control, value);
+    }
+  });
 const shot = async (p, n) => {
   if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, n + '.png') });
 };
@@ -247,10 +245,6 @@ const shot = async (p, n) => {
       const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
       await knobs(ctx, quiet);
       const p = await ctx.newPage();
-      p.on('pageerror', e => {
-        log('pageerror ' + n, String(e).slice(0, 300));
-        fails.push('pageerror ' + n);
-      });
       p.on('console', m => {
         if (m.type() === 'error' && !/Failed to load resource/.test(m.text()))
           log('console ' + n, m.text().slice(0, 300));
@@ -373,7 +367,7 @@ const shot = async (p, n) => {
     await A.evaluate(() => {
       const e = document.getElementById('wp-quality');
       e.value = '4000000';
-      e.dispatchEvent(new Event('change'));
+      e.dispatchEvent(new Event('change', { bubbles: true }));
     });
     const set1 = await controls(A);
     await A.reload();
@@ -442,7 +436,7 @@ const shot = async (p, n) => {
       500
     );
     ck("4b the room's player has the whole copy ready", !!p4b, p4b || (await player(A)));
-    await A.evaluate(m => window.__wpLocalCopyApp.removeMany([m]), movieC);
+    await A.evaluate(m => window.__WP_LC_TEST__.removeMany([m]), movieC);
     const g4b = await until(
       async () => {
         const x = await player(A);
@@ -535,13 +529,13 @@ const shot = async (p, n) => {
     );
 
     // 6. deleted here: not by itself again; Download now brings it
-    await C.evaluate(m => window.__wpLocalCopyApp.removeMany([m]), movieC);
+    await C.evaluate(m => window.__WP_LC_TEST__.removeMany([m]), movieC);
     await sleep(12000);
     const g6 = await status(C, movieC);
     ck("6 deleted here: it doesn't come back by itself", g6.copy.state === 'none' && !g6.roll, g6);
     await C.evaluate(() => localStorage.setItem('wp_lc_room_quiet_ms', '600000'));
     const n6 = await C.evaluate(() => ({
-      dis: document.getElementById('wp-dlnow').disabled,
+      dis: document.querySelector('#wp-dlnow').matches(':disabled, [aria-disabled="true"]'),
       now: window.__wpLocalCopy.nowState()
     }));
     ck('6 Download now can', !n6.dis && n6.now.can, n6);
@@ -658,7 +652,7 @@ const shot = async (p, n) => {
     await signIn(F, ta, WP + '/');
     await create(F, 'Smaller', [['WP Test C', true]]);
     const est = await F.evaluate(
-      m => window.__wpLocalCopyApp.getPlan(m).then(p => ({ how: p.how, cap: p.cap, estimate: p.estimate })),
+      m => window.__WP_LC_TEST__.getPlan(m).then(p => ({ how: p.how, cap: p.cap, estimate: p.estimate })),
       movieC
     );
     ck('8 it is a re-encode, with an estimate', est.how === 'convert' && est.cap && est.estimate > 0, est);

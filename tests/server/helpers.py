@@ -11,11 +11,14 @@ import atexit
 import itertools
 import json
 import os
+import re
+import subprocess
 import tempfile
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from email.message import Message
+from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, cast, get_args, get_origin, get_type_hints
 
 from aiohttp import web
@@ -27,6 +30,7 @@ from watchparty.messages import CallErrorOut, CallOkOut, CallStateOut, JoinedOut
 if TYPE_CHECKING:
     from websockets.asyncio.client import ClientConnection
 
+    from watchparty.admin import AdminPage
     from watchparty.chat.emotes import Fetcher
     from watchparty.config import Config
     from watchparty.jsonfile import Json
@@ -35,7 +39,30 @@ _SCRATCH = tempfile.TemporaryDirectory(prefix="wp-tests-")
 atexit.register(_SCRATCH.cleanup)
 
 
+def vendored_scripts() -> set[str]:
+    """Other people's files in web/, by name: the ones prettier leaves alone."""
+    return set(re.findall(r"^web/(\S+\.js)$", Path(settings.ROOT, ".prettierignore").read_text(encoding="utf-8"), re.M))
+
+
+def own_scripts() -> list[Path]:
+    """The browser code that is ours, as it is written."""
+    return [p for p in Path(settings.ROOT, "web/src").rglob("*") if p.suffix in (".ts", ".tsx")]
+
+
+def admin_page(html: str) -> AdminPage:
+    """What /admin's page is drawn from, out of its HTML (admin.render_admin)."""
+    page: AdminPage = json.loads(html.split('id="adminData">')[1].split("</script>")[0])
+    return page
+
+
+def link_folder(at: Path, to: Path) -> None:
+    """A link to a folder, of the kind Windows lets anyone make."""
+    make = "require('fs').symlinkSync(process.argv[1], process.argv[2], 'junction')"
+    subprocess.run(["node", "-e", make, str(to), str(at)], check=True)
+
+
 def web_file(name: str) -> str:
+    """A served file, as built."""
     with open(os.path.join(settings.WEB_DIR, name), encoding="utf-8") as f:
         return f.read()
 

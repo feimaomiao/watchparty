@@ -10,7 +10,7 @@
 //          3 s, 3 s, then 12 s (long enough for the server to close the room socket), again and again
 //   conv   (default) mkv + AC3: the copy is Jellyfin's conversion, read from watchparty's cache
 //   plain  an mp4 show: the copy is the original straight from Jellyfin, checked byte for byte
-//          against the server's file (bash tests/e2e_sim/plain_show.sh adds that show first)
+//          against the server's file
 //   node tests/e2e_sim/downloads_bad_link.js [cuts|hangs|night] [conv|plain]      (lib.js has the setup)
 const L = require('./lib'),
   { flaky } = require('./flaky');
@@ -45,25 +45,18 @@ const RATE = kind === 'conv' ? 125000 : 500000,
       localStorage.setItem('wp_lc_stall_ms', '8000');
     }, PART);
     const term = kind === 'conv' ? 'WP Show' : 'WP Plain';
-    if (kind === 'plain' && !(await L.itemId(ta, 'WP Plain', 'Series')))
-      throw new Error('no "WP Plain" show in the throwaway Jellyfin: bash tests/e2e_sim/plain_show.sh');
     await B.eval(q => {
       const i = document.getElementById('wp-search');
-      i.value = q;
+      // (as typing does it: React hears no value a script sets)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, q);
       i.dispatchEvent(new Event('input', { bubbles: true }));
     }, term);
-    await L.until(
-      () =>
-        B.eval(q => {
-          const r = [...document.querySelectorAll('#wp-results .wp-res')].find(
-            x => x.textContent.indexOf(q) >= 0 && /\(show\)/.test(x.textContent)
-          );
-          const b = r && r.querySelector('.wp-add');
-          if (b) b.click();
-          return !!b;
-        }, term),
-      10000
-    );
+    await B.click(q => {
+      const r = [...document.querySelectorAll('#wp-results .wp-res')].find(
+        x => x.textContent.indexOf(q) >= 0 && /\(show\)/.test(x.textContent)
+      );
+      return r && r.querySelector('.wp-add');
+    }, term);
     const next = await L.until(
       () =>
         B.eval(() => {

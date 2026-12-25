@@ -126,7 +126,7 @@ WS_FIRST_PING_S = 1  # the first ping comes soon after the hello: a number quick
 # socket that only just became a player, or a server that stalled, isn't taken for a silent one.
 PLAYER_PING_S = 3
 PLAYER_PINGS_UNANSWERED = 2
-CMD_VIA = ("button", "picture", "refocus", "key", "media")  # what a play or pause came from (room-sync.js cameBy)
+CMD_VIA = ("button", "picture", "refocus", "key", "media")  # what a play or pause came from (room/sync/ cameBy)
 PLAYER_STATES = ("ok", "loading", "click", "stalled", "low", "failed")  # a copy-state's `state` (room.js playerState)
 LOGGED_STATES = ("stalled", "failed")  # (low comes and goes every few seconds on a slow link)
 SUB_OFFSETS_MAX = 32  # items a room remembers an offset for (and a synced subtitle)
@@ -868,7 +868,7 @@ class Hub:
         """What a page holds of what the room plays, and how its player is doing.
 
         {item, mode stream|copy|pieces, ahead s here past the room, held bytes, budget bytes}
-        (web/local-copy-roll.js: a movie in pieces, as much as that browser's storage budget allows).
+        (web/src/copies/pieces/: a movie in pieces, as much as that browser's storage budget allows).
         The room hears everyone's (copy-states), so who would be next to stall shows before it happens.
         A page that stops sending drops out with its socket. How its player is doing: state
         (PLAYER_STATES), eta s until that's over (for low, until it runs dry), None when it can't tell:

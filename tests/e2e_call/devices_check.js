@@ -2,9 +2,9 @@
 // cameras): pick a mic mid-call (the track sent to Bob changes, Bob keeps hearing), echo
 // cancellation off really re-opens the mic with it off (Chrome ignores applyConstraints for it),
 // switching mic under voice isolation keeps the same processed track + running context, picking a
-// speaker moves call audio (sinkId), per-person volume/mute on this side, switching camera, and a
+// speaker moves call audio (sinkId), also of a voice above 100% where only an element has a speaker, per-person volume/mute on this side, switching camera, and a
 // saved mic that no longer exists falls back to the default with a note.
-// Manual, not in run-tests.sh. Usage (repo root):
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. Usage (repo root):
 //   node tests/e2e_call/devices_check.js
 const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
@@ -42,7 +42,6 @@ const ck = (n, c, info) => {
     });
     if (init) await ctx.addInitScript(init);
     const p = await ctx.newPage();
-    p.on('pageerror', e => console.log(user, 'pageerror', e.message));
     await p.goto(SHELLS + '/?u=' + user);
     await p.waitForSelector('.wp-dock [data-wp="callbtn"]:not([hidden])', { timeout: 15000 });
     return p;
@@ -55,10 +54,10 @@ const ck = (n, c, info) => {
   });
   const B = await open('Bob');
   await A.click('.wp-dock [data-wp="callbtn"]');
-  await A.click('.wp-dock [data-wp="callbtncam"]'); // Call -> Video
+  await A.click('[data-wp="callbtncam"]'); // Call -> Video
   await sleep(800);
   await B.click('.wp-dock [data-wp="callbtn"]');
-  await B.click('.wp-dock [data-wp="callbtnvoice"]');
+  await B.click('[data-wp="callbtnvoice"]');
   await A.waitForFunction(() => Object.values(__wpCall.snapshot().peers).some(p => p.state === 'connected'), null, {
     timeout: 20000
   });
@@ -308,6 +307,81 @@ const ck = (n, c, info) => {
     !b100.boost && b100.elMuted === false && b100.elVol === 1,
     b100
   );
+
+  // Firefox and Safari can give an element a speaker, but not an AudioContext: Cara's browser is one of those
+  const C = await open('Cara', () => {
+    delete AudioContext.prototype.setSinkId;
+    window.toDefault = new Set(); // what plays straight from a context, on the default speaker
+    const { connect, disconnect } = AudioNode.prototype;
+    AudioNode.prototype.connect = function (to) {
+      if (to === this.context.destination) window.toDefault.add(this);
+      return connect.apply(this, arguments);
+    };
+    AudioNode.prototype.disconnect = function () {
+      window.toDefault.delete(this);
+      return disconnect.apply(this, arguments);
+    };
+  });
+  await C.click('.wp-dock [data-wp="callbtn"]');
+  await C.click('[data-wp="callbtnvoice"]');
+  await C.waitForFunction(
+    () => Object.values(__wpCall.snapshot().peers).filter(p => p.state === 'connected').length === 2,
+    null,
+    { timeout: 20000 }
+  );
+  await C.click('.wp-dock [data-wp="settings"]');
+  const heard = () =>
+    C.evaluate(async () => {
+      const bob = Object.values(__wpCall._debug.peers()).find(p => p.user === 'Bob'),
+        ctx = bob.boost && bob.boost.gain.context,
+        el = document.querySelector('[data-wp-call-boost]'),
+        ear = ctx && ctx.createAnalyser();
+      let loud = 0;
+      if (el && ear) {
+        ctx.createMediaStreamSource(el.srcObject).connect(ear);
+        const x = new Float32Array(ear.fftSize);
+        for (let i = 0; i < 60; i++) {
+          await new Promise(done => setTimeout(done, 25));
+          ear.getFloatTimeDomainData(x);
+          loud = Math.max(loud, ...x);
+        }
+      }
+      return {
+        boost: !!bob.boost,
+        ctx: ctx && ctx.state,
+        spk: el && !el.paused && !el.muted ? el.sinkId : null,
+        loud: +loud.toFixed(2),
+        onDefault: window.toDefault.size > 0
+      };
+    });
+  await C.evaluate(() => {
+    const s = document.querySelector('.wp-person[data-user="Bob"] input');
+    s.value = '150';
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await sleep(600);
+  const h0 = await heard();
+  ck(
+    'no speaker for a context: at 150% with no speaker chosen, from the context',
+    h0.boost && h0.onDefault && h0.spk === null,
+    h0
+  );
+  const spkC = await C.evaluate(
+    () => [...document.querySelector('[data-wp="devspk"]').options].find(o => /Output 1/.test(o.textContent)).value
+  );
+  await C.selectOption('[data-wp="devspk"]', spkC);
+  await sleep(600);
+  const h1 = await heard();
+  ck(
+    '...with one chosen, on that one alone',
+    h1.boost && h1.ctx === 'running' && h1.spk === spkC && h1.loud > 0.1 && !h1.onDefault,
+    { ...h1, spkC }
+  );
+  await C.selectOption('[data-wp="devspk"]', '');
+  await sleep(600);
+  const h2 = await heard();
+  ck('...and back on the default', h2.boost && h2.spk === '' && h2.loud > 0.1 && !h2.onDefault, h2);
+  await C.context().close();
 
   // ---- 5 camera switch (2 fake cameras) ----
   const cams = await A.evaluate(() =>

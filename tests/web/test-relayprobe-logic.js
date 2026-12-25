@@ -1,8 +1,12 @@
-// The relay probe (web/call-relayprobe.js): its summary, and its Worker's program run here against a
-// made-up clock and made-up sockets. Run: node tests/web/test-relayprobe-logic.js
+// The relay probe (web/src/call/probe-worker.ts): its summary, and its Worker's program run here against a
+// made-up clock and made-up sockets. Then the page's part as it is served (in web/dist/call.js), with
+// the program it really pastes. Run: node tests/web/test-relayprobe-logic.js
 'use strict';
-const vm = require('vm');
-const p = require('../../web/call-relayprobe.js');
+const fs = require('fs'),
+  path = require('path'),
+  vm = require('vm');
+const { WEB_DIST } = require('../toolchain');
+const p = require('../../web/src/call/probe-worker.ts');
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -45,7 +49,7 @@ eq('exactly lateMs over is not late', p.summarize([30, 30, 30, 180], {}, 150).re
 eq('the input is left as it was', hundred[0], 100);
 
 // ---- the Worker's program, on a made-up clock ----
-function world() {
+function world(src) {
   const w = { t: 0, timers: [], sockets: [], posted: [], ids: 1 };
   function timer(every) {
     return (fn, ms) => {
@@ -86,8 +90,7 @@ function world() {
   };
   vm.createContext(sandbox);
   // exactly what relayStart() pastes into the Worker
-  const src = 'var PROBE=' + JSON.stringify(p.PROBE) + ';var summarize=' + p.summarize + ';(' + p.probeWorker + ')();';
-  vm.runInContext(src, sandbox);
+  vm.runInContext(src || p.workerSource(), sandbox);
   w.cmd = m => sandbox.onmessage({ data: m });
   w.last = () => w.sockets[w.sockets.length - 1];
   w.open = s => {
@@ -258,6 +261,76 @@ w.cmd({ cmd: 'stop' });
 eq('stop closes the socket and every timer', [w.last().closedByPage, w.timers.length], [true, 0]);
 w.run(60000, steady);
 eq('and posts nothing more', w.posted, []);
+
+// ---- the page's part, as served: the bundle's Worker program is text cut out of the bundle ----
+{
+  const made = { texts: [], workers: [], ended: 0, errors: [] };
+  function FakeWorker(url) {
+    this.url = url;
+    this.said = [];
+    made.workers.push(this);
+  }
+  FakeWorker.prototype.postMessage = function (m) {
+    this.said.push(m);
+  };
+  FakeWorker.prototype.terminate = () => made.ended++;
+  // call.js whole, on a page that has nothing of a call but what it asks for as it loads
+  const nothing = () => {};
+  const kept = { getItem: () => null, setItem: nothing, removeItem: nothing };
+  const window = { __wpBase: '/watch/', addEventListener: nothing, dispatchEvent: nothing };
+  const page = {
+    window,
+    document: { addEventListener: nothing },
+    navigator: {},
+    localStorage: kept,
+    sessionStorage: kept,
+    Event: function () {},
+    location: { origin: 'https://wp.example' },
+    URL: { createObjectURL: b => 'blob:' + made.texts.push(b.text), revokeObjectURL() {} },
+    Blob: function (parts) {
+      this.text = parts.join('');
+    },
+    Worker: FakeWorker,
+    console,
+    setTimeout,
+    clearTimeout
+  };
+  const file = path.join(WEB_DIST, 'call.js');
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), page, { filename: file });
+  const C = window.__WP_CALL_TEST__;
+  // (what goes wrong in the call is told the server: state.ts reportError)
+  window.__wpCall.attach(m => made.errors.push(JSON.stringify(m)));
+  C.relayStart({ path: 'https://elsewhere/', ticket: 'T1' });
+  C.relayStart({ path: '/probe/ws' });
+  eq('served: an offer it can make nothing of starts nothing', made.workers.length, 0);
+  C.relayStart({ path: '/probe/ws', ticket: 'T1' });
+  const start = made.workers[0].said[0];
+  eq('served: the Worker is told where, on this server', start, {
+    cmd: 'start',
+    url: 'wss://wp.example/watch/probe/ws',
+    ticket: 'T1'
+  });
+  w = world(made.texts[0]);
+  w.cmd(start);
+  w.open(w.last());
+  w.run(30000, steady);
+  s = w.take();
+  eq('served: its program runs on its own', [s.relayN > 1400, s.relayP50, s.relayLost], [true, 30, 0]);
+
+  const got = [];
+  C.relayTake(x => got.push(x));
+  made.workers[0].onmessage({ data: { id: made.workers[0].said[1].id, stats: s } });
+  eq('served: a take gets the numbers', got, [s]);
+  C.relayTake(x => got.push(x));
+  C.relayStart({ path: '/probe/ws', ticket: 'T2' });
+  eq('served: a new ticket goes to the same Worker', [made.workers.length, made.workers[0].said[3].ticket], [1, 'T2']);
+  made.workers[0].onmessage({ data: { end: 'ticket', stats: { relayN: 7 } } });
+  eq('served: when it ends, a row waiting on it goes out without', [got.length, got[1], made.ended], [2, null, 1]);
+  C.relayTake(x => got.push(x));
+  C.relayTake(x => got.push(x));
+  eq('served: its last numbers go on the next row, once', got.slice(2), [{ relayN: 7 }, null]);
+  eq('served: no errors', made.errors, []);
+}
 
 if (failures) {
   console.error(`${failures} FAILED`);

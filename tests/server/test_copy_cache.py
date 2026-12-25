@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 # The copy cache: one conversion fetched from Jellyfin once, downloaded by every viewer who asks
-# for the same one (watchparty/media/copies.py "the copy cache", web/local-copy.js bookSlot).
+# for the same one (watchparty/media/copies.py "the copy cache", web/src/copies/slot.ts).
 import asyncio
 import io
 import json
@@ -389,7 +389,7 @@ def test_an_unusable_cache_dir_leaves_the_cache_off() -> None:
     assert app[keys.COPY_CACHE] is None
 
 
-# ---- resuming: the rest of a download that stopped part-way (web/local-copy.js transfer) ----
+# ---- resuming: the rest of a download that stopped part-way (web/src/copies/transfer.ts) ----
 def test_a_stopped_download_resumes_from_the_same_file_only(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -440,7 +440,7 @@ FRAG = os.path.join(os.path.dirname(__file__), "..", "fixtures", "frag.mp4")
 
 
 def test_a_movie_fetched_in_pieces_has_an_index_and_ranged_reads(monkeypatch: pytest.MonkeyPatch) -> None:
-    # web/local-copy-roll.js: where each moment is (/copies/index), then one part at a time (&to=)
+    # web/src/copies/pieces/: where each moment is (/copies/index), then one part at a time (&to=)
     async def scenario() -> None:
         with open(FRAG, "rb") as f:
             body = f.read()

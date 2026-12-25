@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8">
-<link rel="stylesheet" href="../../web/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css">
 <link rel="stylesheet" href="render-test-gifs.css"></head>
 <body>
 <main id="wp-stage"></main>
@@ -17,15 +18,26 @@
   // nothing leaves this page: an address of KLIPY's loads a drawing (a file called "dead...": nothing), and
   // still reads back as the address. What a picture asked for, and how: loaded
   var loaded = [], src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  // (React sets it as an attribute: to the same stand-in)
+  HTMLImageElement.prototype.setAttribute = function (name, value) {
+    if (name === 'src') this.src = value;
+    else Element.prototype.setAttribute.call(this, name, value);
+  };
   Object.defineProperty(HTMLImageElement.prototype, 'src', {
     get: function () { return this._asked || src.get.call(this); },
     set: function (u) {
+      var again = this._asked === u; // (React says it once more as the picture goes on the page)
       this._asked = /^https?:|\/profile-gifs\//.test(u) ? u : null;
-      if (this._asked) loaded.push({ url: u, referrer: this.referrerPolicy, loading: this.loading });
+      if (this._asked && !again) loaded.push({ url: u, referrer: this.referrerPolicy, loading: this.loading });
       src.set.call(this, !this._asked ? u : /\/dead[^/]*$/.test(u) ? 'data:image/webp,no' : 'data:image/svg+xml;utf8,' + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" width="249" height="140"><rect width="100%" height="100%" fill="#c5c"/></svg>'));
     }
   });
+  // (React gives a picture its address as an attribute)
+  HTMLImageElement.prototype.setAttribute = function (name, v) {
+    if (name === 'src') this.src = v;
+    else Element.prototype.setAttribute.call(this, name, v);
+  };
   // The server's key, by its id, and KLIPY: asks are answered in the order they came, by the harness (reply)
   var ID1 = '1111111111111111', ID2 = '2222222222222222', KEYS = {}, keyAsks = [], asks = [], keyAnswer = null, serverKey = null;
   KEYS[ID1] = 'MADEUPkey-one'; KEYS[ID2] = 'MADEUPkey-two';
@@ -54,12 +66,13 @@
   window.__wpHost.token = function () { return 'tok-alice-0001'; };
   window.__wpHost.picture = function () { return document.getElementById('wp-stage'); };
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/ui-base.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
   var T = window.__WATCHPARTY_TEST__, bad = [], n = 10;
   function ok(what, good, got) { if (!good) bad.push(what + (got === undefined ? '' : ' ' + JSON.stringify(got))); }
-  function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
-  function one(sel, root) { return (root || document).querySelector(sel); }
+  function all(sel, root) { drawn(); return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function one(sel, root) { drawn(); return (root || document).querySelector(sel); }
   function frame(m) {
     if (m.type === 'joined') serverKey = m.gifSearch || null;
     if (m.type === 'gif-search') serverKey = m.id;
@@ -82,6 +95,8 @@
   }
   function wp(name) { return one('.wp-panel [data-wp="' + name + '"]'); }
   function sent(type) { return window.__wpSocket.sent.map(JSON.parse).filter(function (m) { return m.type === type; }); }
+  // Enter on a button is a click, unless the page takes the key for itself
+  function enter(b) { b.focus(); if (!key(b, 'Enter').defaultPrevented) b.click(); }
   function key(el, k) { var e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e; }
   function pointer(el, type, x) { el.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 200, pointerId: 1, pointerType: 'mouse' })); }
   function seen(e) { return !!e && e.getClientRects().length > 0; }
@@ -94,7 +109,7 @@
   function more(v) { return one('.wp-gs-more', v); }
   function found(v) { return all('.wp-gif-pick', v); }
   function titles(v) { return found(v).map(function (b) { return b.title; }).join('|'); }
-  function find(v, q) { box(v).value = q; one('[aria-label="Search"]', v).click(); }
+  function find(v, q) { typeIn(box(v), q); one('[aria-label="Search"]', v).click(); }
   // KLIPY's answer, as its docs have it
   function item(name, more) {
     var it = { id: 900, slug: name, title: name + ' title', type: 'gif', tags: [], blur_preview: '', file: {} };
@@ -161,14 +176,13 @@
     ok('no search on this server: no way in', !seen(opener(picker())));
     frame({ type: 'gif-search', id: ID1 });
     ok('there is one now', seen(opener(picker())));
-    wp('emotesearch').value = 'dance';
+    typeIn(wp('emotesearch'), 'dance');
     opener(picker()).click();
     var v = view(picker());
     ok('it takes the place of the rest', seen(v) && !seen(wp('emotesearch')) && !seen(wp('emotescroll')));
     ok('its own box', box(v).placeholder === 'Search KLIPY' && document.activeElement === box(v) && box(v).value === 'dance');
     ok('says who sees it, asks nothing yet', /KLIPY sees/.test(note(v)) && !asks.length && !keyAsks.length);
-    box(v).value = "party & cat's/50%?";
-    box(v).dispatchEvent(new Event('input', { bubbles: true }));
+    typeIn(box(v), "party & cat's/50%?");
     return wait(400);
   }).then(function () {
     ok('nothing is asked as one types', !asks.length && !keyAsks.length);
@@ -368,13 +382,13 @@
     ok('and so does Back', seen(wp('emotescroll')));
     wp('emotebtn').click();
     // -- the sticker tray --
-    var O = window.__wpOverlayApp;
+    var O = window.__WATCHPARTY_TEST__;
     O.toggleTray(true);
     var tray = one('.wp-stktray');
     opener(tray).click();
     var v = view(tray), s0 = sent('sticker').length;
     ok('the same search in the tray', seen(v) && titles(v) === 'low1 title|low2 title' && !seen(one('[data-wp="stkscroll"]')) && box(v).placeholder === 'Search KLIPY');
-    key(found(v)[0], 'Enter');
+    enter(found(v)[0]);
     var st = sent('sticker').pop();
     ok('stuck with the keyboard', sent('sticker').length === s0 + 1 && !('e' in st) && st.gif.url === 'https://static.klipy.com/ii/low1-md.webp' && st.gif.name === 'low1 title', st);
     pointer(found(v)[1], 'pointerdown', 100);
@@ -386,6 +400,8 @@
     pointer(found(v)[1], 'pointerdown', 100);
     pointer(found(v)[1], 'pointermove', 250);
     frame({ type: 'room-meta', meta: {}, user: 'bob' });
+    ok('its cell is gone', !found(v)[1]);
+    lostPointer();
     ok('no drag is left behind', !one('.wp-stk-ghost') && !T.state.stkDrag && sent('sticker').length === s0 + 2);
     key(box(v), 'Escape');
     ok('Escape: the tray, still open', seen(tray) && !seen(v));
@@ -403,15 +419,15 @@
       ok('and there is no way back in', seen(tray) && !seen(opener(tray)));
       frame({ type: 'gif-search', id: ID1 });
       opener(tray).click();
-      window.__wpOverlayApp.toggleTray(false);
+      window.__WATCHPARTY_TEST__.toggleTray(false);
       frame({ type: 'gif-search', id: null });
-      window.__wpOverlayApp.toggleTray(true);
+      window.__WATCHPARTY_TEST__.toggleTray(true);
       ok('out of sight, it is just gone', !seen(v) && seen(one('[data-wp="stkscroll"]')));
     });
   }).then(function () {
     // -- the key is nowhere to be found --
     var kept = [document.documentElement.outerHTML.replace(/<script[\s\S]*?<\/script>/g, ''), JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.cookie, window.__wpSocket.sent.join(), logged.join()],
-      O = window.__wpOverlayApp;
+      O = window.__WATCHPARTY_TEST__;
     [O, T.state, window.__wpHost].forEach(function (x) { for (var k in x) if (typeof x[k] === 'string') kept.push(x[k]); });
     for (var k in window) { try { if (typeof window[k] === 'string') kept.push(window[k]); } catch (e) {} }
     ok('the key is in no page, storage, frame or log', !/MADEUP/.test(kept.join()));

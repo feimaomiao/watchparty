@@ -1,7 +1,8 @@
 <!doctype html><html><head>
 <meta name="virtual-time-budget" content="25000"><meta charset="utf-8">
 <title>PURE_PENDING</title>
-<link rel="stylesheet" href="../../web/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css">
 <link rel="stylesheet" href="no-motion.css"></head>
 <body>
 <!-- Harness for pure call + call photos (spec 2026-10-10): the dock ⛶ button and the Settings
@@ -45,7 +46,8 @@
   Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
   Document.prototype.exitPictureInPicture = function () { fakePip = null; return Promise.resolve(); };
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/ui-base.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {
   var fails = [];
@@ -208,13 +210,13 @@
                 settings(true);
                 var box = $('[data-wp="setphotos"]');
                 ck('9 photos off by default', !box.checked);
-                box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));
+                box.click();
                 ck('9 switch goes to call.js', calls.setPhotos.join() === 'true', calls.setPhotos.join());
                 ck('9 who the room is waiting for', /Waiting for: Bob, Cara\./.test($('[data-wp="photonote"]').textContent), $('[data-wp="photonote"]').textContent);
                 ck('9 shutter hidden while not everyone allows', remoteTiles(stage).every(function (t) { return $('[data-wp="shot"]', t).hidden; }));
                 // ---- 10 pure call off (Settings): back to the sidebar, nothing resumed ----
                 var pc = $('[data-wp="setpure"]');
-                pc.checked = false; pc.dispatchEvent(new Event('change', { bubbles: true }));
+                pc.click();
                 settings(false);
                 ck('10 stage gone', !vis(stage) && !has('wp-pure') && JSON.stringify(calls.setRoomPure[calls.setRoomPure.length - 1]) === '[false,false]');
                 ck('10 notice: ended', /\[crop_free\] Alice ended pure call/.test(sysText()), sysText());
@@ -254,7 +256,7 @@
                 emit({ roomPure: { on: false, by: 'Cara', paused: false, live: false } });
                 call(true);
                 settings(true); $('[data-wp="setvideo"] [data-mode="float"]').click(); settings(false);
-                var ft = T().state.call.callTiles.p0;
+                var ft = T().call.callTiles.p0;
                 ck('13 Floating: a window per camera', !!ft && !!ft.el.closest('.wp-vbox') && vis(ft.el));
                 emit({ roomPure: { on: true, by: 'Bob', paused: false, live: true } });
                 ck('13 on the stage', !!ft.el.closest('.wp-stage') && vis(ft.el));
@@ -263,7 +265,23 @@
                 emit({ roomPure: { on: false, by: 'Bob', paused: false, live: true } });
                 ck('13 still popped out after pure call', !has('wp-pure') && !vis(ft.el));
                 fakePip = null; ft.video.dispatchEvent(new Event('leavepictureinpicture'));
-                ck('13 the same tile, back in its window and shown', T().state.call.callTiles.p0 === ft && !!ft.el.closest('.wp-vbox') && vis(ft.el), ft.el.className);
+                ck('13 the same tile, back in its window and shown', T().call.callTiles.p0 === ft && !!ft.el.closest('.wp-vbox') && vis(ft.el), ft.el.className);
+                // ---- 14 the camera watchdog counts the frames of a tile, and a camera that went and came back
+                // has a new one: twice between checks (Cameras shown 1, All, 1 again) was "stuck" (2026-12-24) ----
+                var paints = true, bob = SNAP.peers.p0;
+                Object.defineProperty(HTMLVideoElement.prototype, 'paused', { get: function () { return false; } });
+                HTMLVideoElement.prototype.requestVideoFrameCallback = function (f) { if (paints) f(); return paints ? 0 : 1; };
+                bob.inTier = { height: 360, fps: 20 };
+                var heals = function () { return calls.events.filter(function (e) { return /^tile-heal/.test(e); }).join(' | '); }, h0 = heals();
+                for (var again = 0; again < 4; again++) {
+                  bob.remoteCam = false; emit({});
+                  bob.remoteCam = true; emit({});
+                  T().checkTiles();
+                }
+                ck('14 a new tile each time, painting: nothing to heal', heals() === h0, heals());
+                paints = false;                                // it counts one more, then stands still
+                T().checkTiles(); T().checkTiles(); T().checkTiles();
+                ck('14 one that stands still is healed', /tile-heal:stuck/.test(heals().slice(h0.length)), heals());
               } catch (e) { fails.push('E threw: ' + e.message); }
               done();
             }, 'image/jpeg');

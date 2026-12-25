@@ -809,7 +809,7 @@ def test_the_room_page_is_served_at_room_and_room_id() -> None:
         get = lambda path: loop.run_in_executor(None, lambda: http(base + path))
         for path in ("/room", "/room/k3x9q2m7pa"):
             st, hdrs, body = await get(path)
-            assert st == 200 and "<title>Watch Party</title>" in body and "'room.js', 'room-sync.js'" in body, path
+            assert st == 200 and "<title>Watch Party</title>" in body and '"ui-base.js", "room.js"' in body, path
             assert hdrs["Cache-Control"] == "private, no-cache"
         for bad in ("/room/AB", "/room/x", "/room/..%2Fadmin", "/room/k3x9q2m7pa/extra"):
             assert (await get(bad))[0] == 404, bad

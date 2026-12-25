@@ -6,14 +6,15 @@ import json
 import os
 import re
 import tempfile
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
 from aiohttp import web
-from helpers import checked_cfg, default_cfg, emote_entry, http, scratch_path, web_file
+from helpers import admin_page, checked_cfg, default_cfg, emote_entry, http, scratch_path, web_file
 from helpers import start as _start
 
-from watchparty import admin, keys
+from watchparty import admin, keys, settings
 from watchparty import config as cfgmod
 from watchparty.app import create_app
 from watchparty.chat.emotepoll import refresh_emotes
@@ -81,7 +82,7 @@ def test_admin_and_its_emote_refresh_need_the_password_and_json() -> None:
         assert (await loop.run_in_executor(None, lambda: _get(base + "/admin")))[0] == 401
         assert (await loop.run_in_executor(None, lambda: _get(base + "/admin", "wrong")))[0] == 401
         code, body = await loop.run_in_executor(None, lambda: _get(base + "/admin", "s3cret"))
-        assert code == 200 and "<form" in body.lower()
+        assert code == 200 and admin_page(body)["settings"]["instanceName"]
         body = {"instanceName": "Friday"}
         for path in ("/admin", "/admin/refresh-emotes"):
             for pw in (None, "wrong"):
@@ -173,7 +174,7 @@ def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_e
             assert app[keys.CONFIG]["emoteRev"] == 1  # preserved, not reset
             assert app[keys.CONFIG]["sevenTv"] == seven and json.load(open(p, encoding="utf-8"))["sevenTv"] == seven
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
-            assert 'id="refreshEmotes"' in page and "1 emotes loaded" in page
+            assert admin_page(page)["status"]["emotes"].startswith("1 emotes loaded")
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -304,59 +305,58 @@ def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401() -> No
 
 
 def test_every_setting_has_its_field_and_goes_out_with_save() -> None:
-    """The page's Save sends FIELDS (key -> the input it reads).
+    """The page is given every setting, has a field for it, and Save sends it (FIELDS: settings.ts).
 
-    Every setting /admin edits is in it, and its input is on the page. Not the ones set only in config.json,
-    nor what the server keeps.
+    Not what the server keeps for itself, and a setting of config.json alone is shown but not sent.
     """
-    from watchparty import admin
     from watchparty.chat import emotes
 
-    page = admin.render_admin(default_cfg(), emotes.EmoteCache())
-    fields = dict(re.findall(r"(\w+): \{\s+page: '\w+',\s+el: '(\w+)'", web_file("admin.js")))
-    assert set(fields) == set(cfgmod.DEFAULTS) - {"emoteRev", "jellyfinId", *cfgmod.FILE_ONLY}
-    for key, el in fields.items():
-        assert 'id="%s"' % el in page, key
-
-
-def test_the_page_shows_each_setting_as_it_is_saved() -> None:
-    # (a field that showed the default would put it back at the next Save)
-    from watchparty import admin
-    from watchparty.chat import emotes
-
-    cfg = checked_cfg(
-        {
-            "partyCopies": False,
-            "relayProbe": True,
-            "roomGraceMin": 720,
-            "jellyfinPublicUrl": "https://jf.example.ts.net",
-            "callStun": ["stun:a.example:3478", "stun:b.example:3478"],
-            "sevenTv": {"enabled": True, "setIds": ["aaa", "bbb"]},
-        }
+    page = admin.admin_page(default_cfg(), emotes.EmoteCache())
+    ours = set(cfgmod.DEFAULTS) - {"emoteRev", "jellyfinId"}
+    assert set(page["settings"]) | set(page["kept"]) == ours and set(page["kept"]) == set(cfgmod.SECRET_KEYS)
+    source = Path(settings.ROOT, "web/src/admin")
+    fields = dict(
+        re.findall(r"^  (\w+): \{ page: '\w+', el: '(\w+)'", (source / "settings.ts").read_text("utf-8"), re.M)
     )
-    page = admin.render_admin(cfg, emotes.EmoteCache())
-    tag = lambda el: page.split('id="%s"' % el)[1].split(">", 1)[0]
-    box = lambda el: page.split('id="%s"' % el)[1].split("</textarea>")[0]
-    assert "checked" not in tag("partyCopies") and "checked" in tag("relayProbe")
-    assert 'value="720"' in tag("roomGraceMin") and 'value="https://jf.example.ts.net"' in tag("jellyfinPublicUrl")
-    assert "stun:a.example:3478\nstun:b.example:3478" in box("callStun")
-    assert "aaa\nbbb" in box("sevenSetIds")  # newline-joined inside the textarea
+    assert set(fields) == ours - set(cfgmod.FILE_ONLY)
+    pages = (source / "pages.tsx").read_text("utf-8")
+    for el in (*fields.values(), *cfgmod.FILE_ONLY):
+        assert re.search(r"\bid=\"%s\"" % el, pages), el
 
 
-def test_the_admin_page_sends_json_on_refresh() -> None:
-    script = web_file("admin.js")
-    i = script.index("/refresh-emotes'")
-    assert "application/json" in script[i : i + 200]
+def test_the_page_is_given_each_setting_as_it_is_saved() -> None:
+    # (a field that showed the default would put it back at the next Save)
+    from watchparty.chat import emotes
+
+    changed = {
+        "partyCopies": False,
+        "relayProbe": True,
+        "roomGraceMin": 720,
+        "jellyfinPublicUrl": "https://jf.example.ts.net",
+        "callStun": ["stun:a.example:3478", "stun:b.example:3478"],
+        "sevenTv": {"enabled": True, "setIds": ["aaa", "bbb"]},
+    }
+    page = admin_page(admin.render_admin(checked_cfg(changed), emotes.EmoteCache()))
+    assert {k: page["settings"][k] for k in changed} == changed
+
+
+def test_no_text_of_a_setting_ends_the_pages_data() -> None:
+    """It is in a <script>: a name with one of these in it closed it, and the rest was the page's own markup."""
+    from watchparty.chat import emotes
+
+    name = "</script><script>alert(1)</script><!--{x}"
+    html = admin.render_admin(checked_cfg({"instanceName": name}), emotes.EmoteCache(), ice_status=name)
+    assert html.count("<script>alert") == 0 and html.count("<!--") == 0
+    page = admin_page(html)
+    assert page["settings"]["instanceName"] == page["status"]["calls"] == name
 
 
 def test_the_admin_page_links_to_the_homepage_and_the_viewers_guide() -> None:
     """Both beside /admin, so relative links hold under any base path; the guide is a served file."""
-    from watchparty import admin, assets
-    from watchparty.chat import emotes
+    from watchparty import assets
 
-    page = admin.render_admin(default_cfg(), emotes.EmoteCache())
-    assert '<a class="nav" href="./">' in page and "Home page</a>" in page  # (in the drawer)
-    assert '<a class="nav" href="help.html" target="_blank" rel="noopener"' in page
+    drawer = Path(settings.ROOT, "web/src/admin/app.tsx").read_text("utf-8")
+    assert 'href="./"' in drawer and 'href="help.html" target="_blank" rel="noopener"' in drawer
     assert "help.html" in assets.WEB_ASSETS
 
 
@@ -491,4 +491,4 @@ def test_admin_pages_never_ask_another_host() -> None:
     """
     for name in ("admin.js", "admin-signin.js"):
         uses = web_file(name).split("location.pathname")[1:]
-        assert uses and all(u.startswith(r".replace(/^\/+/, '/')") for u in uses)
+        assert uses and all(re.match(r"""\.replace\(/\^\\/\+/, ['"]/['"]\)""", u) for u in uses)

@@ -87,7 +87,7 @@
 [data-wp-icon]:empty::before { display: block; }   /* a button that is only its icon */
 
 .wp-panel {
-  position: fixed; top: 0; right: 0; height: 100vh; width: var(--wp-w);
+  position: fixed; top: 0; right: 0; height: 100vh; height: 100dvh; width: var(--wp-w);
   transform: translateX(100%); transition: transform .22s cubic-bezier(.22, .61, .36, 1);
   background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%);
   border-left: 1px solid var(--wp-line);
@@ -139,8 +139,8 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 6px;
   scrollbar-width: thin; scrollbar-color: rgba(var(--wp-ink-rgb), .16) transparent;
 }
-.wp-msgs::-webkit-scrollbar, .wp-emote-grid::-webkit-scrollbar, .wp-ac::-webkit-scrollbar { width: 8px; }
-.wp-msgs::-webkit-scrollbar-thumb, .wp-emote-grid::-webkit-scrollbar-thumb, .wp-ac::-webkit-scrollbar-thumb {
+.wp-msgs::-webkit-scrollbar, .wp-ac::-webkit-scrollbar { width: 8px; }
+.wp-msgs::-webkit-scrollbar-thumb, .wp-ac::-webkit-scrollbar-thumb {
   background: rgba(var(--wp-ink-rgb), .14); border-radius: 4px; border: 2px solid transparent;
   background-clip: padding-box;
 }
@@ -189,7 +189,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-msg--jumbo .wp-emote { height: 3em; }
 .wp-msg--jumbo .wp-emoji { font-size: 2.4em; }
 .wp-msg--jumbo .wp-gif { max-width: 9em; }
-/* One of the room's GIFs and nothing else: on a line of its own, as wide as drawText says (up to 160px
+/* One of the room's GIFs and nothing else: on a line of its own, as wide as message-text.tsx says (up to 160px
    high) or as the chat is. */
 .wp-msg--gif .wp-text { display: block; margin-top: 3px; }
 .wp-msg--gif .wp-gif { height: auto; max-width: 100%; border-radius: 6px; }
@@ -281,61 +281,10 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
   box-shadow: 0 -10px 28px rgba(0, 0, 0, calc(.6 * var(--wp-shadow))); padding: 8px; max-height: 280px;
   display: flex; flex-direction: column; z-index: 7;
 }
-.wp-emote-bar { display: flex; gap: 6px; margin-bottom: 8px; }
-.wp-emote-search {
-  box-sizing: border-box; flex: 1 1 auto; min-width: 0; padding: 7px 9px;
-  border-radius: 7px; border: 1px solid var(--wp-line); background: rgba(var(--wp-paper-rgb), .4);
-  color: var(--wp-text); font-family: var(--wp-sans); font-size: 13px;
-}
-.wp-emote-search:focus { outline: none; border-color: rgba(var(--wp-accent-rgb), .55); }
+/* (what scrolls in it, and in the sticker tray: the rest of both is web/src/picker/) */
 .wp-emote-scroll {
-  overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: rgba(var(--wp-ink-rgb), .16) transparent;
 }
-.wp-emote-head {
-  font-size: 9.5px; letter-spacing: .11em; text-transform: uppercase; color: var(--wp-faint);
-  padding: 2px 2px 5px;
-}
-.wp-emote-head + .wp-emote-grid { margin-bottom: 8px; }
-.wp-emote-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, 40px);
-  gap: 4px; align-content: start; justify-content: space-between;
-}
-/* Fixed 40px cells with a hard-capped image box: 7TV emotes vary wildly in aspect ratio
-   (some are 4:1), and an unbounded width made wide ones spill across their neighbours. */
-.wp-emote-pick {
-  border: 0; background: transparent; cursor: pointer; padding: 2px; border-radius: 6px;
-  width: 40px; height: 40px; overflow: hidden;
-  display: flex; align-items: center; justify-content: center;
-  transition: background .1s;
-}
-.wp-emote-pick:hover { background: rgba(var(--wp-ink-rgb), .1); }
-.wp-emote-pick .wp-emote {
-  height: auto; width: auto; max-height: 30px; max-width: 100%;
-}
-.wp-emote-pick .wp-emoji { font-size: 22px; }
-/* the room's GIFs, above the emotes: larger, and a last tile that adds one */
-.wp-emote-grid.wp-gif-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); margin-bottom: 8px; }
-.wp-gif-pick { width: auto; height: 64px; background: rgba(var(--wp-ink-rgb), .04); }
-.wp-gif-pick .wp-emote { max-height: 60px; border-radius: 4px; }
-.wp-gif-add { flex-direction: column; gap: 2px; font: 11px var(--wp-sans); color: var(--wp-dim); }
-.wp-gif-add::before { font-size: 20px; }
-[data-wp-icon].wp-gif-add::before { margin-right: 0; }
-.wp-emote-picker--form > .wp-emote-bar, .wp-emote-picker--form > .wp-emote-scroll { display: none; }
-.wp-emote-empty { color: var(--wp-faint); font-size: 12px; padding: 8px 2px; }
-/* GIF search (overlay-gifsearch.js): its button beside the search there, and its view in place of the rest */
-.wp-gs { display: none; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-.wp-gs-on > .wp-gs { display: flex; }
-.wp-gs-on > .wp-emote-bar, .wp-gs-on > .wp-emote-scroll { display: none; }
-.wp-gs-btn {
-  flex: none; padding: 0 9px; border: 1px solid var(--wp-line); border-radius: 6px; background: var(--wp-elev-2);
-  color: var(--wp-text); font: 12px var(--wp-sans); white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s;
-}
-.wp-gs-btn:hover { background: var(--wp-raised-hi); border-color: rgba(var(--wp-ink-rgb), .16); }
-.wp-gs-btn::before { font-size: 16px; }
-.wp-gs-note { color: var(--wp-dim); font-size: 12px; line-height: 1.4; padding: 6px 2px; overflow-wrap: anywhere; }
-.wp-gs-btn[hidden], .wp-gs-note:empty { display: none; }
-.wp-gs-more { width: 100%; padding: 7px 9px; }
 
 /* ---- autocomplete ---- */
 .wp-ac {
@@ -431,7 +380,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-react-picker { display: flex; gap: 4px; margin-top: 4px; }
 .wp-react-picker button {
   border: 1px solid var(--wp-line); background: var(--wp-elev); border-radius: 7px; cursor: pointer;
-  font-size: 15px; line-height: 26px; width: 30px; transition: background .1s;
+  font-size: 15px; line-height: 26px; padding: 0; width: 30px; transition: background .1s;
 }
 .wp-react-picker button:hover { background: var(--wp-elev-2); }
 
@@ -494,9 +443,8 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); }
 .wp-panel :focus-visible, .wp-btn:focus-visible {
   outline: 2px solid var(--wp-accent); outline-offset: 2px; border-radius: 6px;
 }
-/* the two text fields already show focus through their own border — a ring on top of that
-   is just noise, and the search field is focused programmatically every time it opens */
-.wp-input:focus-visible, .wp-emote-search:focus-visible { outline: none; }
+/* the text field already shows focus through its own border: a ring on top of that is just noise */
+.wp-input:focus-visible { outline: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .wp-panel { transition: none; }
@@ -627,7 +575,7 @@ button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
 .wp-call-leave { color: #fff; background: rgba(var(--wp-alert-rgb), .22); border-color: rgba(var(--wp-alert-rgb), .45); font-size: 12px; }
 .wp-call-leave:hover { background: rgba(var(--wp-alert-rgb), .38); }
 .wp-q-meter { height: 4px; border-radius: 2px; background: rgba(var(--wp-ink-rgb), .08); overflow: hidden; }
-.wp-q-meter i {   /* scaled, not resized, every frame (overlay-call.js startMicMeter): no layout */
+.wp-q-meter i {   /* scaled, not resized, every frame (callview/mic.ts): no layout */
   display: block; height: 100%; width: 100%; background: var(--wp-live);
   transform-origin: left; transform: scaleX(0);
 }
@@ -651,6 +599,9 @@ button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
 .wp-dock.wp-box--drag { cursor: grabbing; }
 /* auto-hide (renderDockLook): gone = faded out, unclickable; the dock never changes size */
 .wp-dock.wp-dock--gone { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .4s ease, visibility 0s linear .4s; }
+/* Safari takes a tap for a hover when something unseen comes up with it, and the button under the finger hears no click:
+   every tap with the dock gone was lost. Unseen is hidden or opacity 0, so on a touchscreen it is almost 0 */
+@media (hover: none) { .wp-dock.wp-dock--gone { opacity: .001; visibility: visible; transition: opacity .4s ease; } }
 @media (prefers-reduced-motion: reduce) { .wp-dock.wp-dock--gone { transition: none; } }
 .wp-dk-grip { color: var(--wp-faint); padding: 0 1px 0 0; }
 /* the six dots fill the middle of their square: only that middle is shown, so the pill stays as narrow as it was */
@@ -665,7 +616,7 @@ button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
 
 /* camera column: Sidebar video when the chat isn't the docked column */
 .wp-camcol {
-  position: fixed; top: 0; right: 0; width: var(--wp-w); height: 100vh; box-sizing: border-box; display: none;
+  position: fixed; top: 0; right: 0; width: var(--wp-w); height: 100vh; height: 100dvh; box-sizing: border-box; display: none;
   flex-direction: column; z-index: 2147483000; border-left: 1px solid var(--wp-line);
   background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%); box-shadow: -14px 0 34px rgba(0, 0, 0, .55);
   color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
@@ -753,7 +704,7 @@ body.wp-chat-float.wp-chat-idle .wp-panel .wp-msgs { text-shadow: 0 1px 2px rgba
 /* a person in the call: the name, the volume and its figure, mute, and whether their camera shows */
 .wp-person { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 8px 0; border-bottom: 1px solid var(--wp-line); }
 .wp-person-name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wp-person input { flex: 0 1 130px; min-width: 60px; accent-color: var(--wp-accent); }
+.wp-person input { flex: 0 1 150px; min-width: 80px; height: 26px; accent-color: var(--wp-accent); }
 .wp-person-pct { flex: 0 0 3.2em; font-size: 12px; color: var(--wp-dim); text-align: right; font-variant-numeric: tabular-nums; }
 .wp-person-mute[aria-pressed="true"] { border-color: rgba(var(--wp-alert-rgb), .5); background: rgba(var(--wp-alert-rgb), .15); }
 /* the sidebar changing sides jumps, it never slides across the screen */
@@ -767,20 +718,7 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
 .wp-dock .wp-callbtn[aria-expanded="true"] { border-color: rgba(var(--wp-accent-rgb), .6); }
 .wp-dk-set { width: 30px; height: 30px; border-radius: 50%; padding: 0; font-size: 14px; }
 .wp-dk-set:empty::before { margin: 0 auto; }
-.wp-callbtn::before, .wp-callmenu button::before, .wp-call-audio::before { font-size: 16px; }
-/* the voice/video menu under (or over) the Call button */
-.wp-callmenu {
-  position: absolute; top: calc(100% + 6px); left: 0; z-index: 1; display: grid; gap: 3px; min-width: 176px;
-  padding: 5px; border-radius: 10px; background: linear-gradient(180deg, var(--wp-raised), var(--wp-bg-2));
-  border: 1px solid var(--wp-line); box-shadow: 0 10px 28px rgba(0, 0, 0, .6);
-}
-.wp-callmenu[hidden] { display: none; }
-.wp-callmenu--up { top: auto; bottom: calc(100% + 6px); }
-.wp-callmenu button {
-  font: inherit; font-size: 13px; text-align: left; padding: 7px 10px; border-radius: 7px; cursor: pointer;
-  color: var(--wp-text); background: transparent; border: 0; white-space: nowrap;
-}
-.wp-callmenu button:hover, .wp-callmenu button:focus-visible { background: rgba(var(--wp-ink-rgb), .08); outline: none; }
+.wp-callbtn::before, .wp-callmenu [data-wp-icon]::before, .wp-call-audio::before { font-size: 16px; }
 
 /* ---- over the movie: stickers + message pop-ups (chat-overlay.js "over the movie") ----
    One layer fitted to the picture, under every box of ours, above the player. */
@@ -837,9 +775,6 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   background: var(--wp-elev); border: 1px solid var(--wp-line); border-radius: 10px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, .6); color: var(--wp-text); font: 12px var(--wp-sans);
 }
-.wp-stktray .wp-emote-pick { touch-action: none; cursor: grab; }
-.wp-stktray > .wp-emote-bar { margin-bottom: 0; }
-.wp-stk-hint { color: var(--wp-dim); font-size: 11px; }
 .wp-dk-stk.wp-stk-cool { position: relative; opacity: .55; }
 .wp-dk-stk.wp-stk-cool::after {
   content: attr(data-cool); position: absolute; right: -2px; bottom: -2px; min-width: 14px;
@@ -879,13 +814,13 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
    beside it), above the player, under our chat, dock, settings and pop-ups. JS
    places each picture (stageRects); you are a mirrored inset in the top-right corner. */
 .wp-stage {
-  position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 2147482999; display: none;
+  position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh; z-index: 2147482999; display: none;
   overflow: hidden; box-sizing: border-box;
   background: radial-gradient(ellipse at 50% 38%, var(--wp-elev) 0%, var(--wp-deep) 72%);
   color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
 }
 body.wp-pure .wp-stage { display: block; }
-/* a camera on its way to its new place (overlay-call.js flyTo): over the stage and the column, under the pop-ups and the dock */
+/* a camera on its way to its new place (callview/glide.ts): over the stage and the column, under the pop-ups and the dock */
 .wp-fly {
   position: fixed; left: 0; top: 0; z-index: 2147483000; transform-origin: 0 0; pointer-events: none;
   object-fit: contain; background: #000; border-radius: 10px; will-change: transform;
@@ -971,13 +906,14 @@ body.wp-callpop .wp-stage { display: none; }
   box-shadow: 0 10px 30px rgba(0, 0, 0, .55); color: var(--wp-text);
   font-family: var(--wp-sans); font-size: 12.5px; line-height: 1.35; animation: wp-shot-in .2s ease-out;
 }
-.wp-shot img { flex: 0 0 auto; width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: #000; cursor: zoom-in; }
+.wp-shot-open { flex: 0 0 auto; display: grid; padding: 0; border: 0; border-radius: 6px; background: #000; overflow: hidden; cursor: zoom-in; }
+.wp-shot img { width: 96px; height: 54px; object-fit: cover; }
 .wp-shot-text { flex: 1 1 auto; min-width: 0; }
 .wp-shot-sub { color: var(--wp-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
 .wp-shot-x { flex: 0 0 auto; border: 0; background: none; color: var(--wp-dim); font-size: 16px; line-height: 1; padding: 2px 5px; cursor: pointer; }
 .wp-shot-x:hover { color: var(--wp-text); }
 .wp-shot-x::before { font-size: 18px; }
-.wp-shot-x:focus-visible, .wp-tile-shot:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 1px; }
+.wp-shot-open:focus-visible, .wp-shot-x:focus-visible, .wp-tile-shot:focus-visible { outline: 2px solid var(--wp-accent); outline-offset: 1px; }
 @keyframes wp-shot-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .wp-tile--flash::after { animation-duration: .01s; }

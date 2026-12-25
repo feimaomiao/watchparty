@@ -45,7 +45,7 @@ const late = process.argv[2] === 'late',
         ms,
         250
       );
-    await L.click(A, '#wp-pp');
+    await A.click('#wp-pp');
     L.ck('both playing, in step', !!(await playing(20000)), await both().then(s => ({ a: s.a.t, b: s.b.t })));
     await L.sleep(4000);
     // follow alice's picture through an outage on bob's side: how long it stood still
@@ -136,11 +136,11 @@ const late = process.argv[2] === 'late',
     );
     await L.sleep(3000);
     // an outage right at a start: alice pauses, bob's link goes, alice presses play
-    await L.click(A, '#wp-pp');
+    await A.click('#wp-pp');
     await L.until(async () => (await both()).b.paused, 8000);
     const rs = await outage("bob's link gone 15 s, alice presses play 1 s into it", 15000, async () => {
       await L.sleep(1000);
-      await L.click(A, '#wp-pp');
+      await A.click('#wp-pp');
     });
     L.ck('an outage at a start: it starts by itself once bob is back', rs.resumedByItself && rs.inStep, rs);
     await L.sleep(3000);

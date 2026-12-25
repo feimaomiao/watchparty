@@ -4,12 +4,14 @@
 //   node tests/on-commit.js HEAD -- python -m pytest -q tests/server/test_call.py
 //   node tests/on-commit.js origin/main --with tests/server/test_new.py -- python -m pytest -q tests/server/test_new.py
 //   node tests/on-commit.js HEAD~1 --with tests/web/test-room-logic.js -- node tests/web/test-room-logic.js
-// --with copies a file from this checkout over the old one; `python` is the .venv's. Exits as the command does.
+// --with copies a file from this checkout over the old one; `python` is the .venv's. web/dist/ is built there
+// first, if that commit has a build. Its node_modules/ holds links to this checkout's packages. Exits as the
+// command does.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'),
   os = require('os'),
   path = require('path');
-const { PY, modules, chrome } = require('./toolchain');
+const { PY, modules, chrome, buildWeb } = require('./toolchain');
 
 const REPO = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -26,9 +28,15 @@ if (!commit || !command.length) {
   process.exit(2);
 }
 
+const known = spawnSync('git', ['-C', REPO, 'rev-parse', '--verify', '--quiet', commit + '^{commit}']);
+if (known.status) {
+  console.error('no such commit: ' + commit);
+  process.exit(2);
+}
 const git = (...a) => execFileSync('git', ['-C', REPO, ...a], { stdio: ['ignore', 'ignore', 'inherit'] });
 const top = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-on-commit-'));
 const tree = path.join(top, 'watchparty');
+const links = [];
 let code = 1;
 try {
   git('worktree', 'add', '--detach', tree, commit);
@@ -36,7 +44,19 @@ try {
     fs.mkdirSync(path.dirname(path.join(tree, f)), { recursive: true });
     fs.copyFileSync(path.join(REPO, f), path.join(tree, f));
   }
-  const env = Object.assign({}, process.env, { PY, NODE_PATH: modules() || '' });
+  // One link for each package, in folders of its own: npm there then removes links. Through one link for all of
+  // node_modules/, or for a @scope, it removed this checkout's packages.
+  const packages = modules();
+  const seen = packages ? fs.readdirSync(packages).filter(n => !n.startsWith('.')) : [];
+  const inScope = n => fs.readdirSync(path.join(packages, n)).map(p => path.join(n, p));
+  for (const name of seen.flatMap(n => (n.startsWith('@') ? inScope(n) : n))) {
+    const link = path.join(tree, 'node_modules', name);
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(path.join(packages, name), link, 'junction'); // (what Windows lets anyone make)
+    links.push(link);
+  }
+  buildWeb(tree);
+  const env = Object.assign({}, process.env, { PY, NODE_PATH: packages || '' });
   if (chrome()) env.CHROME = chrome();
   // the throwaway Jellyfin is this checkout's (tests/e2e_jellyfin/instance.js), not the worktree's
   if (!env.WP_SPTEST_CHECKOUT)
@@ -48,6 +68,8 @@ try {
   if (got.error) console.error(String(got.error.message));
   code = got.status === null ? 1 : got.status;
 } finally {
+  // first, so that nothing below goes through them
+  for (const link of links) if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(link);
   git('worktree', 'remove', '--force', tree);
   fs.rmSync(top, { recursive: true, force: true });
 }

@@ -204,5 +204,5 @@ Do:
 Components (19): Buttons, Chips, Inputs, Navigation, Room listing (signature), Title card (signature), Dock, Call tiles, Button, Primary Button, Hero Action, Icon Button, Jump Chips, Status Pill, Switch, Chat Composer, Chat Messages, Invitation Card, Room Listing
 Map: web/room.html
 Map: web/help.html
-Map: watchparty/pages/admin.html
+Map: web/src/admin/app.tsx
 Full: .impeccable/design-full.md (read a section when you need its detail)

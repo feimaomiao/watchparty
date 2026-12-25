@@ -1,0 +1,193 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- A downloaded movie that lies in several files, as every copy over 32 MB does, in the browser's real storage
+     and its real player: local-copy.js hands out one address for it, and the movie behind that has its length and
+     jumps anywhere. (2026-12-25, Firefox: such a movie played from the start, was "1 s" long, and couldn't be
+     jumped in; a converted one was thrown away as incomplete once it was down.)
+     Title: COPIES_OK / COPIES_FAIL: <reasons>. -->
+    <title>COPIES_PENDING</title>
+  </head>
+  <body>
+    <script src="room-host-stub.js"></script>
+    <script>
+      Object.assign(window.__wpHost, {
+        roomSetting: () => true,
+        pref: (_, usual) => usual,
+        setPref() {},
+        streamOnly: () => false,
+        levels: () => []
+      });
+    </script>
+    <script src="../../web/dist/ui-base.js"></script>
+    <script src="../../web/dist/local-copy.js"></script>
+    <script>
+      // 60 s of black in 5 s fragments: ffmpeg -f lavfi -i color=black:s=16x16:r=1/5:d=60 -c:v libx264 -g 1
+      // -movflags frag_keyframe+empty_moov+default_base_moof
+      var MOVIE =
+          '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' +
+          'AAAAAAAIowEBAQAAABBtZnJvAAAAAAAAARQ=',
+        SECS = 60,
+        PAD = 1 << 20, // nothing, before each fragment: a few KB would be read whole at once, whatever it lies in
+        PARTS = 3;
+      function bytes() {
+        var raw = Uint8Array.from(atob(MOVIE), function (c) {
+            return c.charCodeAt(0);
+          }),
+          view = new DataView(raw.buffer),
+          out = [];
+        for (var at = 0; at < raw.length; at += view.getUint32(at)) {
+          var box = raw.subarray(at, at + view.getUint32(at)),
+            name = String.fromCharCode.apply(null, box.subarray(4, 8));
+          if (name === 'mfra') continue; // (where the fragments were before the padding)
+          if (name === 'moof') {
+            var free = new Uint8Array(PAD);
+            new DataView(free.buffer).setUint32(0, PAD);
+            free.set([0x66, 0x72, 0x65, 0x65], 4); // 'free'
+            out.push(free);
+          }
+          out.push(box);
+        }
+        return new Blob(out);
+      }
+      async function store(dir, movie) {
+        var top = await navigator.storage.getDirectory(),
+          copies = await top.getDirectoryHandle('watchparty-copies', { create: true }),
+          folder = await copies.getDirectoryHandle(dir, { create: true }),
+          step = Math.ceil(movie.size / PARTS),
+          parts = [];
+        for (var i = 0; i < PARTS; i++) {
+          var part = movie.slice(i * step, (i + 1) * step),
+            file = await folder.getFileHandle('part-00' + i + '.bin', { create: true }),
+            to = await file.createWritable();
+          await to.write(part);
+          await to.close();
+          parts.push(part.size);
+        }
+        return parts;
+      }
+      // what `doing` brings about, or `late`
+      function within(ms, doing, late) {
+        return Promise.race([
+          doing,
+          new Promise(function (r) {
+            setTimeout(r, ms, late);
+          })
+        ]);
+      }
+      function heard(video, name) {
+        return new Promise(function (r) {
+          video.addEventListener(name, r.bind(null, name), { once: true });
+          video.addEventListener('error', function () {
+            r('error ' + video.error.code + ' ' + video.error.message);
+          });
+        });
+      }
+      (async function () {
+        var fails = [];
+        function ck(name, ok, info) {
+          if (!ok) fails.push(name + ' [' + info + ']');
+        }
+        var lc = window.__WP_LC_TEST__,
+          id = 'aaaaaaaabbbbccccddddeeeeeeeeeeee',
+          ms = { Id: id, DefaultAudioStreamIndex: 1 },
+          movie = bytes(),
+          parts = await store('Movie [aaaaaaaa]', movie);
+        await window.__wpLocalCopy.ready;
+        lc.st.enabled = true;
+        lc.st.idx = {
+          v: 1,
+          copies: {
+            [id]: {
+              itemId: id,
+              msId: id,
+              dir: 'Movie [aaaaaaaa]',
+              name: 'Movie',
+              kind: 'convert',
+              container: 'mp4',
+              bytes: movie.size,
+              parts: parts,
+              complete: true,
+              runTicks: SECS * 1e7,
+              added: 1
+            }
+          },
+          done: {},
+          rolls: {}
+        };
+        // (the player and the check of a finished download can ask for it at the same moment)
+        var both = await Promise.all([
+          window.__wpLocalCopy.copyFor(id, ms, null),
+          window.__wpLocalCopy.copyFor(id, ms, null)
+        ]);
+        ck('there is a copy to play', both[0].url, both[0].why);
+        ck('whoever asks at the same time gets the same address', both[0].url === both[1].url, both[1].url);
+        var video = document.createElement('video');
+        video.muted = true;
+        video.preload = 'metadata';
+        document.body.append(video);
+        var known = heard(video, 'loadedmetadata');
+        video.src = both[0].url;
+        var said = await within(10000, known, 'nothing');
+        ck('the movie opens', said === 'loadedmetadata', said);
+        ck('it is as long as it was', Math.abs(video.duration - SECS) < 1, video.duration + ' s');
+        var there = heard(video, 'seeked');
+        video.currentTime = 50;
+        said = await within(10000, there, 'nothing');
+        ck(
+          'a jump arrives',
+          said === 'seeked' && Math.abs(video.currentTime - 50) < 1,
+          said + ' at ' + video.currentTime
+        );
+        video.removeAttribute('src');
+        video.load();
+        if (/Firefox/.test(navigator.userAgent)) {
+          // one file of it doesn't fit on the disk any more: Firefox writes as far as it can, then says this
+          lc.revoke(id);
+          Response.prototype.blob = function () {
+            return Promise.reject(new DOMException('The operation was aborted. ', 'AbortError'));
+          };
+          var full = await window.__wpLocalCopy.copyFor(id, ms, null);
+          ck('no room to play it: streamed instead', !full.url && full.why === 'unreadable', full.url + full.why);
+          ck('...and kept', lc.st.idx.copies[id] && !lc.st.idx.copies[id].stale, 'gone');
+        }
+        await (await navigator.storage.getDirectory()).removeEntry('watchparty-copies', { recursive: true });
+        document.title = fails.length ? 'COPIES_FAIL: ' + fails.join('; ') : 'COPIES_OK';
+      })().catch(function (e) {
+        document.title = 'COPIES_FAIL: threw ' + e.message;
+      });
+    </script>
+  </body>
+</html>

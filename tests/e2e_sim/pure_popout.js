@@ -61,16 +61,16 @@ const onStage = w => w.pure && w.tiles.some(t => /^cam@stage /.test(t)) && w.til
       return w.tiles.some(t => /^cam@/.test(t)) ? w : null;
     }, 20000);
     L.ck("alice sees bob's camera", !!cams, cams || (await where(A)));
-    await L.click(A, '#wp-pp'); // the movie plays (pure call then pauses it)
+    await A.click('#wp-pp'); // the movie plays (pure call then pauses it)
     await L.until(async () => !(await L.state(A)).paused, 30000);
     await L.sleep(1500);
     const tabsBefore = (await brA.send('Target.getTargets')).targetInfos.map(t => t.targetId);
     const pure = async () => {
-      L.ck('the ⛶ button is there', await A.realClick('[data-wp="callpure"]'));
+      await A.click('[data-wp="callpure"]');
       await L.until(async () => (await where(A)).pure, 8000);
     };
     if (order === 'pure-first') await pure();
-    await A.realClick('[data-wp="callpop"]');
+    await A.click('[data-wp="callpop"]');
     const pop = await L.until(
       async () =>
         (await brA.send('Target.getTargets')).targetInfos.find(
@@ -92,7 +92,8 @@ const onStage = w => w.pure && w.tiles.some(t => /^cam@stage /.test(t)) && w.til
     }
     if (order === 'night') {
       // 14:57:27 bob pressed play during pure call (alice's room tab behind the video tab)
-      await L.click(B, '#wp-pp');
+      // (with the space bar: pure call lies over the player's bar)
+      await B.press(' ');
       await L.until(async () => !(await L.state(B)).paused, 20000);
       await L.sleep(5000);
       L.note('bob played during pure call', { a: await L.state(A), b: await L.state(B) });

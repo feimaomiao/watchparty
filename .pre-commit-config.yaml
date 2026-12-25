@@ -65,10 +65,10 @@ repos:
         language: node
         additional_dependencies: [prettier@3.9.8] # = prettier in package-lock.json
         entry: prettier --write --log-level warn # .prettierrc.json, .prettierignore
-        files: \.(js|mjs|cjs)$
+        files: \.(js|mjs|cjs|ts|tsx)$
         exclude: *vendored
 
-      # the type check and the fast tests (ty + pytest + the Node unit tests), skipped when only docs
+      # the build, the type checks and lint, and the fast tests (ty, tsc, eslint, pytest, the Node unit tests), skipped when only docs
       # change; the browser harnesses run in ./run-tests.sh and CI
       - id: run-tests
         name: ./run-tests.sh --no-browser

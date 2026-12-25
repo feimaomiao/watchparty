@@ -15,7 +15,7 @@
 //   7. Smaller (a re-encode, ~7x real time in production): a fourth browser's copy is still converting
 //      when the room seeks past it -- that browser streams the rest, the movie doesn't end, and the
 //      server goes on converting
-// Manual, not in run-tests.sh. Run on the laptop's docker:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/movie_pieces.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.
@@ -27,7 +27,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const { PY, CHROME, freePort } = require('../toolchain');
-const { ROLL_URGENT_S } = require('../../web/local-copy-roll.js');
+const { PIECES_SAFE_S } = require('../../web/src/shared/buffer.ts');
 const { JF } = require('../e2e_jellyfin/instance');
 const PORT = freePort(),
   WP = 'http://127.0.0.1:' + PORT;
@@ -147,6 +147,7 @@ const partsIn = p => p.evaluate(() => window.__parts);
 const setPrefs = ctx =>
   ctx.addInitScript(
     ([part, gb]) => {
+      if (location.origin === 'null') return; // (a new page's about:blank has no storage)
       // (the rooms' settings are each room's own: seeded from these, as for a room from before that)
       localStorage.setItem('wp_room_sets_at', '9e15');
       localStorage.setItem('wp_lc_partsize', String(part));
@@ -201,6 +202,7 @@ const setPrefs = ctx =>
     const ctxD = await browser.newContext({ viewport: { width: 1200, height: 760 } });
     await setPrefs(ctxD);
     await ctxD.addInitScript(() => {
+      if (location.origin === 'null') return;
       localStorage.setItem('wp_lc_quality', 'small');
       localStorage.setItem('wp_lc_cap', '150000');
     });
@@ -211,7 +213,6 @@ const setPrefs = ctx =>
       ['C', C],
       ['D', D]
     ]) {
-      p.on('pageerror', e => log('pageerror ' + n, String(e).slice(0, 300)));
       p.on('console', m => {
         if (m.type() === 'error' && !/Failed to load resource/.test(m.text()))
           log('console ' + n, m.text().slice(0, 300));
@@ -377,7 +378,7 @@ const setPrefs = ctx =>
     // 3b. a call begins while parts come in (as the first one is here): from then on, those that start with
     // plenty here are paced (the call's pace: 2 MB/s at most), those that start nearly out aren't.
     // (The call stubbed: callOn() asks window.__wpCall.inCall().)
-    // (a bigger budget for this step: 64 MB, ~6 min ahead, so a window gets well past ROLL_URGENT_S)
+    // (a bigger budget for this step: 64 MB, ~6 min ahead, so a window gets well past PIECES_SAFE_S)
     await recordParts(A);
     await A.evaluate(() => {
       window.__wpHost.setPref('wp_lc_budget_gb', '0.06');
@@ -395,8 +396,8 @@ const setPrefs = ctx =>
     ck('3b the window there came in', !!filled, filled || (await player(A)));
     const seen = await partsIn(A),
       inCall = seen.slice(1), // (the call began once the first was here)
-      plenty = inCall.filter(x => x.ahead0 >= ROLL_URGENT_S),
-      nearlyOut = inCall.filter(x => x.ahead0 < ROLL_URGENT_S);
+      plenty = inCall.filter(x => x.ahead0 >= PIECES_SAFE_S),
+      nearlyOut = inCall.filter(x => x.ahead0 < PIECES_SAFE_S);
     ck(
       '3b in a call, with plenty here: paced (<= ~2 MB/s)',
       plenty.length > 0 && plenty.every(x => x.paced && x.rate < 2.4e6),
@@ -448,12 +449,7 @@ const setPrefs = ctx =>
     // 5. the movie on the room's list: a third browser downloads its first window while quiet
     await A.fill('#wp-search', 'WP Test C');
     await A.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
-    const added = await A.evaluate(() => {
-      const b = [...document.querySelectorAll('#wp-results .wp-add')].find(x => x.textContent === '+ Movie');
-      if (b) b.click();
-      return !!b;
-    });
-    ck('5 + Movie in the search', added);
+    await A.click('#wp-results .wp-add:text-is("+ Movie")');
     const listed = await until(() => A.evaluate(() => (window.__wpRoom._debug.shows() || []).some(x => x.movie)), 5000);
     ck('5 the room lists it', !!listed);
     await A.click('#wp-settings-close'); // (+ Movie leads to Settings, Shows)

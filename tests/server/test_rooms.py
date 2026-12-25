@@ -11,7 +11,7 @@ import aiohttp
 import pytest
 import websockets
 from aiohttp import web
-from helpers import chat_ws, default_cfg, scratch_path, serve
+from helpers import chat_ws, default_cfg, own_scripts, scratch_path, serve
 from helpers import recv_type as _recv_type
 
 from watchparty import keys
@@ -394,13 +394,11 @@ def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused() -> None:
 
 def test_the_room_id_alphabets_agree() -> None:
     # room.js makes ids for Watch together (newRoomId), the server for the homepage: one alphabet
-    import os
     import re
 
-    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "web", "room.js"), encoding="utf-8").read()
-    found = re.search(r"var ID_CHARS = '([^']+)'", src)
-    assert found is not None
-    js = found.group(1)
+    found = re.findall(r"\bID_CHARS = '([^']+)'", "".join(p.read_text(encoding="utf-8") for p in own_scripts()))
+    assert len(found) == 1
+    js = found[0]
     assert js == rooms._ROOM_ID_CHARS
     assert all(rooms._ROOM_ID_RE.match(c * 10) for c in js)  # and every id made of it is one the server takes
 

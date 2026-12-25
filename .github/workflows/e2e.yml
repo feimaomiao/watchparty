@@ -1,32 +1,52 @@
-# The end-to-end scripts that need neither a Jellyfin nor macOS, in jobs side by side. They were
-# run by hand only, so they broke along with the UI they click through and nobody knew until the next
-# person needed one. The rest stay manual (docs/development.md -> Manual checks): tests/e2e_room and
-# e2e_sim want a throwaway Jellyfin with films, voicegate_check.js wants macOS's `say`.
-# WebKit's part of e2e_call.js is skipped here (it says so): run that one on a Mac.
+# The end-to-end scripts. They were run by hand only, so they broke along with the UI they click through and
+# nobody knew until the next person needed one.
+#   e2e       the scripts that need no Jellyfin, in jobs side by side: on every push to a pull request
+#   jellyfin  tests/e2e_room, tests/e2e_sim and admin_login.py, on a throwaway Jellyfin
+#             (tests/e2e_jellyfin/throwaway_jellyfin.sh): over an hour of runner time, so not while the pull
+#             request is a draft. When it is marked ready, and on every push from then on
+#   picked    by hand, only what is named (`runs` wants the start of a line in tests/e2e_sim/run.sh's list):
+#               gh workflow run e2e.yml --ref <branch> -f scripts='tests/e2e_room/room.js tests/e2e_room/show_switch.js'
+#               gh workflow run e2e.yml --ref <branch> -f runs='reload.js real'
+# By hand with neither, everything runs, on a draft's branch too.
+# tests/server/test_workflows.py fails when a script is in no job. What it lists as manual: voicegate_check.js
+# wants macOS's `say`. WebKit's part of e2e_call.js is skipped here (it says so): run that one on a Mac.
 name: E2E
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'web/**'
       - 'watchparty/**'
-      - 'tests/e2e_call/**'
-      - 'tests/e2e_hls/**'
+      - watchparty_server.py
+      - 'tests/e2e_*/**'
       - tests/toolchain.js
+      - package.json
       - package-lock.json
+      - build-web.js
+      - tsconfig.json
+      - pyproject.toml
       - uv.lock
       - .github/workflows/e2e.yml
   workflow_dispatch:
+    inputs:
+      scripts:
+        description: Only these scripts of the jellyfin jobs (paths, a space between them; twice is run twice)
+      runs:
+        description: Only the simulations whose line in tests/e2e_sim/run.sh begins like this (a regex)
 
 permissions:
   contents: read
 
+# a push replaces the run of the push before it. Marking a pull request ready waits for the run that is going (the
+# e2e jobs are only in that one), and what is started by hand is left alone
 concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+  group: e2e-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event.action != 'ready_for_review' }}
 
 jobs:
   e2e:
+    if: github.event.action != 'ready_for_review' && !inputs.scripts && !inputs.runs
     runs-on: ubuntu-latest
     timeout-minutes: 15
     name: e2e (${{ matrix.name }})
@@ -53,8 +73,12 @@ jobs:
           - name: stream restarts
             scripts: tests/e2e_hls/stream_restart.js
             ffmpeg: true
+    env:
+      CHROME: /usr/bin/google-chrome
     steps:
-      - uses: actions/checkout@v4
+      # the setup of every job (& names a step, * repeats it)
+      - &checkout
+        uses: actions/checkout@v4
       # in the background while the rest is set up; "ffmpeg is there" waits for it
       - if: matrix.ffmpeg
         run: |
@@ -63,15 +87,21 @@ jobs:
             sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
-      - uses: astral-sh/setup-uv@v6
+      - &uv
+        uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked
-      - uses: actions/setup-node@v4
+      - &python
+        run: uv sync --locked
+      - &node
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - &packages
+        run: npm ci
+      - &build
+        run: npm run build
       - name: ffmpeg is there
         if: matrix.ffmpeg
         run: |
@@ -80,7 +110,6 @@ jobs:
           [ "$(cat "$RUNNER_TEMP/apt-status")" = 0 ]
       - name: ${{ matrix.name }}
         env:
-          CHROME: /usr/bin/google-chrome
           SCRIPTS: ${{ matrix.scripts }}
         run: |
           failed=
@@ -91,3 +120,77 @@ jobs:
             echo '::endgroup::'
           done <<< "$SCRIPTS"
           if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+
+  # scripts: a new Jellyfin before each. runs: those of tests/e2e_sim/run.sh, on one more. Short ones share a
+  # job, up to about ten minutes of them
+  jellyfin:
+    if: >-
+      github.event_name == 'pull_request' && !github.event.pull_request.draft
+      || github.event_name == 'workflow_dispatch' && !inputs.scripts && !inputs.runs
+    name: jellyfin (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: room, downloads
+            scripts: tests/e2e_room/room.js tests/e2e_room/room_downloads.js
+          - name: next episode early, movies in pieces
+            scripts: tests/e2e_room/next_early.js tests/e2e_room/movie_pieces.js
+          - name: episodes, shows, sound, homepage, GIFs, colors, admin
+            scripts: >-
+              tests/e2e_room/episode_change.js tests/e2e_room/show_switch.js tests/e2e_room/audio_tracks.js
+              tests/e2e_room/home_profile.js tests/e2e_room/gif_search.js tests/e2e_room/room_gifs.js
+              tests/e2e_room/room_colors.js tests/e2e_jellyfin/admin_login.py
+          - name: socket drops, reloads
+            runs: (socket_drops|reload).js
+          - name: bad link with conversions
+            runs: downloads_bad_link.js .* conv
+          - name: bad link that hangs, camera glide
+            runs: (downloads_bad_link.js hangs plain|camera_glide.js)
+          - name: bad link that cuts, hidden tabs, pure call
+            runs: (downloads_bad_link.js cuts plain|start_hidden_tab.js|hidden_next.js|copies_hidden_tab.js|pure_popout.js)
+    env:
+      CHROME: /usr/bin/google-chrome
+      SCRIPTS: ${{ matrix.scripts }}
+      RUNS: ${{ matrix.runs }}
+    steps: &on-jellyfin
+      - *checkout
+      - *uv
+      - *python
+      - *node
+      - *packages
+      - *build
+      # (one that was asked for nothing it knows, a space typed by hand, say, fails: green means something ran)
+      - name: ${{ env.SCRIPTS }} ${{ env.RUNS }}
+        run: |
+          ran=
+          failed=
+          for script in $SCRIPTS; do
+            ran=1
+            echo "::group::$script"
+            bash tests/e2e_jellyfin/throwaway_jellyfin.sh up
+            node tests/toolchain.js run "$script" || failed="$failed $script"
+            echo '::endgroup::'
+          done
+          if [ -n "${RUNS// /}" ]; then
+            ran=1
+            bash tests/e2e_jellyfin/throwaway_jellyfin.sh up
+            bash tests/e2e_sim/run.sh "$RUNS" || failed="$failed run.sh '$RUNS'"
+          fi
+          if [ -z "$ran" ]; then echo '::error::nothing was run'; exit 1; fi
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+      - if: failure()
+        name: What Jellyfin said
+        run: docker logs --tail 300 wp-sptest
+
+  picked:
+    if: inputs.scripts || inputs.runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CHROME: /usr/bin/google-chrome
+      SCRIPTS: ${{ inputs.scripts }}
+      RUNS: ${{ inputs.runs }}
+    steps: *on-jellyfin

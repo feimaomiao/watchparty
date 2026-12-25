@@ -47,7 +47,7 @@ const solo = process.argv[2] === 'solo',
       L.ck("bob's front tab loads the movie", !!f && !f.hidden, f ? { rs: f.rs } : await L.state(Bfront));
     }
     await L.sleep(1500);
-    await L.click(A, '#wp-pp');
+    await A.click('#wp-pp');
     const started = await L.until(
       async () => {
         const a = await L.state(A);

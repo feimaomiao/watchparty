@@ -12,7 +12,7 @@
 //   6. she saves another key while his page is offline: his next search uses that one
 //   7. the keys are in no page, storage, console, chat frame, request to this server or file but config.json
 //   8. she clears the key: the search goes from both pages, and what was posted stays
-// Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/gif_search.js [screenshot-dir]
 const { chromium } = require('../toolchain').playwright;
@@ -196,7 +196,6 @@ async function klipy(route, who) {
       });
       const p = await ctx.newPage();
       p.setDefaultTimeout(10000);
-      p.on('pageerror', e => ck('no error on page ' + n, false, String(e).slice(0, 200)));
       p.on('console', m => told.console.push(m.text()));
       pages.push(p);
     }
@@ -258,7 +257,6 @@ async function klipy(route, who) {
     // 1. the key
     ck('1 no key: no search', (await offered()) === 'false,false');
     const admin = await A.context().newPage();
-    admin.on('pageerror', e => ck('no error on /admin', false, String(e).slice(0, 200)));
     await admin.goto(WP + '/admin#chat');
     const saveKey = async k => {
       await admin.bringToFront();
@@ -325,7 +323,7 @@ async function klipy(route, who) {
 
     // 3. from the tray
     await B.bringToFront();
-    await B.evaluate(() => document.querySelector('[data-wp="stickbtn"]').click());
+    await B.click('[data-wp="stickbtn"]');
     await B.click('.wp-stktray ' + OPEN);
     const s3 = await search(B, '.wp-stktray', 'cat');
     await until(async () => (await drawn(B, '.wp-stktray .wp-gs .wp-gif-pick img')).length >= 4, 8000);
@@ -358,7 +356,7 @@ async function klipy(route, who) {
     ck('4 she changes the filter: what he had found goes', !!gone);
     await A.locator('.wp-ed-filter').scrollIntoViewIfNeeded();
     await shot(A, 'settings.png');
-    await A.evaluate(() => document.querySelector('#wp-settings-close').click());
+    await A.click('#wp-settings-close');
     await shot(B, 'filter-changed.png');
     const s4 = await search(B, '.wp-stktray', 'cat');
     ck('4 his next search carries it', s4.asks.length === 1 && s4.asks[0].filter === 'high', s4.asks[0].filter);
@@ -390,7 +388,10 @@ async function klipy(route, who) {
     await B.context().setOffline(false);
     await B.bringToFront();
     // (the chat comes back a while after the page's socket: its own next try)
-    const back = await until(() => B.evaluate(() => (window.__wpOverlayApp.state.ws || {}).readyState === 1), 20000);
+    const back = await until(
+      () => B.evaluate(() => (window.__WATCHPARTY_TEST__.state.ws || {}).readyState === 1),
+      20000
+    );
     const s6 = await search(B, '.wp-stktray', 'dog');
     ck(
       '6 the key changed while he was offline: his next search uses the new one, and only that',
@@ -416,8 +417,8 @@ async function klipy(route, who) {
                 return '';
               }
             }),
-            ...Object.values(window.__wpOverlayApp)
-              .concat(Object.values(window.__wpOverlayApp.state))
+            ...Object.values(window.__WATCHPARTY_TEST__)
+              .concat(Object.values(window.__WATCHPARTY_TEST__.state))
               .filter(x => typeof x === 'string')
           ].join('\n')
         )

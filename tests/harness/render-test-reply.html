@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8">
-<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
 <script src="room-host-stub.js"></script>
 <script>
@@ -15,7 +16,8 @@
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
   };
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/ui-base.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
   var T0 = 1770000000;
   // >80 chars, well over a ~260px column at 11.5px — long enough that the one-line clamp
@@ -117,12 +119,12 @@
       res.pending2 = !!T.state.replyTo && T.state.replyTo.id === '2';
       var inp = document.querySelector('[data-wp="input"]');
       inp.value = 'trying to send this';
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       res.replyKeptOnFailedSend = !!T.state.replyTo && T.state.replyTo.id === '2';
       res.inputKeptOnFailedSend = inp.value === 'trying to send this';
 
       // Escape still clears a pending reply.
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       res.escapeClearsReply = T.state.replyTo === null;
 
       // Replying to a long-nicked author: the chip's name label must be genuinely wider
@@ -134,13 +136,11 @@
       var labCS = chipLab && getComputedStyle(chipLab);
       res.chipLabelClipped = !!labCS && labCS.overflowX === 'hidden' &&
         labCS.textOverflow === 'ellipsis';
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
       // The "New messages" divider: none for history replayed while the panel is closed (a join's
       // backlog), exactly one, above the first, for messages arriving live while it is closed.
       T.state.open = false;
-      T.state.dividerShown = false;
-      T.state.lastMsgMeta = null;
       T.state.emoteMap.WIDEBANNER = { url: 'data:image/svg+xml;utf8,' + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="32"><rect width="100%" height="100%" fill="#c0453f"/></svg>'), zw: false };
       T.addMessage({ id: '20', user: 'eve', nick: 'Eve', text: 'replayed', ts: T0 + 100, reactions: {} }, true);

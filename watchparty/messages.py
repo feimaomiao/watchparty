@@ -3,7 +3,8 @@
 docs/architecture.md says what they are for.
 
 A page's message can hold anything. read_message checks that it is an object of a known type and nothing more,
-so every other field is Unchecked: it may be missing or of another type until its handler has looked.
+so every other field is Unchecked: it may be missing or of another type until its handler has looked. A Sent one is
+no different here. It is one our pages never leave out, and their own types (tests/gen_protocol.py) hold them to it.
 """
 
 import json
@@ -27,6 +28,7 @@ from watchparty.room.timeline import TimelineWire
 from watchparty.wire import HistoryWire
 
 type Unchecked[T] = Json  # a T from an honest page
+type Sent[T] = Json  # the same, and an honest page always sends it
 
 
 # ---- what a page sends ----
@@ -38,8 +40,8 @@ class HelloIn(TypedDict, total=False):
     """
 
     type: Required[Literal["hello"]]
-    groupId: Unchecked[str]
-    user: Unchecked[str]
+    groupId: Sent[str]
+    user: Sent[str]
     token: Unchecked[str]
     player: Unchecked[bool]
     back: Unchecked[dict[str, object]]
@@ -58,58 +60,58 @@ class MsgIn(TypedDict, total=False):
 
 class ReactIn(TypedDict, total=False):
     type: Required[Literal["react"]]
-    id: Unchecked[str]
-    emoji: Unchecked[str]
+    id: Sent[str]
+    emoji: Sent[str]
 
 
 class NickIn(TypedDict, total=False):
     type: Required[Literal["nick"]]
-    nick: Unchecked[str]
+    nick: Sent[str]
 
 
 class ColorIn(TypedDict, total=False):
     type: Required[Literal["color"]]
-    color: Unchecked[str]
+    color: Sent[str]
 
 
 class TypingIn(TypedDict, total=False):
     type: Required[Literal["typing"]]
-    state: Unchecked[bool]
+    state: Sent[bool]
 
 
 class StickerIn(TypedDict, total=False):
     type: Required[Literal["sticker"]]
     e: Unchecked[str]
     gif: Unchecked[Attached]
-    x: Unchecked[float]
-    y: Unchecked[float]
-    s: Unchecked[float]
+    x: Sent[float]
+    y: Sent[float]
+    s: Sent[float]
 
 
 class UnstickerIn(TypedDict, total=False):
     type: Required[Literal["unsticker"]]
-    id: Unchecked[str]
+    id: Sent[str]
 
 
 class SuboffsetIn(TypedDict, total=False):
     type: Required[Literal["suboffset"]]
-    item: Unchecked[str]
-    s: Unchecked[float]
+    item: Sent[str]
+    s: Sent[float]
 
 
 class SubfileIn(TypedDict, total=False):
     """key None: Jellyfin's own subtitle again."""
 
     type: Required[Literal["subfile"]]
-    item: Unchecked[str]
+    item: Sent[str]
     sub: Unchecked[int]
-    key: Unchecked[str | None]
+    key: Sent[str | None]
     fmt: Unchecked[str]
 
 
 class ClockIn(TypedDict, total=False):
     type: Required[Literal["clock"]]
-    c: Unchecked[float]
+    c: Sent[float]
 
 
 class RoomMetaIn(TypedDict, total=False):
@@ -130,7 +132,7 @@ class RoomMetaIn(TypedDict, total=False):
 
 class ShowsIn(TypedDict, total=False):
     type: Required[Literal["shows"]]
-    op: Unchecked[str]
+    op: Sent[str]
     series: Unchecked[str]
     next: Unchecked[str | None]
     movie: Unchecked[str]
@@ -138,35 +140,35 @@ class ShowsIn(TypedDict, total=False):
 
 class CopyPrefIn(TypedDict, total=False):
     type: Required[Literal["copy-pref"]]
-    streamOnly: Unchecked[bool]
+    streamOnly: Sent[bool]
 
 
 class CopyStateIn(TypedDict, total=False):
     type: Required[Literal["copy-state"]]
-    item: Unchecked[str]
-    mode: Unchecked[str]
-    ahead: Unchecked[float]
-    held: Unchecked[float]
-    budget: Unchecked[float]
-    state: Unchecked[str]
-    eta: Unchecked[float | None]
+    item: Sent[str]
+    mode: Sent[str]
+    ahead: Sent[float]
+    held: Sent[float]
+    budget: Sent[float]
+    state: Sent[str]
+    eta: Sent[float | None]
 
 
 class TlLoadIn(TypedDict, total=False):
     type: Required[Literal["tl-load"]]
-    item: Unchecked[str]
-    pos: Unchecked[float]
+    item: Sent[str]
+    pos: Sent[float]
     audio: Unchecked[int]
     sub: Unchecked[int]
-    queue: Unchecked[list[str]]
-    play: Unchecked[bool]
+    queue: Sent[list[str]]
+    play: Sent[bool]
 
 
 class TlCmdIn(TypedDict, total=False):
     """via: what was pressed, for the log."""
 
     type: Required[Literal["tl-cmd"]]
-    op: Unchecked[str]
+    op: Sent[str]
     pos: Unchecked[float]
     rev: Unchecked[int]
     via: Unchecked[str]
@@ -174,31 +176,31 @@ class TlCmdIn(TypedDict, total=False):
 
 class TlReadyIn(TypedDict, total=False):
     type: Required[Literal["tl-ready"]]
-    rev: Unchecked[int]
+    rev: Sent[int]
 
 
 class TlWaitIn(TypedDict, total=False):
     type: Required[Literal["tl-wait"]]
-    rev: Unchecked[int]
-    on: Unchecked[bool]
+    rev: Sent[int]
+    on: Sent[bool]
 
 
 class TlEndedIn(TypedDict, total=False):
     type: Required[Literal["tl-ended"]]
-    rev: Unchecked[int]
+    rev: Sent[int]
 
 
 class TlNextIn(TypedDict, total=False):
     type: Required[Literal["tl-next"]]
-    op: Unchecked[str]
-    item: Unchecked[str]
-    rev: Unchecked[int]
+    op: Sent[str]
+    item: Sent[str]
+    rev: Sent[int]
     pos: Unchecked[float]
 
 
 class TlPlayerIn(TypedDict, total=False):
     type: Required[Literal["tl-player"]]
-    on: Unchecked[bool]
+    on: Sent[bool]
 
 
 class CallJoinIn(TypedDict, total=False):
@@ -206,9 +208,9 @@ class CallJoinIn(TypedDict, total=False):
 
     type: Required[Literal["call-join"]]
     id: Unchecked[str]
-    cam: Unchecked[bool]
-    mic: Unchecked[bool]
-    photos: Unchecked[bool]
+    cam: Sent[bool]
+    mic: Sent[bool]
+    photos: Sent[bool]
     resume: Unchecked[bool]
     pure: Unchecked[bool]
 
@@ -219,64 +221,64 @@ class CallLeaveIn(TypedDict):
 
 class CallMediaIn(TypedDict, total=False):
     type: Required[Literal["call-media"]]
-    cam: Unchecked[bool]
-    mic: Unchecked[bool]
-    photos: Unchecked[bool]
+    cam: Sent[bool]
+    mic: Sent[bool]
+    photos: Sent[bool]
 
 
 class CallPureIn(TypedDict, total=False):
     """paused: switching to it paused the room's playback."""
 
     type: Required[Literal["call-pure"]]
-    on: Unchecked[bool]
-    paused: Unchecked[bool]
+    on: Sent[bool]
+    paused: Sent[bool]
 
 
 class RtcIn(TypedDict, total=False):
     """data: the pages' own, passed on as it is."""
 
     type: Required[Literal["rtc"]]
-    to: Unchecked[str]
-    kind: Unchecked[str]
-    data: Unchecked[object]
+    to: Sent[str]
+    kind: Sent[str]
+    data: Sent[object]
 
 
 class PhotoReqIn(TypedDict, total=False):
     type: Required[Literal["call-photo-req"]]
-    to: Unchecked[str]
-    rid: Unchecked[str]
+    to: Sent[str]
+    rid: Sent[str]
     p2p: Unchecked[bool]
 
 
 class PhotoPartIn(TypedDict, total=False):
     type: Required[Literal["call-photo-part"]]
-    rid: Unchecked[str]
-    seq: Unchecked[int]
-    data: Unchecked[str]
+    rid: Sent[str]
+    seq: Sent[int]
+    data: Sent[str]
 
 
 class PhotoEndIn(TypedDict, total=False):
     type: Required[Literal["call-photo-end"]]
-    rid: Unchecked[str]
-    w: Unchecked[int]
-    h: Unchecked[int]
+    rid: Sent[str]
+    w: Sent[int]
+    h: Sent[int]
     p2p: Unchecked[bool]
 
 
 class PhotoNoIn(TypedDict, total=False):
     type: Required[Literal["call-photo-no"]]
-    rid: Unchecked[str]
-    reason: Unchecked[str]
+    rid: Sent[str]
+    reason: Sent[str]
 
 
 class CallStatsIn(TypedDict, total=False):
     type: Required[Literal["call-stats"]]
-    data: Unchecked[dict[str, object]]
+    data: Sent[dict[str, object]]
 
 
 class CallEventIn(TypedDict, total=False):
     type: Required[Literal["call-event"]]
-    data: Unchecked[dict[str, object]]
+    data: Sent[dict[str, object]]
 
 
 type TimelineIn = TlLoadIn | TlCmdIn | TlReadyIn | TlWaitIn | TlEndedIn | TlNextIn

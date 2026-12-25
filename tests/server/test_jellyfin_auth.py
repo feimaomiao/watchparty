@@ -8,16 +8,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from helpers import own_scripts
+
 ROOT = Path(__file__).resolve().parents[2]
-VENDORED = re.compile(r"^(hls\.min|subtitles-octopus|libpgs|rnnoise)")
 OLD = re.compile(r"X-Emby-|X-MediaBrowser-|\bapi_key=")
 
 
 def test_no_request_uses_an_auth_form_jellyfin_12_refuses() -> None:
-    files = [
-        *(ROOT / "watchparty").rglob("*.py"),
-        *(f for f in (ROOT / "web").glob("*.js") if not VENDORED.match(f.name)),
-    ]
+    files = [*(ROOT / "watchparty").rglob("*.py"), *own_scripts()]
     assert len(files) > 30
     found = [
         "%s:%d" % (f.relative_to(ROOT), n)

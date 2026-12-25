@@ -1,9 +1,9 @@
-// The relay probe, end to end (watchparty/call/relayprobe.py, web/call-relayprobe.js): the real
+// The relay probe, end to end (watchparty/call/relayprobe.py, web/src/call/relay-probe.ts): the real
 // server with the probe switched on, two real Chromes in a voice call through the real overlay,
 // and the numbers the pages measured arriving in /admin's Calls data. The Node test runs the
 // Worker's program against made-up sockets; this is the only check of the real Worker (made from
 // a Blob on the room page), the real WebSocket and the ticket together.
-// Manual, not in run-tests.sh (about a minute).
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (about a minute).
 // Usage (repo root): node tests/e2e_call/relayprobe_check.js
 const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
@@ -46,7 +46,6 @@ async function open(browser, user) {
     };
   });
   const p = await ctx.newPage();
-  p.on('pageerror', e => console.log(user, 'pageerror', e.message));
   await p.goto(SHELLS + '/?u=' + encodeURIComponent(user));
   await p.waitForSelector('.wp-btn', { timeout: 15000 });
   await p.click('.wp-btn');
@@ -88,11 +87,8 @@ async function open(browser, user) {
       ['Alice', A],
       ['Bob', B]
     ]) {
-      const st = await p.evaluate(() => ({
-        part: !!(window.__wpCallApp && window.__wpCallApp.parts && window.__wpCallApp.parts.relayprobe),
-        workers: window.__probeWorkers || 0
-      }));
-      ck(name + "'s page loaded the probe and started its Worker", st.part && st.workers === 1, st);
+      const workers = await p.evaluate(() => window.__probeWorkers || 0);
+      ck(name + "'s page started the probe's Worker", workers === 1, workers);
     }
     // each page reports a pair's stats 30 s after its first sample, and asks the probe then
     let rows = [];

@@ -15,8 +15,8 @@ provider.
 ```mermaid
 flowchart LR
   subgraph Browsers["Viewers' browsers"]
-    A["Browser A (room.html + ES5 modules)"]
-    B["Browser B (room.html + ES5 modules)"]
+    A["Browser A (room.html + its scripts)"]
+    B["Browser B (room.html + its scripts)"]
   end
 
   WP["watchparty server (:8770)\naiohttp + JSON state + copies/"]
@@ -105,7 +105,8 @@ Source of truth: route registration in `watchparty/app.py`.
 
 Source of truth: `watchparty/messages.py`, where every message is a type: `PageMessage` is what a page
 sends and `ServerMessage` what the server sends. A field a page sends is `Unchecked` until its handler has
-looked at it. `Hub.handle()` in `watchparty/chat/hub.py` runs the connection.
+looked at it; one marked `Sent` is as unchecked, but `tsc` stops a page that leaves it out.
+`Hub.handle()` in `watchparty/chat/hub.py` runs the connection.
 
 ### Handshake and connection lifecycle
 1. A client connects to `/ws` (when `jellyfinAuth: false`, cross-origin `Origin` headers are
@@ -128,7 +129,8 @@ looked at it. `Hub.handle()` in `watchparty/chat/hub.py` runs the connection.
 ### Frame groups
 
 Every message after the hello goes through `Hub._handle_message`, one `case` for each type. A new type
-needs its shape in `messages.py`, its `case` (`ty` fails without one) and its name in this list:
+needs its shape in `messages.py`, its `case` (`ty` fails without one) and its name in this list. The browser's types are
+written from the same file (`tests/gen_protocol.py` → `web/src/shared/protocol.gen.ts`):
 
 - **Chat & presence**: `msg`, `react`, `nick`, `color`, `typing` → broadcasts `msg`, `react`,
   `profile`, `typing`, `present`. Server pushes `emotes` when 7TV sets change (`emotepoll.py`).
@@ -151,7 +153,7 @@ needs its shape in `messages.py`, its `case` (`ty` fails without one) and its na
 - **GIF search (KLIPY)**: KLIPY's rules want searches and pictures asked for by the viewer's own browser, so the
   server never contacts it and keeps no picture: `room/gifsearch.py` only hands out the host's key (`klipyKey`).
   `joined.gifSearch` and the `gif-search` frame (`id`) carry a random id that stands for the key, or null for
-  no search; a page drops its key when the id is another. `web/overlay-gifsearch.js` asks for the key at the first
+  no search; a page drops its key when the id is another. `web/src/gif-search/search.ts` asks for the key at the first
   search and keeps it in a closure variable: never on `window`, in the page, in storage or in an error's text.
   A picked GIF is sent and broadcast whole: `gif: {kind: "klipy", id, url, w, h, name}`. The server checks its
   shape and that `url` is on one of KLIPY's media hosts (`KLIPY_HOSTS`), and the page checks the host again
@@ -164,7 +166,7 @@ needs its shape in `messages.py`, its `case` (`ty` fails without one) and its na
   clean_theme`); what is the default (amber, a background that follows the accent) isn't stored, and a room with
   neither has no `theme`. A `room-meta` frame's `theme` replaces the whole object, so a page changes one color in
   the room's latest. `POST /rooms` takes it, and a card of `/rooms.json` has it (null: the default). The server
-  keeps the picks as they are; `room-colors.js themeColors` turns them into the two colors the page is drawn in.
+  keeps the picks as they are; `themeColors` (`web/src/colors/math.ts`) turns them into the two colors the page is drawn in.
 - **Subtitles**: `suboffset`, `subfile` → room-wide offset and synced subtitle file pointers.
 - **Room metadata, shows, copies**: `room-meta`, `shows`, `copy-pref`, `copy-state` → broadcasts
   `room-meta`, `shows`, `copy-states`, `room-deleted`, or sends `copy-pref`.
@@ -207,42 +209,125 @@ idle ──(load)──► loading ──(all ready)──► paused
 
 ## Browser (`web/`)
 
-All frontend code is plain ES5-style IIFEs with **no build step, no transpiler, and no bundler**.
-Every served file sits flat in `web/` (one URL namespace so modules load siblings beside
-themselves) and is listed in `WEB_ASSETS` (`watchparty/assets.py`).
+The server serves `web/dist/`, one flat URL namespace so modules load siblings beside themselves. Every file in
+it that is served is listed in `WEB_ASSETS` (`watchparty/assets.py`). `npm run build` (`build-web.js`, which runs
+Vite) makes it out of `web/`:
+
+- **`web/src/<name>.ts` or `.tsx`**, an entry, is bundled with what it imports from the folders of `web/src/` into
+  `<name>.js`: one classic script (an IIFE), so load order, lazy loading and `file://` pages work as they do for a
+  plain script. It isn't minified, because error reports carry stacks (`ui-base.js` is: nothing in it is ours). Its name has no hash:
+  `web_build()` tells old tabs to reload. Two entries that import one module each hold a copy of it.
+  A stylesheet it imports becomes `<name>.css`. A `url()` in one names a file of `web/` by its path from the
+  stylesheet (`../../material-icons.woff2`): that file is served, not a copy, and is found beside the built stylesheet.
+  A package's own font or picture stops the build until there is a copy in `web/` (Vite puts in those under 4 KiB).
+- **`web/src/ui-base.ts`** is an entry too: React and what else of npm a page has once, minified as `hls.min.js` is, and
+  `ui-base.css` ([React views](#react-views)).
+- **The packages in all of them** have their licenses in `packages-NOTICE.txt`, which is served. One without a license in
+  its folder stops the build.
+- **`web/src/inline/<name>.ts`** goes into a page: where `web/<page>.html` has
+  `<script data-inline="<name>.ts"></script>`, the built one has the script itself, bundled as an entry is. For what has to run
+  before the first paint, without a request of its own.
+- **Every other file of `web/`** is copied byte for byte: the vendored libraries, styles and pages.
+
+The server's `ETag` is made of a file's time and size. The first build gives a file in `web/dist/` the time of the
+newest of our files it is made from; `package-lock.json` counts, the packages' own files don't, and for a built
+stylesheet every stylesheet and `.tsx` of `web/` counts (Vite doesn't tell which ones it `@import`ed, and Tailwind makes
+one out of the class names in the `.tsx` files). A later build leaves
+the file alone while its bytes are the same, so building again makes nobody download anything. Other bytes get a time
+at least a second newer, because `Last-Modified` has whole seconds. An image is always a
+first build: there a changed `package-lock.json` gives the compiled files a new time, whatever is in them.
+
+The build writes down what it was made from (`web/dist/.built`: each file's SHA-256). When `web/dist/` is missing the
+server doesn't start, and when `web/` has other contents by now it says so in its log (`web_trouble()`, a few
+milliseconds at the start); the files' dates don't matter.
+
+A function whose text is started elsewhere (the relay probe's Worker, `web/src/call/probe-worker.ts`) may use only
+its arguments: a bundler can rename what is outside it.
+
+### React views
+
+A view is drawn by React from a store: `ui/store.ts` holds what it shows, plain modules change that (what the server
+says, a clock, what is typed), and components read it with `useStore`. What a view does works without React, so Node
+tests it. Players, sockets and timers stay in modules like that; an effect in a component is for the page alone (the
+focus, the scroll, the title). The first ones are `/admin` and its sign-in page (`web/src/admin/`): `admin.py` puts the
+settings into the page as JSON (`<script type="application/json" id="adminData">`, with `<` written `\u003c`, so that no
+setting can end it), and never a secret, only whether there is one.
+
+**One React per page.** `ui-base.js` puts React, React DOM, the parts of Base UI in use, `cva` and `cn` on
+`window.__wpUiBase`. Every other entry finds them there: the build takes `import ... from 'react'` for that. It stops at
+a part that `ui-base.ts` doesn't have, at an `import('react')` (no browser finds a package by its name), and at any file
+of these packages in another entry, however it got there, so there can't be a second copy. A page loads `ui-base.js` before the entries that
+draw, and `ui-base.css` as its last stylesheet. Two Reacts on a page don't work together (hooks, contexts), and each
+costs. Measured with two small entries (a dialog, a tooltip), sizes as the image sends them (Brotli), script time with the
+processor slowed down 4 times:
+
+| | Download | Script | Memory |
+| --- | --- | --- | --- |
+| Shared: `ui-base.js` (103 KB; 168 KB if it weren't minified) and two entries | 107 KB | 80 ms | 3.0 MB |
+| A copy in each entry | 287 KB | 162 ms | 3.7 MB |
+
+Each further view on the page would add as much again. `web/src/ui/` itself is in every entry that uses it (a few KB), so a
+component there keeps nothing outside of itself, no React context either.
+
+**Tailwind without its reset.** `web/src/ui/base.css` makes `ui-base.css` out of the class names in the `.tsx` files. Its
+tokens are the page's own palette (`bg-elev` is `var(--wp-elev)`), so light mode, `.wp-dark`, a room's colors and `/admin`'s
+Jellyfin palette (`web/admin.css`) need nothing in a component. There is no preflight: it would restyle the older views.
+What it would have done for our components is done for `[data-slot]` alone, in `:where()`. That `hidden` wins over a class like
+`flex` holds in our views (`mount()` marks the element one is in) and in their popups, not in an older view beside them. The utilities are in no
+`@layer`, since a rule for a plain element that is in none (`room.css`'s `button { ... }`) beats any layer.
+
+**Popups lie over the whole window.** Not beside what they belong to: most `.wp-dark` areas of the room cut off, move or fade what
+is in them (the floating chat, the docked one, the dock, the bars in fullscreen). `ui/container.ts` puts one in the body of
+the window its anchor is in, or in what is in fullscreen there without the body (the room puts the whole page in fullscreen), and
+the popup is a `.wp-dark` area itself when its anchor is in one. `--wp-z-ui` is over all but sign-in and `.wp-lc-toast`, which was
+over the copies window before and takes no click. Once the chat is in, a toast is one of its notices, and those lie under every
+dialog: what came of a button in a dialog is said in the dialog.
+
+**A dialog keeps its keys.** The room's player hears every key on the page. `Dialog` stops those pressed in it, and while it is on
+the page (going away included) those the body gets because the focus is nowhere: Safari takes it off a text field as the dialog
+shuts, and a button that goes away takes it along. Those are pressed in the dialog instead, so Escape still closes it.
+
+**What breaks stays small.** `mount()` and `Boundary` (`ui/page.tsx`) take a part that throws while it draws off the page,
+say so with **Try again** and **Reload the page**, and hand the error to `window` (`reportError`), where telemetry
+and the tests hear it as one nobody caught.
 
 ### Boot chain and split-file namespaces
 
-1. `web/room.html` computes `window.__WATCHPARTY_BASE`, prefetches `/emotes.json?room=<id>` on
-   room URLs (`window.__wpEmotesPrefetch`), and loads the room scripts in order (`async = false`):
-   `room.js` → `room-sync.js` → `room-shows.js` → `room-home.js` → `room-gifs.js` → `room-colors.js` →
-   `room-player.js` → `room-info.js`. They share `window.__wpRoomApp` (`R`).
-2. After Jellyfin sign-in (`afterSignIn()` in `web/room.js`), `room.js` populates
+1. `web/room.html`'s inline scripts (`web/src/inline/`: `room-head.ts`, `room-end.ts`) compute `window.__WATCHPARTY_BASE`, prefetch `/emotes.json?room=<id>` on
+   room URLs (`window.__wpEmotesPrefetch`), and load two scripts in order (`async = false`):
+   `ui-base.js` ([React views](#react-views)) → `room.js`, which is the homepage and the room whole. Its modules share
+   `R` (`room/page/core.ts`), and `web/src/room.ts` puts it together and starts the page, in the order written there:
+   `R` with what each part gives it, the bar and the other views, then `boot()`. No module reads `R` as it loads: there
+   is none yet. `window.__wpRoomApp` is `R` for the tests alone; a script that is loaded later has `window.__wpHost`.
+   `ui-base.css` is the last stylesheet, and stays it: `chat-overlay.js` puts its own before it.
+2. After Jellyfin sign-in (`afterSignIn()` in `web/src/room.ts`), `room.js` populates
    `window.__wpHost`, opens the room WebSocket, and loads siblings via `loadScriptOnce`:
    - `stall-telemetry.js` (exposes `window.__wpPlayHealth`)
-   - `chat-overlay.js` → loads `overlay-call.js`, `overlay-stickers.js` and `overlay-gifsearch.js` (shared
-     `window.__wpOverlayApp`; it starts once all three are in), and lazy-loads `call.js`
-     (`window.__wpCall`) when entering a call, which in turn lazy-loads `call-photos.js` and `call-relayprobe.js` (`window.__wpCallApp`).
-   - `local-copy.js` (`window.__wpLocalCopy`) → lazy-loads `local-copy-dialog.js` and
-     `local-copy-roll.js` (`window.__wpLocalCopyApp`) when first needed.
+   - `chat-overlay.js` (`window.__wpOverlay`, `window.__wpNotice`): the chat, the dock, stickers and the call as it is
+     seen, whose modules import each other in one direction. `web/src/chat-overlay.ts` starts it, in the order written
+     there; until its dock is up, `__wpOverlay`'s buttons do nothing. It loads `call.js` (`window.__wpCall`): the call,
+     its photos and the relay probe, idle until somebody joins, takes a photo, or the server offers the probe.
+   - `local-copy.js` (`window.__wpLocalCopy`): party copies, movies in pieces, the copies' window and their settings.
+     `web/src/local-copy.ts` starts it, in the order written there. The window and the settings are made when they are
+     first asked for: a room where nobody does draws nothing of them.
 
 ### A room's colors and the `wp-theme` event
 
 Every shade of the page comes from `--wp-accent-rgb` and `--wp-base-rgb`. What is set on `<html>` is where those two
-come from, for a dark page and for a light one, always both (`room-colors.js themeVars`): `--wp-dark-accent-rgb`,
+come from, for a dark page and for a light one, always both (`themeVars`, `web/src/colors/math.ts`): `--wp-dark-accent-rgb`,
 `--wp-dark-base-rgb`, `--wp-light-accent-rgb`, `--wp-light-base-rgb` and `--wp-light-fill-rgb` (the bright accent, for
-solid buttons on a light page). Before anything is painted, `room.html`'s script sets the ones this browser kept with its
-settings for the room (`wp_room_theme`), if there is a saved sign-in. From then on `room-colors.js` alone sets them:
+solid buttons on a light page). Before anything is painted, `room.html`'s first script (`web/src/inline/kept-colors.ts`) sets the ones this browser kept with its
+settings for the room (`wp_room_theme`), if there is a saved sign-in. From then on `room/parts/colors.tsx` alone sets them (`colors/paint.ts`):
 from the room's `theme`, on the homepage from the featured room's, or from a color being picked, which only this page
 shows (`R.previewTheme`) until it is sent. One that can't be sent is taken back, with a pop-up. The sign-in is always in
 the default colors (`R.resetTheme`, which also ends a pick). Each time it fires `wp-theme` on `window` (no `detail`).
-The chat follows by itself, in the same document; the call's video tab is another one, always dark, so `overlay-call.js`
+The chat follows by itself, in the same document; the call's video tab is another one, always dark, so `chat-overlay.js`
 copies the two dark values there when it opens and at each `wp-theme`.
 
 ### Light and dark
 
 Each viewer's own choice, in one browser: `wp_mode` in `localStorage` (`light`, `auto` for the device's; none: dark).
-The first script of `room.html` and `help.html` (the same in both) puts it on `<html>` as `data-wp-mode="light"`,
+The first script of `room.html` and `help.html` (`followMode()`, `web/src/inline/mode.ts`) puts it on `<html>` as `data-wp-mode="light"`,
 before the stylesheet is in, and again on `wp-mode` (picked here), `storage` (picked in another tab) and when the device
 changes. `room.css` alone has the light colors.
 
@@ -268,24 +353,25 @@ can stub it cleanly:
 | `nowItem()`, `source(v)`, `stream()`, `pause()` | Current Jellyfin item metadata, rolling-pieces source info, stream bitrate stats (`pipeBps`/`contentBps`), and timeline pause |
 | `roomSetting`, `pref`, `setPref`, `streamOnly()`, `setStreamOnly(on)` | Per-room browser prefs and server-backed streaming-only flag |
 | `settingsSlot()`, `openSettings(part)`, `settingsChanged()` | Mount point and hooks for overlay tabs inside the room's Settings sheet |
-| `gifForm(box, mine, done)` | The form that adds a GIF, to the viewer's own set or to the room (`room-gifs.js`), drawn into `box` for the chat's picker; `done(gif)` once saved, `done(null)` when given up |
+| `gifForm(box, mine, done)` | The form that adds a GIF, to the viewer's own set or to the room (`room/parts/gifs.tsx`), drawn into `box` for the chat's picker; `done(gif)` once saved, `done(null)` when given up |
 | `callSlot()`, `infoUp()`, `picture()` | Layout handoff between the video stage, room info view, and call tiles |
 | `duckOn()`, `duck(depth)` | Audio ducking control while a call participant speaks |
 | `link()`, `linkSample(bps, src)`, `levels()` | Shared measured link speed (`wp_link`) and quality tier list |
 
-### Shared patterns and duplicated helpers
+### Shared patterns and helpers
 - **Prototype-free maps**: dictionaries keyed by usernames, call IDs, or emote names use
   `Object.create(null)` (`dict()`/`own()`) so keys like `hasOwnProperty` or `__proto__` never
   collide.
 - **One emote map**: `chat-overlay.js` keeps the server's 7TV map (`state.emotes7`) and the room's GIFs
   (`state.gifs`) apart, and `emotesChanged()` alone makes `state.emoteMap` of both; a GIF wins a
   shared name. The viewer's own (`state.myGifs`) stay out of it.
-- **Node exports**: each core browser module ends with a `if (typeof module !== 'undefined')` block
-  exporting pure helpers for `tests/web/test-*-logic.js`.
-- **Intentionally duplicated helpers**: because modules load independently without a bundler, a few
-  small pure helpers are copied across files (`clipCurve`/`softClipCurve`, `connKind`, `ahead`,
-  `fallbackProfile`, `directSound`, and JS/Python `replyExcerpt`). The Node unit tests assert that
-  every copy stays identical.
+- **Pure helpers** are in modules that touch nothing of the page when they load: `tests/web/test-*-logic.js`
+  `require()` the `.ts`.
+- **Shared helpers**: `web/src/shared/` has the small pure ones that several scripts use, one source for each, and no
+  state. `replyExcerpt` is copied between JavaScript and Python.
+- **What comes in**: in `web/src/`, JSON from the server, Jellyfin, another browser or `localStorage` is `unknown` until a
+  reader in `shared/` has looked at it (`message.ts`, `jellyfin.ts`, `config.ts`; `shape.ts` makes one). A field that is
+  `null` or of another kind reads as missing.
 
 ## Design decisions and browser/Jellyfin quirks
 
@@ -299,15 +385,15 @@ can stub it cleanly:
   play to override a dropped-viewer hold.
 - **Single server-wide conversion slot + rolling 32 MiB pieces**: Jellyfin writes a whole converted
   movie into its transcode cache (~50–80 GB for 4K), so `/copies/slot` serializes conversions,
-  `CopyCache` fetches once for all viewers, and `local-copy-roll.js` + `fmp4.py` fetch movies in
+  `CopyCache` fetches once for all viewers, and `web/src/copies/pieces/` + `fmp4.py` fetch movies in
   rolling 32 MiB byte-range windows so viewers don't wait for multi-GB downloads before pressing
   play.
 - **Jellyfin fMP4 `tfhd` `base-data-offset` vs. Chrome MSE**: Jellyfin's converted fragments carry
   an absolute `base-data-offset` in each `tfhd` box, which Chrome MSE rejects. `mseFix()` in
-  `web/local-copy-roll.js` patches fragments in place (same byte length, replacing the offset with
+  `web/src/copies/mse.ts` patches fragments in place (same byte length, replacing the offset with
   `default-base-is-moof` and an 8-byte `free` box).
 - **HLS timestamp shifts across encode restarts**: when Jellyfin restarts a transcode mid-stream,
-  segment timestamps can diverge from playlist offsets. `trueTimeLoader()` in `web/room.js` places
+  segment timestamps can diverge from playlist offsets. `trueTimeLoader()` in `web/src/room/true-time.ts` places
   each fragment at its true media time (`tests/e2e_hls/stream_restart.js` verifies this).
 - **Hidden tabs in Chrome load no `<video>`**: a background tab that has never played cannot
   decode/verify a finished downloaded copy itself, and Playwright pages are always reported as
@@ -318,5 +404,5 @@ can stub it cleanly:
   older `X-Emby-Token` and `api_key=` unless its `EnableLegacyAuthorization` is on
   (`tests/server/test_jellyfin_auth.py` keeps them out).
 - **Jellyfin 10.11 track selection**: `PlaybackInfo` only honors `AudioStreamIndex` when
-  `MediaSourceId` is included in the request (`web/room-player.js`, `web/local-copy.js`); otherwise
+  `MediaSourceId` is included in the request (`web/src/room/player/asks.ts`, `web/src/copies/plans.ts`); otherwise
   Jellyfin falls back to the account's last remembered track.

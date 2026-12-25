@@ -1,141 +1,97 @@
-/* The /admin page and its sign-in page (watchparty/pages/).
-   Laid out and dressed as Jellyfin's own dashboard (measured on 10.11's: its dark theme's colors, the
-   drawer with its group titles, a page per group of settings, a label over each field and its
-   description under it, one wide Save), so an administrator coming from there reads it the same way. */
-@font-face{font-family:"Material Icons";font-style:normal;font-weight:400;font-display:block;
- src:url("material-icons.woff2") format("woff2")}
-.mi{font-family:"Material Icons";font-weight:400;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;
- text-transform:none;display:inline-block;white-space:nowrap;direction:ltr;-webkit-font-smoothing:antialiased;
- font-feature-settings:"liga";vertical-align:middle;flex:none;width:1em;overflow:hidden}
-:root{--bg:#101010;--paper:#202020;--field:#292929;--accent:#00a4dc;--accent-rgb:0,164,220;
- --text:rgba(255,255,255,.87);--body:rgba(255,255,255,.8);--dim:rgba(255,255,255,.7);--line:rgba(255,255,255,.12);
- --bad:#f2b8b5;--warn:#ffc107;--ok:#81c784;--drawer:240px}
-*{box-sizing:border-box}
-html{background:var(--bg);color:var(--body);font:14.88px/1.35 "Noto Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-body{margin:0;min-height:100vh}
-a{color:var(--accent)}
-code{font:.92em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-[hidden]{display:none!important}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-/* the drawer: Jellyfin's, a title over each group */
-.drawer{position:fixed;inset:0 auto 0 0;width:var(--drawer);background:var(--paper);overflow-y:auto;z-index:30;
- display:flex;flex-direction:column;padding-bottom:16px}
-.brand{display:flex;align-items:center;gap:14px;padding:14px 16px;color:#fff;text-decoration:none;min-height:76px}
-.brand .mi{font-size:26px;width:40px;height:40px;line-height:40px;text-align:center;border-radius:8px;
- background:rgba(var(--accent-rgb),.2);color:var(--accent)}
-.brand b{display:block;font-size:18.6px;font-weight:500;line-height:1.25;overflow-wrap:anywhere}
-.brand small{display:block;font-size:13px;color:var(--dim)}
-.sub{font-size:13px;font-weight:500;color:var(--dim);line-height:48px;padding:0 16px}
-.nav{display:flex;align-items:center;gap:12px;padding:11px 16px;color:#fff;text-decoration:none;min-height:46px}
-.nav:hover{background:rgba(255,255,255,.08)}
-.nav[aria-current="page"]{background:rgba(var(--accent-rgb),.2)}
-.nav .mi:first-child{margin-right:0}
-.nav .ext{font-size:16px;margin-left:auto;color:var(--dim)}
-.nav .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);margin-left:auto;display:none}
-.nav.changed .dot{display:block}
-.drawer .grow{flex:1}
-/* the bar over the page: back to the home page (as Jellyfin's back arrow leaves its dashboard) */
-.bar{position:sticky;top:0;z-index:20;height:48px;display:flex;align-items:center;gap:4px;padding:0 12px;
- margin-left:var(--drawer);background:var(--bg)}
-.bar .sp{flex:1}
-.ib{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;border:0;
- background:none;color:#fff;cursor:pointer;text-decoration:none}
-.ib:hover{background:rgba(255,255,255,.08)}
-#menu{display:none}
-#unsaved{font-size:13px;color:var(--warn);padding:0 8px}
-main{margin-left:var(--drawer);padding:0 24px 64px 15px}
-.page{max-width:54em}
-.page.wide{max-width:none}
-h1{font-size:26.8px;font-weight:400;line-height:1.2;margin:0 0 20px;color:var(--body)}
-h2{font-size:22.3px;font-weight:400;line-height:1.2;margin:1.6em 0 .8em;color:var(--body)}
-h3{font-size:16px;font-weight:500;margin:1.4em 0 .5em;color:var(--text)}
-.lede{color:var(--dim);margin:-10px 0 22px;max-width:54em}
-h2+.lede{margin-top:0}
-/* a field: its label over it, what it does under it (Jellyfin's inputContainer / fieldDescription) */
-.field{margin-bottom:1.8em}
-.field>label{display:block;color:var(--dim);margin-bottom:.25em}
-input[type=text],input[type=url],input[type=number],input[type=password],textarea{display:block;width:100%;font:inherit;font-size:110%;
- color:var(--body);background:var(--field);border:2px solid var(--field);border-radius:.2em;padding:.4em .25em;outline:0}
-textarea{resize:vertical;line-height:1.4;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:100%}
-input:focus,textarea:focus{border-color:var(--accent)}
-input[readonly]{background:transparent;border-color:var(--field);color:var(--dim)}
-[aria-invalid="true"]{border-color:var(--bad)!important}
-.desc{color:var(--dim);margin-top:.25em}
-.desc+.desc{margin-top:.6em}
-#emoteStatus{margin:0 0 .8em}
-.err{color:var(--bad);margin-top:.35em}
-.err:empty{display:none}
-/* a checkbox: the box, its label beside it, its description under the label */
-.check{margin-bottom:1.8em}
-.check label{display:flex;align-items:center;gap:.75em;color:var(--body);cursor:pointer;min-height:1.83em}
-.check input{appearance:none;-webkit-appearance:none;flex:none;width:1.83em;height:1.83em;margin:0;cursor:pointer;
- border:.14em solid rgba(255,255,255,.8);border-radius:.14em;background:none;position:relative}
-.check input:checked{background:var(--accent);border-color:var(--accent)}
-.check input:checked::after{content:"";position:absolute;left:32%;top:10%;width:28%;height:56%;
- border:solid rgba(0,0,0,.87);border-width:0 .18em .18em 0;transform:rotate(45deg)}
-.check .desc{margin-left:2.58em}
-/* buttons: Jellyfin's Save is as wide as the form */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:700;cursor:pointer;
- border:0;border-radius:4px;padding:8px 22px;min-height:42px;background:var(--accent);color:rgba(0,0,0,.87);text-decoration:none}
-.btn:hover{filter:brightness(1.1)}
-.btn[disabled]{opacity:.5;cursor:default;filter:none}
-.btn.block{display:flex;width:100%;margin-top:.5em}
-.btn.plain{background:rgba(255,255,255,.12);color:#fff;font-weight:500;min-height:36px;padding:6px 16px}
-.btn .mi{font-size:20px}
-.note{margin-top:.6em;min-height:1.35em}
-/* a secret (a token, a password): never shown back; "Saved" while one is kept, Clear to remove it */
-.secret{display:flex;gap:8px;align-items:stretch}
-.secret input{flex:1}
-.secret .btn.plain{min-height:0}
-.kept{color:var(--ok);font-size:13px;margin-left:.5em}
-/* the rarely needed, folded away */
-details.adv{margin:0 0 1.8em}
-details.adv>summary{cursor:pointer;color:var(--dim);margin-bottom:1em}
-.note.ok{color:var(--ok)} .note.bad{color:var(--bad)}
-#jfCheck:empty{display:none}
-/* what something is doing now: Jellyfin's info alert */
-.alert{display:flex;gap:12px;align-items:flex-start;padding:10px 16px;border-radius:4px;margin:0 0 1.8em;
- background:rgba(var(--accent-rgb),.12);color:#b8e7fb}
-.alert .mi{font-size:22px;color:var(--accent)}
-.alert.warn{background:rgba(255,193,7,.12);color:#ffe9a6}
-.alert.warn .mi{color:var(--warn)}
-.alert a{color:inherit}
-.paper{background:var(--paper);border-radius:4px;padding:16px}
-.kv{display:grid;grid-template-columns:minmax(7em,11em) minmax(0,1fr);gap:10px 16px;margin:0;max-width:54em}
-.kv dt{font-weight:700;color:var(--text)} .kv dd{margin:0;overflow-wrap:anywhere}
-#preview{font-size:22px;letter-spacing:4px;min-height:1.4em;margin-top:.3em}
-/* the calls' tables */
-#callsNow table{border-collapse:collapse;width:100%;font-size:13px}
-#callsNow th,#callsNow td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;white-space:nowrap}
-#callsNow tr:last-child td{border-bottom:0}
-#callsNow th{color:var(--dim);font-weight:500}
-#callsNow .scroll{overflow-x:auto;background:var(--paper);border-radius:4px;margin:6px 0 14px}
-#callsNow p{margin:6px 0 14px}
-#callsNow .muted{color:var(--dim)} #callsNow .bad{color:var(--bad)} #callsNow .ok{color:var(--ok)} #callsNow .warn{color:var(--warn)}
-/* saved: Jellyfin's toast */
-#toast{position:fixed;left:16px;bottom:16px;z-index:50;background:#303030;color:#fff;padding:1em 1.5em;border-radius:.15em;
- box-shadow:0 4px 12px rgba(0,0,0,.5);transform:translateY(200%);visibility:hidden;
- transition:transform .3s ease-out,visibility 0s .3s}
-#toast.on{transform:none;visibility:visible;transition:transform .3s ease-out}
-#scrim{display:none}
-@media (max-width:840px){
- .drawer{transform:translateX(-100%);visibility:hidden;transition:transform .2s ease-out,visibility 0s .2s;box-shadow:0 0 24px rgba(0,0,0,.6)}
- body.nav-open .drawer{transform:none;visibility:visible;transition:transform .2s ease-out}
- body.nav-open #scrim{display:block;position:fixed;inset:0;z-index:25;background:rgba(0,0,0,.5)}
- .bar,main{margin-left:0}
- main{padding:0 16px 64px}
- #menu{display:inline-flex}
- .kv{grid-template-columns:1fr;gap:2px 0} .kv dd{margin-bottom:10px}
+/* The /admin page and its sign-in page (watchparty/pages/, drawn by web/src/admin/): their palette, and what stands
+   under everything. Dressed as Jellyfin's own dashboard (measured on 10.11's dark theme), so an administrator coming
+   from there reads it the same way. The names are the room's (room.css), so the components of web/src/ui/ take
+   their colors from here; nothing of the room's look comes along. Dark only, as Jellyfin's is unless told otherwise. */
+@font-face {
+  font-family: 'Material Icons';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('material-icons.woff2') format('woff2');
 }
-@media (prefers-reduced-motion:reduce){.drawer,#toast{transition:none}}
-/* the sign-in page */
-main.signin{max-width:24em;margin:0 auto;padding:9vh 16px 48px}
-.signin .brand{padding:0;margin-bottom:30px}
-.signin h1{margin-bottom:10px}
-.signin .lede{margin:0 0 22px}
-.signin input[type=password]{display:block;width:100%;font:inherit;font-size:110%;color:var(--body);
- background:var(--field);border:2px solid var(--field);border-radius:.2em;padding:.4em .25em;outline:0}
-.signin .note{margin:0 0 1.2em}
-.signin .note:empty{display:none}
-.signin #qc{margin-top:12px}
-.signin .foot{margin-top:30px}
+.material-icons {
+  font-family: 'Material Icons';
+  font-weight: 400;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'liga';
+  vertical-align: middle;
+  width: 1em;
+  overflow: hidden;
+}
+:root {
+  --wp-accent-rgb: 0, 164, 220;
+  --wp-base-rgb: 16, 16, 16;
+  --wp-ink-rgb: 255, 255, 255;
+  --wp-paper-rgb: 0, 0, 0;
+  --wp-sans: 'Noto Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --wp-serif: var(--wp-sans);
+  --wp-shadow: 1;
+  --wp-scrim: 1;
+  --wp-z-ui: 60;
+  --wp-bg: rgb(var(--wp-base-rgb));
+  --wp-elev: #202020;
+  --wp-elev-2: #303030;
+  --wp-raised: rgba(var(--wp-ink-rgb), 0.12);
+  --wp-raised-hi: rgba(var(--wp-ink-rgb), 0.2);
+  --wp-field: #292929;
+  --wp-line: rgba(var(--wp-ink-rgb), 0.12);
+  --wp-line-soft: rgba(var(--wp-ink-rgb), 0.08);
+  --wp-text: rgba(var(--wp-ink-rgb), 0.8);
+  --wp-dim: rgba(var(--wp-ink-rgb), 0.7);
+  --wp-faint: rgba(var(--wp-ink-rgb), 0.5);
+  --wp-accent: rgb(var(--wp-accent-rgb));
+  --wp-accent-soft: rgba(var(--wp-accent-rgb), 0.12);
+  --wp-accent-text: #b8e7fb;
+  --wp-fill: var(--wp-accent);
+  --wp-on-accent: rgba(0, 0, 0, 0.87);
+  --wp-alert: #f2b8b5;
+  --wp-live: #81c784;
+  --wp-warn: #ffc107;
+  --wp-danger: #b3402f;
+  --wp-on-danger: #fff;
+  --wp-warn-text: #ffe9a6; /* (only here) */
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--wp-bg);
+  color: var(--wp-text);
+  font: 14.88px/1.35 var(--wp-sans);
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+a {
+  color: var(--wp-accent);
+}
+code {
+  font:
+    0.92em ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 2px solid var(--wp-accent);
+  outline-offset: 2px;
+}
+.boot {
+  padding: 9vh 16px;
+  text-align: center;
+  color: var(--wp-dim);
+}

@@ -273,7 +273,7 @@ standalone values. `chat-overlay.css` derives the shades with `color-mix()` insi
 over hex fallbacks. `room.css` carries the same tokens and derives the same shades, because the
 homepage doesn't load the overlay. The call's video tab loads only `chat-overlay.css`. A token change
 updates both files (`test-room-logic.js` compares them); a new color is derived from the two bases,
-not picked by eye. A room's own colors are these two values set on `<html>` (`room-colors.js`), so a
+not picked by eye. A room's own colors are these two values set on `<html>` (`room/parts/colors.tsx`), so a
 literal copy of either one is a part of the page that stays amber.
 
 **The Dark Over the Picture Rule.** Light mode is a second set of values for the same tokens
@@ -282,7 +282,7 @@ dock, call pictures, the floating chat, stickers, pop-ups) has the class `wp-dar
 written out in a rule would be the same in both, so outside those areas there are none (`test-room-logic.js`).
 
 **The One Light Rule.** One accent per room, amber by default, and it is the only hue in the chrome.
-People in a room pick its accent and background; `themeColors` in `room-colors.js` keeps any pick readable
+People in a room pick its accent and background; `themeColors` in `room/parts/colors.tsx` keeps any pick readable
 (the accent at least 7:1 on the background; on a light page it is darkened to 6:1 for text, and solid buttons keep
 the bright one, `--wp-fill`). The sign-in and the guide stay amber. Green and red are
 signals with fixed meanings, never decoration. If something has the accent, it is the next action or

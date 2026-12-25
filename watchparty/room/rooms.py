@@ -358,7 +358,7 @@ async def profile_post(request: web.Request) -> web.Response:
 
 
 async def profile_picture_post(request: web.Request) -> web.Response:
-    """The caller's account picture: the body is the JPEG itself, as the page made it (room-home.js savePicture).
+    """The caller's account picture: the body is the JPEG itself, as the page made it (web/src/home/picture-file.ts).
 
     Their rooms hear it. -> the profile as it stands now.
     """
@@ -416,7 +416,7 @@ PAGE_HEADERS = {
 
 
 async def room_page(request: web.Request) -> web.FileResponse:
-    """The party room (web/room.html) at /room and /room/<id>, and the homepage at /.
+    """The party room (room.html) at /room and /room/<id>, and the homepage at /.
 
     The same page: it reads the id from the URL, and with none shows the rooms.
     """

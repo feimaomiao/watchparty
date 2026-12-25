@@ -25,8 +25,8 @@ watchparty.log*
 *.log
 *.bak-*
 node_modules
-package.json
-package-lock.json
+# the image builds its own (the Dockerfile's web stage)
+web/dist
 **/.DS_Store
 .coverage
 .coverage.*

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from collections.abc import Mapping
-from typing import Literal
+from pathlib import Path
+from typing import Literal, get_type_hints
 
 import pytest
 from helpers import checked_cfg, default_cfg, scratch_path
@@ -56,6 +58,14 @@ def test_a_bad_value_is_refused_by_name() -> None:
         {"emoteRev": 1.5},
     ):
         assert list(bad)[0] in why_refused(bad), bad
+
+
+def test_the_page_reads_the_settings_the_server_sends() -> None:
+    """readConfig() takes a field it doesn't get, or that is something else, for one that is missing."""
+    page = (Path(__file__).parents[2] / "web/src/shared/config.ts").read_text(encoding="utf-8")
+    readers = {str: "text", bool: "flag"}
+    sent = {key: readers[kind] for key, kind in get_type_hints(c.PublicConfig).items()}
+    assert dict(re.findall(r"(\w+): (text|flag|number)\b", page)) == sent
 
 
 def test_public_subset() -> None:

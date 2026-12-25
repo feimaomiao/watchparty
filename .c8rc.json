@@ -1,7 +1,8 @@
 {
   "all": true,
-  "include": ["web/*.js"],
+  "include": ["web/*.js", "web/src/**/*.ts", "web/src/**/*.tsx"],
   "exclude": ["web/hls.min.js", "web/subtitles-octopus*.js", "web/libpgs*.js", "web/rnnoise-worklet.js"],
+  "extension": [".js", ".ts", ".tsx"],
   "reporter": ["text", "html"],
   "reports-dir": "coverage",
   "temp-directory": "coverage/tmp"

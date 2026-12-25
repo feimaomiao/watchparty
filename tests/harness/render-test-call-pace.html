@@ -2,7 +2,7 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <!-- Downloads in a call (the real local-copy.js and local-copy-roll.js) over a link whose speed changes:
+    <!-- Downloads in a call (the real local-copy.js) over a link whose speed changes:
      how much of the link they take, second by second, and so what is left for the call. The network and the
      disk are fakes; everything between them is the real thing. -->
     <meta name="virtual-time-budget" content="1500000" />
@@ -132,8 +132,9 @@
       };
       // (one tab; and the browser answers for these in real time, which this page's clock runs ahead of)
       Object.defineProperty(navigator, 'locks', { value: undefined });
+      // (Firefox asks the viewer, who may never answer: nothing waits for it)
       navigator.storage.persist = function () {
-        return Promise.resolve(true);
+        return new Promise(function () {});
       };
 
       // the server: an episode that comes as it is, and a movie the server has all of, in 5 s pieces of 5 MB
@@ -227,8 +228,8 @@
         });
       };
     </script>
-    <script src="../../web/local-copy.js"></script>
-    <script src="../../web/local-copy-roll.js"></script>
+    <script src="../../web/dist/ui-base.js"></script>
+    <script src="../../web/dist/local-copy.js"></script>
     <script>
       var fails = [],
         said = [],
@@ -292,9 +293,10 @@
         copies.setRoomList([{ Id: EPISODE, Name: 'Episode', Type: 'Episode' }]);
         for (var n = 0; n < 60 && !copies.job(); n++) await wait(1);
         if (!copies.job()) throw new Error('the episode did not start');
-        var LC = window.__wpLocalCopyApp;
+        var LC = window.__WP_LC_TEST__;
         await wait(1);
-        if (LC.linkNow() > 1.2 * link.bps) fails.push('one chunk was taken for the link: ' + LC.linkNow() + ' bytes/s');
+        if (LC.brings.now > 1.2 * link.bps)
+          fails.push('one chunk was taken for the link: ' + LC.brings.now + ' bytes/s');
         await story('an episode ahead');
         // each /Download is a row in Jellyfin's activity log: not one for every small request
         if (link.downloads > 5) fails.push('asked Jellyfin for /Download ' + link.downloads + ' times');

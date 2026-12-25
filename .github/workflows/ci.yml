@@ -1,9 +1,10 @@
 # Pull requests run the commit hooks (.pre-commit-config.yaml), ./run-tests.sh (path-gated: docs
 # PRs run hooks only; server-only PRs run --no-browser; web/harness PRs run the full browser suite),
 # and a cached Docker build check when image inputs change, in jobs side by side; `test` passes when they do.
-# e2e.yml runs the end-to-end scripts that need no Jellyfin; the others, and deploy_smoke.py against a live
-# server, stay manual. The deploy file list check in tests/server/test_manifest.py only runs where the host's
-# list is named (WP_DEPLOY_CONF), so it is not covered here.
+# e2e.yml runs the end-to-end scripts: those that need no Jellyfin on every push, the others once the pull
+# request is no longer a draft. Not run by any workflow: voicegate_check.js (macOS's `say`), deploy_smoke.py
+# (a live server) and the deploy file list check in tests/server/test_manifest.py, which wants the host's list
+# (WP_DEPLOY_CONF).
 #
 # Pushes to main only trigger when files copied into the container image change, skipping `test`
 # (PRs run it before merge) and publishing the image to the GitHub Container Registry
@@ -23,6 +24,10 @@ on:
       - .dockerignore
       - pyproject.toml
       - uv.lock
+      - package.json
+      - package-lock.json
+      - build-web.js
+      - tsconfig.json
       - watchparty_server.py
       - 'watchparty/**'
       - 'web/**'
@@ -76,12 +81,12 @@ jobs:
                 ;;
             esac
             case "$f" in
-              web/*|tests/harness/*|run-tests.sh|package.json|package-lock.json|.github/workflows/*)
+              web/*|build-web.js|tsconfig.json|tests/harness/*|tests/toolchain.js|run-tests.sh|package.json|package-lock.json|.github/workflows/*)
                 browser=true
                 ;;
             esac
             case "$f" in
-              Dockerfile|.dockerignore|pyproject.toml|uv.lock|watchparty_server.py|watchparty/*|web/*|.github/workflows/*)
+              Dockerfile|.dockerignore|pyproject.toml|uv.lock|package.json|package-lock.json|build-web.js|tsconfig.json|watchparty_server.py|watchparty/*|web/*|.github/workflows/*)
                 docker=true
                 ;;
             esac
@@ -98,8 +103,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Node dev dependencies (package-lock.json)
-        if: steps.changes.outputs.browser == 'true'
+      # (the server's tests need them too: they run on the built web/dist/)
+      - name: Node packages (package-lock.json)
+        if: steps.changes.outputs.tests == 'true'
         run: npm ci
 
       # the commit hooks (.pre-commit-config.yaml) over every tracked file: file hygiene, ruff,
@@ -196,6 +202,9 @@ jobs:
         if: steps.changes.outputs.tests == 'true'
         with:
           node-version: 22
+          cache: npm
+      - if: steps.changes.outputs.tests == 'true'
+        run: npm ci
       - name: Tests (./run-tests.sh --no-browser)
         if: steps.changes.outputs.tests == 'true'
         shell: bash

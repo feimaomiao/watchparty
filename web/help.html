@@ -5,24 +5,7 @@
 <title>Watch Party · Help</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
 <!-- the viewers' guide: served at <base>/help.html, beside room.css (its palette and icon font) -->
-<script>
-  // Light or dark: this viewer's choice for this browser (wp_mode; Settings, Appearance: room-colors.js), on <html>
-  // before the stylesheet is in, so nothing flashes. Dark without one. 'auto' follows the device as it changes.
-  // (the same script in room.html and help.html)
-  (function () {
-    var device = window.matchMedia && matchMedia('(prefers-color-scheme: light)');
-    function show() {
-      var mode = null;
-      try { mode = localStorage.getItem('wp_mode'); } catch (e) {}
-      if (mode === 'light' || (mode === 'auto' && device && device.matches)) document.documentElement.setAttribute('data-wp-mode', 'light');
-      else document.documentElement.removeAttribute('data-wp-mode');
-    }
-    show();
-    window.addEventListener('wp-mode', show);             // picked on this page,
-    window.addEventListener('storage', show);             // or in another tab
-    if (device && device.addEventListener) device.addEventListener('change', show);
-  })();
-</script>
+<script data-inline="help-head.ts"></script>
 <link rel="stylesheet" href="room.css">
 <link rel="stylesheet" href="help.css">
 </head><body>
@@ -94,7 +77,9 @@
       it's waiting for. When they're back it lines everyone up and plays on, or anyone can press <b>Keep
       watching</b>. A short blip while playing gets 30 s grace before the room stops.</li>
     <li>A reloaded page may need one click before the browser lets it play sound; it says <i>Click anywhere to
-      join</i>, and the room waits for it.</li>
+      join</i>, and the room waits for it. On an iPhone or iPad it may need that tap to load the movie too.</li>
+    <li><b>On a phone,</b> the chat and call buttons hide while you watch: a tap on the picture brings them back, and the
+      next one pauses. An iPhone has no full screen here; turn it on its side.</li>
     <li>What you watch here is reported to Jellyfin, so Continue Watching and Played stay right.</li>
   </ul>
 
@@ -106,6 +91,9 @@
     <li><b>Quality</b> shows how fast your connection to the server is, measured from what this browser downloads, and
       marks the level that fits it as <i>recommended</i>. If a slow connection keeps stopping the movie, a pop-up
       says how fast it is and which level fits.</li>
+    <li><b>This browser can't play a video the server has to convert:</b> an iPhone older than iOS 17.1 and the
+      browsers built into some apps play only files that need no converting. Update the iPhone, or use another
+      device; from inside an app, open the room in the phone's own browser.</li>
     <li><b>The room's:</b> subtitle timing (− / +, in 0.1 and 0.5 s steps; + shows them earlier) is the same for
       everyone.</li>
     <li><b>Subtitle style</b>, under the tune button while a text subtitle is on, is the room's too: font, size,
@@ -152,6 +140,8 @@
     <li><b>Copies…</b> (in Shows) lists what this browser holds, each with a delete button. Watched episodes delete
       themselves after 10 minutes.</li>
     <li>In a call, downloads ahead are slowed so they don't squeeze the call.</li>
+    <li>Firefox asks whether this site may store data for good. Copies download whatever you answer; with
+      <i>Block</i> Firefox may clear them when the disk fills up.</li>
   </ul>
   <p class="wp-dim">Your settings for a room are kept by this browser for that room only. The sign-in, volume and
     storage limit are this browser's, for every room.</p>
@@ -169,7 +159,8 @@
       pop up over the video only while the chat is closed.</li>
     <li><b>React</b> by hovering a message (<span class="material-icons wp-mi" aria-hidden="true">add_reaction</span>); <span class="material-icons wp-mi" aria-hidden="true">reply</span> replies to it (click the quote to jump to the original). The Tab key reaches both buttons too; on a touch screen they're always shown.</li>
     <li><b>Emotes:</b> the picker has the 7TV sets and emoticons; type <code>:</code> for autocomplete
-      (<kbd>Tab</kbd> accepts). A message of only emotes shows them big. A room can have its own 7TV sets in place of
+      (<kbd>Tab</kbd> accepts). The arrow keys go through the picker and the sticker tray, <kbd>Enter</kbd> picks and
+      <kbd>Esc</kbd> closes. A message of only emotes shows them big. A room can have its own 7TV sets in place of
       the server's (<b>Settings → This room</b>); the first one wins when two have an emote of the same name.</li>
     <li><b>GIFs</b> come first in the emote picker, in two sets: one click posts one (what you were typing stays),
       and they work as stickers too. <b>Add a GIF</b> under either takes a GIF or WebP file, up to 8 MB, and a

@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8">
-<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
 <script src="room-host-stub.js"></script>
 <script>
@@ -23,7 +24,8 @@
   };
   fakeSocket();
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/ui-base.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
   var T0 = 1770000000;
   setTimeout(function () {
@@ -47,11 +49,11 @@
       res.profileNick = T.state.nick;
       res.profileColor = T.state.color;
 
-      // 2b. Your name and color: Settings' You (room-home.js, render-test-room-home.html), or the chat's
+      // 2b. Your name and color: Settings' You (web/src/home/you.tsx, render-test-room-home.html), or the chat's
       // /nickname and /color, which send the same frames; the answering `profile` frame is who you are
       var inp0 = document.querySelector('[data-wp="input"]'), b0 = sock.sent.length;
-      inp0.value = '/nickname  Allie '; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-      inp0.value = '/color purple'; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      inp0.value = '/nickname  Allie '; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      inp0.value = '/color purple'; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       var setFrames = sock.sent.slice(b0).map(function (x) { return JSON.parse(x); });
       res.setFrames = setFrames;
       res.setSent = setFrames.length === 2 && setFrames[0].type === 'nick' && setFrames[0].nick === 'Allie' &&
@@ -68,12 +70,12 @@
       // an Enter that accepts an IME conversion belongs to the IME: nothing is sent
       inp.value = 'nihon';
       var beforeIme = sock.sent.length;
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229 }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, keyCode: 229 }));
       res.imeEnterSentNothing = sock.sent.length === beforeIme && inp.value === 'nihon';
       inp.value = 'replying to bob';
       var beforeSend = sock.sent.length;
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       var sentFrames = sock.sent.slice(beforeSend).map(function (s) { return JSON.parse(s); });
       var msgFrame = sentFrames.filter(function (f) { return f.type === 'msg'; })[0];
       res.sendCarriedReplyTo = !!msgFrame && msgFrame.replyTo === 'm1';
@@ -110,7 +112,7 @@
       // a change (`present`) reaches the rows already there; no picture, no <img>
       var P1 = '0123456789abcdef0123456789abcdef', P2 = 'f123456789abcdef0123456789abcdef';
       var picOf = function (i) { var im = document.querySelectorAll('.wp-msg')[i].querySelector('.wp-user-pic'); return im ? im.src.split('/').pop() : ''; };
-      var said = function (id, user) { return { id: id, user: user, nick: '', text: 'hi from ' + user, ts: T0, reactions: {} }; };
+      var said = function (id, user) { return { id: id, user: user, nick: '', text: 'hi', ts: T0, reactions: {} }; };
       sock.onmessage({ data: JSON.stringify({ type: 'joined', room: 'room:harness1', you: 'Alice', nick: '', color: '',
         history: [said('p1', 'gone'), said('p2', 'bob'), said('p3', 'constructor')], present: ['Alice', 'bob'], pics: { gone: P1 },
         who: [{ user: 'Alice', name: 'Alice', pic: '' }, { user: 'bob', name: 'bob', pic: P2 }], reactionSet: [], emoteRev: T.state.emoteRev }) });

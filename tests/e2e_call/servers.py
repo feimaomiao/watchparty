@@ -21,20 +21,22 @@ from watchparty.app import create_app
 from watchparty.call import calls
 
 # WP_E2E_PORT = the real watchparty app, which also serves /e2e: shell pages, each a party room page as far as the
-# overlay can tell (window.__wpHost, the contract web/room.js keeps), all in one room, on the app's own
-# origin as a room is (the app sends no CORS headers: the overlay's /config.json, call.js's RNNoise worklet
+# overlay can tell (window.__wpHost, the contract web/src/room/page/page-host.ts keeps), all in one room, on the app's
+# own origin as a room is (the app sends no CORS headers: the overlay's /config.json, call.js's RNNoise worklet
 # and wasm). WP_E2E_SHELLS_PORT, argv "shells", is its OWN process that only redirects there: a page already open
 # survives the app being killed (the overlay reconnects to the restarted app).
 HOST = "127.0.0.1"
 PORT, SHELLS_PORT = int(os.environ["WP_E2E_PORT"]), int(os.environ["WP_E2E_SHELLS_PORT"])  # addresses.js
-SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title><link rel="stylesheet" href="/e2e.css"></head><body>
+SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title><link rel="stylesheet" href="/ui-base.css">
+<link rel="stylesheet" href="/e2e.css"></head><body>
 <video id="movie" muted></video>
 <aside id="wp-settings" hidden>
 <button id="wp-settings-close" type="button">Close</button><div id="wp-set-overlay"></div></aside>
+<script src="/ui-base.js"></script>
 <script>
   window.__WATCHPARTY_BASE = location.origin;   // the app serves this page
   var U = %(uj)s, movie = document.getElementById('movie');
-  // the room's Settings sheet (room-home.js), as much of it as the overlay sees: a slot for its parts, opened
+  // the room's Settings sheet (web/src/home/side.tsx), as much of it as the overlay sees: a slot for its parts, opened
   // at one (the dock's gear) with its wp-settings event, closed by its Close
   function sheet(up, part) {
     document.getElementById('wp-settings').hidden = !up;

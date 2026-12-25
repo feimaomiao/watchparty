@@ -1,8 +1,12 @@
-// Pure-helper tests for local-copy-roll.js (movies in pieces). Run: node tests/web/test-localcopy-roll-logic.js
+// Movies in pieces (web/src/copies/), the pure helpers. Run: node tests/web/test-localcopy-roll-logic.js
 'use strict';
 const fs = require('fs'),
   path = require('path');
-const h = require('../../web/local-copy-roll.js');
+const h = {
+  ...require('../../web/src/copies/mse.ts'),
+  ...require('../../web/src/copies/quiet-read.ts'),
+  ...require('../../web/src/copies/roll-plan.ts')
+};
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -18,6 +22,9 @@ process.on('exit', () => {
   console.error(`ended before the last test (${failures} failure(s) so far)`);
   process.exitCode = 1;
 });
+
+// shared/buffer.ts has the one the call and the room go by
+eq('ROLL_URGENT_S', h.ROLL_URGENT_S, require('../../web/src/shared/buffer.ts').PIECES_SAFE_S);
 
 // the fixture is shaped like Jellyfin's conversion (frag_keyframe+empty_moov+delay_moov): 8 fragments of 1 s
 const body = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'frag.mp4'));

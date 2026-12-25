@@ -1,6 +1,12 @@
-// Pure-helper tests for stall-telemetry.js. Run: node tests/web/test-telemetry-logic.js
+// Pure-helper tests for web/src/stall-telemetry.ts. Run: node tests/web/test-telemetry-logic.js
 'use strict';
-const t = require('../../web/stall-telemetry.js');
+const t = {
+  ...require('../../web/src/telemetry/stall.ts'),
+  ...require('../../web/src/telemetry/trace.ts'),
+  ...require('../../web/src/shared/buffer.ts'),
+  ...require('../../web/src/shared/connection.ts'),
+  ...require('../../web/src/shared/movie-video.ts')
+};
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -236,6 +242,11 @@ eq(
   '{"ranges":2,"gapAhead":0.2}'
 );
 eq('shape: nothing at the playhead', JSON.stringify(t.bufferShape(tr([[50, 60]]), 12)), '{"ranges":1,"gapAhead":null}');
+eq(
+  'shape: a range that cannot be read -> the count alone',
+  JSON.stringify(t.bufferShape({ length: 1, start: () => [][0].x, end: () => 0 }, 5)),
+  '{"ranges":1,"gapAhead":null}'
+);
 eq('shape: empty', JSON.stringify(t.bufferShape(tr([]), 0)), '{"ranges":0,"gapAhead":null}');
 eq(
   'shape: agrees with bufferAhead on the gap case',
@@ -261,29 +272,9 @@ eq('item: episode', t.itemLabel(ep), 'The Mentalist S05E01 Pilot');
 eq('item: movie', t.itemLabel({ Name: 'Red Listed' }), 'Red Listed');
 eq('item: null', t.itemLabel(null), '');
 
-// Each module is loaded standalone into the page, so some helpers are duplicated on purpose;
-// the copies must agree.
-// bufferAhead: local-copy.js has one (downloads alongside a stream)
+// (A script still in web/ has a copy of bufferAhead, which must agree: local-copy.js's test.)
+// movieVideo: our panel's videos are skipped
 {
-  const lc = require('../../web/local-copy.js');
-  [
-    [
-      [
-        [0, 10],
-        [12, 40]
-      ],
-      20
-    ],
-    [[[0, 10]], 10.1],
-    [[[5, 9]], 4.8],
-    [[], 3]
-  ].forEach(([r, at]) =>
-    eq(`bufferAhead copies agree @${at}`, lc.bufferAhead(ranges(r), at), t.bufferAhead(ranges(r), at))
-  );
-}
-// movieVideo: chat-overlay.js has one; both skip our panel's videos
-{
-  const ov = require('../../web/chat-overlay.js');
   // `where` is the overlay container the video sits in ('.wp-panel', '.wp-float') or null for the movie;
   // the mock matches it against the selector list the way Element.closest would.
   const V = (where, id) => ({ id, closest: sel => (where && sel.split(/\s*,\s*/).indexOf(where) !== -1 ? {} : null) });
@@ -297,16 +288,7 @@ eq('item: null', t.itemLabel(null), '');
     [[], null],
     [[V(F, 'floattile'), V(null, 'movie')], 'movie'],
     [[V(F, 'floattile'), V(P, 'self')], null]
-  ].forEach(([vs, want], i) =>
-    eq(
-      `movieVideo copies agree, case ${i}`,
-      [ov.movieVideo, t.movieVideo].map(f => {
-        const r = f(doc(vs));
-        return r ? r.id : null;
-      }),
-      [want, want]
-    )
-  );
+  ].forEach(([vs, want], i) => eq(`movieVideo, case ${i}`, t.movieVideo(doc(vs))?.id ?? null, want));
 }
 
 if (failures) {

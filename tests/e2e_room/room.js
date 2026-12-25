@@ -16,7 +16,7 @@
 //      of an HLS episode; 6c. ▶ on a finished movie starts it over; 6d. a failed player doesn't hold
 //      the start, and Retry brings it back; 6e. chat, who-did-what lines, a call and pure call's
 //      pause, all inside the room (chat-overlay.js in room mode), and the movie ducking under a voice
-//   6f. (before 7; UNRUN: written with the feature, it has never been run) Skip and up next, in a second
+//   6f. (before 7) Skip and up next, in a second
 //      room, with Jellyfin's MediaSegments stubbed: Skip Intro, the countdown on both, Cancel, Play next;
 //      then auto at 95/120 marks the episode Played for both
 //   9. (before 7) the room's shows: + Show from search, both browsers download its next episodes while
@@ -29,7 +29,7 @@
 //       new start), Delete room
 //   12. who can join: an invite-only room is hidden from and closed to others; the creator ticks someone
 //       in (they can join; no guest list or Delete for them) and off again (let go on the spot)
-// Manual, not in run-tests.sh (needs the throwaway server and ~3 min). Run on the laptop's docker:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~4 min). By hand, with Docker:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
 //   node tests/e2e_room/room.js;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
 // HEADED=1 shows the browsers.
@@ -188,7 +188,6 @@ async function signIn(page, token, url) {
       ['A', A],
       ['B', B]
     ]) {
-      p.on('pageerror', e => log('pageerror ' + n, String(e).slice(0, 200)));
       p.on('console', m => {
         if (m.type() === 'error' && !/Failed to load resource/.test(m.text()))
           log('console ' + n, m.text().slice(0, 200));
@@ -485,12 +484,7 @@ async function signIn(page, token, url) {
     // 6. an episode near its end moves on by itself
     await A.fill('#wp-search', 'WP Show');
     await A.waitForSelector('#wp-results button', { timeout: 8000 });
-    const first = await A.evaluate(() => {
-      const b = [...document.querySelectorAll('#wp-results button')].find(x => /E1 /.test(x.textContent));
-      if (b) b.click();
-      return !!b;
-    });
-    ck('6 picked episode 1', first);
+    await A.click('#wp-results button:has-text("E1 ")');
     await until(async () => {
       const [x, y] = await Promise.all([state(A), state(B)]);
       return /E1 /.test(x.title) && /E1 /.test(y.title) && x.rs >= 3 && y.rs >= 3;
@@ -668,7 +662,16 @@ async function signIn(page, token, url) {
       const g = await gap(A, B);
       return !g.paused[0] && !g.paused[1];
     }, 15000);
-    await Promise.all([A, B].map(p => p.evaluate(() => window.__wpCall.join({ cam: false }))));
+    // (the dock takes no click for 0.6 s after it comes back over the movie, chat-overlay.js DOCK_SHOW_GUARD_MS, and
+    // the message above or the mouse just brought it back: pressed again until it did something, as a person would)
+    const press = async (p, name, did) => {
+      const done = () => p.locator(did).isVisible();
+      await until(async () => (await done()) || (await p.click(`[data-wp="${name}"]`), await done()), 10000);
+    };
+    for (const p of [A, B]) {
+      await press(p, 'callbtn', '[data-wp="callbtnvoice"]'); // Call, then Voice only
+      await p.click('[data-wp="callbtnvoice"]');
+    }
     const call = await until(
       async () => {
         const s = await Promise.all(
@@ -705,7 +708,7 @@ async function signIn(page, token, url) {
           pref: localStorage.getItem('wp_room_vol')
         };
       });
-    const VOL0 = 0.6; // the movie's default volume (room-player.js VOL_DEFAULT)
+    const VOL0 = 0.6; // the movie's default volume (room/player/volume.ts VOL_DEFAULT)
     const dip = await until(
       async () => {
         const x = await duckB();
@@ -728,7 +731,7 @@ async function signIn(page, token, url) {
       200
     );
     ck('6e the duck survives an item change (the new <video> starts lowered)', !!dip2, dip2 || (await duckB()));
-    await Promise.all([A, B].map(p => p.evaluate(() => window.__wpCall.leave('test'))));
+    for (const p of [A, B]) await press(p, 'callleave', '[data-wp="callbtn"]');
     const undip = await until(
       async () => {
         const x = await duckB();
@@ -741,7 +744,7 @@ async function signIn(page, token, url) {
     await A.screenshot({ path: path.join(os.tmpdir(), 'wp-room-chat-' + process.pid + '.png') });
     log('screenshot', path.join(os.tmpdir(), 'wp-room-chat-' + process.pid + '.png'));
 
-    // 6f. UNRUN (see the header). Skip and up next on the 120 s WP Show episodes, in a second room on pages
+    // 6f. Skip and up next on the 120 s WP Show episodes, in a second room on pages
     // of their own: a page keeps an item's segments for its life, and A and B already asked Jellyfin (none).
     // The throwaway's MinResumeDurationSeconds goes to 0 for it: Jellyfin marks anything under it (300 s)
     // Played at any stop past 5%, so with the default these episodes come out Played with or without
@@ -922,15 +925,14 @@ async function signIn(page, token, url) {
       await A.click('#wp-pp');
       await until(async () => (await state(A)).paused, 8000);
     }
+    // (B's downloads get no further than their booking until 9 has used the bar's chip, there only while one is
+    // under way: here they take a second or two)
+    let onWithIt;
+    const held9 = new Promise(res => (onWithIt = res));
+    await B.route('**/copies/slot', r => held9.then(() => r.continue()));
     await A.fill('#wp-search', 'WP Show');
     await A.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
-    const addBtn = await A.evaluate(() => {
-      const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x => /\(show\)/.test(x.textContent));
-      const b = r && r.querySelector('.wp-add');
-      if (b) b.click();
-      return !!b;
-    });
-    ck('9 + Show on the series in the search', addBtn);
+    await A.click('#wp-results .wp-res:has-text("(show)") .wp-add');
     const listed = await until(
       () =>
         B.evaluate(() => {
@@ -965,11 +967,13 @@ async function signIn(page, token, url) {
       '9 closed: the keyboard is back on the Shows button',
       (await B.evaluate(() => document.activeElement.id)) === 'wp-showsbtn'
     );
-    await B.evaluate(() => document.getElementById('wp-dl').click());
+    await B.click('#wp-dl');
     ck("9 the bar's download chip leads to Shows", await atShows());
+    onWithIt();
     await B.click('#wp-copies');
     await B.waitForSelector('.wp-lc-dlg', { timeout: 8000 });
     await B.keyboard.press('Escape');
+    await B.waitForSelector('.wp-lc-dlg', { state: 'detached', timeout: 8000 });
     ck(
       '9 Copies… opens over it; Escape closes the copies alone, the keyboard back on Copies…',
       (await atShows()) &&
@@ -978,10 +982,7 @@ async function signIn(page, token, url) {
     await B.click('#wp-settings-close');
     await B.fill('#wp-search', 'WP Show');
     await B.waitForSelector('#wp-results .wp-add', { timeout: 8000 });
-    await B.evaluate(() => {
-      const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x => /\(show\)/.test(x.textContent));
-      r.querySelector('.wp-add').click();
-    });
+    await B.click('#wp-results .wp-res:has-text("(show)") .wp-add');
     ck('9 + Show on a show the list already has: Shows, with it', !!(await until(atShows, 3000)));
     const dl9 = await until(
       async () => {
@@ -1014,7 +1015,7 @@ async function signIn(page, token, url) {
     // a copy deleted here by hand isn't fetched ahead again, but Download now fetches it (10-31: the
     // room's episodes, deleted while not wanting copies, stayed blocked and the button said "all downloaded")
     const del9 = await B.evaluate(
-      id => window.__wpLocalCopyApp.remove(id).then(() => window.__wpLocalCopy.nowState()),
+      id => window.__WP_LC_TEST__.remove(id).then(() => window.__wpLocalCopy.nowState()),
       nextId
     );
     ck('9b B deletes its copy: Download now can fetch it again', del9 && del9.can === true, del9);
@@ -1032,8 +1033,8 @@ async function signIn(page, token, url) {
     // with Streaming only on, Download now still downloads: a first click warns it turns Streaming only
     // off (nothing changes), the second does that and downloads
     const so9 = await B.evaluate(id => {
-      window.__wpLocalCopyApp.setStreamOnly(true);
-      return window.__wpLocalCopyApp.remove(id).then(() => window.__wpLocalCopy.nowState());
+      window.__WP_LC_TEST__.setStreamOnly(true);
+      return window.__WP_LC_TEST__.remove(id).then(() => window.__wpLocalCopy.nowState());
     }, nextId);
     ck('9b Streaming only on: Download now is still offered', so9 && so9.can === true && so9.why === 'streamonly', so9);
     await B.click('#wp-dlnow');
@@ -1066,10 +1067,7 @@ async function signIn(page, token, url) {
           nextId
         ))
     );
-    await B.evaluate(() => {
-      const b = document.querySelector('#wp-showlist .wp-show .wp-play');
-      if (b) b.click();
-    });
+    await B.click('#wp-showlist .wp-show .wp-play');
     const fromCopy = await until(async () => {
       const x = await Promise.all(
         [A, B].map(p =>
@@ -1154,18 +1152,7 @@ async function signIn(page, token, url) {
       250
     );
     await A.fill('#wp-search', 'WP Test D');
-    const picked9 = await until(
-      () =>
-        A.evaluate(() => {
-          const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x => /WP Test D/.test(x.textContent));
-          const b = r && r.querySelector('button[title="Play it for the room"]');
-          if (b) b.click();
-          return !!b;
-        }),
-      8000,
-      250
-    );
-    ck('9c the movie picked from the search', !!picked9);
+    await A.click('#wp-results .wp-res:has-text("WP Test D") button[title="Play it for the room"]');
     const left9 = await until(
       () =>
         B.evaluate(n => {
@@ -1182,10 +1169,7 @@ async function signIn(page, token, url) {
       left9 || (await B.evaluate(() => window.__wpRoom._debug.shows()))
     );
     await B.click('#wp-showsbtn').catch(() => {});
-    await B.evaluate(() => {
-      const b = document.querySelector('#wp-showlist .wp-show .wp-play');
-      if (b) b.click();
-    });
+    await B.click('#wp-showlist .wp-show .wp-play');
     const back9c = await until(
       () =>
         A.evaluate(n => {
@@ -1242,7 +1226,6 @@ async function signIn(page, token, url) {
       localStorage.setItem('wp_lc_room_quiet_ms', '600000'); // (not the paused kind)
     }, WP);
     const D = await ctxD.newPage();
-    D.on('pageerror', e => log('pageerror D', String(e).slice(0, 200)));
     // D on a ~4 Mbps link: the stream fills its bank in ~30 s, the copy takes ~30 s more
     const cdp = await ctxD.newCDPSession(D);
     await cdp.send('Network.enable');
@@ -1392,7 +1375,6 @@ async function signIn(page, token, url) {
     };
     const ctxE = await browser.newContext({ viewport: { width: 1300, height: 800 } });
     const E = await ctxE.newPage();
-    E.on('pageerror', e => log('pageerror E', String(e).slice(0, 200)));
     E.on('dialog', d => d.accept());
     await signIn(E, ta, WP + '/');
     const homeList = await until(
@@ -1426,7 +1408,7 @@ async function signIn(page, token, url) {
       const x = document.querySelector(sel);
       const o = [...x.options].find(y => /^E2 /.test(y.textContent));
       x.value = o.value;
-      x.dispatchEvent(new Event('change'));
+      x.dispatchEvent(new Event('change', { bubbles: true })); // (as a real one does)
       return o.value;
     }, epSel);
     await E.click('#wp-editor .wp-primary');
@@ -1459,7 +1441,7 @@ async function signIn(page, token, url) {
       const x = document.querySelectorAll('#wp-showlist select')[1];
       const o = [...x.options].find(y => /^E3 /.test(y.textContent));
       x.value = o.value;
-      x.dispatchEvent(new Event('change'));
+      x.dispatchEvent(new Event('change', { bubbles: true })); // (as a real one does)
       return o.value;
     });
     await E.click('.wp-set-go[data-for="wp-set-room"]');
@@ -1543,12 +1525,8 @@ async function signIn(page, token, url) {
     await E.waitForSelector('#wp-editor .wp-ed-name', { timeout: 10000 });
     await E.fill('#wp-editor .wp-ed-name', 'Just us');
     await until(() => E.evaluate(() => document.querySelectorAll('#wp-editor .wp-ed-people input').length > 0), 10000);
-    await E.evaluate(() => {
-      const r = [...document.querySelectorAll('#wp-editor .wp-ed-access input[type=radio]')].find(
-        x => x.value === 'list'
-      );
-      r.click();
-    });
+    await E.click('#wp-editor .wp-ed-more > summary');
+    await E.click('#wp-editor .wp-ed-access input[value="list"]');
     await E.click('#wp-editor .wp-primary');
     await E.waitForURL(/\/room\/[a-z0-9]+$/, { timeout: 10000 });
     const privUrl = E.url();
@@ -1571,7 +1549,6 @@ async function signIn(page, token, url) {
     });
     const ctxF = await browser.newContext({ viewport: { width: 1200, height: 760 } });
     const F = await ctxF.newPage();
-    F.on('pageerror', e => log('pageerror F', String(e).slice(0, 200)));
     await signIn(F, bobTok.AccessToken, WP + '/');
     const bobList = await until(
       () =>
@@ -1600,9 +1577,7 @@ async function signIn(page, token, url) {
         ),
       10000
     );
-    await E.evaluate(() => {
-      [...document.querySelectorAll('#wp-roomguests .wp-ed-people input')].find(c => c.value === 'wp-bob').click();
-    });
+    await E.click('#wp-roomguests .wp-ed-people input[value="wp-bob"]');
     await E.click('#wp-guests-save');
     await until(() => E.evaluate(() => window.__wpRoomApp.roomMeta.allowed.indexOf('wp-bob') >= 0), 8000);
     await F.goto(privUrl);
@@ -1642,9 +1617,7 @@ async function signIn(page, token, url) {
         ),
       10000
     );
-    await E.evaluate(() => {
-      [...document.querySelectorAll('#wp-roomguests .wp-ed-people input')].find(c => c.value === 'wp-bob').click();
-    });
+    await E.click('#wp-roomguests .wp-ed-people input[value="wp-bob"]');
     await E.click('#wp-guests-save');
     const kicked = await until(
       () =>

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Awaitable, Callable, Iterable
+from typing import TypedDict
 
 from aiohttp import web
 
@@ -17,20 +19,13 @@ from watchparty.room.rooms import PAGE_HEADERS
 # old scripts that long after a deploy, a reload included (2026-12-21); what is private it passes on as is.
 _ASSET_HEADERS = {"Cache-Control": "private, no-cache"}
 
-# Everything the pages load from us, served from web/ at the same basename.
+# Everything the pages load from us, served from web/dist/ at the same basename.
 WEB_ASSETS = (
     "chat-overlay.js",
-    "overlay-call.js",
-    "overlay-stickers.js",
-    "overlay-gifsearch.js",
     "chat-overlay.css",
     "stall-telemetry.js",
     "call.js",
-    "call-photos.js",
-    "call-relayprobe.js",
     "local-copy.js",
-    "local-copy-dialog.js",
-    "local-copy-roll.js",
     # voice isolation (RNNoise; vendored, see web/rnnoise-NOTICE.txt)
     "rnnoise-worklet.js",
     "rnnoise.wasm",
@@ -38,13 +33,6 @@ WEB_ASSETS = (
     # the party room page (spec 2026-10-30); also served at /room/<id> (room_page)
     "room.html",
     "room.js",
-    "room-sync.js",
-    "room-shows.js",
-    "room-home.js",
-    "room-gifs.js",
-    "room-colors.js",
-    "room-player.js",
-    "room-info.js",
     "room.css",
     # the viewers' guide, linked from the homepage, the room and the sign-in screen
     "help.html",
@@ -53,6 +41,10 @@ WEB_ASSETS = (
     "admin.css",
     "admin.js",
     "admin-signin.js",
+    # React and the npm packages the React views have in common, and their stylesheet (web/src/ui-base.ts)
+    "ui-base.js",
+    "ui-base.css",
+    "packages-NOTICE.txt",
     # its player and subtitle renderers (vendored; see each *-NOTICE.txt)
     "hls.min.js",
     "hls-NOTICE.txt",
@@ -68,6 +60,55 @@ WEB_ASSETS = (
     "material-icons.woff2",
     "material-icons-NOTICE.txt",
 )
+
+
+class Built(TypedDict):
+    """web/dist/.built, which build-web.js writes last."""
+
+    inputs: dict[str, str]  # what web/dist/ is made from: a path from the repo's root -> its SHA-256
+    compiled: list[str]  # the names in web/dist/ that come from web/src/
+
+
+def built(root: str = settings.ROOT) -> Built | None:
+    """What web/dist/ was made from; None: it isn't built, or not by a build that says so."""
+    try:
+        with open(os.path.join(root, "web", "dist", ".built"), encoding="utf-8") as f:
+            stamp = json.load(f)
+        return {"inputs": dict(stamp["inputs"]), "compiled": list(stamp["compiled"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def web_trouble(root: str = settings.ROOT) -> str:
+    """What is wrong with web/dist/, in one line that names the command to run ("": nothing).
+
+    For whoever runs the server from a checkout. The Docker image has web/dist/ alone, built with it. An old
+    web/dist/ can still be served; with none (built() is None) there is nothing to serve.
+    """
+    stamp = built(root)
+    if stamp is None:
+        return "web/dist/ is not built, so there are no pages to serve. Run: npm install && npm run build"
+    web_dir = os.path.join(root, "web")
+    if not os.path.isdir(os.path.join(web_dir, "src")):
+        return ""
+    was = stamp["inputs"]
+    names = set(was)
+    for folder, dirs, files in os.walk(web_dir):
+        dirs[:] = [d for d in dirs if d[0] != "." and (folder, d) != (web_dir, "dist")]
+        here = os.path.relpath(folder, root).replace(os.sep, "/")
+        names |= {f"{here}/{f}" for f in files if f[0] != "."}
+    for name in sorted(names):
+        if was.get(name) != _sha256(os.path.join(root, name)):
+            return f"web/dist/ is older than {name}: viewers get the old pages. Run: npm install && npm run build"
+    return ""
+
+
+def _sha256(path: str) -> str | None:
+    try:
+        with open(path, "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()
+    except OSError:
+        return None  # gone
 
 
 def web_build(names: Iterable[str] = WEB_ASSETS, web_dir: str | None = None) -> str:

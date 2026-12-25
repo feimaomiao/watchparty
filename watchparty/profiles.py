@@ -6,7 +6,7 @@ profile is display state, never a permission.
 
 The pictures are files of their own (filestore.py, the pictures/ folder beside profiles.json); a
 profile holds its picture's id. The page crops and shrinks what the viewer picked to a small JPEG
-(room-home.js), so that is all the server takes: it checks one, and never decodes it.
+(web/src/home/picture-file.ts), so that is all the server takes: it checks one, and never decodes it.
 A person's own GIFs (chat/gifs.py, room/mygifs.py) are kept the same way in profile-gifs/, a folder of
 their own: each folder's files are listed by one JSON file, which is what its sweep goes by.
 """

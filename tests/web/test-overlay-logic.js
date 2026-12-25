@@ -1,13 +1,20 @@
+// Tests of the overlay's logic (web/src/overlay/): what knows nothing of the page. Run: node tests/web/test-overlay-logic.js
 const assert = require('assert');
-const { newMsgLabel } = require('../../web/chat-overlay.js');
+const from = (dir, names) =>
+  Object.assign({}, ...names.split(' ').map(name => require(`../../web/src/${dir}/${name}.ts`)));
+const overlay = {
+  ...from('shared', 'person'),
+  ...from('overlay', 'call cams emotes emoticons errors gifs messages places stage stickers words')
+};
+const { newMsgLabel } = overlay;
 assert.strictEqual(newMsgLabel(1), '1 new message'); // (its arrow is an icon after the text)
 assert.strictEqual(newMsgLabel(3), '3 new messages');
-const { reactionView } = require('../../web/chat-overlay.js');
+const { reactionView } = overlay;
 assert.deepStrictEqual(reactionView(['Alice', 'Bob'], 'Alice'), { count: 2, mine: true });
 assert.deepStrictEqual(reactionView(['Bob'], 'Alice'), { count: 1, mine: false });
 assert.deepStrictEqual(reactionView([], 'Alice'), { count: 0, mine: false });
 assert.deepStrictEqual(reactionView(null, 'Alice'), { count: 0, mine: false });
-const { tokenizeEmotes } = require('../../web/chat-overlay.js');
+const { tokenizeEmotes } = overlay;
 const emap = {
   KEKW: {
     url: 'https://cdn.7tv.app/emote/x/1x.webp',
@@ -30,7 +37,7 @@ assert.deepStrictEqual(tokenizeEmotes('lol KEKW yes', emap), [
 ]);
 assert.deepStrictEqual(tokenizeEmotes('hi', {}), [{ type: 'text', value: 'hi' }]);
 assert.deepStrictEqual(tokenizeEmotes(null, emap), [{ type: 'text', value: '' }]);
-const { filterEmotes } = require('../../web/chat-overlay.js');
+const { filterEmotes } = overlay;
 const _em = {
   RainTime: { url: 'u1', srcset: 'u1 1x, u1@2x 2x', zw: true },
   KEKW: { url: 'u2', srcset: 'u2 1x, u2@2x 2x', zw: false },
@@ -42,7 +49,7 @@ assert.deepStrictEqual(filterEmotes(_em, 'kek'), [
 ]);
 assert.strictEqual(filterEmotes(_em, '').length, 3);
 assert.deepStrictEqual(filterEmotes(null, 'x'), []);
-const { currentWord, emoteSuggestions } = require('../../web/chat-overlay.js');
+const { currentWord, emoteSuggestions } = overlay;
 assert.deepStrictEqual(currentWord('lol meo', 7), { word: 'meo', start: 4, end: 7 });
 assert.deepStrictEqual(currentWord('hi ', 3), { word: '', start: 3, end: 3 }); // after a space
 assert.deepStrictEqual(currentWord('meow', 2), { word: 'me', start: 0, end: 2 }); // caret mid-word
@@ -72,7 +79,7 @@ assert.deepStrictEqual(
 assert.deepStrictEqual(emoteSuggestions(_ac, '', 8), []);
 assert.deepStrictEqual(emoteSuggestions(null, 'x', 8), []);
 assert.deepStrictEqual(emoteSuggestions(_ac, 'meow', 8)[0], { name: 'meow', url: 'u1', srcset: 'u1 1x' }); // carries srcset through
-const { parseCommand, displayName } = require('../../web/chat-overlay.js');
+const { parseCommand, displayName } = overlay;
 assert.deepStrictEqual(parseCommand('/nickname Foo'), { cmd: 'nick', arg: 'Foo' });
 assert.deepStrictEqual(parseCommand('/nick Bar Baz'), { cmd: 'nick', arg: 'Bar Baz' }); // arg keeps inner spaces
 assert.deepStrictEqual(parseCommand('/NICK x'), { cmd: 'nick', arg: 'x' }); // case-insensitive
@@ -96,7 +103,7 @@ assert.strictEqual(displayName('   ', 'alice'), 'alice'); // whitespace nick -> 
 assert.strictEqual(displayName(null, 'alice'), 'alice');
 assert.strictEqual(displayName('Bob', ''), 'Bob');
 // ---- /color command + color helpers ----
-const { parseColor, validColor } = require('../../web/chat-overlay.js');
+const { parseColor, validColor } = overlay;
 assert.deepStrictEqual(parseCommand('/color #f0a'), { cmd: 'color', arg: '#f0a' });
 assert.deepStrictEqual(parseCommand('/colour red'), { cmd: 'color', arg: 'red' }); // British spelling
 assert.deepStrictEqual(parseCommand('/color'), { cmd: 'color', arg: '' }); // bare -> reset
@@ -118,14 +125,14 @@ assert.strictEqual(validColor('red'), '');
 assert.strictEqual(validColor(''), '');
 assert.strictEqual(validColor(null), '');
 // ---- a name as the server will keep it ----
-const { cleanNick } = require('../../web/chat-overlay.js');
+const { cleanNick } = overlay;
 assert.strictEqual(cleanNick('  Al\nly\t '), 'Ally'); // control characters out, trimmed
 assert.strictEqual(cleanNick('x'.repeat(100)), 'x'.repeat(64));
 assert.strictEqual(cleanNick('a'.repeat(63) + '\u{1f600}\u{1f600}'), 'a'.repeat(63) + '\u{1f600}'); // never half an emoji
 assert.strictEqual(cleanNick(null), '');
 
 // ---- formatEpisode ----
-const { formatEpisode } = require('../../web/chat-overlay.js');
+const { formatEpisode } = overlay;
 assert.strictEqual(formatEpisode({ season: 1, episode: 5, title: 'The Reveal' }), 'S01E05 · The Reveal');
 assert.strictEqual(formatEpisode({ season: 1, episode: 5 }), 'S01E05');
 assert.strictEqual(formatEpisode({ season: 12, episode: 134, title: 'X' }), 'S12E134 · X');
@@ -136,7 +143,7 @@ assert.strictEqual(formatEpisode(null), '');
 assert.strictEqual(formatEpisode({ season: null, episode: 5, title: 'T' }), 'T'); // partial S/E -> title only
 
 // ---- typingLabel ----
-const { typingLabel } = require('../../web/chat-overlay.js');
+const { typingLabel } = overlay;
 assert.strictEqual(typingLabel([]), '');
 assert.strictEqual(typingLabel(['Ann']), 'Ann is typing…');
 assert.strictEqual(typingLabel(['Ann', 'Bo']), 'Ann and Bo are typing…');
@@ -144,7 +151,7 @@ assert.strictEqual(typingLabel(['Ann', 'Bo', 'Cy']), 'Several people are typing�
 assert.strictEqual(typingLabel(['Ann', '', 'Cy']), 'Ann and Cy are typing…'); // blanks filtered
 assert.strictEqual(typingLabel(null), '');
 // ---- groupEmoteStacks ----
-const { groupEmoteStacks } = require('../../web/chat-overlay.js');
+const { groupEmoteStacks } = overlay;
 function E(name, zw) {
   return { type: 'emote', name: name, url: name + 'U', srcset: name + 'S', zw: !!zw };
 }
@@ -210,7 +217,7 @@ assert.deepStrictEqual(groupEmoteStacks(undefined), []);
 assert.deepStrictEqual(groupEmoteStacks('x'), []);
 
 // ---- emoteChangeLines ----
-const { emoteChangeLines } = require('../../web/chat-overlay.js');
+const { emoteChangeLines } = overlay;
 const _m = function (names) {
   const o = {};
   names.forEach(function (n) {
@@ -243,7 +250,7 @@ assert.deepStrictEqual(emoteChangeLines(null, null), []);
 assert.deepStrictEqual(emoteChangeLines(null, _m(['A'])), ['— emotes added: A —']);
 
 // ---- mentionsMe / mentionToken ----
-const { mentionsMe, mentionToken } = require('../../web/chat-overlay.js');
+const { mentionsMe, mentionToken } = overlay;
 assert.strictEqual(mentionsMe('hey Alice look', ['Alice']), true);
 assert.strictEqual(mentionsMe('hey @alice look', ['Alice']), true); // case-insensitive + @
 assert.strictEqual(mentionsMe('Alice: hi', ['Alice']), true);
@@ -267,7 +274,7 @@ assert.strictEqual(mentionToken('', ['Alice']), false);
 assert.strictEqual(mentionToken('Alice', []), false);
 
 // ---- shouldGroupMessage ----
-const { shouldGroupMessage } = require('../../web/chat-overlay.js');
+const { shouldGroupMessage } = overlay;
 const _p = { user: 'alice', name: 'Alice', ts: 1000 };
 assert.strictEqual(shouldGroupMessage(_p, { user: 'alice', name: 'Alice', ts: 1010 }, 300), true);
 assert.strictEqual(shouldGroupMessage(_p, { user: 'alice', name: 'Alice', ts: 1300 }, 300), true); // boundary
@@ -280,7 +287,7 @@ assert.strictEqual(shouldGroupMessage(_p, null, 300), false);
 assert.strictEqual(shouldGroupMessage({ user: '', name: '', ts: 1000 }, { user: '', name: '', ts: 1010 }, 300), false);
 
 // ---- splitLink ----
-const { splitLink } = require('../../web/chat-overlay.js');
+const { splitLink } = overlay;
 assert.deepStrictEqual(splitLink('https://ex.com/a'), { pre: '', url: 'https://ex.com/a', post: '' });
 assert.deepStrictEqual(splitLink('http://ex.com'), { pre: '', url: 'http://ex.com', post: '' });
 assert.deepStrictEqual(splitLink('https://ex.com/a.'), { pre: '', url: 'https://ex.com/a', post: '.' });
@@ -301,7 +308,7 @@ assert.strictEqual(splitLink(null), null);
 assert.deepStrictEqual(splitLink('javascript:https://ex.com'), { pre: 'javascript:', url: 'https://ex.com', post: '' });
 
 // ---- pushRecent ----
-const { pushRecent } = require('../../web/chat-overlay.js');
+const { pushRecent } = overlay;
 assert.deepStrictEqual(pushRecent([], 'A', 3), ['A']);
 assert.deepStrictEqual(pushRecent(['A', 'B'], 'C', 3), ['C', 'A', 'B']);
 assert.deepStrictEqual(pushRecent(['A', 'B'], 'B', 3), ['B', 'A']); // re-pick moves to front
@@ -311,7 +318,7 @@ assert.deepStrictEqual(pushRecent(['A', 1, null, 'B'], 'C', 5), ['C', 'A', 'B'])
 assert.deepStrictEqual(pushRecent(['A'], '', 3), ['A']); // empty name is a no-op
 
 // ---- isEmoteOnly ----
-const { isEmoteOnly } = require('../../web/chat-overlay.js');
+const { isEmoteOnly } = overlay;
 assert.strictEqual(isEmoteOnly([E('Dance')]), true);
 assert.strictEqual(isEmoteOnly([E('Dance'), W(), E('Wow')]), true);
 assert.strictEqual(isEmoteOnly([E('Dance'), W(), T('nice')]), false);
@@ -323,7 +330,7 @@ assert.strictEqual(isEmoteOnly([E('a'), E('b')], 2), true);
 assert.strictEqual(isEmoteOnly(null), false);
 
 // ---- emoticons ----
-const { emoticonToken, emoticonList, emoticonAcItems } = require('../../web/chat-overlay.js');
+const { emoticonToken, emoticonList, emoticonAcItems } = overlay;
 assert.deepStrictEqual(emoticonToken(':)'), { type: 'emoji', name: ':)', char: '\u{1F642}', label: 'smile' });
 assert.deepStrictEqual(emoticonToken('<3'), { type: 'emoji', name: '<3', char: '❤️', label: 'heart' });
 assert.strictEqual(emoticonToken(':D').char, '\u{1F604}');
@@ -431,7 +438,7 @@ assert.strictEqual(emoticonAcItems('<', 8)[0].char, '❤️'); // carries the gl
 // replyExcerpt — mirrors the server's reply_excerpt(). These vectors are duplicated in
 // tests/server/test_server.py::test_reply_excerpt_collapses_caps_and_keeps_emoji_whole; the two
 // implementations must agree, or the compose chip previews a quote that isn't what lands.
-const { replyExcerpt } = require('../../web/chat-overlay.js');
+const { replyExcerpt } = overlay;
 assert.strictEqual(replyExcerpt('  hello\n\nworld  '), 'hello world');
 assert.strictEqual(replyExcerpt('a\x01b'), 'a b');
 const _long = replyExcerpt('a'.repeat(200));
@@ -461,7 +468,7 @@ console.log('overlay logic OK');
 
 // ---- call UI helpers (plan 2026-09-27 Tasks 8-9) ----
 {
-  const { gridLayout, callButtonView } = require('../../web/chat-overlay.js');
+  const { gridLayout, callButtonView } = overlay;
   // sidebar sections: up to 3 stacked in one column, then two across, scrolling past 6
   assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7].map(gridLayout), [
     { cols: 0, rows: 0, scroll: false },
@@ -490,7 +497,7 @@ console.log('overlay logic OK');
 
 // ---- per-viewer layouts ----
 {
-  const { effectiveLayout, floatPlace, floatFrac, floatWidth } = require('../../web/chat-overlay.js');
+  const { effectiveLayout, floatPlace, floatFrac, floatWidth } = overlay;
   const L = (chat, chatMode, videoMode, pure) => ({
     chat,
     chatMode,
@@ -554,7 +561,7 @@ console.log('overlay logic OK');
   assert.deepStrictEqual(floatPlace(mid2.fx, mid2.fy, 320, 200, 950, 800, 330), { left: 600, top: 300 });
   // width: 200 px floor, 60% of the window, 960 px cap
   // the sizes a drag can leave: a default when unset, held between a floor and a share of the window
-  const { chatWidth, chatHeight } = require('../../web/chat-overlay.js');
+  const { chatWidth, chatHeight } = overlay;
   [
     [floatWidth, 1280],
     [chatWidth, 1440],
@@ -569,7 +576,8 @@ console.log('overlay logic OK');
 }
 {
   // camera rotation: which cameras a viewer sees, and the large one in Speaker view
-  const { rotateCams, speakerCols } = require('../../web/chat-overlay.js');
+  const { rotateCams, speakerCols } = overlay;
+  const copy = x => JSON.parse(JSON.stringify(x)); // (its maps have no prototype)
   const cam = (id, speaking, user) => ({ id, user: user || id.toUpperCase(), speaking: !!speaking });
   const five = ['a', 'b', 'c', 'd', 'e'].map(x => cam(x));
   // nobody has spoken: the first N in roster order; the rest are extra
@@ -614,7 +622,7 @@ console.log('overlay logic OK');
   const talkB = five.map(x => (x.id === 'b' ? cam('b', true) : x));
   s2 = rotateCams(talkB, { max: 1 }, s2, 10000).st; // b starts
   s2 = rotateCams(talkB, { max: 1 }, s2, 11600).st; // counted -> replaces a
-  assert.deepStrictEqual(s2.on, { b: 11600 });
+  assert.deepStrictEqual({ ...s2.on }, { b: 11600 });
   const talkC = five.map(x => (x.id === 'c' ? cam('c', true) : x));
   s2 = rotateCams(talkC, { max: 1 }, s2, 12000).st;
   r = rotateCams(talkC, { max: 1 }, s2, 14000);
@@ -640,31 +648,23 @@ console.log('overlay logic OK');
   sp = rotateCams(talkB3, { max: 3, speaker: true, spot: 'A' }, sp.st, 5800);
   assert.strictEqual(sp.large, 'a', 'spotlight');
   assert.strictEqual(rotateCams(five, { max: 3 }, null, 0).large, null, 'Everyone view has no large');
-  assert.deepStrictEqual(rotateCams([], { max: 3, speaker: true }, null, 0), {
+  assert.deepStrictEqual(copy(rotateCams([], { max: 3, speaker: true }, null, 0)), {
     shown: [],
     extra: [],
     large: null,
     st: { talk: {}, last: {}, on: {}, large: null, largeSince: 0 }
   });
   // the input state is never modified
-  const frozen = JSON.parse(JSON.stringify(st));
+  const frozen = copy(st);
   rotateCams(talkE, { max: 1 }, st, 99999);
-  assert.deepStrictEqual(st, frozen);
+  assert.deepStrictEqual(copy(st), frozen);
   assert.deepStrictEqual([1, 2, 3, 4, 9].map(speakerCols), [1, 1, 2, 3, 3]);
   console.log('ok  camera rotation');
 }
 
 // ---- stickers + message pop-ups (spec 2026-09-30) ----
 {
-  const {
-    snapScale,
-    stickerCost,
-    contentRect,
-    stickerBox,
-    stickerFrac,
-    toastDurationMs,
-    toastShouldShow
-  } = require('../../web/chat-overlay.js');
+  const { snapScale, stickerCost, contentRect, stickerBox, stickerFrac, toastDurationMs, toastShouldShow } = overlay;
   assert.strictEqual(snapScale(1.13), 1.25);
   assert.strictEqual(snapScale(0.1), 0.5);
   assert.strictEqual(snapScale(7), 2);
@@ -706,7 +706,7 @@ console.log('overlay logic OK');
 }
 {
   // what a tile says about its link: a held camera, a lost link and a still picture aren't the same thing
-  const { linkNote } = require('../../web/chat-overlay.js');
+  const { linkNote } = overlay;
   const ok = {
     state: 'connected',
     hasVideo: true,
@@ -743,7 +743,7 @@ console.log('overlay logic OK');
 }
 {
   // camera tile trouble: [] when it's on screen and painting
-  const { tileTrouble } = require('../../web/chat-overlay.js');
+  const { tileTrouble } = overlay;
   const ok = {
     connected: true,
     hidden: false,
@@ -776,7 +776,7 @@ console.log('overlay logic OK');
 
 // ---- pure call stage (spec 2026-10-10) ----
 {
-  const { stageRects, flyBox, moviePlaying, photoFileName, photoStatus } = require('../../web/chat-overlay.js');
+  const { stageRects, flyBox, moviePlaying, photoFileName, photoStatus } = overlay;
   const inside = (r, W, H) => r.left >= 0 && r.top >= 0 && r.left + r.width <= W && r.top + r.height <= H;
   const overlap = (a, b) =>
     a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
@@ -857,17 +857,17 @@ console.log('overlay logic OK');
 // ---- review 2026-10-10 ----
 // a /nick cut by UTF-16 units could leave half an emoji; cut by code points as the server counts
 {
-  const { cutCodePoints } = require('../../web/chat-overlay.js');
+  const { cleanNick } = overlay;
   const emoji = String.fromCodePoint(0x1f600);
-  const cut = cutCodePoints('x'.repeat(63) + emoji + 'tail', 64);
+  const cut = cleanNick('x'.repeat(63) + emoji + 'tail');
   assert.strictEqual(cut, 'x'.repeat(63) + emoji); // the emoji stays whole
-  assert.ok(!/[\uD800-\uDBFF]$/.test(cutCodePoints('x'.repeat(63) + emoji, 63))); // never half of one
-  assert.strictEqual(cutCodePoints('abc', 64), 'abc');
-  assert.strictEqual(cutCodePoints(null, 4), '');
+  assert.ok(!/[\uD800-\uDBFF]$/.test(cleanNick('x'.repeat(64) + emoji))); // never half of one
+  assert.strictEqual(cleanNick('abc'), 'abc');
+  assert.strictEqual(cleanNick(null), '');
 }
 // mentions: letters with case beyond ASCII are word characters
 {
-  const { mentionsMe, mentionToken } = require('../../web/chat-overlay.js');
+  const { mentionsMe, mentionToken } = overlay;
   assert.strictEqual(mentionToken('José', ['José']), true);
   assert.strictEqual(mentionToken('@josé!', ['José']), true);
   assert.strictEqual(mentionsMe('hola José', ['Jos']), false); // "Jos" is not "José"
@@ -879,7 +879,7 @@ console.log('review 2026-10-10 overlay helpers ok');
 
 // ---- script errors, as jserror rows (2026-11-11): whose, and nothing secret in them ----
 {
-  const { errSource, cleanErrText, errStack } = require('../../web/chat-overlay.js');
+  const { errSource, cleanErrText, errStack } = overlay;
   const B = 'https://watchparty.example.ts.net';
   assert.strictEqual(errSource(B + '/local-copy.js', B), 'local-copy.js');
   assert.strictEqual(errSource(B + '/room.js?v=2#x', B + '/'), 'room.js');
@@ -924,7 +924,7 @@ console.log('review 2026-10-10 overlay helpers ok');
 
 // ---- the call's join / leave pop-ups: who counts, and what a roster step says ----
 {
-  const { callRoster, rosterStep } = require('../../web/chat-overlay.js');
+  const { callRoster, rosterStep } = overlay;
   const plain = o => Object.assign({}, o);
   const M = [
     { id: 'c1', user: 'alice', nick: 'Al' },
@@ -1000,7 +1000,7 @@ console.log('review 2026-10-10 overlay helpers ok');
 }
 // ---- the room's own GIFs ----
 {
-  const o = require('../../web/chat-overlay.js');
+  const o = overlay;
   const id = n => String(n).repeat(32);
   const cat = { name: 'cat', id: id(1), ext: 'gif', w: 320, h: 240, size: 9, by: 'bob' };
   const odd = { name: '__proto__', id: id(2), ext: 'webp', w: 10, h: 20 };

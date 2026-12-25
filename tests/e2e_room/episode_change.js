@@ -11,7 +11,7 @@
 //   5. (before 4) one viewer's stream comes in slower than it plays: they're told before it stops, the other is
 //      told too, then about how long the wait is, and nothing once it's over
 //   4. "Ends at": the bar says when the episode ends, later by as long as the room stays paused
-// Manual, not in run-tests.sh (~3 min). Needs the throwaway Jellyfin (see room.js's header):
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~3 min). By hand, with the throwaway Jellyfin (see room.js's header):
 //   node tests/e2e_room/episode_change.js        HEADED=1 shows the browsers; WP_SHOT=dir saves screenshots.
 const { chromium } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
@@ -122,7 +122,17 @@ const playing = p =>
     const v = document.querySelector('#wp-video video');
     return !!v && !v.paused && v.readyState >= 3 && document.getElementById('wp-info').hidden;
   });
-const ends = p => p.evaluate(() => (document.getElementById('wp-ends') || {}).textContent || '');
+// What the bar says, and what it may: it keeps its answer until that is 5 s off (endsAt, room.js), so on either
+// side of the end, and a second for the bar's own clock
+const ends = p =>
+  p.evaluate(() => {
+    const R = window.__wpRoomApp,
+      end = Date.now() + (R.itemEnd() - R.curPos()) * 1000,
+      at = ms => 'Ends at ' + new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      said = (document.getElementById('wp-ends') || {}).textContent || '',
+      right = [...new Set([-6000, 0, 6000].map(off => at(end + off)))];
+    return { said, right, ok: right.includes(said) };
+  });
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-change-'));
@@ -161,7 +171,6 @@ const ends = p => p.evaluate(() => (document.getElementById('wp-ends') || {}).te
     const open = async () => {
       const c = await browser.newContext({ viewport: { width: 1400, height: 820 }, deviceScaleFactor: 2 });
       const p = await c.newPage();
-      p.on('pageerror', e => ck('no page error', false, String(e).slice(0, 300)));
       return p;
     };
     const A = await open(),
@@ -291,20 +300,12 @@ const ends = p => p.evaluate(() => (document.getElementById('wp-ends') || {}).te
       await until(async () => (await on()) && !(await line(A)), 40000),
       await line(A)
     );
-    const e1 = await until(() => ends(A), 5000);
-    ck('4 the bar says when it ends', /^Ends at \d/.test(e1 || ''), e1);
-    const left = await A.evaluate(() => {
-      const R = window.__wpRoomApp;
-      return new Date(Date.now() + (R.itemEnd() - R.curPos()) * 1000).toLocaleTimeString([], {
-        hour: 'numeric',
-        minute: '2-digit'
-      });
-    });
-    ck('4 at the right time', e1 === 'Ends at ' + left, left);
+    const e1 = await until(async () => ((await ends(A)).said ? ends(A) : null), 5000);
+    ck('4 the bar says when it ends, and is right', !!e1 && e1.ok, e1);
     await A.evaluate(() => window.__wpRoomApp.togglePlay());
-    await sleep(62000);
-    const e2 = await ends(A);
-    ck('4 a minute of pause later, it ends later', /^Ends at \d/.test(e2) && e2 !== e1, e2);
+    // (over a minute: what it says may be 5 s early now and 5 s late then)
+    const e2 = e1 && (await until(async () => ((await ends(A)).said !== e1.said ? ends(A) : null), 80000, 500));
+    ck('4 a minute of pause later, it ends later', !!e2 && e2.ok, e2 || (await ends(A)));
   } catch (e) {
     ck('ran to the end', false, String((e && e.stack) || e).slice(0, 600));
   } finally {

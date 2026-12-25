@@ -1,0 +1,216 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!-- web/src/ui/ on the room's stylesheet: the components take the room's colors as they are there (dark, light, a
+     dark area on a light page, a color of the room's own), room.css's rules for plain buttons and inputs don't get
+     through to them, a popup lies where it can be seen, a dialog keeps its keys from the player, and what is hidden is
+     not there. The room's own views have harnesses of theirs (render-test-downloads.html), so /admin's
+     stands in for one, as narrow as its drawer is a dialog. -->
+    <title>running</title>
+    <link rel="stylesheet" href="../../web/dist/room.css" />
+    <link rel="stylesheet" href="../../web/dist/ui-base.css" />
+    <link rel="stylesheet" href="no-motion.css" />
+  </head>
+  <body>
+    <script src="admin-page.js"></script>
+    <script>
+      window.matchMedia = () => Object.assign(new EventTarget(), { matches: false });
+      // as the room's player hears keys (room/page/keys.ts): from before any view was drawn
+      const heard = [];
+      for (const kind of ['keydown', 'keypress', 'keyup'])
+        document.addEventListener(kind, e => heard.push(kind + ' ' + e.key));
+    </script>
+    <script src="../../web/dist/ui-base.js"></script>
+    <script src="../../web/dist/admin.js"></script>
+    <script>
+      (async function () {
+        const root = document.documentElement,
+          app = el('app');
+        await until(() => el('refreshEmotes'));
+        location.hash = '#chat';
+        await until(() => !el('page-chat').hidden);
+        const look = e => getComputedStyle(e),
+          save = el('page-chat').querySelector('.save'),
+          box = el('historySize'),
+          plain = document.createElement('p');
+        app.append(plain);
+        // a variable of the palette, as a color where the components are
+        const color = name => ((plain.style.color = `var(${name})`), look(plain).color);
+        const colors = where => {
+          ok(
+            where + ': a solid button',
+            look(save).backgroundColor === color('--wp-fill') && look(save).color === color('--wp-on-accent'),
+            look(save).backgroundColor
+          );
+          ok(
+            where + ': a field',
+            look(box).backgroundColor === color('--wp-field') && look(box).color === color('--wp-text'),
+            look(box).backgroundColor
+          );
+          return [look(save).backgroundColor, look(box).backgroundColor].join();
+        };
+        const dark = colors('dark');
+        root.dataset.wpMode = 'light';
+        const light = colors('light');
+        app.classList.add('wp-dark');
+        ok('light and dark are not the same', light !== dark, [light, dark]);
+        ok('a dark area on a light page is dark', colors('.wp-dark') === dark);
+        app.classList.remove('wp-dark');
+        delete root.dataset.wpMode;
+        root.style.setProperty('--wp-dark-accent-rgb', '10, 200, 90');
+        ok(
+          "a room's own color",
+          (colors('a color of the room'), look(save).backgroundColor === 'rgb(10, 200, 90)'),
+          look(save).backgroundColor
+        );
+        root.style.removeProperty('--wp-dark-accent-rgb');
+        ok(
+          'sizes are px, whatever size the page has',
+          look(save).minHeight === '42px' && look(save).paddingLeft === '22px',
+          look(save).padding
+        );
+        ok(
+          "room.css's button and input stay outside",
+          look(save).borderTopWidth === '0px' && look(box).borderTopWidth === '2px',
+          [look(save).border, look(box).border]
+        );
+
+        // ---- where a popup goes (ui/container.ts), with the tooltip of the arrow at the top ----
+        const arrow = document.querySelector('header [aria-label="Back to the home page"]');
+        const tip = async () => {
+          arrow.focus();
+          await until(() => document.querySelector('[data-slot=tooltip]'));
+          const at = document.querySelector('[data-slot=tooltip]');
+          const portal = at.closest('[data-base-ui-portal]');
+          const idle = ['wp-fs', 'wp-idle'];
+          document.body.classList.add(...idle);
+          const got = { inside: portal.parentElement, color: '', idle: look(at).opacity };
+          document.body.classList.remove(...idle);
+          got.color = look(at).backgroundColor;
+          arrow.blur();
+          await until(() => !document.querySelector('[data-slot=tooltip]'));
+          return got;
+        };
+        let full = null;
+        Object.defineProperty(document, 'fullscreenElement', { get: () => full, configurable: true });
+        const inner = arrow.closest('header');
+        root.dataset.wpMode = 'light';
+        const onLight = await tip();
+        ok('popup: in the body', onLight.inside === document.body, onLight.inside.outerHTML.slice(0, 80));
+        inner.classList.add('wp-dark');
+        const onDark = await tip();
+        ok('popup: of a dark area too, which could cut it', onDark.inside === document.body, onDark.inside.id);
+        ok('popup: ...with its colors', onDark.color !== onLight.color, onDark.color);
+        full = root;
+        ok(
+          "popup: in the body with the whole page in fullscreen, as the room's is",
+          (await tip()).inside === document.body
+        );
+        full = app;
+        const inFull = await tip();
+        ok(
+          'popup: in what else is in fullscreen',
+          inFull.inside === app && inFull.color === onDark.color,
+          inFull.color
+        );
+        inner.classList.remove('wp-dark');
+        ok('popup: ...light where nothing is dark', (await tip()).color === onLight.color);
+        ok('popup: a tooltip goes with the bars over the picture', onLight.idle === '0', onLight.idle);
+        full = null;
+        delete root.dataset.wpMode;
+
+        // ---- a dialog's keys (ui/dialog.tsx), with the drawer: on the page, Escape leaves the party ----
+        const dialog = () => document.querySelector('[data-slot=dialog]');
+        // (the dialog itself has the focus for a frame, then the first thing in it)
+        const settled = () => dialog()?.contains(document.activeElement) && document.activeElement !== dialog();
+        const press = key => {
+          const about = { key, charCode: key.charCodeAt(0), bubbles: true, cancelable: true };
+          // (a keypress is a character's alone)
+          for (const kind of key.length > 1 ? ['keydown', 'keyup'] : ['keydown', 'keypress', 'keyup'])
+            document.activeElement.dispatchEvent(new KeyboardEvent(kind, about));
+          return heard.splice(0);
+        };
+        el('menu').focus();
+        ok('keys: heard on the page', press('k').length === 3);
+        el('menu').click();
+        await until(settled);
+        ok('keys: not from a dialog', !press('k').concat(press(' '), press('ArrowLeft')).length);
+        // (in a popup, outside of the element the view is in)
+        const inDialog = document.createElement('p');
+        inDialog.className = 'flex';
+        inDialog.hidden = true;
+        dialog().append(inDialog);
+        ok('hidden: in a popup', look(inDialog).display === 'none', look(inDialog).display);
+        // (what had the focus is gone from it, or Safari took the focus off a text field as the dialog shut)
+        const lost = key => (document.activeElement.blur(), document.activeElement === document.body && press(key));
+        ok('keys: nor with the focus nowhere', lost('k').length === 0 && !press(' ').length);
+        ok('keys: ...where Escape does nothing else', lost('Escape').length === 0);
+        await wait(0);
+        ok('keys: ...than close it', el('menu').getAttribute('aria-expanded') === 'false');
+        ok('keys: ...and does nothing while it goes', dialog() && lost('Escape').length === 0);
+        await until(() => !dialog());
+        ok('keys: the page has them back', lost('k').length === 3);
+        el('menu').focus();
+        const drawn = new Promise(done => new MutationObserver(() => dialog() && done()).observe(root, { childList: true, subtree: true })); // prettier-ignore
+        el('menu').click();
+        await drawn;
+        await wait(0);
+        ok('keys: a dialog has them as soon as it is drawn', dialog().contains(document.activeElement));
+        await until(settled);
+
+        // ---- over what ----
+        const height = (id, name) => {
+          const e = document.createElement('div');
+          e[name || 'id'] = id;
+          document.body.append(e);
+          const z = +look(e).zIndex;
+          e.remove();
+          return z;
+        };
+        const z = [dialog(), document.querySelector('[data-slot=dialog-backdrop]')].map(e => +look(e).zIndex);
+        const under = ['wp-navscrim', 'wp-nav', 'wp-settings'].map(id => height(id));
+        const over = [height('wp-signin'), height('wp-lc-toast', 'className')];
+        ok('a dialog: over the menu, Settings and the older dialogs', Math.max(...under) < Math.min(...z), [z, under]);
+        ok('a dialog: under the sign-in, and what a toast says', Math.max(...z) < Math.min(...over), [z, over]);
+
+        const first = press('Escape');
+        ok('keys: Escape does nothing else', !first.length, first);
+        await wait(0); // (drawn again, and not off the page yet)
+        ok('keys: ...than close it', el('menu').getAttribute('aria-expanded') === 'false' && !!dialog());
+        const second = dialog().contains(document.activeElement) ? press('Escape') : ['(the focus had left)'];
+        ok('keys: nor does another one while it goes', !second.length, second);
+        await until(() => !dialog());
+        ok('keys: the focus is back', document.activeElement === el('menu'), document.activeElement.outerHTML);
+
+        // ---- `hidden` on an element whose class says how it is laid out ----
+        const off = el('roomsOff');
+        ok('hidden: there while it is not', look(off).display === 'flex', look(off).display);
+        put('jellyfinPublicUrl', 'https://jf.example.com');
+        save.click();
+        await until(() => off.hidden);
+        ok('hidden: gone', look(off).display === 'none', look(off).display);
+        const older = document.createElement('p');
+        older.className = 'flex';
+        older.hidden = true;
+        document.body.append(older);
+        ok(
+          "hidden: an older view's stays as its own rules have it",
+          look(older).display === 'flex',
+          look(older).display
+        );
+
+        // ---- Enter held down: a browser clicks at every repeat, on whatever has the focus by then ----
+        const enter = repeat => {
+          const e = new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true });
+          save.dispatchEvent(e);
+          return !e.defaultPrevented;
+        };
+        ok('a button: Enter clicks once, however long it is held', enter(false) && !enter(true));
+        ok('nothing threw', !thrown.length, thrown);
+      })()
+        .catch(e => bad.push('threw ' + e.stack))
+        .then(() => done('UI'));
+    </script>
+  </body>
+</html>

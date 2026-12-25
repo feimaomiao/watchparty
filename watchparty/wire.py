@@ -142,7 +142,7 @@ def reply_excerpt(text: object) -> str:
     """Message text -> the one-line quote a reply carries.
 
     Control chars (newlines included) become spaces and runs collapse, so a quote can never be more than one
-    line tall no matter what was typed. The JS mirror is replyExcerpt() in chat-overlay.js; both count code
+    line tall no matter what was typed. The JS mirror is replyExcerpt() in web/src/overlay/words.ts; both count code
     points so an emoji is never cut in half.
     """
     s = _WS_RUN.sub(" ", _CTRL_CHARS.sub(" ", str(text if text is not None else ""))).strip()

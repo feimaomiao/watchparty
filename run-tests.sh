@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Every automated check: the type check, pytest, the node helper tests, and the headless browser harnesses.
-# Usage: ./run-tests.sh [--no-browser | --no-realtime | --realtime] [--coverage]
+# Every automated check: the build, the type checks and lint, pytest, the node helper tests, and the headless
+# browser harnesses.
+# Usage: ./run-tests.sh [--no-browser | --no-realtime | --realtime | --browsers] [--coverage]
 #   --no-browser  skip the headless browser harnesses (the pre-commit hook runs this)
 #   --no-realtime skip only the real-time ones, and --realtime runs only those: over a minute of real calls that
 #                 other work on the machine would disturb, so CI gives them a machine of their own
+#   --browsers    run only the harnesses in the other browsers, one after another: the ones with a real mouse in
+#                 Playwright's Firefox and WebKit, and on a Mac the pages in its own Safari. Nothing else runs it
+#                 (not the hook, not CI): it opens a Safari window on the screen, for a few minutes
 #   --coverage    run pytest and the node helper tests under coverage (pytest-cov, c8) and print both
 #                 summaries; HTML in htmlcov/ and coverage/ (docs/development.md -> Coverage)
 set -u
@@ -12,13 +16,15 @@ fast=1
 browser=1
 realtime=1
 coverage=
+others=
 for arg in "$@"; do
   case "$arg" in
     --no-browser) browser= realtime= ;;
     --no-realtime) realtime= ;;
     --realtime) fast= browser= ;;
+    --browsers) fast= browser= realtime= others=1 ;;
     --coverage) coverage=1 ;;
-    *) echo "usage: ./run-tests.sh [--no-browser | --no-realtime | --realtime] [--coverage]"; exit 1 ;;
+    *) echo "usage: ./run-tests.sh [--no-browser | --no-realtime | --realtime | --browsers] [--coverage]"; exit 1 ;;
   esac
 done
 fail=0
@@ -26,7 +32,11 @@ skipped=
 # the uv environment (uv sync); a worktree has no .venv of its own: use the main checkout's
 PY=$(node tests/toolchain.js python) && [ -x "$PY" ] || { echo "no .venv: run uv sync"; exit 1; }
 export NODE_PATH=${NODE_PATH:-$(node tests/toolchain.js modules)}
+# web/dist/, which the server, its tests and the harnesses use
+node tests/toolchain.js build || exit 1
 if [ -n "$fast" ]; then
+  node tests/toolchain.js tsc -p . || { echo "FAIL tsc"; fail=1; }
+  node tests/toolchain.js eslint web/src || { echo "FAIL eslint"; fail=1; }
   "$PY" -m ty check --no-progress --python "$PY" || { echo "FAIL ty check"; fail=1; }
   # most of a server test is waiting: four at a time. (A .venv from before pytest-xdist runs them in turn)
   workers=()
@@ -48,7 +58,7 @@ if [ -n "$fast" ]; then
   done
   if [ -n "$coverage" ]; then
     unset NODE_V8_COVERAGE
-    echo "Node helper tests' coverage of web/*.js (lines only; the browser harnesses are not measured):"
+    echo "Node helper tests' coverage of web/src/ (lines only; the browser harnesses are not measured):"
     "$C8" report || fail=1
   fi
 fi
@@ -61,29 +71,59 @@ if [ -n "$browser" ]; then
   # the harnesses wait out the overlay's timers (render-test-layout.html: the floating chat fading
   # after 8 s) in compressed virtual time. --use-mock-keychain: on a Mac, Chrome reads its cookie key from
   # the login keychain, and a page that reads document.cookie hangs for as long as the keychain doesn't answer.
-  # Four Chromes at a time. (No --user-data-dir: headless Chrome makes each a profile of its own, and measures
-  # text a little differently in one it is given, which render-test-room-home.html notices.)
+  # What nobody caught, on the page or in its frames, windows and workers, is only in Chrome's own log, and fails a
+  # harness that ends in _OK too.
+  # Four Chromes at a time, each with a log of its own. (No --user-data-dir: headless Chrome makes each a profile of
+  # its own, and measures text a little differently in one it is given, which render-test-room-home.html notices.)
+  page() { # <virtual ms> <address> <log>: the page's title; the log has what Chrome said
+    "$CHROME" --headless --disable-gpu --no-sandbox --use-mock-keychain --enable-logging=stderr \
+      --virtual-time-budget="$1" --dump-dom "$2" 2>"$3" | grep -oE "<title>[^<]*</title>" | head -1
+  }
+  uncaught() { grep -oE 'CONSOLE.*"Uncaught.*' "$1" | sed 's/^[^"]*//' | sort | uniq -c; }
   render() {
-    local t=$1 budget title
+    local t=$1 log=$2/${1##*/}.log budget title errors bad=0
     # a harness can ask for more virtual time: <meta name="virtual-time-budget" content="ms">
     budget=$(grep -o 'name="virtual-time-budget" content="[0-9]*' "$t" | grep -o '[0-9]*$')
-    title=$("$CHROME" --headless --disable-gpu --no-sandbox --use-mock-keychain \
-      --virtual-time-budget="${budget:-15000}" --dump-dom "$HERE/$t" 2>/dev/null |
-      grep -oE "<title>[^<]*</title>" | head -1)
+    title=$(page "${budget:-15000}" "$HERE/$t" "$log")
     # the whole title: a failing harness lists its reasons there (X_FAIL: a; b; ...)
-    case "$title" in *_OK\</title\>) ;; *) echo "FAIL $t ${title:-(no title)}"; return 1 ;; esac
+    case "$title" in *_OK\</title\>) ;; *) echo "FAIL $t ${title:-(no title)}"; bad=1 ;; esac
+    errors=$(uncaught "$log")
+    [ -z "$errors" ] || { printf 'FAIL %s: errors nobody caught:\n%s\n' "$t" "$errors"; bad=1; }
+    return $bad
   }
-  export -f render
+  export -f page uncaught render
+  logs=$(mktemp -d)
+  # (a Chrome that writes its log another way would have us hear nothing)
+  page 100 'data:text/html,<script>Promise.reject(1); throw 2</script>' "$logs/heard" >/dev/null
+  [ "$(uncaught "$logs/heard" | wc -l)" -eq 2 ] || { echo "FAIL Chrome's log doesn't say what nobody caught on a page"; fail=1; }
   printf '%s\n' tests/harness/render-*.html |
-    xargs -P 4 -I{} bash -c 'render "$1"' _ {} || fail=1
-  # The auto-hidden dock under a real mouse (hover can't be faked with synthetic events).
-  node tests/harness/run-dock-hover.js; rc=$?
-  if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }dock hover (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
+    xargs -P 4 -I{} bash -c 'render "$1" "$2"' _ {} "$logs" || fail=1
+  rm -rf "$logs"
+  # The auto-hidden dock under a real mouse (hover can't be faked with synthetic events), the chat in real time, and
+  # the real room page.
+  for t in dock-hover chat room; do
+    node tests/harness/run-$t.js; rc=$?
+    if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }$t (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
+  done
 fi
 if [ -n "$realtime" ]; then
   # Real-time harnesses (real WebRTC; can't run under virtual time) need playwright.
   node tests/harness/run-realtime.js; rc=$?
   if [ $rc = 2 ]; then skipped="${skipped:+$skipped, }realtime harnesses (npm install)"; elif [ $rc != 0 ]; then fail=1; fi
+fi
+if [ -n "$others" ]; then
+  said=$(mktemp)
+  other() { # <node arguments>: one that can't run says "SKIP <what>: <what to do about it>"
+    node "$@" | tee "$said"
+    case ${PIPESTATUS[0]} in 0) ;; 2) skipped="${skipped:+$skipped; }$(sed -n 's/^SKIP //p' "$said" | grep . || echo "$*")" ;; *) fail=1 ;; esac
+  }
+  for b in firefox webkit; do
+    for t in chat dock-hover room; do other tests/harness/run-$t.js $b; done
+  done
+  other tests/harness/run-realtime.js firefox realtime-test-copies.html
+  other tests/harness/run-safari.js
+  rm -f "$said"
+  if [ $fail = 0 ] && [ -n "$skipped" ]; then echo "NOT ALL OF IT RAN — SKIPPED: $skipped"; exit 2; fi
 fi
 if [ $fail = 0 ]; then echo "ALL TESTS PASSED${skipped:+ — SKIPPED: $skipped}"; else echo "SOME TESTS FAILED"; fi
 exit $fail

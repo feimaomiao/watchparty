@@ -17,10 +17,10 @@ from typing import TYPE_CHECKING
 import pytest
 import websockets
 from aiohttp import web
-from helpers import chat_ws, default_cfg, http, recv, scratch_path, serve, web_file
+from helpers import chat_ws, default_cfg, http, recv, scratch_path, serve
 from helpers import join as _join
 
-from watchparty import admin, keys, settings
+from watchparty import keys, settings
 from watchparty.app import create_app
 from watchparty.call import calltel
 
@@ -111,7 +111,7 @@ def test_sanitize_stats_whitelists_clamps_and_checks_enums() -> None:
     )
     assert got == {"peer": "Bob", "rttMs": 42.12, "cand": "relay", "chat": "float", "self": True}
     assert calltel.sanitize_stats({"rttMs": 3}) is None  # needs a peer
-    # the relay probe's numbers ride the same row (call-relayprobe.js)
+    # the relay probe's numbers ride the same row (web/src/call/relay-probe.ts)
     relay = {
         "relayN": 1498,
         "relayP50": 34,
@@ -398,15 +398,6 @@ def test_http_telemetry_refuses_call_types() -> None:
     asyncio.run(scenario())
 
 
-def test_admin_page_has_the_calls_section_and_renders_data_as_text() -> None:
-    from watchparty import app as w
-
-    assert 'id="callsNow"' in admin.render_admin(default_cfg(), w.emotesmod.EmoteCache())
-    script = web_file("admin.js")
-    assert "/calls.json" in script and "textContent" in script
-    assert "innerHTML" not in script and "insertAdjacentHTML" not in script
-
-
 def test_precompressed_siblings_are_served_to_gzip_clients_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -420,7 +411,7 @@ def test_precompressed_siblings_are_served_to_gzip_clients_only(
     import shutil
     import urllib.request
 
-    src = os.path.join(os.path.dirname(__file__), "..", "..", "web", "call.js")
+    src = os.path.join(settings.WEB_DIR, "call.js")
     shutil.copy(src, tmp_path / "call.js")
     raw = open(src, "rb").read()
     (tmp_path / "call.js.gz").write_bytes(gzip.compress(raw, 9))

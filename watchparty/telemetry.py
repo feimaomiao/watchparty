@@ -37,7 +37,7 @@ type PlayerRowType = Literal[
     "sample",
     "startup",
     "copyshare",  # local-copy.js: a party copy downloading alongside a stream started/stopped
-    "play",  # room-player.js: one load of the room's player, and why it isn't a copy
+    "play",  # room/player/: one load of the room's player, and why it isn't a copy
     "copy",  # local-copy.js: one download run of a party copy, how it ended and why
     "copyevent",  # local-copy.js: one change to the copies a browser holds (deleted, marked watched, cleaned up)
     "storage",  # local-copy.js: what the browser lets this site keep, and what's in use
@@ -147,7 +147,7 @@ class PlayerRow(TypedDict, total=False):
     stalls: float
     waitMs: float  # copy: time spent waiting between a cut and its resume (not downloading)
     # copy / play: the level (a copy's cap, a stream's; 0: the original), and the connection to this
-    # server as the browser usually measures it (web/room.js linkSummary), kbps
+    # server as the browser usually measures it (web/src/room/link.ts linkSummary), kbps
     levelKbps: float
     linkKbps: float
     # stall: was it a freeze (time paused inside it, playhead / frames moved, buffer at the

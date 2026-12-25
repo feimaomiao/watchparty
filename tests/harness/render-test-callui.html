@@ -1,7 +1,8 @@
 <!doctype html><html><head>
 <meta name="virtual-time-budget" content="20000"><meta charset="utf-8">
 <title>CALLUI_PENDING</title>
-<link rel="stylesheet" href="../../web/chat-overlay.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
 <!-- Harness for the call UI: the control dock (Join / 📹 states, in-call controls, voice-only
      chips, tap-to-enable audio), the settings panel (layouts, self view, call quality) reachable
@@ -42,7 +43,8 @@
   var fakePip = null;
   Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/ui-base.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {
   var fails = [];
@@ -62,6 +64,9 @@
   function vis(el) { if (!el) return false; var cs = getComputedStyle(el), r = el.getBoundingClientRect();
     return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }
   function seg(name, mode) { $('[data-wp="' + name + '"] [data-mode="' + mode + '"]').click(); }
+  // the Call menu while it is open (it is in a layer over the page, and may take a frame to go), and what is in it
+  function menu() { return $('[data-wp="callmenu"][data-open]'); }
+  function menuItem(name) { return menu() && $('[data-wp="' + name + '"]', menu()); }
   function settingsOpen() { return vis($('[data-wp="laymenu"]')); }
   // the dock's ⚙ opens the room's Settings sheet (room-host-stub.js's); the sheet closes itself (its ✕)
   function openSettings(on) { if (settingsOpen() === on) return; if (on) $('[data-wp="settings"]').click(); else window.__wpHost.closeSettings(); }
@@ -70,7 +75,7 @@
     try {
       var T = window.__WATCHPARTY_TEST__, p = T.state.panel;
       T.state.btn.click();                                   // open the chat (docked sidebar)
-      var dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'), vbtn = $('[data-wp="callbtncam"]'), area = $('[data-wp="call"]', p);
+      var dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'), area = $('[data-wp="call"]', p);
       if (dock) dock.dispatchEvent(new MouseEvent('mouseenter'));   // hovered: the full dock (it auto-hides otherwise)
       ck('0 dock on <body> with settings', !!dock && dock.parentNode === document.body && !!$('[data-wp="settings"]', dock));
       ck('0 Join lives in the dock', !!btn && dock.contains(btn));
@@ -78,15 +83,14 @@
       if (!dock || !btn || !area) return done();
 
       // ---- 1-4 dock join states ----
-      var menu = $('[data-wp="callmenu"]');
       ck('1 idle: the pill is Chat | Call | Settings', btn.dataset.state === 'idle' && vis(btn) &&
          (function () { var b = [].slice.call(dock.querySelectorAll(':scope > button, :scope > span > button')).filter(vis);
            return b[0] === T.state.btn && b[1] === btn && b[b.length - 1] === $('[data-wp="settings"]'); })());
-      ck('1 idle: voice/video choice hidden until Call is clicked', !vis(menu) && !vis(vbtn));
+      ck('1 idle: voice/video choice hidden until Call is clicked', !vis(menu()) && !vis(menuItem('callbtncam')));
       // Material icons only: a button's face is an icon named in data-wp-icon, never an emoji or a symbol character
       var GLYPH = /[\u2190-\u21FF\u22EE\u2300-\u23FF\u25A0-\u27BF\u2900-\u2BFF]|[\uD83C-\uD83E][\uDC00-\uDFFF]/;
       ck('1 no emoji or symbol characters in the dock: its faces are named icons', !GLYPH.test(dock.textContent) &&
-         ['settings', 'stickbtn', 'callmic', 'callcam', 'callpure', 'callpop', 'callbtnvoice', 'callbtncam'].every(function (k) { return !!dock.querySelector('[data-wp="' + k + '"]').getAttribute('data-wp-icon'); }),
+         ['settings', 'stickbtn', 'callmic', 'callcam', 'callpure', 'callpop'].every(function (k) { return !!dock.querySelector('[data-wp="' + k + '"]').getAttribute('data-wp-icon'); }),
          dock.textContent);
       ck('1 idle: video area hidden, in-call controls hidden', !vis(area) && !vis($('[data-wp="dkcall"]')));
       emit({ members: mem(2) });
@@ -95,24 +99,26 @@
       ck('3 no participant limit: a big call stays joinable', btn.dataset.state === 'live' && btn.disabled === false, btn.textContent);
       emit({ members: mem(2) });
       btn.click();
-      ck('4 Join opens the voice/video menu (no join yet)', vis(menu) && calls.join.length === 0 && btn.getAttribute('aria-expanded') === 'true' &&
-         /Join with voice only/.test($('[data-wp="callbtnvoice"]').textContent) && /Join with video/.test(vbtn.textContent));
-      var mr = menu.getBoundingClientRect();
+      ck('4 Join opens the voice/video menu (no join yet)', vis(menu()) && calls.join.length === 0 && btn.getAttribute('aria-expanded') === 'true' &&
+         /Join with voice only/.test(menuItem('callbtnvoice').textContent) && /Join with video/.test(menuItem('callbtncam').textContent));
+      ck('4 no emoji or symbol characters in the menu either: its faces are named icons', !GLYPH.test(menu().textContent) &&
+         ['callbtnvoice', 'callbtncam'].every(function (k) { return !!menuItem(k).getAttribute('data-wp-icon'); }), menu().textContent);
+      var mr = menu().getBoundingClientRect();
       ck('4 the menu stays on screen', mr.left >= 0 && mr.right <= innerWidth, Math.round(mr.left) + '..' + Math.round(mr.right) + ' / ' + innerWidth);
       btn.click();
-      ck('4 clicking Join again closes it', !vis(menu));
+      ck('4 clicking Join again closes it', !vis(menu()));
       btn.click();
       document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      ck('4 a click elsewhere closes it', !vis(menu));
+      ck('4 a click elsewhere closes it', !vis(menu()));
       btn.click();
-      $('[data-wp="callbtnvoice"]').click();
-      ck('4 Voice only -> join({cam:false}), menu closed', calls.join.length === 1 && calls.join[0].cam === false && !vis(menu));
+      menuItem('callbtnvoice').click();
+      ck('4 Voice only -> join({cam:false}), menu closed', calls.join.length === 1 && calls.join[0].cam === false && !vis(menu()));
 
       // ---- 5 in call, nobody on camera ----
       emit({ inCall: true, id: 'me', members: mem(2).concat([{ id: 'me', user: 'Alice', nick: '', cam: false, mic: true, grace: false }]),
              peers: { p0: peer('<b>x</b>', { hasVideo: false, remoteCam: false, level: 0.3 }), p1: peer('Bob', { hasVideo: false, remoteCam: false }) } });
       var grid = $('[data-wp="callgrid"]', p);
-      ck('5 in call: Join hidden, controls shown', !vis(btn) && !vis(vbtn) && vis($('[data-wp="dkcall"]')));
+      ck('5 in call: Join hidden, controls shown', !vis(btn) && !vis(menuItem('callbtncam')) && vis($('[data-wp="dkcall"]')));
       ck('5 no cameras: no video area', !vis(area));
       var chips = $$('.wp-call-chip', dock);
       ck('5 voice-only chips in the dock for both people', chips.length === 2, chips.length);
@@ -142,7 +148,7 @@
       ck('6 seven cameras (All): scrolls', L.tiles.length === 7 && grid.scrollHeight > grid.clientHeight + 1, grid.scrollHeight + '/' + grid.clientHeight);
       ck('6 no horizontal overflow at panel width', p.scrollWidth <= p.clientWidth + 1, p.scrollWidth + '/' + p.clientWidth);
       ck('6 section videos carry the streams, muted', $$('.wp-tile video', grid).every(function (v) { return v.srcObject instanceof MediaStream && v.muted; }));
-      ck('6 no section is taken for the movie (no movie here)', window.__wpOverlayApp.movieVideo() === null);
+      ck('6 no section is taken for the movie (no movie here)', window.__WATCHPARTY_TEST__.movieVideo() === null);
 
       // ---- 7 self view: its own section, last, smaller than the other person ----
       emit({ peers: peers(1), members: mem(1), local: { stream: fakeStream(), mic: true, cam: true } });
@@ -153,9 +159,9 @@
       ck('7 self video muted + mirrored', $('[data-wp="callself"]').muted && /matrix\(-1/.test(getComputedStyle($('[data-wp="callself"]')).transform));
       openSettings(true);
       var selfBox = $('[data-wp="layself"]');
-      selfBox.checked = false; selfBox.dispatchEvent(new Event('change', { bubbles: true }));
+      selfBox.click();
       ck('7 "Show my camera" off -> no self section', !$('.wp-tile--self') && $$('.wp-tile', grid).length === 1);
-      selfBox.checked = true; selfBox.dispatchEvent(new Event('change', { bubbles: true }));
+      selfBox.click();
       ck('7 ...and back', !!$('.wp-tile--self', grid));
       openSettings(false);
 
@@ -246,7 +252,7 @@
       var last = calls.setCaps[calls.setCaps.length - 1];
       ck('13 changing a select -> setCaps', !!last && last.up.v === 'low' && last.down.v === 'high' && last.up.a === 64000);
       var ec = $('[data-wp="procec"]');
-      ec.checked = false; ec.dispatchEvent(new Event('change', { bubbles: true }));
+      ec.click();
       ck('13 echo cancellation off -> setMicProcessing({ec:false})', JSON.stringify(calls.proc[calls.proc.length - 1]) === '{"ec":false}', JSON.stringify(calls.proc));
       ck('13 noise suppression + auto volume toggles present', !!$('[data-wp="procns"]') && !!$('[data-wp="procagc"]'));
       ck('13 Devices: the microphone, in the same sheet as the call quality', vis($('[data-wp="devmic"]')) && vis(qp));
@@ -257,7 +263,7 @@
       ck('13 open: the ⚙ lit, the microphone there', $('[data-wp="settings"]').classList.contains('wp-cb--on') && vis($('[data-wp="devmic"]')));
     } catch (e) { fails.push('exception (13a): ' + e.message); return done(); }
     setTimeout(function () { try {
-      var T = window.__WATCHPARTY_TEST__, p = T.state.panel, dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'), vbtn = $('[data-wp="callbtncam"]'),
+      var T = window.__WATCHPARTY_TEST__, p = T.state.panel, dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'),
           area = $('[data-wp="call"]', p), grid = $('[data-wp="callgrid"]', p);
       var mic = $('[data-wp="devmic"]'), opts = [].map.call(mic.options, function (o) { return o.textContent; });
       ck('13 mic picker: system default + the named mics (browser "default" alias folded in)', opts.join('|') === 'System default|Desk mic|Headset mic', opts.join('|'));
@@ -319,13 +325,13 @@
       // ---- 16 join with the camera on ----
       emit({ members: mem(2) });
       btn.click();
-      ck('16 live call: Join offers Video', vis(vbtn));
+      ck('16 live call: Join offers Video', vis(menuItem('callbtncam')));
       var j0 = calls.join.length;
-      vbtn.click();
+      menuItem('callbtncam').click();
       ck('16 Video -> join({cam:true})', calls.join.length === j0 + 1 && calls.join[j0].cam === true);
       window.__camBusy = true;
       btn.click();
-      vbtn.click();
+      menuItem('callbtncam').click();
     } catch (e) { fails.push('exception: ' + e.message + ' @ ' + String(e.stack).split('\n')[1]); return done(); }
     setTimeout(function () {
       try {

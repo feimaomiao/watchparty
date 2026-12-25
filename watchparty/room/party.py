@@ -28,7 +28,7 @@ DUCK_DB, DUCK_DB_MIN, DUCK_DB_MAX = 12, 3, 30  # how far the movie drops while y
 STREAM_ONLY_MAX = 200
 SHOWS_MAX = 30
 # KLIPY's content_filter: what it leaves out of a room's GIF searches (docs.klipy.com/content-filtering). The
-# pages ask KLIPY and say this (web/overlay-gifsearch.js); room.js GIF_FILTERS has the same ones.
+# pages ask KLIPY and say this (web/src/gif-search/); room.js GIF_FILTERS has the same ones.
 GIF_FILTERS, GIF_FILTER = ("high", "medium", "low", "off"), "medium"
 EMOTE_SETS_MAX = 5  # a room's own 7TV emote sets (in place of the server's, from /admin)
 _EMOTE_SET_RE = re.compile(r"^[0-9A-Za-z]{1,40}$")  # 7TV ids (and "global"): they go into a 7tv.io URL
@@ -45,7 +45,7 @@ SUB_NUMBERS: dict[Literal["size", "opacity", "pos"], tuple[int, int, int]] = {
     "pos": (6, 0, 85),
 }
 _COLOR_RE = re.compile(r"#[0-9a-f]{6}")
-ACCENT = "#ffb454"  # a room's accent color until someone picks one (room-colors.js ACCENTS: the first)
+ACCENT = "#ffb454"  # a room's accent color until someone picks one (web/src/colors/math.ts ACCENTS: the first)
 
 
 def _color(v: object) -> str:
@@ -191,7 +191,7 @@ def clean_sub_style(v: object) -> SubStyle | None:
 def clean_theme(v: object) -> Theme | None:
     """The room's colors as people picked them; None when both are the default.
 
-    The pages adjust them to be readable (room-colors.js themeColors). No accent: ACCENT; no bg: one that
+    The pages adjust them to be readable (themeColors, web/src/colors/math.ts). No accent: ACCENT; no bg: one that
     follows the accent.
     """
     if not isinstance(v, dict):
@@ -272,7 +272,7 @@ def show_key(x: Mapping[str, object]) -> object:
 def clean_shows(v: object) -> list[Listed]:
     """The room's list: shows {series, next, by} and, since 2026-11-02, movies {movie, by}.
 
-    Each browser downloads a movie's first stretch ahead, in pieces (web/local-copy-roll.js).
+    Each browser downloads a movie's first stretch ahead, in pieces (web/src/copies/pieces/).
     """
     if not isinstance(v, list):
         return []

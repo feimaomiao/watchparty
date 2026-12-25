@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from watchparty.filestore import FILE_ID_RE
 
 GIF_TYPES = {"gif": "image/gif", "webp": "image/webp"}  # ext -> what it is served as
-GIF_MAX = 8 * 1024 * 1024  # bytes, one file (web/room-gifs.js says so before it sends one)
+GIF_MAX = 8 * 1024 * 1024  # bytes, one file (web/src/gifs/names.ts says so before it sends one)
 GIF_HEAD_MAX = 256 * 1024  # how far into a GIF its first frame may start: comments can go on for megabytes
 GIF_SIDE_MAX = 2048  # px: a small file can still unpack into a huge picture in every viewer's tab
 _NAME_RE = re.compile(r"[A-Za-z0-9_-]{2,32}")  # one word of a message: it is sent as its name, like an emote

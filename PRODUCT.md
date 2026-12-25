@@ -57,8 +57,8 @@ reactions) and quick starts matter, but they give way to playback that holds tog
   (pure call, pop-out, call photos), who-can-join lists, Quick Connect sign-in, `/admin` for every setting.
 - **Desktop Chrome and Edge first.** Phones, Safari and TVs are second-class (Safari/iOS findings are
   open, not targeted).
-- Browser code is plain ES5-style IIFEs with no build step; `web/` is a flat URL space of served
-  files only. Each module loads on its own.
+- Browser code is moving from plain ES5-style IIFEs to TypeScript in `web/src/`; the build serves both from one
+  flat URL space, without hashes in the names. Each module loads on its own.
 - Terminology: _room_, _party copies_ (downloads ahead), _pure call_, _Shows_ and _This room_ (in Settings),
   _Download now_, _Keep watching_, _Quick Connect_. Use the names the UI and `help.html` already use.
 - A user-visible feature change updates `web/help.html`.

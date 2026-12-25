@@ -8,6 +8,8 @@
 //     restart  the server restarted mid-call, a pair rebuilt, a page reloaded, a page without https
 //     big      one camera big, at 1080p: pure call, the call in a tab of its own, a free link
 //     photos   call photos
+//   --firefox: the third person is in the Firefox that is installed, not in WebKit (its fake camera keeps the size it
+//     was opened at: the other two are Chromes as ever, whose cameras the checks of 1080p look at)
 //   WP_E2E_TURN=1: the server hands out STUN/TURN (servers.py); checks each pair got it. With
 //   WP_E2E_TURN_URLS + WP_E2E_TURN_SECRET for a real coturn (use-auth-secret, listening on a LAN
 //   address: Chrome's host sockets can't reach one on 127.0.0.1), every page drops the remote
@@ -17,16 +19,17 @@
 const RELAY_ONLY = process.env.WP_E2E_TURN === '1' && !!process.env.WP_E2E_TURN_URLS;
 const FORCED = RELAY_ONLY && process.env.WP_E2E_TURN_FORCE === '1';
 //   needs: npm install; npx playwright install webkit (else WebKit is skipped, loudly).
-const { chromium, webkit } = require('../toolchain').playwright;
+const { chromium, webkit, firefox } = require('../toolchain').playwright;
 const { spawn } = require('child_process');
 const path = require('path');
-const { PY, CHROME } = require('../toolchain');
+const { PY, CHROME, FIREFOX } = require('../toolchain');
 const { BASE, SHELLS } = require('./addresses');
 const SRV = [PY, [path.join(__dirname, 'servers.py')]];
 const [ONLY, OUT = require('os').tmpdir()] = [
   (process.argv.find(a => a.startsWith('--part=')) || '').slice(7),
   process.argv.slice(2).find(a => !a.startsWith('--'))
 ];
+const THIRD = process.argv.includes('--firefox') ? 'Firefox' : 'WebKit';
 const PARTS = ['join', 'restart', 'big', 'photos'];
 if (ONLY && !PARTS.includes(ONLY)) throw new Error('--part is one of ' + PARTS.join(', '));
 const part = name => !ONLY || ONLY === name;
@@ -88,7 +91,6 @@ async function open(browser, user, i) {
       };
     });
   const p = await ctx.newPage();
-  p.on('pageerror', e => console.log(user, 'pageerror', e.message));
   await p.goto(SHELLS + '/?u=' + encodeURIComponent(user));
   await p.waitForFunction(
     () => {
@@ -136,15 +138,19 @@ const ck = (n, c, info) => {
   const cr2 = await chromium.launch({ executablePath: CHROME, args: flags });
   let wk = null;
   try {
-    wk = await webkit.launch();
+    wk = await (THIRD === 'WebKit'
+      ? webkit.launch()
+      : firefox.launch({ channel: 'moz-firefox', firefoxUserPrefs: FIREFOX }));
   } catch (e) {
-    console.log('webkit unavailable:', e.message.split('\n')[0]);
+    console.log(THIRD + ' unavailable:', e.message.split('\n')[0]);
   }
   const A = await open(cr, 'Alice', 0),
     B = await open(cr2, 'Bob', 1);
   const C = wk ? await open(wk, 'Cara', 2) : null;
   if (!wk) {
-    console.log('SKIP WebKit (npx playwright install webkit) — running with 2 peers');
+    console.log(
+      `SKIP ${THIRD} (${THIRD === 'WebKit' ? 'npx playwright install webkit' : 'not installed'}) — running with 2 peers`
+    );
   }
   const all = [A, B].concat(C ? [C] : []),
     n = all.length;
@@ -433,7 +439,7 @@ const ck = (n, c, info) => {
             open: T.state.open,
             err,
             snapIn: !!(T.state.callSnap && T.state.callSnap.inCall),
-            bad: T && T.state && T.state.call.tileBad,
+            bad: T && T.call.tileBad,
             hidden: document.hidden,
             peers: Object.keys(sn.peers).map(k => [
               k,
@@ -442,7 +448,7 @@ const ck = (n, c, info) => {
               sn.peers[k].remoteCam,
               JSON.stringify(sn.peers[k].inTier)
             ]),
-            tiles: T && T.state && Object.keys(T.state.call.callTiles || {})
+            tiles: T && Object.keys(T.call.callTiles || {})
           };
         }))
     );
@@ -455,7 +461,12 @@ const ck = (n, c, info) => {
     // ...and in the Floating layout (what both real viewers use): a healthy call heals nothing,
     // a paused tile is healed. Then back to the sidebar for the rest of the run.
     const healsBefore = (await calls()).events.filter(e => e.ev === 'tile-heal').length;
-    await A.evaluate(() => document.querySelector('[data-wp="setvideo"] [data-mode="float"]').click());
+    const layout = async mode => {
+      await A.click('[data-wp="settings"]');
+      await A.click(`[data-wp="setvideo"] [data-mode="${mode}"]`);
+      await A.click('#wp-settings-close');
+    };
+    await layout('float');
     await sleep(13000);
     const fl = await A.evaluate(() =>
       [...document.querySelectorAll('.wp-tile:not(.wp-tile--self)')].map(t => {
@@ -508,7 +519,7 @@ const ck = (n, c, info) => {
       pipEv = (await calls()).events.find(e => e.ev === 'tile-heal' && /pip-stale/.test(e.detail || ''));
     }
     ck('float: the stale pop-out is in the call telemetry', !!pipEv, pipEv);
-    await A.evaluate(() => document.querySelector('[data-wp="setvideo"] [data-mode="sidebar"]').click());
+    await layout('sidebar');
     await sleep(1500);
     // priority: Cameras first is per viewer, persisted, and reaches the snapshot
     ck(
@@ -871,7 +882,7 @@ const ck = (n, c, info) => {
   // playing there (real streams across documents), none left on A's page; the call stays up;
   // closing that tab brings them home, live; and it is drawn in the room's colors, following a change ----
   if (part('big')) {
-    // (this page has no room.js: what room-colors.js does with the room's colors)
+    // (this page has no room.js: what room/parts/colors.tsx does with the room's colors)
     const colors = (accent, base) =>
       A.evaluate(
         c => {
@@ -1143,10 +1154,10 @@ const ck = (n, c, info) => {
       out
     );
     const shoot = async name => {
-      const btn = await A.$(`.wp-tile:not(.wp-tile--self):has(.wp-tile-name:text-is("${name}")) [data-wp="shot"]`);
-      const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 25000 }), btn.click()]);
+      const btn = `.wp-tile:not(.wp-tile--self):has(.wp-tile-name:text-is("${name}")) [data-wp="shot"]`;
+      const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 25000 }), A.click(btn)]);
       const file = await dl.path();
-      return { name: dl.suggestedFilename(), size: jpegSize(require('fs').readFileSync(file)) };
+      return { name: dl.suggestedFilename(), size: jpegSize(require('fs').readFileSync(file)), file };
     };
     const camB = await B.evaluate(() => {
       const t = __wpCall._debug.S.local.getVideoTracks()[0],
@@ -1176,7 +1187,11 @@ const ck = (n, c, info) => {
     if (C) {
       await sleep(2200); // one request per photographer every 2 s
       const pc = await shoot('Cara').catch(e => ({ err: e.message }));
-      ck('photos: WebKit subject (no ImageCapture) answers with a JPEG', !!pc.size && pc.size.w > 0, pc);
+      ck(
+        'photos: a subject without ImageCapture (WebKit, Firefox) answers with a JPEG',
+        !!pc.size && pc.size.w > 0,
+        pc
+      );
     }
     let pev = [];
     for (let i = 0; i < 10; i++) {
@@ -1202,6 +1217,48 @@ const ck = (n, c, info) => {
       !pev.some(e => / dark$/.test(e.detail || '')),
       pev.map(e => e.user + ':' + e.detail)
     );
+    // a pair without its photo channel: the photo comes over the server, in base64 parts, and is whole. (The fake
+    // camera's flat picture is one part, 80 KB; with a real one's grain it is several.)
+    await A.evaluate(id => __wpCall._debug.peers()[id].photoCh.close(), await B.evaluate(() => __wpCall.snapshot().id));
+    await B.evaluate(() => {
+      const grab = ImageCapture.prototype.grabFrame;
+      ImageCapture.prototype.grabFrame = async function () {
+        const frame = await grab.call(this),
+          pic = new OffscreenCanvas(frame.width, frame.height),
+          g = pic.getContext('2d'),
+          grain = new ImageData(1000, 600);
+        g.drawImage(frame, 0, 0);
+        for (let i = 0; i < grain.data.length; i++) grain.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+        g.putImageData(grain, 0, 0);
+        return pic.transferToImageBitmap();
+      };
+    });
+    await sleep(2200);
+    const ps = await shoot('Bob').catch(e => ({ err: e.message }));
+    const whole =
+      ps.file &&
+      (await A.evaluate(
+        async b64 => {
+          const jpeg = await (await fetch('data:image/jpeg;base64,' + b64)).blob();
+          return createImageBitmap(jpeg).then(
+            pic => ({ w: pic.width, h: pic.height }),
+            () => null
+          );
+        },
+        require('fs').readFileSync(ps.file, 'base64')
+      ));
+    const bytes = ps.file ? require('fs').statSync(ps.file).size : 0;
+    ck(
+      'photos: one that comes over the server, in several parts, is whole, at the same size',
+      !!whole && !!pb.size && whole.w === pb.size.w && whole.h === pb.size.h && bytes > 400000,
+      { ps, whole, bytes }
+    );
+    let ofBob = [];
+    for (let i = 0; i < 10 && ofBob.length < 2; i++) {
+      await sleep(500);
+      ofBob = (await calls()).events.filter(e => e.user === 'Bob' && /^of-me/.test(e.detail || '')).map(e => e.detail);
+    }
+    ck('photos: ...and it did come that way', ofBob.length === 2 && ofBob.some(d => /ms$/.test(d)), ofBob);
     await B.evaluate(() => __wpCall.setPhotos(false));
     for (let i = 0; i < 20; i++) {
       await sleep(300);
@@ -1233,7 +1290,7 @@ const ck = (n, c, info) => {
     );
   }
   await A.screenshot({ path: path.join(OUT, 'e2e-A.png') });
-  if (C) await C.screenshot({ path: path.join(OUT, 'e2e-C-webkit.png') });
+  if (C) await C.screenshot({ path: path.join(OUT, `e2e-C-${THIRD.toLowerCase()}.png`) });
   await cr.close();
   await cr2.close();
   if (wk) await wk.close();

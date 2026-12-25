@@ -2,18 +2,22 @@
 
 ```bash
 uv sync                                   # .venv (Python 3.13) from uv.lock, with the dev group
-npm install                               # Playwright, prettier, c8 (dev-only)
+npm install                               # React, Vite and Tailwind (the build), Playwright, tsc, eslint, prettier, c8
+npm run build                             # web/dist/, what the server serves
 .venv/bin/pre-commit install              # the commit hooks (.pre-commit-config.yaml); worktrees share them
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
 ## Running locally
 
-Start the server directly from the checkout:
+Node 22.18 or newer builds the pages and runs their tests. Start the server directly from the checkout:
 
 ```bash
 .venv/bin/python watchparty_server.py --config /tmp/wp-dev/config.json --port 8770
 ```
+
+`npm run watch` builds `web/dist/` again at every change in `web/`; reload the page to see it (no server restart).
+Without a build the server stops with a line that says so, and with an old one it warns.
 
 Two ways to develop locally, depending on what you are working on:
 
@@ -28,7 +32,8 @@ Two ways to develop locally, depending on what you are working on:
   It starts Jellyfin on `http://127.0.0.1:18096` (it prints the address) with generated test movies/episodes and two
   accounts (`wp-alice`, an admin, and `wp-bob`, password `wp-e2e-test`). It picks the
   image's platform itself (`WP_SPTEST_PLATFORM` overrides it; the script's header says why). Open `/admin`, sign in as `wp-alice`, and set **Jellyfin address** to
-  that address. Tear it down with `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
+  that address. Each `up` starts with a new Jellyfin and keeps the movies; tear all of it down with
+  `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
 
 ### Testing in several worktrees at once
 
@@ -53,8 +58,8 @@ group), on every commit and every merge, over what is staged: file hygiene from
 [pre-commit-hooks](https://github.com/pre-commit/pre-commit-hooks) (whitespace, final newlines, line
 endings, conflict markers, YAML/TOML/JSON/XML syntax, private keys, files over 4 MB, case-only name
 clashes, shebangs), `ruff check --fix` + `ruff format` (`ruff.toml`), `prettier --write`
-(`.prettierrc.json`), then the type check and the fast tests (`./run-tests.sh --no-browser`, about
-15 s; skipped when only docs change). The fixers change the files in place and fail the commit: look at
+(`.prettierrc.json`), then the build, the type checks, lint and the fast tests (`./run-tests.sh --no-browser`, about
+45 s; skipped when only docs change). The fixers change the files in place and fail the commit: look at
 the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit run` (staged files) or
 `--all-files`.
 
@@ -69,23 +74,38 @@ the change, stage it, commit again. To run them by hand: `.venv/bin/pre-commit r
   `package-lock.json`: `tests/server/test_precommit.py` fails until they agree. The hooks' own
   environments live in `~/.cache/pre-commit`, built on the first run (network).
 
-Run everything (the type check, pytest, the Node helper tests, and the headless browser harnesses; exits
+Run everything (the build, the type checks and lint, pytest, the Node helper tests, and the headless browser harnesses; exits
 non-zero on any failure — `--no-browser` skips the harnesses, `--no-realtime` only the real-time ones, and
-`--realtime` runs only those). The real-time harnesses
-(`tests/harness/realtime-*.html`, real WebRTC) need Playwright, a dev-only dependency: `npm install`.
+`--realtime` runs only those, after the build). The real-time harnesses
+(`tests/harness/realtime-*.html`, real WebRTC and storage) need Playwright, a dev-only dependency: `npm install`.
 Without it they're reported as SKIPPED, never as passed:
 
 ```bash
 ./run-tests.sh
 ```
 
-It runs on macOS, Linux and Windows (from Git Bash). `tests/toolchain.js` finds the `.venv`'s Python (a
-worktree uses the main checkout's) and Google Chrome; set `PY` or `CHROME` to use another. Scripts ask it
+It runs on macOS, Linux and Windows (from Git Bash). `tests/toolchain.js` finds the `.venv`'s Python (a worktree
+without its own uses the main checkout's), `node_modules` and Google Chrome; set `PY` or `CHROME` to use another. Scripts ask it
 instead of naming a path themselves (`tests/server/test_toolchain.py` checks). A script outside the
-repository, or in a worktree without `node_modules`, runs with `node tests/toolchain.js run <script>`.
+repository runs with `node tests/toolchain.js run <script>`.
+
+Each worktree needs its own `npm ci`: `tsc` and Vite look for a package that the sources import beside them only.
+`tests/on-commit.js` links this checkout's packages into its throwaway worktree.
 
 The layers, individually:
 
+- **The build** (`build-web.js`) — `npm run build`, always first: the server's tests, the harnesses and the
+  end-to-end scripts use `web/dist/`. Run by themselves, scripts build it when they take Chrome, Playwright,
+  `WEB_DIST` or a port from `tests/toolchain.js`, and `pytest` stops with the command to run when it is missing or old.
+- **tsc and eslint** (`tsconfig.json`, `eslint.config.js`) — `web/src/`: strict types, no `any`, no casts, no plain
+  object as a map; in a `.tsx` also React's rules, no written-out color, and no popup without its place.
+  `tests/server/test_web_lint.py` shows each rule on a file that breaks it.
+  `node tests/toolchain.js tsc -p .` and `node tests/toolchain.js eslint web/src`. TypeScript stays on 6.0 until
+  typescript-eslint takes a newer one.
+- **The messages of `/ws`** (`web/src/shared/protocol.gen.ts`) are written from `watchparty/messages.py`:
+  `node tests/toolchain.js run tests/gen_protocol.py` after a change there. `tests/server/test_protocol.py` fails on an
+  old one, and shows that a renamed field or phase, or a message no `switch` names, fails `tsc`. That holds for what the
+  server sends. In what a page sends (`PageMessage`) every field is optional, so `tsc` passes a frame that lacks one.
 - **ty** (every Python file, config `[tool.ty]` in `pyproject.toml`) — the type check. `.venv/bin/ty check`.
   What `json.loads` and a few `aiohttp` calls return is `Any` in their own types: give the variable a type
   (`Json`, or the shape you checked), or nothing after it is checked.
@@ -94,30 +114,47 @@ The layers, individually:
   `.venv/bin/pytest -q`, with `-n 4 --dist loadfile` side by side (pytest-xdist), as `./run-tests.sh` runs them:
   the tests mostly wait, and share nothing between files. Shared plumbing (server start, HTTP helper, 7TV stubs, hello / call join /
   wait-for-a-frame on the chat socket) is in `tests/server/helpers.py`.
-- **Node** (`tests/web/test-*-logic.js`) — the pure helpers each browser module exports under
-  `module.exports` (colors, emote parsing, reply excerpts, the room's sync and its downloads).
-  Several helpers are deliberately duplicated across modules (each loads standalone into the
-  page); these tests also assert the copies agree. `node tests/web/test-overlay-logic.js` etc.
+- **Node** (`tests/web/test-*-logic.js`) — the pure helpers of `web/src/` (colors, emote parsing, reply excerpts, the room's sync and its
+  downloads). Node runs the `.ts` files themselves, types stripped. It runs no `.tsx`, and no `.ts` that imports one or a stylesheet.
+  `node tests/web/test-overlay-logic.js` etc. `test-room-page.js` runs the served `room.js` whole, on a page made
+  for it (`fake-room.js`: its elements, clock, storage and socket): for what only shows once the parts work together.
 - **Browser harnesses** (`tests/harness/render-*.html`) — what Node can't reach: CSS layout, DOM writes
   driven by timers, the loaders. Each loads `room-host-stub.js` first: a stub `window.__wpHost` (the
   room page's contract), no server (a dead socket, `fetch` answering `{}`; `fakeSocket()` for a
   scriptable one) and `callStub()` for a scriptable `window.__wpCall`. Each sets `document.title` to
-  `*_OK` or `*_FAIL`; the runner loads them with headless Chrome (`CHROME=` overrides the binary).
+  `*_OK` or `*_FAIL`; the runner loads them with headless Chrome (`CHROME=` overrides the binary). An error or a
+  rejected promise nobody caught fails one that says `*_OK` too: the runner reads them in Chrome's log.
   `--virtual-time-budget` is required, not cosmetic: harnesses replay seconds of timers and `<video>`
   events, and virtual time compresses them. For a look at the chat panel, screenshot one
   (`--screenshot=`), e.g. `render-test-reply.html`.
+- **With a real mouse and keyboard** (`tests/harness/run-dock-hover.js`, `run-chat.js`, `run-room.js`; Playwright, in real time) —
+  hover, Tab, the wheel, pictures the server holds back, a `ResizeObserver`. `node tests/harness/run-chat.js webkit`
+  (or `firefox`, and so for all three) is the same in that browser. `run-room.js` opens the served `room.html` and `help.html`
+  themselves and plays the server: what is there before the first paint, and what takes the whole page.
+- **In the other browsers** (`./run-tests.sh --browsers`) — the three scripts above in Playwright's Firefox and WebKit, a
+  downloaded movie in Firefox, then the `render-test-*.html` pages in the Mac's own Safari (`node tests/harness/run-safari.js [pages]`), one after another, in about five
+  minutes. Only you run it, not the plain `./run-tests.sh`, the commit hook or CI: Safari opens a window on your screen, one
+  with none of your tabs or sign-ins in it. It needs `npx playwright install firefox webkit`, and Safari's Settings >
+  Developer > Allow remote automation. What can't run is named in the last line as SKIPPED, with what to do about it, and the
+  run then ends with 2. One Safari session is all a Mac has: a run waits three minutes for another worktree's to end.
+  Safari has no virtual time: a page that takes minutes without it is in `run-safari.js`'s `NOT_HERE`, with the reason.
 
 - **Real-time harnesses** (`tests/harness/realtime-*.html`) — real `RTCPeerConnection`s never settle
   under virtual time, and `--dump-dom` dumps at the load event, so these run through
-  `node tests/harness/run-realtime.js` (Playwright, system Chrome, fake camera/mic).
+  `node tests/harness/run-realtime.js` (Playwright, system Chrome, fake camera/mic; `run-realtime.js moz-firefox` is the
+  same in the Firefox that is installed).
   `realtime-test-call.html` puts three `call.js` peers in iframes around a fake relay that can
   go down or restart. It checks the mesh, media, caps, pressure shedding, reconnect, server
   restart, P2P loss from either side, leave/rejoin with a lost first offer, and a room change.
+  `realtime-test-copies.html` plays a downloaded movie that lies in several files of the browser's real storage: its
+  length, and a jump.
 
 Before merging a call change, run `node tests/e2e_call/e2e_call.js [screenshot-dir]` (`--part=join`,
 `restart`, `big` or `photos` for a part of it, on a call of its own). It's
 the only check that runs the **real** server, overlay, `call.js` and UI together (every
 harness stubs one side):
+With `--firefox` the third person is in the Firefox that is installed, not in WebKit.
+
 - two Chrome pages and one WebKit page (a Safari stand-in; `npx playwright install webkit`)
   join through the real buttons and turn cameras on;
 - it asserts live remote tiles and a visible self inset;
@@ -126,15 +163,27 @@ harness stubs one side):
 
 It takes about four minutes, and isn't part of `run-tests.sh`.
 
-More manual checks, for what no harness can fake:
+Every end-to-end script and Playwright harness ends with 1 when a page, a popup or a worker had an error nobody caught,
+or asked its own server for a script, stylesheet or font that isn't there (404), whatever its own checks said:
+`tests/toolchain.js` listens in each browser context its `playwright` makes, and `tests/e2e_sim/cdp.js` in every tab its
+browser opens. The scripts need nothing of their own for it. They click with `page.click(...)` or `tab.click(...)`, which wait for a thing
+to be clickable and fail when it is hidden or covered; `tests/server/test_real_clicks.py` refuses `element.click()` in
+the page unless the line says why (`// clicked by script: ...`).
+
+More end-to-end scripts, for what no harness can fake. [CI](#ci) runs all of them but `voicegate_check.js`
+for a pull request that touches the browser code, the server or the scripts, once it is ready for review. By hand, start
+the throwaway Jellyfin anew (`up`) before each script that uses it: an episode one script played is an episode the next
+one finds watched. One at a time: they sign in as the same two people.
+
 - `node tests/e2e_call/relayprobe_check.js`: the relay probe in a real call. The real server with
   the probe on, two Chromes in a call: each caller's `call-stats` rows carry the probe's numbers
   beside the direct call's, and the probe's Worker ends when the caller leaves. About a minute and
   a half.
 - `node tests/e2e_call/admin_check.js`: `/admin` and its sign-in page in a real browser, entered with the admin
-  password: the pages, a save, a value the server refuses, a secret, the calls table. A few seconds.
+  password: the pages, a save, a value the server refuses, a secret, the calls table; the keyboard alone; the menu on a
+  phone; a slow server and one that is gone, a session that ended, two admins at once. About 10 seconds.
 - `.venv/bin/python tests/e2e_jellyfin/admin_login.py`: `/admin`'s Jellyfin-administrator sign-in
-  against a real Jellyfin (the throwaway one below; `WP_SPTEST_URL` for another): an administrator
+  against a real Jellyfin (the throwaway one; `WP_SPTEST_URL` for another): an administrator
   gets in, a viewer and a wrong password don't, a Jellyfin that is down is a 503 and no wrong
   sign-in, and the check leaves no session or device behind in Jellyfin. Also the browser's way in
   (`/admin/session`): a real administrator's token and a typed sign-in each open a session, a
@@ -157,15 +206,16 @@ More manual checks, for what no harness can fake:
   page is offline, then cleared; and the key looked for in the pages, their storage, what they send, and the
   server's files. Under a minute.
 - `tests/e2e_jellyfin/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
-  checks run against, one for each worktree.
-- `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 20 minutes):
+  scripts run against, one for each worktree.
+- `tests/e2e_sim/` (its `lib.js` lists them; `bash tests/e2e_sim/run.sh` runs all, about 30 minutes):
   what went wrong on real nights, replayed on the throwaway Jellyfin with plain headless Chrome, for
   the two things Playwright can't have: a tab that really is in the background (Chrome loads no video
   in one) and Chrome's own autoplay rules. A start with a viewer's second tab hidden; episodes
   downloading ahead in a hidden tab; downloads over a link that cuts, hangs or drops whole every few
   seconds (`flaky.js`); the room socket going quiet; a reload mid-movie, while paused, into a dead
   link; the cameras gliding between the column, the half screen and pure call, frame by frame
-  (`camera_glide.js`). `WP_SIM_ROOT` points them at another checkout, to see a failure on the commit before its fix.
+  (`camera_glide.js`). `WP_SIM_ROOT` points them at another checkout (run
+  `npm ci` in it first), to see a failure on the commit before its fix.
 - `node tests/e2e_hls/stream_restart.js` (needs ffmpeg): a Jellyfin stream across restarts of its encode,
   with the real hls.js in Chrome: the picture stays on time, no hole is left, and a player paused in one
   gets out. `--old` shows what hls.js does on its own. Run it for any change to `trueTimeLoader`, `farSeek`
@@ -192,6 +242,34 @@ asserts the results. With sign-in on it needs `WP_SMOKE_TOKEN`; without one it c
 tokenless join is refused, prints `SMOKE PARTIAL` and exits 3. `tests/server/test_deploy_smoke.py`
 runs the whole script against a server of its own.
 
+### The names tests hold on to
+
+The end-to-end scripts and the harnesses find their way in the pages by names. These are a contract: keep them
+through a rewrite of what is behind them, and when one has to go, change how the tests find the thing, never
+what they check.
+
+| Names                                                       | For example                                                                                                                                                                                                                                                             |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ids                                                         | `#wp-pp`, `#wp-signin`, `#wp-video`; without `wp-` on `/admin` and its sign-in page: `#adminForm`, `#page-rooms`, `#qc`                                                                                                                                                 |
+| Classes, also those that say a state                        | `.wp-tile--self`, `.wp-ed-row`, `body.wp-callslot`, `body.wp-pure`                                                                                                                                                                                                      |
+| Attributes, with the values the tests select by             | `[data-wp="callbtn"]`, `[data-k="play"]`, `[data-mode="float"]`, `[data-for="klipyKey"]`, `data-lc`, `data-name`, `data-user`, `data-wp-help`                                                                                                                           |
+| Hooks on `window`, with the members the tests use           | `__wpHost`, `__wpRoom` (`_debug`), `__wpRoomApp`, `__wpCall` (`_debug`), `__wpLocalCopy`, `__wpPlayHealth`, `__wpOverlay`, `__wpNotice`, `__wpEmotesPrefetch`; for tests only `__WATCHPARTY_TEST__`, `__WP_LC_TEST__`, `__WP_CALL_TEST__` |
+| Keys in `localStorage`, which tests set before a page loads | `wp_room_auth`, `wp_room_sets_at`, `wp_lc_partsize`, `wp_lc_room_quiet_ms`                                                                                                                                                                                              |
+
+`node tests/toolchain.js run tests/server/test_page_names.py` prints every one of them (about 490) and the tests that use it.
+The same file is a test: it fails, in the fast layers, on a name that is no longer in any source of the pages. It looks
+through all of our own files under `web/` and `watchparty/pages/` but the stylesheets, so how they are laid out or built
+doesn't matter.
+
+- **A name** only has to be written somewhere. It passes while one place still has it: `data-k` taken off the room's
+  cards alone.
+- **A hook** has to be assigned to somewhere (`window.__wpCall = `): a type alone doesn't make one.
+- **A hook's members** are not looked at: the scripts that call them fail without them, and `tsc` checks their types.
+- **What the tests make up themselves** (accounts, containers, ids of a harness's own) is listed in `OWN`, by whole
+  name. The test fails on an entry the pages have too, and on one no test uses.
+
+It can't tell whether a name is still on the right thing: the end-to-end scripts can.
+
 ### Coverage
 
 `./run-tests.sh --coverage` (combine it with `--no-browser` for the fast layers) runs pytest and the
@@ -206,7 +284,7 @@ measure anything.
   Only `--coverage` (or `pytest --cov`) checks this; a plain `pytest` doesn't. Raise `fail_under`
   when the total rises for good. The report is in `htmlcov/index.html`.
 - **Browser code**: c8, config `.c8rc.json`. The Node tests write V8's raw coverage to
-  `coverage/tmp`, and `c8 report` reads it back for our own `web/*.js`. The vendored files are
+  `coverage/tmp`, and `c8 report` reads it back for our own `web/*.js` and `web/src/`. The vendored files are
   excluded: the `&vendored` list in `.pre-commit-config.yaml`. With `all`, a file no Node test
   loads is listed at 0%. The report is in `coverage/index.html`. Read the **lines** column (26.8%
   when this was set). V8 counts only the branches in code that ran, so the branch column looks far
@@ -214,9 +292,10 @@ measure anything.
 - **What the browser number leaves out**:
   - The headless-Chrome layers (`tests/harness/*`, run by Chrome from the command line) aren't
     measured, so 26.8% isn't the whole picture of the browser code's testing. Several files at 0%
-    here, such as `overlay-call.js` and `room-home.js`, are exercised by those harnesses.
-  - Code a test loads with `vm.runInNewContext` and no filename isn't credited to its file. This is
-    part of `test-localcopy-logic.js`, so `local-copy*.js` reads low.
+    here, such as `web/src/callview/stage.ts`, are exercised by those harnesses.
+  - Code a test loads with `vm.runInNewContext` and no filename isn't credited to its file. That is how
+    `test-localcopy-logic.js` runs `local-copy.js` as built for a part of its cases, so what of
+    `web/src/copies/` only a page reaches reads low.
 - Coverage output (`.coverage`, `htmlcov/`, `coverage/`) is gitignored and stays out of the Docker
   image (`.dockerignore`).
 
@@ -226,50 +305,175 @@ measure anything.
   (passing injectable fakes for Jellyfin, 7TV, TURN, or `ffmpeg`, and leaving `*_path=None` so
   nothing touches disk). `tests/server/helpers.py` starts the app on port 0 (`serve(app)`) and
   provides `http()`, `join()`, `call_join()`, `recv_type()`, and `until_mark()`.
-- **Browser logic (`tests/web/test-*-logic.js`)**: export pure functions at the bottom of a `web/`
-  module under `if (typeof module !== 'undefined') module.exports = ...` and test them with plain
-  Node `assert`. If a helper is intentionally duplicated across modules, assert both copies agree.
+- **Browser logic (`tests/web/test-*-logic.js`)**: put pure functions in a module of a `web/src/` folder, export
+  them and `require('../../web/src/<folder>/<file>.ts')`. Such a module may import neither a `.tsx` nor a stylesheet. Test them with plain
+  Node `assert`.
 - **Browser DOM/layout harnesses (`tests/harness/render-*.html`)**: load `room-host-stub.js` first
   (provides stub `window.__wpHost`, `fakeSocket()`, and `callStub()`), then load the module(s) from
-  `../../web/`. Set `document.title` to `<NAME>_OK` or `<NAME>_FAIL: <reasons>`. Add
+  `../../web/dist/`. One about the room page loads `room-page.js` and the real `room.js` instead of a stub of it: the page
+  is drawn and not started, and the harness writes its own functions over those of `window.__wpRoomApp`. Set `document.title` to `<NAME>_OK` or `<NAME>_FAIL: <reasons>`. Add
   `<meta name="virtual-time-budget" content="30000">` if the harness needs more than the default
   15 s of virtual time.
-- **Manifest checks (`tests/server/test_manifest.py`)**: verifies that every file in `web/` is on
-  `WEB_ASSETS` (or a `*-NOTICE.txt`) and every Python folder under `watchparty/` has an
+- **A React view**: [Writing a React view](#writing-a-react-view).
+- **A check over all our browser code**: take the files from `own_scripts()` (`tests/server/helpers.py`), which has
+  them in `web/` and in `web/src/`, so none drops out by moving.
+- **Manifest checks (`tests/server/test_manifest.py`)**: verifies that every file in `web/` or directly in
+  `web/src/` is on `WEB_ASSETS` (or a `*-NOTICE.txt`), that no served file has two sources, that `web/dist/` is built, and that every Python folder under `watchparty/` has an
   `__init__.py`. If a host maintains a separate deploy file list (`FILES=(...)` / `VERIFY_PAIRS=(...)`),
   pointing `WP_DEPLOY_CONF` or `git config watchparty.deployConf` at it enables an extra parity
   check; it skips automatically when unset.
+
+## Writing a React view
+
+`/admin` is the example (`web/src/admin/`, `web/src/admin.tsx`). Why it is built like this:
+[architecture.md](architecture.md#react-views).
+
+- **Where things go**: what the view does in `.ts` modules over a store (`model.ts`), its components in `.tsx` beside them,
+  and the entry `web/src/<name>.tsx` puts the two together with `mount()`. What more than one view can use goes in
+  `web/src/ui/`: buttons, fields, dialogs, tooltips, icons. Its props are what a view needs today, no more.
+- **A new part of an npm package** (`@base-ui/react/popover`): a line in `web/src/ui-base.ts`, under the name it is imported
+  by, and a component in `web/src/ui/`. A component made for Base UI's parts takes `data-slot`, as those there do: that is what
+  gives it `box-sizing` and the page's font.
+- **The page** loads `ui-base.js` before the entry, and `ui-base.css` after its own stylesheets. An entry a script loads
+  later (the copies' window) is on a page that has both: name the two in `LATER` of `test_ui_base.py`.
+- **A view over an older engine** (`web/src/copies/window/`): it changes its objects in place and calls `emit()`, which React
+  can't see. A `.ts` module hears it, makes plain rows of what there is (`rows.ts`), and puts them in the store through
+  `keepRows()`: a row that says the same stays the same object, so `memo()` leaves it alone. It hears the engine only while the
+  view is up, and stops with what `onChange()` returned.
+- **Colors, sizes, radii** are the tokens of `web/src/ui/base.css`: `bg-elev`, `text-dim`, `hover:bg-ink/8`, `text-sm`, `rounded-lg`.
+  Lengths are px (`p-4` is 16 px). A shade that isn't there gets a variable in `room.css`'s palette and a token.
+  `room.css`'s rules for a bare `button` or `input` leave what has a `data-slot` alone. `hidden` is the attribute, not a class, and
+  in a view it wins over any `flex`. A class Tailwind doesn't know (`text-white`, `shadow-lg`: not our tokens) draws nothing, and
+  `tests/web/test-view-classes.js` names it. A name for the tests alone goes on its short list.
+- **What the room page has in common** (a row of Settings, a face, a swatch) is a `wp-` class of `room.css` in a view too, as long as
+  scripts in `web/` draw it as well. The same test knows those. What only a view draws has Tailwind's.
+- **React** is imported by name (`import { useState } from 'react'`), and no package with `import()`: the checks go by those
+  names, and a browser finds no package.
+- **Popups**: a `Portal` is written `<Dialog.Portal {...usePopupPlace(anchor)}>`, under no other name, and what is in it has `z-(--wp-z-ui)`.
+- **Keys**: the room's player hears every key on the page, and Escape leaves the party. `Dialog`, `Popover` and `Menu` keep those
+  pressed in them. A new popup that takes the focus does the same at its `Popup`, with `ui/popup-keys.ts`: `KEEP_KEYS`, Escape
+  too, as Base UI hears it on the same element, and `keepLost` for those pressed with the focus nowhere (it goes by the popup's
+  `data-slot`: add yours). A button in a dialog
+  that goes away when it is pressed puts the focus on something that stays (Safari leaves it nowhere): `ui/row-list.tsx`
+  does it for the rows of a list.
+- **A closed popup is off the page.** Settings makes all that is in the body `inert` as it opens. A popup Base UI keeps there,
+  hidden, while it is closed (its `Select` does) takes no click from then on: draw its `Portal` only while it is open.
+- **A panel of controls** over a button is `Popover` (`ui/popover.tsx`). It is the one popup that is on the page while it is shut:
+  its lists keep what was picked in them.
+- **A view of the player** reads `R.shown` (`room/shown.ts`): what is on, what the bar's lists hold, what lies over the
+  picture. The player says all it knows through `say()`, 4 times a second too, and only what is new changes the store.
+  What moves with the film is in `clock` alone, and only the seek bar and the time read it.
+- **A dialog that is filled in** is `<Dialog form>`: a click beside it doesn't close it, nor does the Escape that empties a search.
+- **The focus on what is only just shown**: `drawNow()` (`ui/draw.ts`) after the store is set, then `focus()`. The module says where
+  to, and a file of its own does it to the page (`home/sheets-page.ts`), so that Node can test the module.
+- **A place for an older script's nodes** is an element with an id and nothing in it (`home/side.tsx`). React leaves what others put
+  in there alone, as long as it never draws children of its own in it, and its key stays.
+- **Effects** have braces: `useEffect(() => scrollTo(0, 0))` returns what `scrollTo` does, a promise in a current Chrome,
+  and React calls that when the effect ends.
+- **The page's scroll**: `toTop()` (`ui/page.tsx`) when another page is shown. A dialog holds the page still, and a plain
+  `scrollTo` as it shuts is undone where a scrollbar takes room (Windows, a mouse on a Mac).
+- **`useStore(store, pick)`**: `pick` takes something out of the store and makes no new object or list: it throws if it does.
+  A list made of what is there is a `useMemo` over what was picked, or is made where the store is set. Each row has a key of
+  its own that stays with it: an id, not its place in the list, or the focus is on another row's button once one goes.
+
+  ```tsx
+  function Kept({ store }: { store: Readable<CopiesState> }) {
+    const all = useStore(store, s => s.copies); // the store's own list: the same one until it is set again
+    const kept = useMemo(() => all.filter(c => c.kept), [all]);
+    return kept.map(c => <Row key={c.id} copy={c} />);
+  }
+  ```
+
+- **Names**: the ids, classes and attributes the tests use stay ([The names tests hold on to](#the-names-tests-hold-on-to)). A name put together
+  in a component (`nav-${page}`) is listed in `test_page_names.py`, with what must be in the source instead.
+
+It is tested in three places. **Node** (`tests/web/test-admin-logic.js`) has what the `.ts` modules decide: what is sent, what
+an answer changes. `test-ui-logic.js` has the store of `web/src/ui/`. **One harness** (`tests/harness/render-test-admin.html`) has what only a drawn page shows: that the fields
+are wired up, where the focus goes, what is there when a part breaks. **An end-to-end script** (`admin_check.js`) has it with the
+server, a mouse, a finger and the keyboard. `tests/harness/render-test-ui.html` is for `web/src/ui/` itself: the tokens, `room.css` beside
+the utilities, where a popup goes, a dialog's keys, `hidden`. In a harness:
+
+- Chrome draws next to no frames under virtual time, and Base UI waits for one before it takes a popup away:
+  `admin-page.js` puts a timer behind `requestAnimationFrame`.
+- Its window is 800 px wide: a page that asks `matchMedia` is a narrow one there.
+- A field's value is set as `put()` there does it. React doesn't hear `field.value = ...`.
+
+## Writing a module of `web/src/`
+
+- **Two entries that import a module each hold a copy of it.** An entry's own modules, bound to its state, get a
+  folder: `overlay/page/`, `callview/` and `stickers/` are `chat-overlay.ts`'s, `call/` is `call.ts`'s (but for
+  `errors.ts`, which keeps nothing), `copies/` is `local-copy.ts`'s, and every folder of `room/` is `room.ts`'s.
+  `test_web_lint.py` refuses another entry there, by whatever way it came to the module, and finds the plain cases of state elsewhere; a
+  constant object, array or `Map` that two entries import has a `Readonly` type.
+- **Modules import in one direction** (`test_web_lint.py`). When a lower one needs something of one that stands on it, move
+  what both need into a third, or let the lower one ask: in the overlay `asks.ts` has the two asks there are, the call's
+  layout again and the chat's names again, and `chat-overlay.ts` says who does them. Another such module needs a reason:
+  who answers is no longer in the code that asks.
+- **An entry starts its script, and nothing else does.** Imports are read first, all of them, so what a module does as it
+  loads runs before the entry's first line. A module makes only what is its own (a store, a constant); the entry calls
+  the rest, in the order written there.
+- **What enters is checked where it enters**: `readServerMessage()` for a frame of `/ws`, `readItem()`, `readPlaybackInfo()`
+  and the rest of `shared/jellyfin.ts` for Jellyfin's answers, `readConfig()` for `/config.json`, `parseJson()` and a
+  `shape()` of your own for what the browser kept or another browser sent.
+- **A `switch` over a message's `type`** names the messages it leaves to others as cases too. `eslint` refuses one
+  that misses any, `default` or not: a message that is new in `messages.py` fails it until somebody says who hears it.
+- **What another script reads of yours** is in your file of types: `call/app.ts`, `copies/app.ts`, `room/app.ts` and
+  `room/host.ts`, `telemetry/health.ts`. It lists what TypeScript reads; make the object first and assign it after
+  (`const api = {...}; window.__wpCall = api;`), and what only JavaScript uses needs no line there.
+- **`R` is there once every module has loaded** (`setRoom()` of `room/page/core.ts`): read it in a function, never at a
+  module's top level. What a part draws or listens to is a call that `room.ts` makes. Import `jf`, `send`, `pref` and
+  the rest of `room/page/` from their modules; a call goes through `R` where the import would make a cycle, or where a test
+  puts a function of its own there.
+- **A Node test of the room** has the built `room.js` whole on a page of stand-ins (`tests/web/fake-room.js`), and writes
+  its functions over `R`'s before the page starts. One of a few modules gives them an `R` with `setRoom()`.
+- **An object somebody sends as JSON stays an object**: a `Map` is written as `{}`.
+- **`instanceof` fails on what a `vm` test made**: ask for the field instead (`'code' in e`, `codeOf(e)`).
+
+A stylesheet an entry imports comes out as `<name>.css`. In a folder of `web/src/`, its `url()`s have
+the path to `web/` in front: `url("../../material-icons.woff2")`.
 
 ## CI
 
 `.github/workflows/ci.yml` runs on GitHub's Ubuntu runners, and `./run-tests.sh --no-browser` on Windows
 too (`windows` job):
+
 - **Pull requests**: jobs side by side, each of which looks at the PR's changed files itself and stops when
   none concerns it (the lists are in the `Classify changed files` step):
   - `checks`: `uv sync --locked`, the commit hooks over every tracked file (`pre-commit run --all-files`, the
-    tests hook skipped; `~/.cache/pre-commit` cached), then `./run-tests.sh`: not at all for docs and agent
-    metadata, `--no-browser` for the server only (every browser harness stubs the server), and
-    `--no-realtime` for `web/`, `tests/harness/` or `run-tests.sh`, with the runner's Google Chrome
+    tests hook skipped; `~/.cache/pre-commit` cached), then `npm ci` and `./run-tests.sh`: not at all for docs and
+    agent metadata, `--no-browser` for the server only (every browser harness stubs the server), and
+    `--no-realtime` for `web/`, the build, `tests/harness/` or `run-tests.sh`, with the runner's Google Chrome
     (`CHROME=/usr/bin/google-chrome`). A layer reported SKIPPED fails the job.
   - `realtime`: the real-time harnesses, when the browser's files changed. They measure to 150 ms, so they have
     a runner of their own.
   - `docker`: the `linux/amd64` image builds, when its inputs changed (`Dockerfile`, `.dockerignore`,
-    `pyproject.toml`, `uv.lock`, `watchparty_server.py`, `watchparty/`, `web/`), from `main`'s BuildKit cache
-    (`cache-from: type=gha`, read-only).
+    `pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json`, `build-web.js`, `tsconfig.json`,
+    `watchparty_server.py`, `watchparty/`, `web/`), from `main`'s BuildKit cache (`cache-from: type=gha`, read-only).
   - `test`: passes when those three have. It is the one check `main`'s ruleset requires, by that name, so jobs can
     be split or added without touching the ruleset: add a new one to its `needs`.
 
-`.github/workflows/e2e.yml` runs the end-to-end scripts that need no Jellyfin and no macOS (`e2e_call.js`
-without its WebKit page and in four parts, `relayprobe_check.js`, `devices_check.js`, `weak_link.js`,
-`admin_check.js`, `stream_restart.js`) on pull requests that touch `web/`, `watchparty/` or the scripts, and by
-hand (*Run workflow*). The short ones share a job.
+`.github/workflows/e2e.yml` runs the end-to-end scripts for pull requests that touch `web/`, `watchparty/`, the
+build or the scripts:
+
+- `e2e`, on every push, drafts too: the ones that need no Jellyfin: `tests/e2e_hls/` and `tests/e2e_call/`, with `e2e_call.js` in
+  four parts, a job each, and without its WebKit page. The short ones share a job.
+- `jellyfin`, when a pull request is marked ready for review and on every push after that, **not while it is a
+  draft**: `tests/e2e_room/`, `tests/e2e_sim/` and `admin_login.py`, in 7 jobs side by side on the throwaway Jellyfin,
+  a new one for each script of `tests/e2e_room/`. A failed job ends with the output of what failed, and Jellyfin's log.
+- By hand, for a draft or a repeat: `gh workflow run e2e.yml --ref <branch>` runs everything. With
+  `-f scripts='tests/e2e_room/room.js'` (paths, a space between them) or `-f runs='reload.js real'` (how a line of the
+  list in `tests/e2e_sim/run.sh` begins) it runs only that, in one job. One that names nothing (a blank) fails.
+
+Everything takes about 12 minutes, and 75 runner minutes in all, so run a script here first and start only that
+one there. `tests/server/test_workflows.py` fails when a file of `tests/e2e_*/`, whatever its language, or a run in
+`tests/e2e_sim/run.sh`, is in no job. A new one goes in the job that is shortest.
 
 What takes the time in these tests is waiting, not work, so before adding a runner look for a wait to end sooner
 or to share (`--durations=20` for pytest). When this was set up (2026-12-24) the longest were real time that
 can't be hurried: `stream_restart.js` plays 80 s of film, `realtime-test-call.html` a minute of call.
 
-CI does not run the other manual checks above (they need a real Jellyfin, a live server or a real
-background tab), nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
+CI does not run `voicegate_check.js` (its speech comes from macOS's `say`), WebKit's part of `e2e_call.js`, what
+needs a live server, nor the deploy-list check in `tests/server/test_manifest.py` (it needs the host's
 list, `WP_DEPLOY_CONF`). Linux is also what the image runs on: its first run found a race macOS
 never showed (`/copies/file` before the server's fetch had made its `.part`, a 404).
 
@@ -279,7 +483,7 @@ never showed (`/copies/file` before the server's fetch had made its `.part`, a 4
   GitHub runner (`ubuntu-24.04-arm` for arm64; the image's ffmpeg would take hours under emulation),
   and published to the GitHub Container Registry as `ghcr.io/<owner>/<repo>`, tagged `sha-<commit>`
   and, unless a newer run on `main` has published or is under way, `latest`.
-- **Manual *Run workflow*** (`workflow_dispatch`): runs every test job in full first (which also warms
+- **Manual _Run workflow_** (`workflow_dispatch`): runs every test job in full first (which also warms
   `main`'s `uv`/`npm`/`pre-commit` caches when run on `main`), then builds and publishes (`sha-`
   tag only off `main`). Pull requests never publish.
 
@@ -307,20 +511,20 @@ one built from the same files, and it waits up to 30 minutes for a build still u
 image never changes afterwards, and `latest` stays the newest build of `main`, released or not.
 
 To fix an old release without the rest of `main`: branch from its tag (`git switch -c release/1.2
-v1.2.3`), cherry-pick the fix, push, and start *Run workflow* for CI on that branch (it runs the tests
+v1.2.3`), cherry-pick the fix, push, and start _Run workflow_ for CI on that branch (it runs the tests
 and publishes `sha-<commit>`). Then release `v1.2.4` with `--target release/1.2`.
 
 ## File layout
 
-The server is the `watchparty/` package, grouped by feature; `web/` holds exactly the files the
-server serves (one flat folder, because it is one flat URL space: each module loads its siblings
-from beside itself); every test lives under `tests/`.
+The server is the `watchparty/` package, grouped by feature; `web/` holds what the browser loads, and the
+build makes `web/dist/` out of it, which the server serves (one flat folder, because it is one flat URL space:
+each module loads its siblings from beside itself); every test lives under `tests/`.
 
 ```
 watchparty_server.py            # the launcher: `python watchparty_server.py`
 watchparty/                     # the server (aiohttp)
   app.py                        # create_app wires everything below; make_app (production), main, logging
-  assets.py                     # the served web files: the list (WEB_ASSETS), their build hash, their headers
+  assets.py                     # the served web files: the list (WEB_ASSETS), their build hash, their headers; is web/dist/ built
   settings.py                   # command line: port, web folder, the state files beside config.json
   config.py                     # config.json: defaults, validation, load/save
   profiles.py                   # per-user nickname/color/picture/GIFs store, persisted beside config.json
@@ -330,7 +534,7 @@ watchparty/                     # the server (aiohttp)
   messages.py                   # the messages on /ws: a type for each one a page or the server sends
   filestore.py                  # uploaded pictures as files under random ids: account pictures, GIFs
   admin.py                      # /admin, for Jellyfin's administrators: sessions, the settings saved, its pages filled in
-  pages/                        # the HTML of /admin and of its sign-in page, with {names} admin.py fills in
+  pages/                        # the HTML around /admin and its sign-in page, with {names} admin.py fills in
   telemetry.py                  # telemetry sink, the chat socket's RTT
   chat/
     hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
@@ -353,20 +557,97 @@ watchparty/                     # the server (aiohttp)
     fmp4.py                     # a converted copy's fragment index (time -> bytes), for movies in pieces
     subsync.py                  # the party room's subtitles against the sound (ffsubsync jobs, /subsync)
 web/                            # what the browser loads; nothing else lives here
-  chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
-  overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
-  overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
+  dist/                         # what is served, made by `npm run build`; not in git
+  src/                          # TypeScript: each file directly in it is an entry, built into the .js of its name
+    call.ts                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
+    local-copy.ts               # party copies: download ahead, play the copy (OPFS/folder store)
+    stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
+    css.d.ts                    # lets an entry import a stylesheet
+    inline/                     # the scripts in room.html and help.html themselves: room-head.ts, help-head.ts (before the
+                                #   first paint: the base path, light or dark, the room's colors, early requests), room-end.ts
+    ui-base.ts                  # React and what else of npm a page has once (window.__wpUiBase), and ui-base.css
+    ui/                         # the components of every React view (button, field, dialog, menu, setting, icon, ...);
+                                #   base.css: the tokens; store.ts, use-store.ts, draw.ts (at once);
+                                #   container.ts: where a popup goes; page.tsx: mount(), and what is there when a view breaks
+    admin.tsx, admin-signin.tsx # /admin and its sign-in page (the HTML around them: watchparty/pages/)
+    admin/                      # theirs. Without React: model.ts (what is typed, Save), settings.ts (the fields, what is
+                                #   sent), session.ts, signin.ts, watch-calls.ts (asks for the calls), calls.ts (their
+                                #   tables). Components: app.tsx, pages.tsx, parts.tsx, calls-view.tsx, signin-view.tsx,
+                                #   brand.tsx
+    shows/                      # what New room and Settings, Shows have in common, and no state of its own: the search that
+                                #   adds one (search.ts, search-box.tsx), the lists a show's episode is picked in
+                                #   (episode-picker.ts, lists.tsx), a row's name and buttons (row.tsx), library.ts (what is
+                                #   asked of Jellyfin)
+    home/                       # the room page's homepage, side panel, New room, and Settings' shell with You and This
+                                #   room (room/parts/home.tsx puts them on the page). Without React: sheets.ts (which of panel and Settings is up, at which part;
+                                #   sheets-page.ts: the page around them), rooms.ts, rail.ts and lines.ts (the homepage's), create.ts
+                                #   (New room), profile.ts, picture.ts, picture-file.ts (You), this-room.ts, guests.ts,
+                                #   api.ts (what is asked). Components: side.tsx, you.tsx, room-part.tsx, homepage.tsx,
+                                #   rail-view.tsx, new-room.tsx, watch-settings.tsx, guest-picker.tsx, text-setting.tsx, face.tsx
+    colors/                     # its colors, and light or dark (room/parts/colors.tsx): math.ts (the colors made readable), block.ts and colors.tsx (the Colors block,
+                                #   New room's too), swatch.tsx, paint.ts (sets them on <html>), mode.ts, mode-view.tsx
+    shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
+                                #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
+    call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's
+                                #   messages), pairs.ts (one connection each), ctl.ts (what they say on it), links.ts
+                                #   (what a link carries, once a second), report.ts (its stats), devices.ts, voice-iso.ts, sound.ts, duck.ts, view.ts
+                                #   (the snapshot), api.ts (window.__wpCall), photos.ts (call photos), relay-probe.ts,
+                                #   app.ts (what others hand it). Pure: tiers.ts, pressure.ts,
+                                #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send),
+                                #   errors.ts (how a join or a photo fails, for the overlay to read). Of call photos: photo-channel.ts,
+                                #   still.ts. The probe's Worker: probe-worker.ts
+    callview/                   # chat-overlay.js's: the call as it is seen. render.ts draws a snapshot of the call: look.ts
+                                #   (which cameras), tiles.ts, homes.ts (where each tile lives), stage.ts, boxes.ts,
+                                #   video-tab.ts, glide.ts. In React: the dock, Settings' Chat, Call and Devices, the photos'
+                                #   cards. Of each what it shows, as data (dock-shown.ts, settings-shown.ts), its store and what
+                                #   the controls do (dock-store.ts and dock.ts, settings.ts with settings-draw.ts, shots.ts) and
+                                #   its view (*-view.tsx); mount.tsx puts them on the page, open-settings.ts opens Settings.
+                                #   Besides: join.ts, said.ts (what it says as things change), watchdog.ts, photos.ts, mic.ts,
+                                #   mic-test.ts, devices.ts, bridge.ts (to call.js), state.ts (V, what they keep),
+                                #   display-size.ts. Pure: words, chips, flight, spots, watch
+    copies/                     # the party copies': app.ts (what others ask them), index-file.ts (index.json, which every
+                                #   version must read), state.ts (what they keep). pieces/: movies in pieces, within a storage
+                                #   budget, and their loaders for hls.js. window/: the window that lists the copies and their
+                                #   settings: engine.ts (what the two know of the rest), rows.ts, list.ts, settings.ts,
+                                #   opener.ts, the views, mount.tsx (puts them on the page)
+    room.ts                     # the party room page and the homepage (served at /room/<id> and /): puts R together, draws
+                                #   what is there from the start, signs in and opens the room
+    room/                       # its modules, no other entry's: app.ts (what they share, R), host.ts (window.__wpHost)
+                                #   and the pure ones (timeline, loading, tracks, shows, ...), which a test takes as they are.
+                                #   page/: the page itself: core.ts (R), heard, socket, controls, ...
+                                #   parts/: what each part gives R, and draws: bar.tsx (its views are bar/; the others
+                                #   say what is so in R.shown, shown.ts), sync.ts (sync/: the room's timeline, followed by this
+                                #   page's player), player.ts (player/: load.ts loads an item, from stream.ts, pieces.ts or a copy;
+                                #   its tracks, subtitles, volume), shows.tsx (shows/: list.ts, the list with this viewer's
+                                #   changes in it at once, part.ts, what the buttons do, ahead.ts, feed.ts, view.ts), info.tsx
+                                #   (info/, what the stage shows before there is a picture: view.ts, which page is up,
+                                #   words.ts, what it says, stage.ts, slot.ts), home.tsx, colors.tsx, gifs.tsx
+    chat-overlay.ts             # the chat over the room page (WS client, chat, dock, stickers, the call as it is seen),
+                                #   loaded by room.js: starts what the four folders below and callview/ have
+    overlay/                    # the overlay's: app.ts (its types) and the modules that know no page: messages.ts (lines,
+                                #   replies, reactions, unread as data), rows.ts (the chat's list as data), words.ts, emotes.ts,
+                                #   emoticons.ts, gifs.ts, stickers.ts, cams.ts, call.ts, stage.ts, places.ts, errors.ts;
+                                #   message-text.tsx draws what a message says, for any of them. With its state (page/): core.ts
+                                #   (state), asks.ts (what lower modules ask of upper ones), socket.ts, heard.ts (what each
+                                #   message does); chat.ts (what the chat shows: the store panel.tsx, list.tsx and form.tsx
+                                #   draw), changed by rows.ts, lines.ts, compose.ts, reply.ts, suggest.ts; follow.ts (the end of
+                                #   the list stays in sight), notices.ts and notice-list.tsx (the pop-ups), chat-picker.tsx over
+                                #   to-pick.ts, layout.ts, dock.ts, toggle.ts, gif-search.ts, ...
+    stickers/                   # what lies over the picture, and the tray: layer.ts (where the picture is), board.ts (the
+                                #   stickers on it), drag.ts, drop.ts, toasts.ts and toasts-view.tsx (messages over the
+                                #   picture), tray.tsx, state.ts (K, what they keep). Pure: cooldown.ts, cost.ts, place-tray.ts
+    gif-search/                 # the KLIPY search, in the emote picker and the sticker tray: search.ts (what it asks, and
+                                #   what there is to show), klipy.ts (its answers)
+    picker/                     # what the chat's emote picker and the sticker tray both draw: picker.tsx, cells.tsx,
+                                #   gif-search.tsx, over model.ts (a store of what shows), sections.ts (what there is to
+                                #   pick, and what a search finds) and walk-cells.ts (the arrow keys)
+    gifs/                       # the GIFs people add, the room's and their own (room/parts/gifs.tsx): sets.ts (the two sets), names.ts, form.ts and gif-form.tsx (add one),
+                                #   list.ts and gif-list.tsx (Settings')
+    telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
   chat-overlay.css              # panel + button styles
-  stall-telemetry.js            # player telemetry: stalls, errors, periodic samples -> /telemetry
-  call.js                       # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
-  call-photos.js, call-relayprobe.js   # its parts, loaded when needed: call photos; the relay probe
-  local-copy.js                 # party copies: download ahead, play the copy (OPFS/folder store)
-  local-copy-dialog.js          # its manager dialog, loaded at the first open
-  local-copy-roll.js            # its movies in pieces: parts within a storage budget, hls.js loaders
   help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
-  admin.css, admin.js, admin-signin.js   # /admin and its sign-in page (their HTML: watchparty/pages/)
-  room.html, room.js, room.css  # the party room page: Quick Connect, player, sync, subtitles (served at /room/<id>)
-  room-sync.js, room-shows.js, room-home.js, room-gifs.js, room-colors.js, room-player.js, room-info.js   # room.js's parts, loaded in order
+  admin.css                     # /admin's palette, Jellyfin's, and the page itself
+  room.html, room.css           # the party room page
   rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
   hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
   subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
@@ -375,26 +656,36 @@ web/                            # what the browser loads; nothing else lives her
 tests/
   server/                       # pytest: test_*.py, helpers.py (shared plumbing), conftest.py (no git hook variables)
   web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.js
-  harness/                      # browser harnesses, loaded from file:// against ../../web
+  harness/                      # browser harnesses, loaded from file:// against ../../web/dist
     render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
     no-motion.css, render-*.css #   the harness pages' own styles
+    admin-page.js               #   /admin's page without a server, for render-test-admin.html
     room-host-stub.js           #   what the pages load first: the stub window.__wpHost, no server, callStub()
+    room-page.js                #   for a page with the real room.js: it draws, and doesn't start by itself
     realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.js)
     call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
+    realtime-test-copies.html   #   REAL-TIME: a downloaded movie of several files, from the browser's real storage
     run-realtime.js             #   Playwright runner for realtime-*.html
-    pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse
+    pw-dock-hover.html, run-dock-hover.js   # the auto-hidden dock under a real mouse, its menu by keyboard
+    pw-chat.html, run-chat.js   #   the chat with a real keyboard and mouse, and pictures that come late
+    run-room.js                 #   the real room.html and help.html, with a server played to them
+    run-safari.js               #   the render-*.html in the Mac's own Safari, through safaridriver
+    serve.js                    #   the server of all of these, and the browser they ask for
   fixtures/                     # frag.mp4 (a real fMP4 fragment)
-  e2e_call/                     # manual pre-deploy call end-to-end: real server + overlay + call.js, Chrome + WebKit
-  e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server (manual)
-  e2e_room/                     # manual party-room end-to-end against a throwaway Jellyfin
+  e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
+  e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server
+  e2e_room/                     # the party room end to end against a throwaway Jellyfin
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh, instance.js) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
-run-tests.sh                    # every automated check (see above); --coverage
+  gen_protocol.py               # writes web/src/shared/protocol.gen.ts from watchparty/messages.py
+run-tests.sh                    # every automated check (see above); --browsers, --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image
-package.json                    # dev-only: Playwright for the harnesses, prettier, c8
-.c8rc.json                      # c8: the Node tests' coverage of web/*.js (--coverage)
+build-web.js                    # the build: web/ -> web/dist/ (Vite, Tailwind)
+package.json                    # dependencies: what the pages are built with; devDependencies: the tests' tools
+tsconfig.json, eslint.config.js # type and lint rules for web/src/
+.c8rc.json                      # c8: the Node tests' coverage of web/*.js and web/src/ (--coverage)
 ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
 .pre-commit-config.yaml         # the commit hooks: file hygiene, ruff, prettier, the fast tests
 .git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame

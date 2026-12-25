@@ -1,8 +1,9 @@
 #!/bin/bash
-# A throwaway Jellyfin for the manual e2e tests (tests/e2e_room/*.js, admin_login.py): the stock
-# jellyfin/jellyfin image (the version production runs) on 127.0.0.1:18096 or :18196 of the docker host,
-# generated test movies (three 10-minute ones and a 1-minute one) and a five-episode show, and two test
-# accounts (wp-alice, an admin, and wp-bob) that exist only inside this container.
+# A throwaway Jellyfin for the e2e tests that need one (tests/e2e_room, tests/e2e_sim, admin_login.py): the
+# stock jellyfin/jellyfin image (the version production runs) on 127.0.0.1:18096 or :18196 of the docker host,
+# generated test movies (three 10-minute ones and a 1-minute one) and two shows (five episodes that are
+# converted, two that play as they are), and two test accounts (wp-alice, an admin, and wp-bob) that exist
+# only inside this container. .github/workflows/e2e.yml runs those tests with it.
 # Each checkout (a worktree is one) gets its own, so two can test at once: the first is wp-sptest on 18096, the
 # second wp-sptest-1 on 18196, and the test scripts find theirs by themselves (instance.js). A label on the
 # container says whose it is. "up" and "down" never touch another checkout's; when WP_SPTEST_MAX of them (2: they
@@ -13,18 +14,20 @@
 # here and set WP_SPTEST_URL. Nothing outside the containers "wp-sptest" and "wp-sptest-make" and the volumes
 # wp-sptest-config, -cache, -media and -tv (or wp-sptest-1's) is touched. No folder of the host is mounted: for
 # each one, Docker Desktop on Windows asks the person at the screen, and won't start again once it is gone; and
-# Jellyfin's database dies on one (exit 135). A test that needs another film makes it with "make", and reads or
-# removes one with docker exec.
+# Jellyfin's database dies on one (exit 135). A test that needs a film of its own makes, reads and
+# removes it with docker exec.
 # On Windows run it in Git Bash, with Docker Desktop.
 # It runs on the docker host's own platform, except where that is arm64 and the Linux VM advertises SME:
 # there the arm64 image died with SIGILL (exit 132) at random moments, later at every start, with .NET's
 # hardware intrinsics off too (Apple M4, 2026-10-11), so it runs as linux/amd64, emulated. The same
 # host was fine once its VM stopped advertising SME (2026-12-21). WP_SPTEST_PLATFORM overrides the
 # choice. The movies are always made on the host's own platform: emulated, one took 117 s instead of 8.
-# No images are made for the movies: nothing a test needs.
-#   up   (default)  create and configure it        down  remove the container and its volumes
-#   url             print this checkout's address  platform  print the platform it would run on
-#   make            run the bash script on stdin where the movies are made: /media, /tv and film() (below)
+# No images are made for the movies: nothing a test needs. Their picture is one and the same, encoded once.
+#   up   (default)  a new Jellyfin, configured: nothing watched, nobody signed in (an earlier one's movies stay,
+#                   its accounts and history go: tests that find episodes already played fail for no reason)
+#   down            remove this checkout's container and its volumes, the movies too
+#   url             print this checkout's address
+#   platform        print the platform it would run on
 set -eu
 IMAGE=${WP_SPTEST_IMAGE:-jellyfin/jellyfin:12.4}
 PW=${WP_E2E_JF_PW:-wp-e2e-test}       # throwaway accounts on a loopback-only server
@@ -52,6 +55,7 @@ mine() { # this checkout's, if it has one
 volumes_gone() { docker volume rm -f "$NAME-config" "$NAME-cache" "$NAME-media" "$NAME-tv" >/dev/null; }
 
 case "${1:-up}" in
+up | platform) ;;
 down)
   mine || { echo "this checkout has no throwaway Jellyfin ($CHECKOUT)"; exit 0; }
   docker rm -fv "$NAME" "$NAME-make" >/dev/null 2>&1 || true
@@ -59,9 +63,14 @@ down)
   echo "removed $NAME and its volumes"
   exit 0
   ;;
-url | make)
+url)
   mine || { echo "this checkout has no throwaway Jellyfin: bash tests/e2e_jellyfin/throwaway_jellyfin.sh" >&2; exit 1; }
-  [ "$1" = make ] || { echo "$URL"; exit 0; }
+  echo "$URL"
+  exit 0
+  ;;
+*)
+  echo "usage: throwaway_jellyfin.sh [up|down|url|platform]" >&2
+  exit 2
   ;;
 esac
 
@@ -93,10 +102,6 @@ FILM
     docker run --rm -i --name "$NAME-make" --init -e TINI_KILL_PROCESS_GROUP=1 --platform "$NATIVE" \
       -v "wp-sptest$S-media:/media" -v "wp-sptest$S-tv:/tv" --entrypoint bash "$IMAGE" -eu -s
 }
-if [ "${1:-up}" = make ]; then
-  make
-  exit 0
-fi
 
 # Made before the movies are, and only then started: Docker gives a name to one container, so of two
 # checkouts that start at the same moment one gets it and the other goes on to the next.
@@ -114,8 +119,9 @@ lost() { # was it for the name, taken just now? Docker keeps a name a moment bef
 }
 claim() {
   local n seen id status owner held=
-  if mine; then # its volumes stay: "down" first for a fresh one
+  if mine; then # its movies stay
     docker rm -fv "$NAME" >/dev/null
+    docker volume rm -f "$NAME-config" "$NAME-cache" >/dev/null
     create
     return
   fi
@@ -143,12 +149,18 @@ claim() {
 claim
 
 make <<'MAKE'
+picture=/tmp/picture.mp4
+drawn() { # the picture of every movie, 10 minutes of it: drawing and encoding it is most of the work
+  [ -s "$picture" ] || film "$picture" -f lavfi -i "testsrc2=size=640x360:rate=25" -t 600 \
+    -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50
+}
 for spec in "A (2001)|440" "B (2002)|660"; do
   name=${spec%%|*}; hz=${spec##*|}
   f="/media/WP Test $name.mp4"
   [ -s "$f" ] && continue
-  film "$f" -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=$hz:sample_rate=48000" -t 600 \
-    -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 -c:a aac -b:a 96k -movflags +faststart
+  drawn
+  film "$f" -i "$picture" -f lavfi -i "sine=frequency=$hz:sample_rate=48000" -t 600 \
+    -c:v copy -c:a aac -b:a 96k -movflags +faststart
 done
 for i in $(seq 0 59); do
   printf '%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nline %d at %d:%02d\n\n' $((i + 1)) \
@@ -158,9 +170,11 @@ like_production() { # <file> <seconds> <Hz of the first sound>
   # a movie shaped like most of production's (2026-10-13: 39 of 43 movies are mkv with
   # AC3/EAC3/DTS/TrueHD first, which no browser plays, so a party copy has to be converted): mkv,
   # AC3 5.1 first, an AAC stereo second track, embedded English subtitles that say where they are
-  [ -s "$1" ] || film "$1" -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=$3:sample_rate=48000" \
+  [ -s "$1" ] && return
+  drawn
+  film "$1" -i "$picture" -f lavfi -i "sine=frequency=$3:sample_rate=48000" \
     -f lavfi -i "sine=frequency=330:sample_rate=48000" -i /tmp/c.srt -t "$2" \
-    -map 0:v -map 1:a -map 2:a -map 3:s -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 \
+    -map 0:v -map 1:a -map 2:a -map 3:s -c:v copy \
     -c:a:0 ac3 -ac:a:0 6 -b:a:0 384k -c:a:1 aac -ac:a:1 2 -b:a:1 96k -c:s srt \
     -metadata:s:a:0 language=eng -metadata:s:a:0 title=Surround -metadata:s:a:1 language=jpn \
     -metadata:s:s:0 language=eng -disposition:a:0 default
@@ -180,9 +194,10 @@ if [ ! -s "$f" ]; then
       printf 'Dialogue: 0,0:00:%02d.00,0:00:%02d.99,Main,{\\pos(160,60)\\frz10}SIGN %d\n' $i $i $i
     done
   } >/tmp/d.ass
-  film "$f" -f lavfi -i "testsrc2=size=640x360:rate=25" -f lavfi -i "sine=frequency=770:sample_rate=48000" -i /tmp/d.ass \
+  drawn
+  film "$f" -i "$picture" -f lavfi -i "sine=frequency=770:sample_rate=48000" -i /tmp/d.ass \
     -t 60 -map 0:v -map 1:a -map 2:s \
-    -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 -c:a aac -b:a 96k -c:s ass -metadata:s:s:0 language=eng \
+    -c:v copy -c:a aac -b:a 96k -c:s ass -metadata:s:s:0 language=eng \
     -attach /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf -metadata:s:t:0 mimetype=application/x-truetype-font
 fi
 # the room's shows (tests/e2e_room/room.js: an episode moving on, episodes downloading ahead): five 2-minute
@@ -191,6 +206,15 @@ fi
 mkdir -p "/tv/WP Show/Season 01"
 for n in 1 2 3 4 5; do
   like_production "/tv/WP Show/Season 01/WP Show - S01E0$n.mkv" 120 $((300 + n * 100))
+done
+# a show whose episodes play as they are (H.264 + AAC in mp4), so a party copy of one is the original
+mkdir -p "/tv/WP Plain/Season 01"
+for n in 1 2; do
+  f="/tv/WP Plain/Season 01/WP Plain - S01E0$n.mp4"
+  [ -s "$f" ] && continue
+  drawn
+  film "$f" -i "$picture" -f lavfi -i "sine=frequency=$((500 + n * 111)):sample_rate=48000" -t 600 \
+    -c:v copy -c:a aac -b:a 96k -movflags +faststart
 done
 MAKE
 
@@ -214,42 +238,40 @@ case "$info" in *StartupWizardCompleted*) ;; *) exit 1 ;; esac
 
 j() { curl -sSf -H "Content-Type: application/json" -H "Authorization: $AUTH${TOKEN:+, Token=\"$TOKEN\"}" "$@"; }
 TOKEN=
-case "$info" in *'"StartupWizardCompleted":false'*)
-  j -X POST "$URL/Startup/Configuration" -d '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}'
-  j "$URL/Startup/User" >/dev/null
-  j -X POST "$URL/Startup/User" -d "{\"Name\":\"wp-alice\",\"Password\":\"$PW\"}"
-  j -X POST "$URL/Startup/RemoteAccess" -d '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}'
-  j -X POST "$URL/Startup/Complete" ;;
-esac
+j -X POST "$URL/Startup/Configuration" -d '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}'
+j "$URL/Startup/User" >/dev/null
+j -X POST "$URL/Startup/User" -d "{\"Name\":\"wp-alice\",\"Password\":\"$PW\"}"
+j -X POST "$URL/Startup/RemoteAccess" -d '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}'
+j -X POST "$URL/Startup/Complete"
 TOKEN=$(j -X POST "$URL/Users/AuthenticateByName" -d "{\"Username\":\"wp-alice\",\"Pw\":\"$PW\"}" |
         python3 -c 'import json,sys; print(json.load(sys.stdin)["AccessToken"])')
-j "$URL/Users" | grep -q '"Name":"wp-bob"' ||
-  j -X POST "$URL/Users/New" -d "{\"Name\":\"wp-bob\",\"Password\":\"$PW\"}" >/dev/null
-j "$URL/Library/VirtualFolders" | grep -q '"Name":"Movies"' ||
-  j -X POST "$URL/Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=true&paths=%2Fmedia" \
+j -X POST "$URL/Users/New" -d "{\"Name\":\"wp-bob\",\"Password\":\"$PW\"}" >/dev/null
+j -X POST "$URL/Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=true&paths=%2Fmedia" \
     -d '{"LibraryOptions":{"EnableChapterImageExtraction":false,"ExtractChapterImagesDuringLibraryScan":false,
          "EnableTrickplayImageExtraction":false,"ExtractTrickplayImagesDuringLibraryScan":false,
          "TypeOptions":[{"Type":"Movie","MetadataFetchers":[],"ImageFetchers":[]}]}}'
-j "$URL/Library/VirtualFolders" | grep -q '"Name":"Shows"' ||
-  j -X POST "$URL/Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=true&paths=%2Ftv" \
+j -X POST "$URL/Library/VirtualFolders?name=Shows&collectionType=tvshows&refreshLibrary=true&paths=%2Ftv" \
     -d '{"LibraryOptions":{"EnableChapterImageExtraction":false,"ExtractChapterImagesDuringLibraryScan":false,
          "EnableTrickplayImageExtraction":false,"ExtractTrickplayImagesDuringLibraryScan":false,
          "TypeOptions":[{"Type":"Series","MetadataFetchers":[],"ImageFetchers":[]},
                         {"Type":"Season","MetadataFetchers":[],"ImageFetchers":[]},
                         {"Type":"Episode","MetadataFetchers":[],"ImageFetchers":[]}]}}'
-count() { j "$URL/Items?Recursive=true&IncludeItemTypes=$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["TotalRecordCount"])'; }
+# ready once every file is in the library with its streams read: an item is listed before that, and a page that
+# opens it then finds no sound and no subtitles in it
+want=$(MSYS_NO_PATHCONV=1 docker exec "$NAME" find /media /tv '(' -name '*.mp4' -o -name '*.mkv' ')' | wc -l)
+[ "$want" -gt 0 ] || { echo "found no movies in the container" >&2; exit 1; } # (docker exec failed: 0 of 0 is not up)
 scanning() {
   j "$URL/ScheduledTasks" | python3 -c 'import json,sys; sys.exit(all(t["State"] == "Idle" for t in json.load(sys.stdin) if t["Key"] == "RefreshLibrary"))'
 }
-# A new library is scanned by itself; one made by an earlier run doesn't see files added since without a scan.
-# Asked for during a scan, Jellyfin 12.4 can cancel that one and find nothing (2026-12-24).
-n=0; e=0
+# A new library is scanned by itself. A scan that ended without all of it is asked for again, but never during one:
+# Jellyfin 12.4 can then cancel that one and find nothing (2026-12-24).
+got=0
 for i in $(seq 1 120); do
-  n=$(count Movie)
-  e=$(count Episode)
-  [ "$n" -ge 4 ] && [ "$e" -ge 5 ] && break
+  got=$(j "$URL/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=MediaStreams" |
+        python3 -c 'import json,sys; print(sum(bool(i.get("MediaStreams")) for i in json.load(sys.stdin)["Items"]))')
+  [ "$got" -ge "$want" ] && break
   scanning || j -X POST "$URL/Library/Refresh" >/dev/null
   sleep 1
 done
-[ "$n" -ge 4 ] && [ "$e" -ge 5 ] || { echo "only $n of 4 movies and $e of 5 episodes turned up in the library" >&2; exit 1; }
-echo "$NAME up on $URL with $n movies and $e episodes (accounts wp-alice, wp-bob)"
+[ "$got" -ge "$want" ] || { echo "only $got of the $want movies and episodes are in the library after 2 minutes" >&2; exit 1; }
+echo "$NAME up on $URL with $got movies and episodes (accounts wp-alice, wp-bob)"

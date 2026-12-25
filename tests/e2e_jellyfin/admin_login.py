@@ -3,7 +3,7 @@
 identity.jellyfin_admin_login, identity.jellyfin_is_admin and the /admin routes on top of them: HTTP Basic,
 and the browser's session from /admin/session. The pytest suite injects a fake Jellyfin; this is the check that the real one
 answers as that code expects, and that the sign-in leaves no session behind.
-Manual, not in run-tests.sh. It needs the throwaway Jellyfin (throwaway_jellyfin.sh: wp-alice, an
+Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin (throwaway_jellyfin.sh: wp-alice, an
 administrator, and wp-bob) or any Jellyfin with those two accounts.
 Usage (repo root): .venv/bin/python tests/e2e_jellyfin/admin_login.py
   WP_SPTEST_URL (default: this checkout's own throwaway), WP_E2E_JF_PW (default: the throwaway's).

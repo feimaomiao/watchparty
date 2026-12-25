@@ -39,7 +39,7 @@ def _probe(base: str) -> str:
 
 
 def _frame(n: int) -> bytes:
-    return struct.pack(">Id", n, 1234.5) + bytes(148)  # what call-relayprobe.js sends: 160 bytes
+    return struct.pack(">Id", n, 1234.5) + bytes(148)  # what web/src/call/probe-worker.ts sends: 160 bytes
 
 
 async def _closed_with(ws: ClientConnection) -> int | None:

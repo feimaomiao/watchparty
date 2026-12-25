@@ -1,35 +1,47 @@
 #!/bin/bash
-# Every simulation in this folder, one after another (never side by side: see lib.js), against the
-# throwaway Jellyfin that is already up. ~20 min. Prints each one's last line and exits 1 if any failed.
-#   bash tests/e2e_sim/run.sh        (WP_SIM_ROOT=<checkout> to run another checkout's server and pages)
+# The simulations in this folder, one after another (never side by side: see lib.js), against the
+# throwaway Jellyfin that is already up. ~30 min for all. A failed one's output is printed whole; exits 1 if any did.
+#   bash tests/e2e_sim/run.sh                                        all of them
+#   bash tests/e2e_sim/run.sh reload.js 'downloads_bad_link.js .* conv'   only the runs below that begin like this
+# WP_SIM_ROOT=<checkout> runs another checkout's server and pages.
+# .github/workflows/e2e.yml shares these runs out over its jobs; tests/server/test_workflows.py checks that none is
+# left out.
 cd "$(dirname "$0")/../.." || exit 1
-bash tests/e2e_sim/plain_show.sh || exit 1
-out=$(mktemp -d)
+runs='start_hidden_tab.js
+start_hidden_tab.js solo
+hidden_next.js
+hidden_next.js off
+hidden_next.js real
+copies_hidden_tab.js
+copies_hidden_tab.js nocache
+downloads_bad_link.js cuts conv
+downloads_bad_link.js hangs conv
+downloads_bad_link.js night conv
+downloads_bad_link.js cuts plain
+downloads_bad_link.js hangs plain
+socket_drops.js
+socket_drops.js late
+reload.js
+reload.js real
+camera_glide.js
+camera_glide.js float
+pure_popout.js pop-first
+pure_popout.js pure-first
+pure_popout.js night'
+out=$(mktemp)
 fail=0
-run() {
-  name=$(echo "$*" | tr ' /' '__')
-  if node "tests/e2e_sim/$1" "${@:2}" > "$out/$name.txt" 2>&1; then echo "ok    $*"; else fail=1; echo "FAIL  $*   ($out/$name.txt)"; grep -E "FAIL|ERROR" "$out/$name.txt" | cut -c1-300; fi
-}
-run start_hidden_tab.js
-run start_hidden_tab.js solo
-run hidden_next.js
-run hidden_next.js off
-run hidden_next.js real
-run copies_hidden_tab.js
-run copies_hidden_tab.js nocache
-run downloads_bad_link.js cuts conv
-run downloads_bad_link.js hangs conv
-run downloads_bad_link.js night conv
-run downloads_bad_link.js cuts plain
-run downloads_bad_link.js hangs plain
-run socket_drops.js
-run socket_drops.js late
-run reload.js
-run reload.js real
-run camera_glide.js
-run camera_glide.js float
-run pure_popout.js pop-first
-run pure_popout.js pure-first
-run pure_popout.js night
-echo "output: $out"
+[ $# -gt 0 ] || set -- .
+for want in "$@"; do
+  chosen=$(grep -E "^($want)" <<< "$runs") || { fail=1; echo "FAIL  no run in this file begins with: $want"; continue; }
+  while read -r script args; do
+    # shellcheck disable=SC2086 # the arguments are words
+    if node "tests/e2e_sim/$script" $args > "$out" 2>&1 < /dev/null; then
+      echo "ok    $script $args"
+    else
+      fail=1
+      echo "FAIL  $script $args"
+      cat "$out"
+    fi
+  done <<< "$chosen"
+done
 exit $fail

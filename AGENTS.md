@@ -11,9 +11,9 @@ streams, and sign-in; nothing is installed into `jellyfin-web`.
 Documentation map (keep each fact in its home doc and link rather than duplicate):
 
 - [docs/architecture.md](docs/architecture.md) — system topology, `/ws` wire protocol, HTTP routes
-  and auth, browser ES5 boot chain, `window.__wpHost` contract, and design rationale.
+  and auth, browser build and boot chain, `window.__wpHost` contract, and design rationale.
 - [docs/development.md](docs/development.md) — local dev loop (with and without Jellyfin),
-  pre-commit hooks, test layers, writing tests, manual e2e checks, CI, and the full file layout.
+  pre-commit hooks, test layers, end-to-end scripts, writing tests, CI, and the full file layout.
 - [docs/telemetry.md](docs/telemetry.md) — telemetry rows, access/server logs, relay probe, server
   emote polling, and party-copy server internals.
 - [README.md](README.md) — host-facing features, Docker quickstart, self-hosting, settings,
@@ -24,26 +24,31 @@ Documentation map (keep each fact in its home doc and link rather than duplicate
 
 ```bash
 uv sync                                        # .venv (Python 3.13) from uv.lock: aiohttp + dev group
-npm install                                    # dev-only: Playwright, prettier, c8
+npm install                                    # React; Vite and Tailwind for the build; Playwright, tsc, eslint, prettier, c8
+npm run build                                  # web/ -> web/dist/, what the server serves (npm run watch: at every change)
 .venv/bin/pre-commit install                   # commit + merge hooks
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 
-./run-tests.sh                                 # ty + pytest + Node + headless Chrome + real-time harnesses
-./run-tests.sh --no-browser                    # fast layers only (ty + pytest + Node)
-./run-tests.sh --no-realtime                   # all but the real-time harnesses (over a minute); --realtime: only those
+./run-tests.sh                                 # build + ty + tsc + eslint + pytest + Node + headless Chrome + real-time harnesses
+./run-tests.sh --no-browser                    # fast layers only (no Chrome)
+./run-tests.sh --no-realtime                   # all but the real-time harnesses (over a minute); --realtime: the build and only those
+./run-tests.sh --browsers                      # the build and the harnesses in Firefox, WebKit and the Mac's own Safari (opens a window, ~5 min)
 ./run-tests.sh --coverage --no-browser         # same, with pytest-cov + c8 summaries (htmlcov/, coverage/)
 .venv/bin/ty check                             # type check every Python file, the tests too
 .venv/bin/pytest -q                            # all server tests (-n 4: side by side, as run-tests.sh does)
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
 node tests/web/test-overlay-logic.js           # one Node helper suite
 node tests/harness/run-realtime.js [file]      # real-time WebRTC harnesses (needs Playwright)
+node tests/toolchain.js run tests/gen_protocol.py   # after a change to messages.py: web/src/shared/protocol.gen.ts
 node tests/toolchain.js run <script> [args]    # any .js/.py, scratch ones too, with Playwright and the .venv
 
 .venv/bin/python watchparty_server.py --config <dir>/config.json   # run server locally
 ```
 
 Add Python packages with `uv add <pkg>` (or `uv add --dev <pkg>`) and commit both `pyproject.toml`
-and `uv.lock` (the Docker image installs from `uv.lock`).
+and `uv.lock` (the Docker image installs from `uv.lock`). An npm package that ends up in the pages, or builds
+them, goes in `dependencies` (the image installs those); anything else in `devDependencies`. Run `npm install <pkg>`
+in a worktree of your own, never in the main checkout. Each worktree has its own `node_modules`: run `npm ci` in a new one.
 
 ## Rules and what enforces them
 
@@ -71,14 +76,19 @@ another process is editing.
 
 | Rule | Enforced by |
 | --- | --- |
-| Python, Chrome and Playwright come from `tests/toolchain.js`, never from a path or a `require` of your own | `test_toolchain.py` |
-| Tests in two worktrees never meet: a server's port comes from `freePort()`, never a number | `test_toolchain.py` |
+| Python, Chrome, Playwright, Vite, `tsc` and `eslint` come from `tests/toolchain.js`, never from a path of your own. `build-web.js` and `eslint.config.js` name their packages, and are started through it | `test_toolchain.py` |
+| Tests in two worktrees never meet: a server's port comes from `freePort()`, never a number. It builds `web/dist/` first, as `CHROME`, `playwright` and `WEB_DIST` do, so no check runs on old pages; no script names that folder itself | `test_toolchain.py` |
 | The throwaway Jellyfin's address and container come from `tests/e2e_jellyfin/instance.js`: each worktree has its own. `throwaway_jellyfin.sh down` when done, two is all there are | `test_throwaway_jellyfin.py`; you for the `down` |
+| `pytest` runs on a `web/dist/` built from `web/` as it is now | `conftest.py` stops it |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |
 | A Python docstring is one summary line that ends in a period, then an empty line and the details | `ruff` (D) |
-| The end-to-end scripts still match the UI they drive | `e2e.yml` for the six that need no Jellyfin; you for `e2e_room/`, `e2e_sim/` and `voicegate_check.js` |
+| The end-to-end scripts still match the UI they drive | `e2e.yml` (what needs a Jellyfin: not while the pull request is a draft); you for `voicegate_check.js` and WebKit's part of `e2e_call.js` |
+| Every file of `tests/e2e_*/` has a job in `e2e.yml`, a reason in `MANUAL` why it can't, or is in `PARTS` | `test_workflows.py` |
+| An error nobody caught on a page fails the script or the harness, and so does a script, stylesheet or font its server doesn't have. It is fixed in the page, never ignored in the script | `tests/toolchain.js` (`playwright`) and `tests/e2e_sim/cdp.js`, for every script and the Playwright harnesses; `run-tests.sh` for the errors of `render-*.html` |
+| The end-to-end scripts click as a person does (`page.click`, `tab.click`): a scripted click presses hidden buttons too | `test_real_clicks.py`; you for a value set by script (a select, a slider) |
+| The pages keep the ids, `wp-` classes, `data-*` attributes, `window.__wp*` hooks with their members, and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is in no source any more (stylesheets don't count); `e2e.yml` for one on the wrong thing, and with `tsc` for a hook's members |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
 | A workflow job after a skipped one says when it runs. The check main requires, `test` in `ci.yml`, waits for every job that must pass | `test_workflows.py` |
@@ -90,7 +100,7 @@ another process is editing.
 | Read values that tests monkeypatch through their home module at call time (`identity.JELLYFIN_URL`, `settings.WEB_DIR`, `wire.now_ms()`), never `from x import` by value | You |
 | Module globals a function reassigns (`global X`) are declared with their type at module level | `ty check` |
 | Shared state has a typed key in `watchparty/keys.py`: `app[keys.HUB]`, never `app["hub"]` | `ty check` for its type; `pytest` fails on a string key |
-| A message on `/ws` has its shape in `watchparty/messages.py`, its `case` in `Hub._handle_message` and its name in [docs/architecture.md](docs/architecture.md) | `ty check` for the shape and the `case`; `test_messages.py` for the docs |
+| A message on `/ws` has its shape in `watchparty/messages.py`, its `case` in `Hub._handle_message` and its name in [docs/architecture.md](docs/architecture.md); the page's types are made from it | `ty check` for the shape and the `case`; `test_messages.py` for the docs; `test_protocol.py` for the page's types |
 | Mutate the containers in `app[...]`; don't assign new keys after startup (`aiohttp` freezes `Application`) | You |
 | JSON state files live beside `config.json`, are written by `jsonfile.write_json` (atomic), and have a type that says what is in them | You |
 | The server reads no environment variables of its own: every setting is a `config.json` key validated in `watchparty/config.py` | You |
@@ -100,13 +110,33 @@ another process is editing.
 
 | Rule | Enforced by |
 | --- | --- |
-| Plain ES5-style IIFEs: no build step, bundler, UI framework or runtime npm dependency | You |
-| Read `window.__wpHost` at call time, never at module load. Split modules share a namespace on `window` (`__wpRoomApp`, `__wpOverlayApp`, `__wpCallApp`, `__wpLocalCopyApp`), and load order matters | You |
-| Maps start as `Object.create(null)` or `dict()`, above all when people choose the keys (usernames, call ids, emote and show names) | `test_browser_maps.py` (no new `{}` maps) |
+| Code of ours is TypeScript in `web/src/`: a `.js` in `web/` is somebody else's | `test_manifest.py` |
+| `web/src/<name>.ts` or `.tsx` is an entry, built into the classic script `<name>.js`. What entries import goes in a folder of `web/src/`, as `.ts`, `.tsx` or `.css` | the build stops at any other file |
+| What a page has to have before its first paint is a script of `web/src/inline/`, which the build puts into the page (`<script data-inline="<name>.ts"></script>`): no script is written in the HTML | `test_ui_base.py`; `run-room.js` for what is there at the first paint |
+| No `any`, no cast (`as X`, `x!`, `let x!: T`, `declare x: T` in a class) and no `@ts-` comment in `web/src/`: what comes from outside is checked where it enters | `eslint` (`eslint.config.js`); `tsc` (`tsconfig.json`); `test_web_lint.py` that no comment turns a rule off for a whole file |
+| Only syntax that can be erased, and imports that name the file as it is (`./part/x.ts`, not `x.js`): Node runs the `.ts` files in the tests | `tsc`; `eslint` |
+| The served code is not minified and its functions keep their names (error reports carry stacks); `ui-base.js` alone is, as nothing in it is ours. File names carry no hash | `test_build_web.py` for the minifying; you for the rest |
+| A React view draws with the components of `web/src/ui/`: Base UI and `createRoot` are used there alone, and an npm package a page has once is a line of `web/src/ui-base.ts` ([how to write a view](docs/development.md#writing-a-react-view)). It imports what it uses of React by name, never `React`, and no package with `import()` | `eslint`; `tsc` that no view takes `window.__wpUiBase`; the build stops at a second copy, however it got there, and at an `import()` of one; `test_ui_base.py` that a page loads `ui-base.js` first and `ui-base.css` last |
+| What a view does (players, sockets, timers, requests) is in `.ts` modules over a store (`ui/store.ts`); an effect is for the page alone (focus, scroll, title), and its arrow has braces | `eslint` for a `createStore()` in a `.tsx`, and for the braces of an arrow written in the call; you for the rest |
+| A color in a `.tsx` is a token of `web/src/ui/base.css`, and a new shade a variable of `room.css`'s palette first. Tailwind makes no class an older view has, and a view names none that Tailwind doesn't make | `test-view-classes.js` for the last; `eslint` for numbers, functions and `style={{ ... }}`; `test_ui_base.py` for the colors in `ui-base.css`, by whatever class, and for the older views' classes, where a script names them as it sets them; `render-test-ui.html` for the tokens; you for the rest |
+| A popup's `Portal` has `{...usePopupPlace(anchor)}`: it lies over the whole window, in fullscreen too, and is dark over the picture | `eslint` that there is one, and that no `Portal` goes by another name; `render-test-ui.html` for the place |
+| A popup that takes the focus keeps the keys pressed in it, or with the focus nowhere: the room's player hears every other one, and Escape leaves the party | `render-test-ui.html` for `Dialog`, `run-dock-hover.js` for `Menu`; you for a new one |
+| A component of `web/src/ui/` keeps nothing outside of itself, no context or store either: every entry has its own copy | `eslint` for `createContext`; `test_web_lint.py` for a `let`, a container or a `createStore()`; you for the rest |
+| Every npm package in what is served has its license in `packages-NOTICE.txt`. The build writes it | the build |
+| Two entries that import one module each hold a copy of it: share only what keeps no state. State goes on the namespace they share on `window`; modules bound to one entry's state go in its own folder (every folder of `room/`: `room.ts`; `overlay/page/`, `callview/` and `stickers/`: `chat-overlay.ts`; `call/`: `call.ts`; `copies/`: `local-copy.ts`), which no other entry imports | `test_web_lint.py` for those folders (`OWNERS`), and anywhere for a `let`, a `createStore()` or a container that isn't typed `Readonly`; you for the rest |
+| Read `window.__wpHost` at call time, never at module load. | You |
+| Modules import in one direction, never in a circle. A lower one that needs something of an upper one asks through a module both know (`overlay/page/asks.ts`), or what they share moves into a third | `test_web_lint.py` |
+| `room.js` is one script: its modules import `R` (`room/page/core.ts`) and read it at call time, and `room.ts` alone puts it together and starts what draws or listens. `chat-overlay.js`, `call.js` and `local-copy.js` are one each too: their modules import each other, and the entry alone starts things, in the order written there | the page stops at an `R` read too early; you for the rest |
+| What a script puts on `window` for the tests alone (`__wpRoomApp`, `__WATCHPARTY_TEST__`, `__WP_CALL_TEST__`, `__WP_LC_TEST__`) is read by nothing in `web/src/` | `test_web_lint.py` |
+| Maps are a `Map`, never `{}`, above all when people choose the keys (usernames, call ids, emote and show names) | `eslint` |
 | `room.css` and `chat-overlay.css` take colors from the palette's variables, never written out, so light mode works. What lies over the picture is in a `.wp-dark` area (see [docs/architecture.md](docs/architecture.md#light-and-dark)) | `test-room-logic.js`; `render-test-layout.html` for which areas are dark |
-| Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html` and `render-test-room-home.html` for what they cover; you for the rest |
-| Helpers copied on purpose across standalone modules (`softClipCurve`, `connKind`, `ahead`, `fallbackProfile`, `directSound`, JS/Python `replyExcerpt`) change together | the Node tests |
-| `web/` is flat and holds only served files, listed in `WEB_ASSETS` (`watchparty/assets.py`), and their `*-NOTICE.txt` | `test_manifest.py` |
+| Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html`, `render-test-room-home.html` and `render-test-room-info.html` for what they cover; you for the rest |
+| A helper several scripts use has one source, in `web/src/shared/`. JavaScript and Python each have `replyExcerpt`: the two change together | the Node tests |
+| JSON from outside (a server, another browser, `localStorage`) is `unknown` until a reader of `web/src/shared/` has looked at it | `eslint` (nothing is `any`, no cast) |
+| `web/src/shared/protocol.gen.ts` is written by `tests/gen_protocol.py`, never by hand; a `switch` over a message's `type`, or any other union, has a `case` for every member | `test_protocol.py` for the file; `eslint` for the `switch` |
+| Every served file is listed in `WEB_ASSETS` (`watchparty/assets.py`) and has one source, `web/<name>` or `web/src/<name>.ts(x)`. `web/` holds nothing else but `*-NOTICE.txt`, `src/` and `dist/` | `test_manifest.py` |
+| `web/dist/` is made by the build and never edited or committed | `.gitignore`; the next build writes over it |
+| What the image is built from is in `ci.yml`'s two path lists | `test_workflows.py` |
 | Never reformat or edit vendored files: they stay byte-for-byte upstream (`rnnoise-NOTICE.txt` pins a SHA-256). A new one needs a `<name>-NOTICE.txt` with version, source and license | `.prettierignore` and `&vendored` keep the formatters off; you for the rest |
 
 **Product, privacy, and infrastructure**
@@ -134,15 +164,19 @@ To update, replace `.claude/skills/impeccable/` with the new release and keep th
 
 ## Verification guide
 
-The pre-commit hook runs only `--no-browser` (`ty` + `pytest` + Node). Headless Chrome harnesses
+The pre-commit hook runs only `--no-browser` (the build, `ty`, `tsc`, `eslint`, `pytest`, Node). Headless Chrome harnesses
 require `--virtual-time-budget` (handled by `./run-tests.sh`). Real-time harnesses that cannot run
 report `SKIPPED`, never passed (CI treats `SKIPPED` as failure). Playwright pages are always
 "visible" and allow autoplay, so background-tab and autoplay regressions must use the raw-CDP
-scripts in `tests/e2e_sim/`.
+scripts in `tests/e2e_sim/`. A pull request that touches `web/` or `watchparty/` runs every end-to-end script
+below (`e2e.yml`), those that need a Jellyfin only once it is no longer a draft: run the relevant ones here before
+you push. Each script of `tests/e2e_room/` wants a new
+throwaway Jellyfin (`up` makes one), and only one runs at a time in a worktree
+([several worktrees](docs/development.md#testing-in-several-worktrees-at-once)).
 
 | If you change | Run before merging |
 | --- | --- |
-| Anything under `web/` | Full `./run-tests.sh` (browser harnesses included) |
+| Anything under `web/`, or the build | Full `./run-tests.sh` (browser harnesses included), and on a Mac `./run-tests.sh --browsers`: CI runs neither Firefox nor Safari |
 | Call logic, signaling, or call UI | `node tests/e2e_call/e2e_call.js` (and `relayprobe_check.js` / `devices_check.js` if touched) |
 | Stream timing/seeking (`trueTimeLoader`, `farSeek`, `atHole`) or `hls.js` | `node tests/e2e_hls/stream_restart.js` |
 | `/admin`'s page or its sign-in page | `node tests/e2e_call/admin_check.js` |

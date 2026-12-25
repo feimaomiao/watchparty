@@ -8,7 +8,23 @@ const fs = require('fs'),
   os = require('os'),
   path = require('path');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const { CHROME } = require('../toolchain');
+const { CHROME, notFound, pageError } = require('../toolchain');
+
+// Where a person would click on an element, or why they couldn't. Runs in the page.
+const place = e => {
+  if (!e) return { why: 'is not on the page' };
+  e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  const b = e.getBoundingClientRect(),
+    at = { x: b.left + b.width / 2, y: b.top + b.height / 2 },
+    hit = document.elementFromPoint(at.x, at.y);
+  if (!b.width || !b.height) return { why: 'is hidden' };
+  if (e.disabled) return { why: 'is disabled' };
+  if (!e.contains(hit)) return { why: 'is under ' + (hit ? hit.cloneNode().outerHTML : 'nothing: off the screen') };
+  return at;
+};
+
+// every tab a script or a page opens, and every worker of one, is listened to by itself
+const EVERY = ['Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }];
 
 class Tab {
   constructor(br, targetId, sessionId) {
@@ -41,18 +57,35 @@ class Tab {
   reload() {
     return this.send('Page.reload', {});
   }
-  // a real click (a user gesture, as far as the page and Chrome's autoplay rules can tell)
-  async realClick(sel) {
-    const r = await this.eval(s => {
-      const e = s ? document.querySelector(s) : document.body;
-      if (!e) return null;
-      const b = e.getBoundingClientRect();
+  // A click as a person makes it, on what a selector or a function finds in the page (with `arg`): waited for,
+  // and an error when it can't be clicked, because it is hidden, say, or something lies over it
+  async click(target, arg) {
+    const find = typeof target === 'string' ? s => document.querySelector(s) : target,
+      look = '(' + place + ')((' + find + ')(' + JSON.stringify(find === target ? arg : target) + '))',
+      end = Date.now() + 10000;
+    for (;;) {
+      const at = await this.eval(look);
+      if (!at.why) return this.mouse(at);
+      if (Date.now() > end) throw new Error('no click: ' + target + ' ' + at.why);
+      await sleep(100);
+    }
+  }
+  // Only a sign of life for Chrome's autoplay rules: in the middle of `sel`, on whatever is there
+  async touch(sel) {
+    const at = await this.eval(s => {
+      const b = document.querySelector(s).getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-    }, sel || '');
-    if (!r) return false;
+    }, sel);
+    await this.mouse(at);
+  }
+  async press(key) {
+    await this.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+  }
+  async mouse({ x, y }) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     for (const type of ['mousePressed', 'mouseReleased'])
-      await this.send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 });
-    return true;
+      await this.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   }
 }
 
@@ -80,8 +113,15 @@ class Browser {
       '--use-mock-keychain'
     ].concat(opts.headless ? ['--headless=new'] : [], opts.args || [], ['about:blank']);
     const proc = spawn(CHROME, args, { stdio: 'ignore' });
-    const f = path.join(dir, 'DevToolsActivePort');
-    for (let i = 0; i < 100 && !fs.existsSync(f); i++) await sleep(100);
+    process.on('exit', () => proc.kill());
+    // up when it has written its port there: the first start on a CI runner takes over 10 s
+    const f = path.join(dir, 'DevToolsActivePort'),
+      asked = Date.now();
+    while (!fs.existsSync(f) || !fs.readFileSync(f, 'utf8').includes('\n')) {
+      if (proc.exitCode !== null || proc.signalCode) throw new Error('Chrome ended before it was up');
+      if (Date.now() - asked > 120000) throw new Error('Chrome is not up after 2 minutes');
+      await sleep(100);
+    }
     const [port, wsPath] = fs.readFileSync(f, 'utf8').trim().split('\n');
     const br = new Browser();
     br.proc = proc;
@@ -90,6 +130,24 @@ class Browser {
     br.id = 0;
     br.pending = new Map();
     br.handlers = [];
+    br.sessions = new Map(); // each tab's, by its targetId
+    br.on(m => {
+      if (m.method === 'Runtime.exceptionThrown') {
+        const d = m.params.exceptionDetails;
+        pageError(d.url || '?', (d.exception && d.exception.description) || d.text);
+      }
+      const entry = m.method === 'Log.entryAdded' && m.params.entry;
+      if (entry && entry.source === 'network' && / 404 /.test(entry.text))
+        br.send('Target.getTargetInfo', {}, m.sessionId).then(
+          t => notFound(t.targetInfo.url, entry.url),
+          () => {}
+        );
+      if (m.method !== 'Target.attachedToTarget' || /^chrome/.test(m.params.targetInfo.url)) return; // (its own extensions)
+      br.sessions.set(m.params.targetInfo.targetId, m.params.sessionId);
+      // (a tab a page opened stands still until the last one, whatever waitForDebuggerOnStart says)
+      for (const [method, params] of [['Runtime.enable'], ['Log.enable'], EVERY, ['Runtime.runIfWaitingForDebugger']])
+        br.send(method, params, m.params.sessionId).catch(() => {}); // (a worker has less of them)
+    });
     br.ws = new WebSocket('ws://127.0.0.1:' + port + wsPath);
     await new Promise((res, rej) => {
       br.ws.onopen = res;
@@ -103,6 +161,7 @@ class Browser {
         m.error ? p.rej(new Error(p.method + ': ' + m.error.message)) : p.res(m.result);
       } else if (m.method) br.handlers.forEach(h => h(m));
     };
+    await br.send(...EVERY);
     return br;
   }
   send(method, params, sessionId) {
@@ -121,9 +180,8 @@ class Browser {
       url: url || 'about:blank',
       background: !!background
     });
-    const { sessionId } = await this.send('Target.attachToTarget', { targetId, flatten: true });
-    const t = new Tab(this, targetId, sessionId);
-    await t.send('Runtime.enable');
+    while (!this.sessions.has(targetId)) await sleep(10);
+    const t = new Tab(this, targetId, this.sessions.get(targetId));
     await t.send('Page.enable');
     return t;
   }

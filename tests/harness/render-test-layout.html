@@ -1,8 +1,9 @@
 <!doctype html><html><head>
 <meta name="virtual-time-budget" content="25000"><meta charset="utf-8">
 <title>LAYOUT_PENDING</title>
-<link rel="stylesheet" href="../../web/chat-overlay.css">
-<link rel="stylesheet" href="no-motion.css"></head>
+<link rel="stylesheet" href="../../web/dist/chat-overlay.css">
+<link rel="stylesheet" href="no-motion.css">
+<link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
 <!-- Harness for the per-viewer layouts: chat Sidebar/Floating and video Sidebar/Floating chosen
      independently (every combination), the camera column, chat off, the draggable chat button
@@ -17,7 +18,8 @@
   var SNAP = callStub();
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
 </script>
-<script src="../../web/chat-overlay.js"></script>
+<script src="../../web/dist/ui-base.js"></script>
+<script src="../../web/dist/chat-overlay.js"></script>
 <script>
 (function () {
   var fails = [];
@@ -46,6 +48,20 @@
   function settings(on) { if (vis($('.wp-setpanel')) === on) return; if (on) $('[data-wp="settings"]').click(); else window.__wpHost.closeSettings(); }
   function mode(which, m) { settings(true); $('[data-wp="set' + which + '"] [data-mode="' + m + '"]').click(); settings(false); }
   function bgA(p) { var m = getComputedStyle(p).backgroundColor.match(/rgba?\(([^)]+)\)/); var v = m ? m[1].split(',') : []; return v.length > 3 ? +v[3] : 1; }
+
+  // ---- 0 the room's own buttons, pressed before the page is whole (the dock comes with DOMContentLoaded) ----
+  ck('0 (the dock is not there yet)', document.readyState === 'loading' && !$('.wp-dock'));
+  try {
+    var o = window.__wpOverlay;
+    o.chat(); o.stickers();
+    ck('0 before the dock: chat and stickers do nothing', !$('.wp-panel') && !$('.wp-stktray') && o.view().chat === false, JSON.stringify(o.view()));
+    var join = window.__wpCall.join, joins = 0;
+    window.__wpCall.join = function () { joins++; return join.apply(this, arguments); };
+    o.call(true).then(function (joined) {
+      window.__wpCall.join = join;
+      ck('0 before the dock: no call is joined', joined === false && !joins);
+    });
+  } catch (e) { fails.push('0 before the dock: threw ' + e.message); }
   function inCall(cam) {
     emit({ inCall: true, id: 'me', members: [{ id: 'p0', user: 'Bob' }, { id: 'me', user: 'Alice' }],
            local: { stream: cam ? fakeStream() : null, mic: true, cam: !!cam },
@@ -68,7 +84,7 @@
     }
     function look(what, areas) { Object.keys(areas).forEach(function (k) { var got = side(areas[k][0]); ck('13 ' + what + ': ' + k + ' ' + areas[k][1], got === areas[k][1], got); }); }
     function nameLum() { return lum(getComputedStyle($$('.wp-msg .wp-user', p).pop()).color); }   // (the last one said)
-    page.rel = 'stylesheet'; page.href = '../../web/room.css';
+    page.rel = 'stylesheet'; page.href = '../../web/dist/room.css';
     page.addEventListener('load', function () { try {
       var dock = $('.wp-dock');
       if (!T.state.open) T.state.btn.click();
@@ -104,6 +120,8 @@
     var T = window.__WATCHPARTY_TEST__, p = T.state.panel, area = $('[data-wp="call"]', p), btn = T.state.btn, dock = $('.wp-dock');
     if (dock) dock.dispatchEvent(new MouseEvent('mouseenter'));   // hovered: the full dock (it auto-hides otherwise, see 11)
     try {
+      var sheets = $$('link[rel="stylesheet"]').map(function (l) { return l.href.split('/').pop(); });
+      ck('0 the chat puts its stylesheet before the one of the React views, which is the last', !!$('link[data-wp-style]') && sheets[sheets.length - 1] === 'ui-base.css', sheets);
       btn.click();                                           // open the chat
       inCall(true);
 
@@ -219,17 +237,18 @@
           ck('9 no call: no video anywhere', $$('.wp-tile').length === 0 && $$('.wp-vbox').length === 0 && !vis($('.wp-camcol')));
           settings(true);
           // a device list that lands while its dropdown is open must not rebuild the options under it
-          var dm = $('[data-wp="devmic"]'), T0 = T.state.call.devices;
-          T.state.call.devices = { mic: [{ id: 'm1', label: 'Mic One' }], cam: [], spk: [], labeled: true };
+          var dm = $('[data-wp="devmic"]'), T0 = T.call.devices;
+          T.call.devices = { mic: [{ id: 'm1', label: 'Mic One' }], cam: [], spk: [], labeled: true };
           emit({});
           dm.focus();
           var opt0 = dm.options[0];
-          T.state.call.devices = { mic: [{ id: 'm1', label: 'Mic One' }, { id: 'm2', label: 'Mic Two' }], cam: [], spk: [], labeled: true };
+          T.call.devices = { mic: [{ id: 'm1', label: 'Mic One' }, { id: 'm2', label: 'Mic Two' }], cam: [], spk: [], labeled: true };
           emit({});
           ck('9 device options not rebuilt while the dropdown has focus', dm.options[0] === opt0 && dm.options.length === 2, dm.options.length);
           dm.blur();
+          __wpUiBase['react-dom'].flushSync(function () {}); // (React draws it a moment later)
           ck('9 the new device list applies once it closes', dm.options.length === 3 && dm.options[2].textContent === 'Mic Two', dm.options.length);
-          T.state.call.devices = T0;
+          T.call.devices = T0;
           settings(false);
           mode('chat', 'sidebar');
           ck('9 no call: sidebar chat docks as usual', has('wp-chat-docked') && has('wp-open') && vis(p));

@@ -1,6 +1,15 @@
-// Pure-helper tests for call.js. Run: node tests/web/test-call-logic.js
+// Tests of the call's pure modules (web/src/call/). Run: node tests/web/test-call-logic.js
 'use strict';
-const c = require('../../web/call.js');
+const c = {
+  ...require('../../web/src/call/tiers.ts'),
+  ...require('../../web/src/call/pressure.ts'),
+  ...require('../../web/src/call/pairing.ts'),
+  ...require('../../web/src/call/picture.ts'),
+  ...require('../../web/src/call/stats.ts'),
+  ...require('../../web/src/call/voice.ts'),
+  ...require('../../web/src/call/signal.ts'),
+  ...require('../../web/src/call/photo-channel.ts')
+};
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -125,7 +134,6 @@ eq(
   ],
   [true, false, false, false, false]
 );
-eq("PIECES_SAFE_S is the roll's urgent line", c.PIECES_SAFE_S, require('../../web/local-copy-roll.js').ROLL_URGENT_S);
 // ---- shedOrder: camera goes first, audio keeps a floor ----
 eq(
   'shed 0..3 (no pressure = the top tier: a link is still capped by what its viewer asks)',
@@ -597,22 +605,22 @@ eq('capsIdx', c.capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000
 eq('receive ceiling: 720p unless pure call or a free link', [c.receiveCeil(false), c.receiveCeil(true)], [3, 4]);
 // a free link (10-31): the movie plays from a party copy (or enough pieces) and nothing is downloading
 [
-  ['playing a copy, nothing downloading', { srcKind: 'copy' }, null, true],
-  ['a paused copy counts too', { srcKind: 'copy', playing: false }, null, true],
-  ['not while a copy downloads (paced, unseen by pressure)', { srcKind: 'copy' }, { itemId: 'x' }, false],
-  ['not on hls', { srcKind: 'hls' }, null, false],
-  ['not on progressive', { srcKind: 'progressive' }, null, false],
-  ['not on an unknown source', {}, null, false],
-  ['no health (nothing playing)', null, null, false],
-  ['stale health', { srcKind: 'copy', t: NOW - 6000 }, null, false],
-  ['pieces with 120 s here', { srcKind: 'pieces', hereS: 120 }, null, true],
-  ['pieces with 120 s here, paused', { srcKind: 'pieces', hereS: 120, playing: false }, null, true],
-  ['not on pieces with 119 s here', { srcKind: 'pieces', hereS: 119 }, null, false],
-  ['not while a job downloads', { srcKind: 'pieces', hereS: 500 }, { itemId: 'x' }, false],
-  ['not while the roll bursts (pieces)', { srcKind: 'pieces', hereS: 500 }, { roll: true }, false],
-  ['not while the roll bursts (copy)', { srcKind: 'copy' }, { roll: true }, false],
-  ['stale pieces health', { srcKind: 'pieces', hereS: 500, t: NOW - 6000 }, null, false]
-].forEach(([name, h, job, want]) => eq(`free link: ${name}`, c.linkFree(h && H(h), job, NOW), want));
+  ['playing a copy, nothing downloading', { srcKind: 'copy' }, false, true],
+  ['a paused copy counts too', { srcKind: 'copy', playing: false }, false, true],
+  ['not while a copy downloads (paced, unseen by pressure)', { srcKind: 'copy' }, true, false],
+  ['not on hls', { srcKind: 'hls' }, false, false],
+  ['not on progressive', { srcKind: 'progressive' }, false, false],
+  ['not on an unknown source', {}, false, false],
+  ['no health (nothing playing)', null, false, false],
+  ['stale health', { srcKind: 'copy', t: NOW - 6000 }, false, false],
+  ['pieces with 120 s here', { srcKind: 'pieces', hereS: 120 }, false, true],
+  ['pieces with 120 s here, paused', { srcKind: 'pieces', hereS: 120, playing: false }, false, true],
+  ['not on pieces with 119 s here', { srcKind: 'pieces', hereS: 119 }, false, false],
+  ['not while a job downloads', { srcKind: 'pieces', hereS: 500 }, true, false],
+  ['not while the roll bursts (pieces)', { srcKind: 'pieces', hereS: 500 }, true, false],
+  ['not while the roll bursts (copy)', { srcKind: 'copy' }, true, false],
+  ['stale pieces health', { srcKind: 'pieces', hereS: 500, t: NOW - 6000 }, false, false]
+].forEach(([name, h, coming, want]) => eq(`free link: ${name}`, c.linkFree(h && H(h), coming, NOW), want));
 // per person: [the picture's height on screen, the ceiling, the tier]
 [
   [0, undefined, 0], // not on screen (0 / missing / junk): off
@@ -782,9 +790,10 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
 // ---- boostVerdict: a boosted voice that stalls or goes silent while voice arrives ----
 {
   const B = c.BOOST,
-    z = { stallMs: 0, quietMs: 0 };
+    z = { stallMs: 0, quietMs: 0, db: -127 };
+  // (n checks after the first, which only notes the level)
   const run = (n, s) => {
-    let st = z,
+    let st = { ...z, db: s.db },
       r = null;
     for (let i = 0; i < n; i++) {
       r = c.boostVerdict(st, s, B);
@@ -815,7 +824,7 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
   );
   let st = c.boostVerdict(
     c.boostVerdict(
-      c.boostVerdict(z, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 }, B).st,
+      c.boostVerdict({ ...z, db: -20 }, { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 }, B).st,
       { dtMs: 1000, clockMs: 1000, db: -20, peak: 0 },
       B
     ).st,
@@ -829,7 +838,7 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
   );
   eq(
     'boost: a pause between words keeps the count (neither in nor out)',
-    c.boostVerdict(st, { dtMs: 1000, clockMs: 1000, db: -127, peak: 0 }, B).st.quietMs,
+    c.boostVerdict({ ...st, db: -127 }, { dtMs: 1000, clockMs: 1000, db: -127, peak: 0 }, B).st.quietMs,
     3000
   );
   eq('boost: clock stopped 3 s: stalled', run(3, { dtMs: 1000, clockMs: 0, db: -127, peak: 0 }).fail, 'stalled');
@@ -846,9 +855,31 @@ eq('duck: a clock stepping back changes nothing', c.duckStep(talk, -127, -5000, 
   );
   eq(
     'boost: a throttled tick (4 s late, voice in, nothing out) adds nothing',
-    c.boostVerdict({ stallMs: 0, quietMs: 3000 }, { dtMs: 4000, clockMs: 4000, db: -20, peak: 0 }, B),
-    { st: { stallMs: 0, quietMs: 3000 }, fail: null }
+    c.boostVerdict({ stallMs: 0, quietMs: 3000, db: -20 }, { dtMs: 4000, clockMs: 4000, db: -20, peak: 0 }, B),
+    { st: { stallMs: 0, quietMs: 3000, db: -20 }, fail: null }
   );
+  // A voice that comes and goes on a beat (Chrome's fake microphone beeps), looked at at every moment
+  // of the beat. What comes out is 30 ms behind the level. The number of checks until it fails, 0: never.
+  const beat = (every, phase, dt, plays) => {
+    const loud = t => ((t % every) + every) % every < 120,
+      level = t => (loud(t) ? -20 : -127);
+    let st = { ...z, db: level(phase) };
+    for (let i = 1; i <= 60; i++) {
+      const t = phase + i * dt;
+      let peak = 0;
+      for (let u = t - B.lookMs; plays && u <= t && !peak; u++) if (loud(u - 30)) peak = 0.3;
+      const r = c.boostVerdict(st, { dtMs: dt, clockMs: dt, db: level(t), peak }, B);
+      if (r.fail) return i;
+      st = r.st;
+    }
+    return 0;
+  };
+  const failing = [];
+  for (const every of [400, 500, 1000, 1500, 2000, 5000])
+    for (const dt of [1000, 1010, 1250])
+      for (let ph = 0; ph < every; ph += 10) if (beat(every, ph, dt, true)) failing.push([every, dt, ph]);
+  eq('boost: a voice that plays never fails, whatever moment of it the checks meet', failing, []);
+  eq('boost: the same voice with nothing coming out is starved after 4 checks', beat(500, 10, 1000, false), 4);
 }
 
 // ---- pure-call logging: what holds each direction, and when a line is due ----
@@ -905,19 +936,157 @@ eq(
   eq('ice: relay only with no servers = not forced', c.rtcConfig(null, true), { iceServers: [] });
 }
 
-// ---- the boosted voice's soft clipper: a copy of room.js clipCurve (the movie's volume boost) ----
+// ---- what another page sends, checked where it comes in (an older or a newer page may be the one sending) ----
 {
-  const room = require('../../web/room.js');
-  [
-    [2, 4097],
-    [1.5, 101]
-  ].forEach(([max, n]) =>
-    eq(
-      `softClipCurve copies agree, max ${max}`,
-      Array.from(c.softClipCurve(max, n)),
-      Array.from(room.clipCurve(max, n))
-    )
+  const cand = { candidate: 'candidate:1 1 udp 1 192.0.2.1 5 typ host', sdpMid: '0', sdpMLineIndex: 0 };
+  eq("candidate: a browser's own passes as it is", c.readCandidate({ ...cand, usernameFragment: 'x' }), {
+    ...cand,
+    usernameFragment: 'x'
+  });
+  eq('candidate: null fields stay null', c.readCandidate({ candidate: '', sdpMid: null, sdpMLineIndex: 0 }), {
+    candidate: '',
+    sdpMid: null,
+    sdpMLineIndex: 0
+  });
+  eq('candidate: a field of the wrong kind is left out', c.readCandidate({ ...cand, sdpMLineIndex: '0' }), {
+    candidate: cand.candidate,
+    sdpMid: '0'
+  });
+  eq(
+    'candidate: without its text it is none',
+    [null, 'junk', 5, [cand], {}, { ...cand, candidate: 5 }].map(x => c.readCandidate(x) === undefined),
+    [true, true, true, true, true, true]
   );
+  eq('description: passes as it is', c.readDescription({ type: 'offer', sdp: 'v=0' }), { type: 'offer', sdp: 'v=0' });
+  eq(
+    'description: no type, or none a browser knows, is none',
+    [{ sdp: 'v=0' }, { type: 'later', sdp: 'v=0' }, null, 'v=0'].map(x => c.readDescription(x) === undefined),
+    [true, true, true, true]
+  );
+  eq('rtc: the two fields', c.readRtc({ g: 'g1', d: { type: 'offer' } }).d, { type: 'offer' });
+  eq(
+    'rtc: anything else has neither',
+    [null, 'x', 5].map(x => [c.readRtc(x).g, c.readRtc(x).d]),
+    [
+      [undefined, undefined],
+      [undefined, undefined],
+      [undefined, undefined]
+    ]
+  );
+  const ctl = m => c.readCtl(typeof m === 'string' ? m : JSON.stringify(m));
+  eq('ctl: a signal keeps what it carries', ctl({ t: 'sig', kind: 'ice', g: 'g1', data: cand }), {
+    t: 'sig',
+    kind: 'ice',
+    g: 'g1',
+    data: cand
+  });
+  eq('ctl: caps', ctl({ t: 'caps', down: { v: 4, a: 2 } }), { t: 'caps', down: { v: 4, a: 2 } });
+  eq(
+    'ctl: caps of a tier there is not are passed over',
+    [
+      { t: 'caps' },
+      { t: 'caps', down: null },
+      { t: 'caps', down: { v: 5, a: 0 } },
+      { t: 'caps', down: { v: 1, a: -1 } },
+      { t: 'caps', down: { v: 1.5, a: 0 } },
+      { t: 'caps', down: { v: '2', a: 0 } }
+    ].map(ctl),
+    [null, null, null, null, null, null]
+  );
+  eq(
+    'ctl: pressure is held to 0..3, and is 0 for no number',
+    [0, 2, 7, -2, 1.7, undefined, 'x'].map(p => ctl({ t: 'pressure', p }).p),
+    [0, 2, 3, 0, 1, 0, 0]
+  );
+  eq('ctl: bye', ctl({ t: 'bye' }), { t: 'bye' });
+  eq('ctl: what this page does not know is passed over', ['{bad', '5', 'null', '{"t":"later"}', '[]'].map(ctl), [
+    null,
+    null,
+    null,
+    null,
+    null
+  ]);
+  const note = m => c.readPhotoNote(JSON.stringify(m));
+  eq('photo: what comes', note({ t: 'photo', rid: 'r1', w: 9, h: 8.5, size: 20 }), {
+    t: 'photo',
+    rid: 'r1',
+    w: 9,
+    h: 8,
+    size: 20
+  });
+  eq('photo: a size that is no number is no size', note({ t: 'photo', rid: 'r1', w: 9, h: 8, size: '20' }).size, 0);
+  eq('photo: the end', note({ t: 'end', rid: 'r1' }), { t: 'end', rid: 'r1' });
+  eq(
+    'photo: anything else is none',
+    [note({ t: 'end' }), note({ t: 'x', rid: 'r1' }), c.readPhotoNote('{')],
+    [null, null, null]
+  );
+}
+
+// ---- the roster and the snapshot, on a page as bare as they need ----
+{
+  global.document = { currentScript: null };
+  global.window = {};
+  const { S } = require('../../web/src/call/state.ts'),
+    { onFrame } = require('../../web/src/call/session.ts'),
+    { snapshot } = require('../../web/src/call/view.ts');
+  const heard = [];
+  const peer = id => ({
+    id,
+    pc: { connectionState: 'connected' },
+    remote: { getVideoTracks: () => [] },
+    applied: { v: 1, a: 1 },
+    badSince: null,
+    level: 0
+  });
+  const member = more => ({ id: 'b', user: 'bob', nick: 'Bobby', cam: true, mic: false, grace: false, ...more });
+  S.inCall = S.admitted = true;
+  S.id = 'me';
+  S.peers.b = peer('b');
+  S.listeners.push(snap => heard.push(snap.peers.b));
+  const say = members => onFrame({ type: 'call-state', members, pure: false, pureBy: '', purePaused: false });
+  const seen = p => [p.name, p.user, p.remoteCam, p.remoteMic, p.photos];
+  say([member({ photos: true })]);
+  eq('roster: who they are, as it comes', seen(heard.at(-1)), ['Bobby', 'bob', true, false, true]);
+  say([member({ nick: '', cam: false, mic: true })]);
+  eq('roster: ...and what changes', seen(heard.at(-1)), ['bob', 'bob', false, true, false]);
+  say([]);
+  eq('roster: gone from it (a server just back), as they last were', seen(heard.at(-1)).slice(0, 2), ['bob', 'bob']);
+  global.MediaStream = class {
+    getVideoTracks = () => [];
+  };
+  global.RTCPeerConnection = class {
+    connectionState = 'new';
+    createDataChannel = () => ({ readyState: 'connecting' });
+    addTransceiver = () => ({});
+  };
+  say([member({ id: 'c', user: 'carol', nick: 'Carol' })]);
+  eq('roster: somebody new has their name at once', seen(snapshot().peers.c), ['Carol', 'carol', true, false, false]);
+  // what is on the roster and not yet on the peers is no business of a snapshot
+  S.members = [member({ nick: 'Rob' })];
+  const was = JSON.stringify(S.peers.b);
+  snapshot();
+  eq('snapshot: it only reads', JSON.stringify(S.peers.b) === was, true);
+  // left between the ask and the answer
+  const { leave } = require('../../web/src/call/session.ts'),
+    ok = { type: 'call-ok', id: 'me', peers: ['d'] },
+    said = [];
+  S.peers = Object.create(null);
+  S.members = [];
+  S.joining = { resolve: () => said.push('joined'), reject: e => said.push(e.message) };
+  S.admitted = false;
+  leave('group');
+  onFrame(ok);
+  eq(
+    'an answer to a join that was left: no call, and the join says so',
+    [said, S.admitted, Object.keys(S.peers), S.joining],
+    [['join cancelled'], false, [], null]
+  );
+  Object.assign(S, { inCall: true, id: 'again', joining: { resolve: () => said.push('joined again') } });
+  onFrame(ok);
+  eq('nor to the next one', [S.admitted, Object.keys(S.peers), said.length], [false, [], 1]);
+  onFrame({ ...ok, id: 'again' });
+  eq('which has an answer of its own', [S.admitted, Object.keys(S.peers), said[1]], [true, ['d'], 'joined again']);
 }
 
 if (failures) {

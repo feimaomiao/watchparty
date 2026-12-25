@@ -5,28 +5,28 @@
      the parent (a fake watchparty relay) over postMessage, since file:// frames are opaque
      origins. Not a harness itself: run-tests.sh only runs render-*.html and realtime-*.html. -->
 <script>window.__wpCallDebug = /debug/.test(location.search);</script>
-<script src="../../web/call.js"></script>
+<script src="../../web/dist/call.js"></script>
 <script>
   var me = location.hash.slice(1);
   var healthTimer = null;
   function up(msg) { msg.from = me; parent.postMessage(msg, '*'); }
-  // The boost check looks once a second; Chrome's fake mic beeps on a fixed beat. When the two line up,
-  // every look falls on a beep's first ~25 ms (voice arriving, nothing out yet) and a voice that plays
-  // fine is called starved, then stays on its element until a click, which never comes here. That rule
-  // is tested in test-call-logic.js; the stalled rule stays on.
-  __WP_CALL_TEST__.BOOST.starvedMs = Infinity;
   __wpCall.attach(function (frame) { up({ kind: 'frame', frame: frame }); });
 
+  // (Firefox never answers for a connection that is closed meanwhile, and throws when asked for its description)
+  function stats(pc) {
+    return Promise.race([pc.getStats(), new Promise(function (r) { setTimeout(r, 1000, new Map()); })]);
+  }
   function status() {
     var peers = __wpCall._debug.peers(), ids = Object.keys(peers), out = {};
     return Promise.all(ids.map(function (id) {
       var p = peers[id], pc = p.pc;
-      return pc.getStats().then(function (r) {
+      return stats(pc).then(function (r) {
         var o = { state: pc.connectionState, sig: pc.signalingState, ctl: p.ctl && p.ctl.readyState,
                   inV: 0, inA: 0, outV: null, outA: null, ufrag: null };
         r.forEach(function (s) {
           if (s.type === 'inbound-rtp') { if (s.kind === 'video') o.inV += s.bytesReceived || 0; else o.inA += s.bytesReceived || 0; }
         });
+        if (pc.signalingState === 'closed') { out[id] = o; return; }
         ['video', 'audio'].forEach(function (k) {
           var tr = p.tx[k];
           if (!tr) return;

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 import pytest
 from aiohttp import web
-from helpers import checked_cfg, default_cfg, http, scratch_path, start
+from helpers import admin_page, checked_cfg, default_cfg, http, scratch_path, start
 
 from watchparty import admin, identity, keys, settings
 from watchparty import config as cfgmod
@@ -180,7 +180,7 @@ def test_admin_never_shows_a_secret_and_a_save_keeps_the_ones_it_leaves_out() ->
                 "klipyKey": False,
             }
             page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
-            assert "s3cret" not in page and 'id="ntfyToken"' in page and 'data-kept="1"' in page
+            assert "s3cret" not in page and admin_page(page)["kept"] == out["secrets"]
             assert "s3cret" not in (await loop.run_in_executor(None, lambda: http(base + "/config.json")))[2]
             # a later save without them keeps them; "" clears one
             assert (await post({"instanceName": "Friday"}))[0] == 200
@@ -208,19 +208,21 @@ def test_sign_in_is_turned_off_only_in_the_file_and_the_password_is_kept_hashed(
         app, runner, base = await _app()
         loop = asyncio.get_running_loop()
         post = lambda body, pw="pw": loop.run_in_executor(None, lambda: _post(base, body, pw))
-        page = lambda: loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))[2])
+        page = lambda: loop.run_in_executor(None, lambda: admin_page(http(base + "/admin", headers=_basic("pw"))[2]))
         # off trusts every name: never from the page every Jellyfin administrator opens
         for body in ({"jellyfinAuth": False}, {"jellyfinAuth": False, "adminPassword": "new pass word"}):
             st, out = await post(body)
             assert st == 400 and out["error"].startswith("jellyfinAuth") and "config.json" in out["error"]
             assert app[keys.CONFIG]["jellyfinAuth"] is True
-        assert 'id="jellyfinAuth" type="checkbox" checked disabled' in await page()
+        assert (await page())["settings"][
+            "jellyfinAuth"
+        ] is True  # (its checkbox is off then: jellyfinAuth in pages.tsx)
         await runner.cleanup()
         # set off in the file: the page changes the password (kept hashed), never to none
         app, runner, base = await _app(
             cfg=default_cfg() | {"jellyfinAuth": False, "adminPassword": admin.hash_password("pw")}
         )
-        assert 'id="jellyfinAuth" type="checkbox"  aria' in await page()  # (it can be turned back on)
+        assert (await page())["settings"]["jellyfinAuth"] is False  # (it can be turned back on)
         st, out = await post({"adminPassword": ""})
         assert st == 400 and out["error"].startswith("adminPassword")
         assert (await post({"adminPassword": "new pass word"}))[0] == 200
@@ -405,7 +407,7 @@ def test_a_password_that_is_no_text_and_ffmpeg_are_refused() -> None:
         assert st == 400 and "config.json" in out and app[keys.CONFIG]["ffmpeg"] == "ffmpeg"
         assert (await raw('{"ffmpeg": "ffmpeg", "instanceName": "Friday"}'))[0] == 200
         page = (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_basic("pw"))))[2]
-        assert 'id="ffmpeg" type="text" readonly' in page and "ffmpeg:{page" not in page
+        assert admin_page(page)["settings"]["ffmpeg"] == "ffmpeg"
         await runner.cleanup()
 
     asyncio.run(scenario())

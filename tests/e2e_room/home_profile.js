@@ -17,7 +17,7 @@
 //      browser gets the sign-in page, where an administrator's name and password open it; the shared
 //      password opens nothing; signing out on the homepage ends her session there too; a browser
 //      signed in nowhere uses Quick Connect from /admin's sign-in page and lands on the page it asked for
-// Manual, not in run-tests.sh. It needs the throwaway Jellyfin's two accounts and no media:
+// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
 //   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
 //   node tests/e2e_room/home_profile.js [screenshot-dir]
 const { chromium } = require('../toolchain').playwright;
@@ -154,7 +154,6 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       ['A', A],
       ['B', B]
     ]) {
-      p.on('pageerror', e => console.log('pageerror ' + n, String(e).slice(0, 200)));
       p.on('response', r => {
         if (/\/rooms\.json/.test(r.url()) && r.ok()) roomsAnswers[n]++;
       });
@@ -230,8 +229,9 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     // any color (the browser's own picker): a dark one comes back lifted, and the page draws the answer
     await A.evaluate(() => {
       const own = document.querySelector('#wp-you [data-wp="setcolorown"]');
-      own.value = '#000033';
-      own.dispatchEvent(new Event('change', { bubbles: true }));
+      // (as the browser's picker does it: not by the field's own setter, which React hears, and input before change)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(own, '#000033');
+      for (const type of ['input', 'change']) own.dispatchEvent(new Event(type, { bubbles: true }));
     });
     const lifted = await until(async () => {
       const p = await wp('/profile', ta);
@@ -265,7 +265,6 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     const made = await wp('/rooms', ta, { name: 'profile check', shows: [] });
     const A2 = await ctxA.newPage(),
       B2 = await ctxB.newPage();
-    A2.on('pageerror', e => console.log('pageerror A2', String(e).slice(0, 200)));
     await A2.goto(WP + '/room/' + made.id);
     await B2.goto(WP + '/room/' + made.id);
     const inRoom = p => until(() => p.evaluate(() => !!document.querySelector('.wp-panel [data-wp="input"]')), 15000);
@@ -402,7 +401,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     // /admin for her, none for him; the guide is the room's ? at the top
     const serverSec = async (p, shot) => {
       await p.bringToFront();
-      await p.evaluate(() => document.querySelector('[data-wp="settings"]').click());
+      await p.click('[data-wp="settings"]');
       await until(
         () =>
           p.evaluate(() => !document.getElementById('wp-settings').hidden && !!document.getElementById('wp-set-chat')),
@@ -572,9 +571,7 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
         }),
       15000
     );
-    const linkSeen = seen
-      .slice(mark)
-      .filter(x => x.who === 'B' && !/calls\.json|admin(-signin)?\.(css|js)/.test(x.what));
+    const linkSeen = seen.slice(mark).filter(x => x.who === 'B' && !/calls\.json|\.(css|js)$/.test(x.what));
     ck(
       "4 a link from another site: in on the session the browser holds (its cookie didn't come with the link)",
       viaLink === '/admin#rooms' &&
@@ -596,7 +593,6 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
       adminA.evaluate(() => fetch(location.pathname + '/session', { cache: 'no-store' }).then(r => r.status));
     const before = await live();
     const homeA = await ctxA.newPage(); // (the homepage again, beside /admin)
-    homeA.on('pageerror', e => console.log('pageerror home A', String(e).slice(0, 200)));
     await homeA.goto(WP + '/');
     await homeA.click('#wp-navbtn');
     await homeA.click('#wp-home-signout');
@@ -616,7 +612,6 @@ const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)
     // a browser signed in nowhere, at /admin#calls: Use Quick Connect (the home page's sign-in), and back
     const ctxC = await browser.newContext({ viewport: { width: 1200, height: 760 } }),
       C = await ctxC.newPage();
-    C.on('pageerror', e => console.log('pageerror C', String(e).slice(0, 200)));
     await C.goto(WP + '/admin#calls');
     const offered = await until(
       () =>

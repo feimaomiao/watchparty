@@ -1,9 +1,23 @@
-// Pure-helper tests for room.js (the party room page). Run: node tests/web/test-room-logic.js
+// Tests of the party room's logic (web/src/room/), and of its parts, in the built room.js on a page of the tests' own
+// (fake-room.js).
+// Run: node tests/web/test-room-logic.js
 'use strict';
-const r = require('../../web/room.js');
-const colors = require('../../web/room-colors.js');
-const lc = require('../../web/local-copy.js');
-const tel = require('../../web/stall-telemetry.js');
+const fs = require('fs'),
+  path = require('path');
+const { quiet, roomPage, inline, head } = require('./fake-room.js');
+const from = (dir, names) =>
+  Object.assign({}, ...names.split(' ').map(name => require(`../../web/src/${dir}/${name}.ts`)));
+// the room's pure modules
+const r = {
+  ...from('shared', 'buffer clip-curve connection jellyfin person room-settings wheel'),
+  ...from(
+    'room',
+    'bar-view home info jellyfin-address kept link loading numbers play-row player-health settings shows'
+  ),
+  ...from('room', 'socket-health status-line subtitles timeline tracks true-time up-next words')
+};
+const { PIECES_SAFE_S } = r;
+const colors = from('colors', 'math');
 let failures = 0;
 function eq(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -30,9 +44,9 @@ function finish() {
   }
   console.log('all room helper tests passed');
 }
-// ---- the room's GIFs (room-gifs.js) ----
+// ---- the room's GIFs (gifs/names.ts) ----
 {
-  const g = require('../../web/room-gifs.js');
+  const g = require('../../web/src/gifs/names.ts');
   eq(
     'gifName: what a name can have, out of the file name',
     [
@@ -238,16 +252,7 @@ function finish() {
     [{ accent: '#93b5ff' }, { accent: '#93b5ff', bg: '#101820' }, { bg: '#101820' }, { accent: '#93b5ff' }, null, null]
   );
   // room.html's first script, before the first paint, in the room at `path`: [property, value]s it sets
-  const early = (at, store) => {
-    const code = /\(function \(\) \{\s*try \{\s*var id = [\s\S]*?\}\)\(\);/.exec(read('web/room.html'))[0],
-      set = [];
-    new Function('location', 'localStorage', 'document', code)(
-      { pathname: at },
-      { getItem: k => store[k] ?? null },
-      { documentElement: { style: { setProperty: (k, v) => set.push([k, v]) } } }
-    );
-    return set;
-  };
+  const early = (at, store) => head('room.html', { at, get: k => store[k] ?? null }).set;
   const kept = {};
   const ls = { getItem: k => kept[k] ?? null, setItem: (k, v) => (kept[k] = v), key: i => Object.keys(kept)[i] };
   r.roomSettingPut(ls, 'abc123', 'wp_room_theme', colors.keptColors({ accent: '#93b5ff' }), 1);
@@ -351,7 +356,6 @@ function finish() {
   const FIXED = {
     '.wp-badge': 'color: #fff', // on red
     '.wp-newbar': 'color: #fff',
-    '.wp-lc-b.wp-lc-danger': '', // white on a red that is the same on both
     '.wp-swatch': 'box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25)', // the edge of a color to pick
     '.wp-swatch-own': 'background: conic-gradient(' // any color
   };
@@ -390,25 +394,18 @@ function finish() {
     ['.wp-panel { color: #fff }', '.x { background: rgba(0, 0, 0, .5) }', '.y { box-shadow: 0 0 9px black }']
   );
 
-  // Who chooses it: room.html's script, the same in the guide and in the harness that has the buttons
-  const modeScripts = ['web/room.html', 'web/help.html', 'tests/harness/render-test-room-home.html'].map(
-    p => /\/\/ Light or dark: [\s\S]*?\}\)\(\);/.exec(read(p))[0]
-  );
+  // Who chooses it: the first script of room.html, and the same in the guide
+  const PAGES = ['room.html', 'help.html'],
+    modeScripts = PAGES.map(p => /\tfunction followMode\(\) \{[\s\S]*?\n\t\}/.exec(inline(p, 0))[0]);
   eq('light or dark: one script, the same in every page', new Set(modeScripts).size, 1);
   // a page opened with `kept` in the browser's storage, on a device set to light or not (null: it can't say)
   const opened = (kept, device) => {
-    const heard = Object.create(null),
-      attr = Object.create(null),
-      on = (k, f) => (heard[k] = f);
-    const media = device === null ? undefined : () => ({ matches: device, addEventListener: on });
-    const get = kept instanceof Error ? () => { throw kept; } : () => kept; // prettier-ignore
-    new Function('window', 'matchMedia', 'localStorage', 'document', modeScripts[0])(
-      { matchMedia: media, addEventListener: on },
-      media,
-      { getItem: get },
-      { documentElement: { setAttribute: (k, v) => (attr[k] = v), removeAttribute: k => delete attr[k] } }
-    );
-    return [attr['data-wp-mode'] || 'dark', Object.keys(heard).sort().join()];
+    const get = kept instanceof Error ? () => { throw kept; } : k => k === 'wp_mode' ? kept : null; // prettier-ignore
+    const [room, help] = PAGES.map(p => {
+      const { attr, heard } = head(p, { get, device });
+      return [attr['data-wp-mode'] || 'dark', Object.keys(heard).sort().join()];
+    });
+    return JSON.stringify(room) === JSON.stringify(help) ? room : { room, help };
   };
   const LISTENS = 'change,storage,wp-mode';
   eq(
@@ -442,9 +439,10 @@ function finish() {
 }
 // ---- the room page's base address: never another host's ----
 {
-  const html = require('fs').readFileSync(require('path').join(__dirname, '../../web/room.html'), 'utf8');
-  const line = /window\.__WATCHPARTY_BASE = (location\.pathname[^;\n]*);/.exec(html)[1];
-  const base = address => new Function('location', 'return ' + line)(new URL(address));
+  const base = address => {
+    const { pathname } = new URL(address);
+    return head('room.html', { at: pathname }).window.__WATCHPARTY_BASE;
+  };
   eq(
     'base: at the root, under a sub-path, and a //host address stays on this site',
     [
@@ -482,6 +480,13 @@ const ranges = rs => ({ length: rs.length, start: i => rs[i][0], end: i => rs[i]
     "room settings: the room's, the browser's own, a longer key",
     ['wp_lc_ahead', 'wp_lc_lang:x', 'wp_room_vol', 'wp_lc_budget_gb', 'wp_lc_ahead2'].map(r.roomSetting),
     [true, true, false, false, false]
+  );
+  const the = 'wp_lc_stream_share wp_lc_quality wp_lc_play wp_lc_whole:x wp_room_bitrate wp_room_theme',
+    not = 'wp_lc_store xwp_lc_play wp_room_bitrate2 wp_link';
+  eq(
+    'room settings: each of them, and what only looks like one',
+    [(the + ' wp_room_audio_1 wp_room_sub_1').split(' ').every(r.roomSetting), not.split(' ').some(r.roomSetting)],
+    [true, false]
   );
   const ls = mk();
   r.roomSettingPut(ls, 'aaaaaa', 'wp_lc_ahead', '5', 1);
@@ -851,7 +856,7 @@ eq(
     [{ state: 'stalled', eta: 6, name: 'Bob' }, null, 'ok', null]
   );
 
-  const W = (states, sinceMs) => ({ states, sinceMs: sinceMs || 0 });
+  const W = (states, sinceMs) => ({ states: new Map(Object.entries(states)), sinceMs: sinceMs || 0 });
   const wait = { item: 'i', phase: 'waiting', why: 'buffering', by: 'bob', byNick: 'Bob' };
   const start = { item: 'i', phase: 'starting', waitingFor: [{ user: 'bob', name: 'Bob' }] };
   const both = Object.assign({}, start, {
@@ -880,7 +885,8 @@ eq(
     ['from an older page: as before', start, undefined, 'Starting when Bob is ready…']
   ].forEach(([n, tl, w, want]) => eq('statusLine: ' + n, r.statusLine(tl, 'alice', w), want));
 
-  const T = (states, ms) => r.troubleLine(states, 'alice', { bob: ms === undefined ? 5000 : ms });
+  const T = (states, ms) =>
+    r.troubleLine(new Map(Object.entries(states)), 'alice', new Map([['bob', ms === undefined ? 5000 : ms]]));
   eq(
     'troubleLine: while the room plays',
     [
@@ -969,9 +975,9 @@ const twoRanges = ranges([
   [40, 50]
 ]);
 eq(
-  'ahead: copy agrees with stall-telemetry.js',
+  'ahead: in one of two ranges, between them, past them',
   [5, 35, 45, 60].map(t => r.bufferAhead(twoRanges, t)),
-  [5, 35, 45, 60].map(t => tel.bufferAhead(twoRanges, t))
+  [25, 0, 5, 0]
 );
 
 // ---- ready at a start whose buffer begins a little late (2026-11-10: Chrome plays across the gap; the room never called it ready) ----
@@ -1111,9 +1117,10 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   };
   const piece = (...t) => ab([...box('moof', ...t), ...box('mdat', zeros(4))]);
   const tracks = r.pieceTracks(init);
-  eq('pieceTracks', tracks, { 1: { scale: 24000, sound: false }, 2: { scale: 48000, sound: true } });
+  eq('pieceTracks', Object.fromEntries(tracks), { 1: 24000, 2: 48000 });
   eq('pieceTracks: not an init', [r.pieceTracks(ab(zeros(4))), r.pieceTracks(piece())], [null, null]);
-  eq('pieceTime: by its sound', r.pieceTime(piece(traf(1, 24000 * 2891), traf(2, 48000 * 2890.5)), tracks), 2890.5);
+  eq('pieceTime: its sound first', r.pieceTime(piece(traf(1, 24000 * 2891), traf(2, 48000 * 2890.5)), tracks), 2890.5);
+  eq('pieceTime: its picture first', r.pieceTime(piece(traf(1, 24000 * 90), traf(2, 48000 * 90.5)), tracks), 90);
   eq('pieceTime: no sound, by its picture', r.pieceTime(piece(traf(1, 24000 * 2891)), tracks), 2891);
   eq('pieceTime: past 32 bits', r.pieceTime(piece(traf(2, 48000 * 100000)), tracks), 100000);
   eq('pieceTime: the AAC frame before 0', r.pieceTime(piece(traf(2, -1024)), tracks), -1024 / 48000);
@@ -1152,6 +1159,12 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   const I = { sn: 'initSegment', data: init, playlistOffset: 0 };
   const P = (sn, at, data) => ({ sn, playlistOffset: sn * 3, data: data || piece(traf(2, 48000 * at)) });
   eq('trueTimeLoader: joined mid-movie', run([I, P(965, 2889), P(966, 2892)]).slice(1), [2889, 2892]);
+  // (Jellyfin 12.0 to 12.4: an encode's first piece has its sound from 0.5 s after its picture)
+  eq(
+    'trueTimeLoader: a piece whose sound begins late has its picture in its place',
+    run([I, P(30, 0, piece(traf(1, 24000 * 90), traf(2, 48000 * 90.5))), P(31, 93)]).slice(1),
+    [90, 93]
+  );
   eq('trueTimeLoader: from the start', run([I, P(0, 0, piece(traf(2, -1024))), P(1, 3)]).slice(1), [0, 3]);
   eq('trueTimeLoader: an item that begins late', run([I, P(0, 1.5), P(1, 4.5)]).slice(1), [0, 3]);
   eq('trueTimeLoader: no init seen, or not fMP4: left', run([P(965, 2889), I, P(9, 0, ab(zeros(8)))]), [2895, 0, 27]);
@@ -1250,7 +1263,7 @@ eq(
 );
 eq('pieces: unknown end', r.piecesHere({ aheadS: 30, done: true }, 7170, 0), 30);
 eq('pieces: no info yet', r.piecesHere(null, 0, 7200), 0);
-eq("pieces: the line is call.js's", r.PIECES_SAFE_S, require('../../web/call.js').PIECES_SAFE_S);
+eq('pieces: the line is the one every script has', r.PIECES_SAFE_S, PIECES_SAFE_S);
 
 // ---- subtitles: who draws what ----
 eq(
@@ -1279,7 +1292,6 @@ eq('vtt: hours', r.parseVtt('WEBVTT\n\n01:00:00.000 --> 01:00:01.000\nH\n')[0].s
 
 // ---- the device profile ----
 const can = { hevc: true, vp9: true, av1: false, mkv: true };
-eq('profile: fallbackProfile copy agrees with local-copy.js', r.fallbackProfile(can), lc.fallbackProfile(can));
 const p = r.roomProfile(can, false, 8e6);
 eq('profile: bitrate cap', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [8e6, 8e6]);
 eq('profile: HEVC stays in HLS', p.TranscodingProfiles[0].VideoCodec.split(',').indexOf('hevc') >= 0, true);
@@ -1474,15 +1486,6 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     [1, 1, 2, 1]
   );
   eq('direct sound: no sound at all', [idx({ MediaStreams: [v] }), idx({})], [null, null]);
-  const all = [mixed, agree, none, one, ext, { MediaStreams: [v] }];
-  eq(
-    'direct sound: copy agrees with local-copy.js',
-    all.map(idx),
-    all.map(ms => {
-      const t = lc.directSound(ms);
-      return t ? t.Index : null;
-    })
-  );
   eq("direct sound: the dual-audio file isn't played as is", r.directSoundOk(mixed, p), false);
   eq(
     "profile: Jellyfin streams a file's other sound tracks (jellyfin-web's rule)",
@@ -1587,6 +1590,114 @@ const withUrl = (ms, u) => Object.assign({}, ms, { TranscodingUrl: u }),
     ].map(t => r.ownSub({ MediaStreams: [dl(0), t] }, 0)),
     [0, 0, 0, 0, 0]
   );
+}
+// ---- the Subtitles list ----
+{
+  const ms = {
+    DefaultSubtitleStreamIndex: 0,
+    MediaStreams: [
+      { Index: 0, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DisplayTitle: 'English - SRT', IsExternal: true },
+      { Index: 1, Type: 'Video', Codec: 'h264' },
+      { Index: 2, Type: 'Audio', Codec: 'aac', DisplayTitle: 'English' },
+      { Index: 3, Type: 'Subtitle', Codec: 'eia_608', DisplayTitle: 'Captions' },
+      { Index: 4, Type: 'Subtitle', Codec: 'ass', Language: 'eng' },
+      { Index: 5, Type: 'Subtitle', Codec: 'dvdsub' }
+    ]
+  };
+  eq('subtitle choices: Off, then what this page can show, by name', r.subtitleChoices(ms, -1), {
+    offered: [
+      { index: -1, name: 'Off' },
+      { index: 0, name: 'English - SRT' },
+      { index: 4, name: 'eng' },
+      { index: 5, name: 'Track 5 (burned in)' }
+    ],
+    chosen: -1
+  });
+  eq(
+    "subtitle choices: the one picked; no pick, or one that isn't a subtitle here: the default (the file's own track)",
+    [5, 0, null, undefined, 2, 9].map(pick => r.subtitleChoices(ms, pick).chosen),
+    [5, 0, 4, 4, 4, 4]
+  );
+  const closed = { Index: 6, Type: 'Subtitle', Codec: 'eia_608' }; // (captions in the picture: this page draws none)
+  const withClosed = { MediaStreams: [...ms.MediaStreams, closed], DefaultSubtitleStreamIndex: 6 };
+  eq(
+    "subtitle choices: a track that can't be shown is never chosen: the default's place is Off, a pick's the default",
+    [
+      r.subtitleChoices(withClosed, null).chosen,
+      r.subtitleChoices(withClosed, 6).chosen,
+      r.subtitleChoices({ ...withClosed, DefaultSubtitleStreamIndex: 4 }, 6).chosen
+    ],
+    [-1, -1, 4]
+  );
+  eq(
+    'subtitle choices: no default, no source yet',
+    [r.subtitleChoices({ MediaStreams: ms.MediaStreams }, null).chosen, r.subtitleChoices(undefined, 5)],
+    [-1, { offered: [{ index: -1, name: 'Off' }], chosen: -1 }]
+  );
+}
+// ---- the lists in the bar ----
+{
+  const ms = {
+    DefaultAudioStreamIndex: 1,
+    MediaStreams: [
+      { Index: 1, Type: 'Audio', DisplayTitle: 'Japanese' },
+      { Index: 2, Type: 'Audio', DisplayTitle: 'English' },
+      { Index: 3, Type: 'Subtitle', Codec: 'subrip', DisplayTitle: 'Text' },
+      { Index: 4, Type: 'Subtitle', Codec: 'ass', DisplayTitle: 'Styled' }
+    ]
+  };
+  const on = { item: 'i1', loading: false, ms, sound: 2, audioPick: 1, subPick: 3 },
+    was = r.tracksOf(on, r.NO_TRACKS);
+  const look = t => [t.item, t.sounds.length, t.sound, t.subs.map(s => s.kind), t.sub, r.kindOn(t)];
+  eq('lists: the sound that plays, not the one asked for, and the subtitle to start with', look(was), [
+    'i1',
+    2,
+    2,
+    [null, 'text', 'ass'],
+    3,
+    'text'
+  ]);
+  eq('lists: the subtitle that is on', look(r.tracksOf({ ...on, subNow: 4 }, was)).slice(4), [4, 'ass']);
+  eq('lists: off', look(r.tracksOf({ ...on, subNow: -1 }, was)).slice(4), [-1, null]);
+  eq('lists: nothing on', r.tracksOf(null, was), r.NO_TRACKS);
+  const again = { item: 'i1', loading: true, audioPick: 1, subPick: 4 };
+  eq('lists: the same item loaded again keeps them, and has what was picked at once', look(r.tracksOf(again, was)), [
+    'i1',
+    2,
+    1,
+    [null, 'text', 'ass'],
+    4,
+    'ass'
+  ]);
+  eq(
+    'lists: loaded again without a pick, or with one of a track it has not: as it was',
+    [
+      { ...again, audioPick: null, subPick: undefined },
+      { ...again, audioPick: -1, subPick: 9 }
+    ].map(p => look(r.tracksOf(p, was)).filter((_, i) => i === 2 || i === 4)),
+    [
+      [2, 3],
+      [2, 3]
+    ]
+  );
+  eq(
+    'lists: another item has none before it is known',
+    look(r.tracksOf({ ...again, item: 'i2', ms, subPick: 3 }, was)),
+    ['i2', 0, null, [], -1, null]
+  );
+}
+// ---- what the page says to what it shows ----
+{
+  const { createShown, say } = require('../../web/src/room/shown.ts');
+  const { bar } = createShown();
+  let heard = 0;
+  bar.subscribe(() => heard++);
+  const next = { on: true, title: 'Next episode: Two' };
+  say(bar, { going: true, next });
+  say(bar, { going: true, next: { ...next }, tracks: { ...r.NO_TRACKS, sounds: [] } });
+  eq('shown: said again, it is no change', [heard, bar.get().next === next], [1, true]);
+  say(bar, { going: false, next: { ...next } });
+  eq('shown: only what changed is new', [heard, bar.get().going, bar.get().next === next], [2, false, true]);
 }
 eq(
   'profile: subtitles as the room draws them',
@@ -1736,48 +1847,6 @@ eq(
   [r.ago(30), r.ago(600), r.ago(3 * 3600), r.ago(5 * 86400)],
   ['just now', '10 min ago', '3 h ago', '5 days ago']
 );
-const items = {
-    m1: { Type: 'Movie', Name: 'Airplane!' },
-    s1: { Type: 'Series', Name: 'Frasier' },
-    s2: { Type: 'Series', Name: 'Cheers' },
-    s3: { Type: 'Series', Name: 'Taxi' }
-  },
-  room = (people, phase, active = 0, item = 'm1', shows) => ({ people, item, phase, active, shows });
-[
-  ["people and what's on", room(['alice', 'bob'], 'playing'), 100, 'alice, bob here · watching Airplane!'],
-  ['paused', room(['alice'], 'paused'), 100, 'alice here · on Airplane!'],
-  ['empty', room([], undefined, 1000, null), 8200, 'Nothing on yet · used 2 h ago'],
-  ['empty, left at an item', room([], 'paused', 1000), 8200, 'Airplane! · used 2 h ago'],
-  [
-    'empty, its shows',
-    room([], undefined, 1000, null, [{ series: 's1' }, { movie: 'm1' }]),
-    8200,
-    'Frasier, Airplane! · used 2 h ago'
-  ],
-  [
-    'empty, many shows',
-    room([], undefined, 1000, null, [{ series: 's1' }, { series: 's2' }, { series: 's3' }, { movie: 'm1' }]),
-    1000,
-    'Frasier, Cheers and 2 more · used just now'
-  ],
-  ["empty, its shows' names not in yet", room([], undefined, 1000, null, [{ series: 'x9' }]), 1000, 'used just now']
-].forEach(([name, o, now, want]) => eq('card: ' + name, r.cardLine(o, items, now), want));
-[
-  ['two here, watching', room(['alice', 'bob'], 'playing'), 100, true, 'alice and bob are here', 'Watching Airplane!'],
-  ['three here, paused', room(['a', 'b', 'c'], 'paused'), 100, true, 'a, b and c are here', 'Paused on Airplane!'],
-  ['one here, paused', room(['alice'], 'paused'), 100, true, 'alice is here', 'Paused on Airplane!'],
-  ['empty', room([], 'paused', 1000), 8200, false, 'No one here · last used 2 h ago', 'Left off at Airplane!'],
-  ['waiting for someone', room(['a'], 'waiting'), 1, true, 'a is here', 'Starting Airplane!'],
-  ['nothing on', room([], undefined, 1000, null), 1000, false, 'No one here · last used just now', 'Nothing on yet'],
-  [
-    'its shows',
-    room([], undefined, 1000, null, [{ series: 's2' }]),
-    1000,
-    false,
-    'No one here · last used just now',
-    'Cheers'
-  ]
-].forEach(([name, o, now, live, who, on]) => eq('hero: ' + name, r.heroLines(o, items, now), { live, who, on }));
 
 // ---- the room info view: pictures, facts, who's here (shapes from a real Jellyfin 10.11 item) ----
 const sampleEp = {
@@ -1891,80 +1960,39 @@ eq(
   ]
 );
 
-// ---- room-sync.js itself, on a stub of the page: what the viewer's socket really carried ----
+// ---- the timeline followed (parts/sync.ts): what the viewer's socket really carried ----
+// what the page calls as it starts, or a timeline does, that has no part in it
+const APART = quiet(
+  'wireShows applyVolume startRoomNav renderBar duckLease infoState aheadTick dropAhead askItem renderInfo tel ' +
+    'dropFrame feedCopies sendCopyState'
+);
 {
-  const load = over => {
-    const sent = [];
-    const R = Object.assign(
-      {
-        bufferAhead: r.bufferAhead,
-        driftAction: r.driftAction,
-        err: (c, m) => new Error(m),
-        itemTitle: r.itemTitle,
-        jf: () => Promise.resolve({}),
-        item: () => Promise.resolve({}),
-        startAhead: r.startAhead,
-        resumeDue: r.resumeDue,
-        seekStuck: r.seekStuck,
-        msg() {},
-        reachable: r.reachable,
-        readyEnough: r.readyEnough,
-        stallOver: r.stallOver,
-        needAhead: r.needAhead,
-        bankWant: r.bankWant,
-        BANK_FOR_MS: 120000,
-        READY_AHEAD_S: 2,
-        STALL_OVER_S: 1,
-        fillRate: r.fillRate,
-        RATE_WINDOW_MS: 15000,
-        playerState: r.playerState,
-        stateDue: r.stateDue,
-        stateOf: r.stateOf,
-        troubleLine: r.troubleLine,
-        sendCopyState() {},
-        sNow: () => 100000,
-        status() {},
-        statusLine: r.statusLine,
-        targetPos: r.targetPos,
-        timelineNote: r.timelineNote,
-        dropHeld: r.dropHeld,
-        $: () => ({ hidden: true, textContent: '' }),
-        renderBar() {},
-        ready() {},
-        duckLease() {},
-        up: true,
-        send: f => {
-          if (!R.up) return false;
-          sent.push(f);
-          return true;
-        },
-        sentReadyRev: -1,
-        sentEndedRev: -1,
-        sentNextRev: -1,
-        waitOn: false,
-        me: 'alice',
-        parseSegments: r.parseSegments,
-        skipAction: r.skipAction,
-        upNextArm: r.upNextArm,
-        upNextStart: r.upNextStart,
-        upNextView: r.upNextView,
-        aheadTick() {},
-        dropAhead() {},
-        infoShown: () => false,
-        itemInfo: () => null,
-        askItem() {},
-        renderInfo() {},
-        tel() {},
-        dropFrame() {},
-        feedCopies() {}
-      },
-      over
+  /**
+   * `over`: what R has besides, and what is asked of the page: `jf`, Jellyfin's answers; `msg`, hears what the stage
+   * says; `world`, `hidden`. R.up: the socket takes what is sent. later(ms): the next look at the player, that much on.
+   */
+  const load = ({ jf = () => ({}), msg, world, hidden = false, ...over }) => {
+    const page = roomPage({ now: 100000, world, answers: url => (url.endsWith('/Users/Me') ? {} : jf(url)) }),
+      { R, document } = page;
+    void page.start({ ...APART, usualLoadMs: () => 0, infoShown: () => false, itemInfo: () => null });
+    document.hidden = hidden;
+    const [ws] = page.sockets;
+    ws.open();
+    ws.sent.length = 0; // (the hello)
+    Object.defineProperty(R, 'up', { set: on => (ws.readyState = on ? 1 : 3) });
+    R.shown.stage.subscribe(
+      (was => () => {
+        const { said } = R.shown.stage.get();
+        if (said !== was) msg?.(said?.text ?? '');
+        was = said;
+      })(null)
     );
-    global.window = { __wpRoomApp: R };
-    delete require.cache[require.resolve('../../web/room-sync.js')];
-    require('../../web/room-sync.js');
-    delete global.window;
-    return { R, sent };
+    Object.assign(R, { me: 'alice', HOLDERS: [] }, over);
+    const later = ms => {
+      page.now += ms;
+      R.tick();
+    };
+    return { R, page, later, sent: ws.sent, focus: () => page.window.fire('focus') };
   };
   const stalled = () => ({ currentTime: 50, duration: 100, readyState: 2, paused: false, buffered: ranges([]) });
   const TL = { item: 'i', phase: 'playing', pos: 0, at: 1000, rev: 7 };
@@ -1989,59 +2017,47 @@ eq(
   // the status line, redrawn twice a second as the waits count: what it must not wipe, and who it names
   {
     const v = { currentTime: 50, duration: 900, readyState: 4, paused: false, buffered: ranges([[0, 200]]) };
-    const realNow = Date.now;
-    let at = 1e6,
-      line = null;
     const told = [];
-    Date.now = () => at;
-    try {
-      const { R } = load({
+    {
+      const { R, page, later } = load({
         TL,
         P: { item: 'i', v, meta: true, kind: 'file', hadPicture: true, t0: 0 },
-        status: t => (line = t),
         sendCopyState: () => {
           told.push(R.sayHealth(false).state);
           R.sayHealth(true);
         }
       });
+      const line = () => R.shown.stage.get().status;
       const run = ms => {
-        for (const end = at + ms; at < end;) {
-          at += 250;
-          R.tick();
-        }
+        for (const end = page.now + ms; page.now < end;) later(250);
       };
       run(2000);
-      eq('line: all well: nothing said, nothing sent', [line, told], ['', []]);
+      eq('line: all well: nothing said, nothing sent', [line(), told], ['', []]);
       R.HOLDERS = [{ user: 'bob', name: 'Bob', state: 'stalled', eta: 9 }];
-      R.holdersAt = at;
+      R.holdersAt = page.now;
       R.heardStates();
       run(1000);
-      eq('line: a blink of theirs is not worth a line', line, '');
+      eq('line: a blink of theirs is not worth a line', line(), '');
       run(1000);
-      eq('line: ...a longer one is, its estimate run down', line, "Bob's video is loading… about 7 s");
+      eq('line: ...a longer one is, its estimate run down', line(), "Bob's video is loading… about 7 s");
       R.offline = true;
       run(1000);
-      eq('line: a dropped socket stays said', line, 'Reconnecting…');
+      eq('line: a dropped socket stays said', line(), 'Reconnecting…');
       R.rejoined();
       run(1000);
-      eq('line: back: theirs is forgotten until they say it again', line, '');
+      eq('line: back: theirs is forgotten until they say it again', line(), '');
       R.failed = true;
       run(1000);
       eq('line: a change of this player is told, once', told, ['failed']);
       R.failed = false;
       run(1000);
       eq('line: ...and so is its end', told, ['failed', 'ok']);
-    } finally {
-      Date.now = realNow;
     }
   }
 
   // a stream that keeps running dry loads more before it goes on, but the room doesn't wait for that for good
   {
-    const realNow = Date.now;
-    let at = 1e6;
-    Date.now = () => at;
-    try {
+    {
       const v = {
         currentTime: 50,
         duration: 900,
@@ -2057,10 +2073,7 @@ eq(
         P: { item: 'i', v, meta: true, kind: 'hls', hadPicture: true, t0: 0 }
       });
       const over = ms => {
-        for (const end = at + ms; at < end;) {
-          at += 250;
-          x.R.tick();
-        }
+        for (const end = x.page.now + ms; x.page.now < end;) x.later(250);
         return !x.R.waitOn;
       };
       const dry = () => {
@@ -2076,8 +2089,6 @@ eq(
       dry();
       eq('bank: the second waits for more, here short of a hole', over(20000), false);
       eq('bank: ...but not for good', over(12000), true);
-    } finally {
-      Date.now = realNow;
     }
   }
 
@@ -2157,7 +2168,7 @@ eq(
   {
     // a seek whose 'seeked' never came no longer holds tl-ready
     const v = {
-      currentTime: 50,
+      currentTime: 10,
       duration: 100,
       readyState: 4,
       paused: true,
@@ -2165,13 +2176,12 @@ eq(
       buffered: ranges([[40, 90]]),
       pause() {}
     };
-    const { R, sent } = load({
+    const { R, sent, later } = load({
       TL: { item: 'i', phase: 'starting', pos: 50, at: 0, rev: 4 },
-      P: { v, meta: true, duration: 100, kind: 'file' },
-      seeking: true,
-      seekAt: Date.now() - 5000
+      P: { v: { ...v }, meta: true, duration: 100, kind: 'file' }
     });
-    R.tick();
+    R.apply(); // seeks to 50
+    later(5000);
     eq(
       'stuck seek flag: let go, and the start hears ready',
       [R.seeking, sent.filter(f => f.type === 'tl-ready').length],
@@ -2180,17 +2190,17 @@ eq(
     const u = Object.assign({}, v, { seeking: true });
     const busy = load({
       TL: { item: 'i', phase: 'starting', pos: 50, at: 0, rev: 4 },
-      P: { v: u, meta: true, duration: 100, kind: 'file' },
-      seeking: true,
-      seekAt: Date.now() - 5000
+      P: { v: u, meta: true, duration: 100, kind: 'file' }
     });
-    busy.R.tick();
+    busy.R.apply();
+    busy.later(5000);
     eq('a seek the player is still in: the flag stays', [busy.R.seeking, busy.sent.length], [true, 0]);
   }
   // 2026-12-09: a paused jump from 4:24 back to 0:00 on a Jellyfin stream loads it again at 0:00, and
   // so does a short one back out of what's loaded (2026-12-15); one inside it, or a copy, stays a seek
   {
-    const mk = (P, target) => {
+    // at: a load that hasn't jumped to its place yet, else one that stands in the film
+    const mk = (P, target, at) => {
       const reloads = [];
       const v = {
         currentTime: 264.3,
@@ -2199,12 +2209,12 @@ eq(
         paused: true,
         seeking: false,
         buffered: ranges([[260.6, 600]]),
-        pause() {}
+        pause() {},
+        ...at
       };
       const { R } = load({
         TL: { item: 'i', phase: 'paused', pos: target, at: 0, rev: 9 },
-        P: Object.assign({ v, meta: true, duration: 6000 }, P),
-        farSeek: r.farSeek,
+        P: Object.assign({ v, meta: true, duration: 6000, placed: !at }, P),
         reloadAt: (t, why) => reloads.push([t, why])
       });
       R.apply();
@@ -2222,6 +2232,31 @@ eq(
     ]);
     eq('a jump inside what is loaded: a seek', mk({ kind: 'hls', jf: true, ptsShift: 0 }, 400), [[], 400, true]);
     eq('a movie in pieces: a seek', mk({ kind: 'hls', ptsShift: 0 }, 0), [[], 0, true]);
+    // (Jellyfin's first piece may end short of the place: it was loaded again and again, 2026-12-24)
+    const fresh = { currentTime: 0, buffered: ranges([[290, 297.2]]) };
+    eq(
+      "a load's first jump, to its own place: a seek, whatever is in",
+      mk({ kind: 'hls', jf: true, ptsShift: 0, startAt: 300 }, 300, fresh),
+      [[], 300, true]
+    );
+    eq('and far from there: loaded again', mk({ kind: 'hls', jf: true, ptsShift: 0, startAt: 300 }, 900, fresh), [
+      [[900, 'far-seek']],
+      0,
+      false
+    ]);
+    // (0 is a place too, not only where a load's <video> begins)
+    const v = { currentTime: 0, duration: 6000, readyState: 4, paused: true, buffered: ranges([[0, 8]]), pause() {} };
+    const reloads = [];
+    const { R } = load({
+      TL: { item: 'i', phase: 'paused', pos: 5, at: 0, rev: 1 },
+      P: { v, meta: true, duration: 6000, kind: 'hls', jf: true, ptsShift: 0, startAt: 5 },
+      reloadAt: t => reloads.push(t)
+    });
+    for (const pos of [5, 0, 14.5]) {
+      R.TL.pos = pos;
+      R.apply();
+    }
+    eq('loaded for 5 s, back to 0, on to 14.5: loaded again there', [reloads, v.currentTime], [[14.5], 0]);
   }
   // 2026-12-09: a Jellyfin stream paused in a hole short of the start, 25 s looked at: loaded again where
   // the room is; a copy never
@@ -2236,18 +2271,12 @@ eq(
         seeking: false,
         buffered: ranges([[3, 111]])
       };
-      global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
       const { R } = load({
         TL: { item: 'i', phase: 'starting', pos: 0, at: 0, rev: 5 },
-        P: Object.assign({ v, meta: true, duration: 6000 }, P),
-        readyStuck: r.readyStuck,
-        atHole: () => false,
-        visibleMs: () => ms,
-        curPos: () => 0,
+        P: Object.assign({ v, meta: true, duration: 6000, stuckFor: { ms, at: 0, rev: 5 } }, P),
         reloadAt: (t, why) => reloads.push([t, why])
       });
       R.tick();
-      delete global.document;
       return reloads;
     };
     eq('stuck 25 s: loaded again at the start', mk({ kind: 'hls', jf: true }, 25000), [[0, 'not-ready']]);
@@ -2272,19 +2301,13 @@ eq(
         },
         o
       );
-      global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
       const { R } = load({
         TL: { item: 'i', phase: 'waiting', pos: 2938.1, at: 0, rev: 5 },
-        P: Object.assign({ v, item: 'i', meta: true, duration: 6000 }, P),
-        readyStuck: () => false,
-        atHole: r.atHole,
-        HOLE_STUCK_MS: r.HOLE_STUCK_MS,
-        visibleMs: () => ms,
+        P: Object.assign({ v, item: 'i', meta: true, duration: 6000, holeFor: { ms, at: 0 } }, P),
         reloadAt: (t, why) => reloads.push(why)
       });
       R.tick();
       R.tick();
-      delete global.document;
       return reloads;
     };
     const jf = { kind: 'hls', jf: true };
@@ -2321,27 +2344,33 @@ eq(
   // #26: a new socket starts clean, and a viewer still stalled says so again
   {
     const v = stalled(),
-      { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, waitOn: true, sentEndedRev: 7, sentReadyRev: 7 });
+      { R, sent, later } = load({
+        TL,
+        P: { v, meta: true, duration: 100 },
+        waitOn: true,
+        sentEndedRev: 7,
+        sentReadyRev: 7
+      });
     R.rejoined();
     eq('#26: joined resets every latch', [R.waitOn, R.sentEndedRev, R.sentReadyRev], [false, -1, -1]);
-    R.rewaitAt = 1;
-    R.tick();
+    later(1000);
     eq('#26: still stalled after the reset, tl-wait on again', sent, [{ type: 'tl-wait', rev: 7, on: true }]);
     R.tick();
     eq('#26: once', sent.length, 1);
   }
   {
     const v = Object.assign(stalled(), { readyState: 4 }),
-      { R, sent } = load({ TL, P: { v, meta: true, duration: 100 }, waitOn: true });
+      { R, sent, later } = load({ TL, P: { v, meta: true, duration: 100 }, waitOn: true });
     R.rejoined();
-    R.rewaitAt = 1;
-    R.tick();
+    later(1000);
     eq('#26: recovered meanwhile, nothing to say', sent, []);
   }
   {
-    const { R, sent } = load({ TL, P: null });
+    const { R, sent, later } = load({ TL, P: null });
     R.rejoined();
-    eq('#26: no player at the reconnect, nothing to check later', [R.rewaitAt, sent], [0, []]);
+    R.P = { v: stalled(), meta: true, duration: 100 };
+    later(1000);
+    eq('#26: no player at the reconnect, nothing to check later', sent, []);
   }
   // a start waits for a page the browser won't let start sound yet (2026-11-09: a reloaded page said
   // ready, the room played on, and the viewer sat on "Click anywhere")
@@ -2366,64 +2395,44 @@ eq(
       silent = () => ({ then() {} });
     // a page: who has clicked in it, and what its browser says to a sound started by itself
     const page = o => {
-      const ls = {},
-        said = [],
+      const said = [],
         marks = [];
-      global.document = {
-        hidden: !!o.hidden,
-        addEventListener(n, f) {
-          (ls[n] = ls[n] || []).push(f);
-        },
-        removeEventListener(n, f) {
-          ls[n] = (ls[n] || []).filter(x => x !== f);
-        }
-      };
-      Object.defineProperty(global, 'navigator', {
-        value: { userActivation: { hasBeenActive: !!o.clicked } },
-        configurable: true
-      });
-      global.Audio = function () {
-        this.play = () => o.play();
-        this.pause = () => {};
-      };
       const t = load({
         TL: Object.assign({}, o.tl || START),
-        P: { item: 'i', v: ready(), meta: true, kind: 'file', duration: 100 },
+        P: { item: 'i', v: Object.assign(ready(), o.v), meta: true, kind: 'file', duration: 100 },
+        loadAgain: (p, { trigger }) => marks.push('load: ' + trigger),
         msg: m => said.push(m),
-        tel: op => marks.push(op)
+        tel: op => marks.push(op),
+        hidden: !!o.hidden,
+        world: {
+          navigator: { userAgent: '', onLine: true, userActivation: { hasBeenActive: !!o.clicked } },
+          Audio: function () {
+            this.play = () => o.play();
+            this.pause = () => {};
+          }
+        }
       });
+      const { document } = t.page;
       return Object.assign(t, {
         said,
         marks,
         press: type => {
           let stopped = false;
-          (ls[type] || []).slice().forEach(f =>
-            f({
-              type,
-              stopPropagation() {
-                stopped = true;
-              }
-            })
-          );
+          document.fire(type, {
+            stopPropagation() {
+              stopped = true;
+            }
+          });
           return stopped;
-        },
-        show: () => {
-          global.document.hidden = false;
-          (ls.visibilitychange || []).forEach(f => f());
-        },
-        listeners: () => (ls.click || []).length + (ls.keydown || []).length
+        }
       });
     };
     const refuse = answer(false, 'NotAllowedError');
     const types = t => t.sent.map(f => f.type);
-    try {
+    {
       let t = page({ clicked: true, play: refuse });
       t.R.tick();
-      eq(
-        'sound: a page that was clicked in is ready for a start at once',
-        [types(t), t.said, t.listeners()],
-        [['tl-ready'], [], 0]
-      );
+      eq('sound: a page that was clicked in is ready for a start at once', [types(t), t.said], [['tl-ready'], []]);
 
       t = page({ play: answer(true) });
       t.R.tick();
@@ -2443,8 +2452,8 @@ eq(
       const swallowed = t.press('click');
       eq(
         'sound: the click lets it in: ready, the message gone, and never also a room command',
-        [types(t), t.said[t.said.length - 1], t.R.P.needGesture, swallowed, t.listeners()],
-        [['tl-ready'], '', false, true, 0]
+        [types(t), t.said[t.said.length - 1], t.R.P.needGesture, swallowed, t.press('click')],
+        [['tl-ready'], '', false, true, false]
       );
 
       t = page({ play: refuse });
@@ -2492,27 +2501,43 @@ eq(
       t.R.tick();
       eq('sound: no answer in a hidden tab: not ready yet, nothing said', [types(t), t.said], [[], []]);
 
-      const realNow = Date.now;
       t = page({ play: silent });
       t.R.tick();
       t.R.tick();
       eq('sound: no answer yet in front: waits a moment', types(t), []);
-      Date.now = () => realNow() + 3500;
-      try {
-        t.R.tick();
-      } finally {
-        Date.now = realNow;
-      }
+      t.later(3500);
       eq('sound: no answer at all: as before, ready', types(t), ['tl-ready']);
 
       t = page({ play: answer(false, 'NotSupportedError') });
       t.R.tick();
       t.R.tick();
       eq('sound: any failure but a refusal: ready', [types(t), t.said], [['tl-ready'], []]);
-    } finally {
-      delete global.document;
-      delete global.navigator;
-      delete global.Audio;
+
+      // Safari on an iPhone loads no more of a file than its metadata before a tap: the room waited for it, and that
+      // viewer wasn't told
+      const held = { readyState: 1, networkState: 1 };
+      for (const phase of ['starting', 'loading']) {
+        t = page({ clicked: true, play: silent, v: held, tl: Object.assign({}, START, { phase }) });
+        t.R.tick();
+        const first = t.said.length;
+        t.later(1000);
+        t.R.tick();
+        eq(
+          `held (${phase}): the page asks for a tap, after a moment`,
+          [first, t.said, types(t), t.marks],
+          [0, ['Click anywhere to join. The room is waiting for you.'], [], ['needclick']]
+        );
+        eq(
+          `held (${phase}): the tap loads it again, in a <video> that has been tapped for`,
+          [t.press('click'), t.marks, t.said.at(-1)],
+          [true, ['needclick', 'load: tap'], '']
+        );
+      }
+      t = page({ clicked: true, play: silent, v: { ...held, networkState: 2 } });
+      t.R.tick();
+      t.later(5000);
+      t.R.tick();
+      eq('held: not one that is loading', [t.said, t.press('click'), t.marks], [[], false, []]);
     }
   }
   // up next: what the socket really carried
@@ -2542,10 +2567,7 @@ eq(
     const tlv = o => Object.assign({}, at90, o);
     const open = async (tl, over) => {
       const x = load(
-        Object.assign(
-          { TL: tl, P: { item: 'i', v: v(), meta: true, duration: 100 }, jf: () => Promise.resolve(end) },
-          over
-        )
+        Object.assign({ TL: tl, P: { item: 'i', v: v(), meta: true, duration: 100 }, jf: () => end }, over)
       );
       x.R.loadItem = () => {};
       x.R.onTimeline(tl, true);
@@ -2762,14 +2784,15 @@ eq(
       ],
       ['', 'pause media', 'play media', '', 'pause media', 'play media']
     );
-    const clicked = focusAt => {
-      const x = load({ TL, P: { item: 'i', v: stalled(), meta: true }, focusAt });
+    const clicked = focuses => {
+      const x = load({ TL, P: { item: 'i', v: stalled(), meta: true } });
+      if (focuses) x.focus();
       x.R.togglePlay({ currentTarget: { tagName: 'VIDEO' } });
       return x.sent[0].via;
     };
     eq(
       'togglePlay: says a click that also focused the window',
-      [clicked(0), clicked(Date.now())],
+      [clicked(false), clicked(true)],
       ['picture', 'refocus']
     );
   }
@@ -2810,6 +2833,28 @@ eq(
     ['junk on and db', { duck: { on: 0, db: NaN } }, D],
     ['junk db, on', { duck: { on: true, db: 'x' } }, D]
   ].forEach(([name, m, want]) => eq('duckSetting: ' + name, r.duckSetting(m), want));
+  // a page left open while its server changes hears settings it doesn't know, or of another kind
+  eq(
+    'readRoomMeta: what is not of its kind is as if nobody had set it',
+    r.readRoomMeta({
+      name: 5,
+      created: 'x',
+      allowed: ['bob', 7, null],
+      dropPause: 'no',
+      duck: { on: 1, db: '20' },
+      emoteSets: 'abc',
+      gifFilter: null,
+      subStyle: { font: 3, size: '120', color: 'red', bg: '#123456', opacity: null },
+      theme: { accent: 'url(x)', bg: '#101014' }
+    }),
+    { allowed: ['bob'], duck: {}, subStyle: { bg: '#123456' }, theme: { bg: '#101014' } }
+  );
+  eq(
+    "readRoomMeta: what this page doesn't know stays: a newer server's setting, access or filter",
+    r.readRoomMeta({ access: 'friends', gifFilter: 'pg-13', lights: { on: true }, duck: { db: 9, curve: 'log' } }),
+    { access: 'friends', gifFilter: 'pg-13', lights: { on: true }, duck: { db: 9, curve: 'log' } }
+  );
+  eq('readRoomMeta: no settings at all', [null, undefined, 'x', []].map(r.readRoomMeta), [{}, {}, {}, {}]);
   // the subtitles' look: party.py stores only what differs, so the two sides' defaults have to agree
   const py = require('fs').readFileSync(require('path').join(__dirname, '../../watchparty/room/party.py'), 'utf8');
   const num = k => +new RegExp('"' + k + '": \\((\\d+), ').exec(py)[1],
@@ -3127,137 +3172,74 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   ].forEach(([name, l, now, s, want]) => eq('leftShow: ' + name, r.leftShow(l, now, s), want));
 }
 
-// ---- the real room-player.js, with a stub page: which source a load picks, its row, the fallbacks ----
+// ---- the player: which source a load picks, its row, the fallbacks ----
 function playerPage() {
-  const vm = require('vm');
   const videos = [],
     rows = [],
     failed = [],
     timers = [],
-    sent = [],
     pi = [];
-  const mkEl = () => ({
-    style: {},
-    classList: { toggle() {}, add() {}, remove() {} },
-    hidden: false,
-    textContent: '',
-    innerHTML: '',
-    value: '',
-    options: [],
-    firstChild: {},
-    children: [],
-    appendChild(c) {
-      this.children.push(c);
-      c.parentNode = this;
-      return c;
-    },
-    removeChild() {},
-    addEventListener() {},
-    setAttribute() {}
-  });
-  const els = {};
-  const mkVideo = () => {
-    const l = {},
-      v = Object.assign(mkEl(), {
-        canPlayType: () => '',
-        addEventListener(t, f) {
-          (l[t] = l[t] || []).push(f);
-        },
-        fire(t) {
-          (l[t] || []).forEach(f => f());
-        },
-        removeAttribute(n) {
-          if (n === 'src') this.src = '';
-        },
-        load() {},
-        dispatchEvent(e) {
-          this.fire(e.type);
-        },
-        play() {
-          return Promise.resolve();
-        },
-        buffered: { length: 0 },
-        currentTime: 0,
-        duration: 1000,
-        volume: 1
-      });
+  const mkVideo = v => {
     videos.push(v);
-    return v;
+    return Object.assign(v, {
+      canPlayType: () => '',
+      removeAttribute(n) {
+        if (n === 'src') this.src = '';
+      },
+      load() {},
+      dispatchEvent(e) {
+        this.fire(e.type);
+      },
+      play: () => Promise.resolve(),
+      buffered: { length: 0 },
+      currentTime: 0,
+      duration: 1000,
+      volume: 1
+    });
   };
   const page = {
     item: { Id: 'i1', Type: 'Episode', Name: 'Pilot', SeriesId: 's1', SeriesName: 'Show', RunTimeTicks: 6e10 },
     ms: { Id: 'm1', SupportsDirectPlay: true, DefaultAudioStreamIndex: 1, MediaStreams: [], Container: 'mp4' },
-    prefs: {},
-    hls: null
+    hls: null,
+    gone: [], // scripts that don't load
+    scripts: [], // those asked for
+    msgs: [],
+    fetch: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) })
   };
-  const R = Object.assign({}, r, {
-    $: id => els[id] || (els[id] = mkEl()),
-    clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
-    BASE: '',
-    JF: 'http://jf',
-    abs: x => x,
-    authHeader: () => 'a',
-    deviceId: () => 'dev',
-    err: (c, m) => Object.assign(new Error(m || c), { code: c }),
-    A: { user: 'u', token: 't', name: 'alice' },
-    loadScriptOnce: () => Promise.resolve(),
-    msg() {},
-    notice() {},
-    pref: (k, d) => (k in page.prefs ? page.prefs[k] : d),
-    setPref() {},
-    sNow: () => 0,
-    tel() {},
-    send: x => sent.push(x),
-    playerFailed: t => failed.push(t),
-    withKey: u => u,
-    infoShown: () => false,
-    infoPlayed() {},
-    curPos: () => 42,
-    itemEnd: () => 100,
-    nextStart: () => 90,
-    checkReady() {},
-    apply() {},
-    sendEnded() {},
-    togglePlay() {},
-    ready() {},
-    nearEnd: () => false,
-    suboffsets: {},
-    subfiles: {},
-    subsyncOn: false,
-    bitrate: 8e6,
-    link: () => ({ usual: 9e6, now: 0, n: 3, fits: 6e6, auto: 5e6 }),
-    linkSample() {},
-    qualityMenu() {},
-    TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' },
-    jf: (path, o) => {
-      const rep = /\/Sessions\/Playing(?:\/(\w+))?$/.exec(path);
-      if (rep && page.said && rep[1] !== 'Progress') {
-        page.said.push((rep[1] || 'Playing') + ' ' + o.body.ItemId);
-        return rep[1] ? page.stopped() : Promise.resolve(null);
-      }
-      if (/PlaybackInfo$/.test(path)) {
-        pi.push(o.body);
-        return Promise.resolve({ MediaSources: [JSON.parse(JSON.stringify(page.ms))], PlaySessionId: 'ps' });
-      }
-      if (/\/Items\//.test(path)) return Promise.resolve(page.item);
-      return Promise.resolve({});
-    },
-    // room.js's R.item: the same answer (it shares one request between callers)
-    item: id => R.jf('/Users/u/Items/' + id)
-  });
-  const win = { __wpRoomApp: R };
-  class Option {
-    constructor(t, v, d, s) {
-      this.t = t;
-      this.value = v;
-      this.selected = !!s;
+  // what the player asks of Jellyfin, by the path
+  const jellyfin = (path, body) => {
+    const rep = /\/Sessions\/Playing(?:\/(\w+))?$/.exec(path);
+    if (rep && page.said && rep[1] !== 'Progress') {
+      page.said.push((rep[1] || 'Playing') + ' ' + body.ItemId);
+      return rep[1] ? page.stopped() : null;
     }
-  }
-  const Hls = function () {
+    if (/PlaybackInfo$/.test(path)) {
+      pi.push(body);
+      // (not for ever: a player that never gives up ends too)
+      if (page.late && pi.length < 9) return Promise.reject(Object.assign(new Error('late'), { code: 'timeout' }));
+      return { MediaSources: [page.ms], PlaySessionId: 'ps' };
+    }
+    if (/\/Items\//.test(path)) return page.item;
+    return {};
+  };
+  // Jellyfin's address and the key are on every URL: the tests look at the rest. A file (subtitles, the link's measure)
+  // is the test's to give; the questions, which can be given up, are Jellyfin's.
+  const fetch = (url, { signal, body } = {}) => {
+    const path = url.replace(/^http:\/\/jf/, '').replace(/[?&]ApiKey=tok$/, '');
+    if (!signal || path.includes('BitrateTest')) return page.fetch(path);
+    return Promise.resolve(jellyfin(path, body && JSON.parse(body))).then(x => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(x)
+    }));
+  };
+  const Hls = function (config) {
     page.hls = this;
+    this.config = config;
     this.h = {};
   };
-  Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b' };
+  Hls.isSupported = () => !page.noMse;
+  Hls.Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b', INIT_PTS_FOUND: 'p' };
   Hls.ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
   Hls.DefaultConfig = { loader: function () {} };
   Hls.prototype = {
@@ -3270,58 +3252,128 @@ function playerPage() {
     startLoad() {},
     recoverMediaError() {}
   };
+  const room = roomPage({
+    kept: new Map([['wp_room_device', 'dev']]),
+    world: {
+      AudioContext: function () {
+        return page.audio;
+      },
+      Audio: class {
+        #volume = 1;
+        get volume() {
+          return page.locked ? 1 : this.#volume;
+        }
+        set volume(v) {
+          this.#volume = v;
+        }
+        play = () => Promise.resolve();
+        pause() {}
+      },
+      MediaError: { MEDIA_ERR_DECODE: 3 },
+      Event: function (type) {
+        this.type = type;
+      },
+      Date,
+      navigator: {
+        userAgent: '',
+        sendBeacon: (u, b) => {
+          rows.push(JSON.parse(b));
+          return true;
+        }
+      },
+      performance: { now: () => 0 },
+      fetch,
+      setTimeout: (f, ms) => {
+        timers.push({ f, ms });
+        return timers.length;
+      },
+      clearTimeout: id => {
+        if (timers[id - 1]) timers[id - 1].f = null;
+      },
+      setInterval: () => 0,
+      clearInterval() {},
+      requestAnimationFrame() {}
+    }
+  });
+  const { R, window: win, document, $ } = room;
   win.Hls = Hls;
-  vm.runInNewContext(require('fs').readFileSync(__dirname + '/../../web/room-player.js', 'utf8'), {
-    window: win,
-    console,
-    Promise,
-    Option,
-    Event: function (type) {
-      this.type = type;
-    },
-    JSON,
-    Math,
-    Date,
-    parseInt,
-    isFinite,
-    document: { createElement: t => (t === 'video' ? mkVideo() : mkEl()), addEventListener() {}, documentElement: {} },
-    navigator: {
-      sendBeacon: (u, b) => {
-        rows.push(JSON.parse(b));
-        return true;
-      }
-    },
-    location: { origin: 'http://x' },
-    performance: { now: () => 0 },
-    fetch: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) }),
-    setTimeout: (f, ms) => {
-      timers.push({ f, ms });
-      return timers.length;
-    },
-    clearTimeout: id => {
-      if (timers[id - 1]) timers[id - 1].f = null;
-    },
-    setInterval: () => 0,
-    clearInterval() {},
-    requestAnimationFrame() {}
+  room.location.origin = 'http://x';
+  void room.start({
+    ...APART,
+    ...quiet('notice linkSample qualityMenu infoPlayed checkReady apply sendEnded togglePlay'),
+    aheadTick: R.aheadTick,
+    dropAhead: R.dropAhead,
+    renderBar: R.renderBar,
+    applyVolume: R.applyVolume,
+    dropFrame: R.dropFrame,
+    sNow: () => 0,
+    infoShown: () => false,
+    itemInfo: () => null,
+    curPos: () => 42,
+    itemEnd: () => 100,
+    nextStart: () => 90,
+    bitrate: 8e6,
+    link: () => ({ usual: 9e6, now: 0, n: 3, fits: 6e6, auto: 5e6 }),
+    TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' }
+  });
+  // the page is up: from here on it is the player that makes elements, asks for scripts, and is told of on the stage
+  const [ws] = room.sockets,
+    make = document.createElement;
+  ws.open();
+  ws.sent.length = 0;
+  document.createElement = tag => (tag === 'video' ? mkVideo(make(tag)) : make(tag));
+  document.head.appendChild = async ({ src, onload, onerror }) => {
+    const file = src.split('/').pop();
+    page.scripts.push(file);
+    await null; // (a browser says so later, never at once)
+    if (page.gone.includes(file)) onerror();
+    else onload();
+  };
+  let was = null;
+  R.shown.stage.subscribe(() => {
+    const { said } = R.shown.stage.get();
+    if (said === was) return;
+    was = said;
+    if (said?.action?.label === 'Retry') failed.push(said.text.replace(' The others carry on without you.', ''));
+    else page.msgs.push(said?.text ?? '');
   });
   const settle = async () => {
     for (let i = 0; i < 30; i++) await new Promise(d => setImmediate(d));
   };
-  return { R, page, win, videos, rows, failed, timers, sent, pi, settle, last: () => videos[videos.length - 1] };
+  const press = async (type = 'pointerdown') => {
+    document.fire(type);
+    await settle();
+  };
+  const last = () => videos[videos.length - 1];
+  return { R, $, page, win, document, videos, rows, failed, timers, sent: ws.sent, pi, settle, press, last };
 }
-const hasCopy = extra =>
-  Object.assign(
-    {
-      copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }),
-      copyBad(id) {
-        this.bad = id;
-      }
-    },
-    extra
-  );
-const noCopyHere = (why, extra) =>
-  Object.assign({ copyFor: () => Promise.resolve({ url: null, why, pct: null }) }, extra);
+// Its second is over: whether this browser lets a page set a volume (shared/volume-lock.ts)
+async function volumeAsked({ page, timers, settle }, lockedAfter = 0) {
+  for (let ms = 0; ms < 1000; ms += 50) {
+    if (lockedAfter && ms >= lockedAfter) page.locked = true;
+    for (const t of timers.filter(x => x.f && x.ms === 50)) {
+      const { f } = t;
+      t.f = null;
+      f();
+    }
+    await settle();
+  }
+}
+// local-copy.js, as much of it as the player asks (copies/app.ts)
+const hasCopy = extra => ({
+  copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }),
+  copyBad(id) {
+    this.bad = id;
+  },
+  status: () => null,
+  makeWay() {},
+  roll: () => Promise.resolve(null),
+  rollWhy: () => '',
+  rollSound: () => Promise.resolve(null),
+  rollStatus: () => null,
+  ...extra
+});
+const noCopyHere = (why, extra) => hasCopy({ copyFor: () => Promise.resolve({ url: null, why, pct: null }), ...extra });
 
 (async () => {
   {
@@ -3349,6 +3401,514 @@ const noCopyHere = (why, extra) =>
     t.last().fire('canplay');
     t.R.stopItem();
     eq('copy: one row per load', t.rows.length, 1);
+  }
+  // a converted stream loads from a little before its place: in the half second after a piece begins there may be no
+  // sound (Jellyfin 12.0 to 12.4), and hls.js would ask for the piece before out of another encode
+  {
+    const from = async start => {
+      const t = playerPage();
+      Object.assign(t.page.ms, { SupportsDirectPlay: false, TranscodingUrl: '/videos/i1/master.m3u8' });
+      t.R.loadItem('i1', { start, trigger: 'far-seek' });
+      await t.settle();
+      return t.page.hls.config.startPosition;
+    };
+    const at = await from(90.2);
+    eq(
+      'a converted stream: loads from before the half second, not from far before',
+      [at < 89.5, at > 85],
+      [true, true]
+    );
+    eq('a converted stream: never from before 0', await from(0.2), 0);
+  }
+  // an item left while it was still asking its questions: it has no <video> yet to take away
+  {
+    const t = playerPage();
+    t.R.loadItem('i1', { trigger: 'item' });
+    t.R.loadItem('i2', { trigger: 'item' });
+    await t.settle();
+    eq('stopped before its video: the next one loads', [t.R.P?.item, t.R.P?.loading, t.failed], ['i2', false, []]);
+  }
+  // a load whose questions time out: asked once more, then it gives up
+  {
+    const t = playerPage();
+    t.page.late = true;
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('late twice: the player gives up', [t.pi.length, t.failed], [2, ["This didn't load in time."]]);
+  }
+  // another player has said nothing to the room yet
+  {
+    const t = playerPage();
+    Object.assign(t.R, { sentReadyRev: 1, sentEndedRev: 1, sentNextRev: 1, waitOn: true });
+    t.R.loadItem('i1', { trigger: 'item' });
+    eq(
+      'a load: the room may be told it all again, and is no longer held by the player before',
+      [t.R.sentReadyRev, t.R.sentEndedRev, t.R.sentNextRev, t.R.waitOn, t.sent.filter(m => m.type === 'tl-wait')],
+      [-1, -1, -1, false, [{ type: 'tl-wait', rev: 1, on: false }]]
+    );
+  }
+  // volume past 100% goes through an AudioContext: one that stopped (a phone's sleep) is asked again at every press
+  {
+    const t = playerPage(),
+      node = () => ({ connect() {}, disconnect() {}, gain: {} });
+    let refuse = true;
+    const audio = (t.page.audio = {
+      state: 'suspended',
+      asked: 0,
+      resume() {
+        this.asked++;
+        if (refuse) return Promise.reject(new Error('interrupted'));
+        this.state = 'running';
+        return Promise.resolve();
+      },
+      createMediaElementSource: node,
+      createGain: node,
+      createWaveShaper: node
+    });
+    t.R.setPref('wp_room_vol', '1.5');
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    await t.press();
+    const first = audio.asked;
+    await t.press();
+    eq('boost: a press refused, the next one is heard too', [audio.asked - first, !!t.R.P.boost], [1, false]);
+    refuse = false;
+    await t.press();
+    eq('boost: it runs', [audio.state, !!t.R.P.boost], ['running', true]);
+    const all = audio.asked;
+    await t.press();
+    eq('boost: once it runs, a press is only a press', audio.asked, all);
+    // a finger is a click to the browser only once it's lifted: the sound comes with that tap, not the one after
+    audio.state = 'suspended';
+    refuse = true;
+    t.R.applyVolume();
+    await t.press();
+    refuse = false;
+    await t.press('pointerup');
+    eq("boost: a finger's first tap brings it back", audio.state, 'running');
+  }
+  // each <video> needs a tap of its own in Safari on an iPhone: the loads to come have one that got it with a tap before.
+  // Any other browser makes none but what it plays, and its first click is the last one listened to
+  for (const [name, locked, spares, after] of [
+    ['an iPhone', true, true],
+    ['a busy iPhone, 400 ms late', false, true, 400],
+    ['not known yet', null, true],
+    ['any other browser', false, false]
+  ]) {
+    const t = playerPage(),
+      { document } = t;
+    t.page.locked = locked;
+    let tap = false,
+      made = 0;
+    const make = document.createElement;
+    document.createElement = tag => {
+      const el = make(tag);
+      if (tag === 'video') {
+        made++;
+        el.load = () => (el.tapped ||= tap);
+      }
+      return el;
+    };
+    let heard = 0;
+    const [on, off] = [document.addEventListener, document.removeEventListener];
+    document.addEventListener = (type, ...a) => ((heard += type === 'click'), on(type, ...a));
+    document.removeEventListener = (type, ...a) => ((heard -= type === 'click'), off(type, ...a));
+    t.R.tick(); // (from its first tick on the page hears clicks)
+    if (locked !== null) await volumeAsked(t, after);
+    tap = true;
+    await t.press('click');
+    tap = false;
+    eq(`a tap, ${name}: <video>s kept ready, and more taps heard`, [made > 0, heard], [spares, spares ? 1 : 0]);
+    const got = [];
+    for (let i = 0; i < 3; i++) {
+      t.R.loadItem('i1', { trigger: 'item' });
+      await t.settle();
+      got.push(!!t.R.P.v.tapped);
+    }
+    eq(`a tap, ${name}: enough for the loads after it`, got, [spares, spares, spares]);
+  }
+  // Safari on an iPhone gives an element's volume back to the device: mute has to be one, a level goes through the graph
+  {
+    const t = playerPage(),
+      node = () => ({ connect() {}, disconnect() {}, context: {}, gain: { setTargetAtTime() {} } });
+    t.page.locked = true;
+    t.page.audio = {
+      state: 'running',
+      resume: () => Promise.resolve(),
+      createMediaElementSource: node,
+      createGain: node,
+      createWaveShaper: node
+    };
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    await volumeAsked(t);
+    const now = () => [t.R.shown.bar.get().volume, !!t.R.P.v.muted, !!t.R.P.boost];
+    eq("volume the device's alone: 100%, as it is heard, until it is moved", now(), [100, false, false]);
+    t.R.toggleMute();
+    eq('... muted', now(), [0, true, false]);
+    t.R.toggleMute();
+    eq('... and back', now(), [100, false, false]);
+    t.R.duckTo(1);
+    eq(
+      '... the call lowers it through the graph',
+      [...now(), t.R.P.boost.duck.gain.value < 1],
+      [100, false, true, true]
+    );
+    t.R.duckTo(0);
+    t.R.setVolume(0.4);
+    eq(
+      '... a level goes through the graph',
+      [...now(), t.R.P.boost.gain.gain.value.toFixed(3)],
+      [40, false, true, '0.267']
+    );
+  }
+  // the room's subtitle timing changed while an ASS file still loads
+  {
+    const t = playerPage(),
+      made = [];
+    t.win.SubtitlesOctopus = function (o) {
+      made.push(o.timeOffset);
+    };
+    t.page.ms.MediaStreams = [{ Index: 3, Type: 'Subtitle', Codec: 'ass', DeliveryUrl: '/s.ass' }];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    t.R.setSub(3);
+    t.R.suboffsets = { i1: 1.5 };
+    await t.settle();
+    eq('subtitles: drawn with the timing there is once they are in', made, [1.5]);
+    t.R.setSub(3);
+    t.R.setSub(3);
+    await t.settle();
+    eq('subtitles: put on twice while they load, one is drawn', made.length, 2);
+  }
+  // the CC button: there when the item has a subtitle, whatever the list says by then; back on: the one last on
+  {
+    const t = playerPage(),
+      tracks = () => t.R.shown.bar.get().tracks,
+      now = () => [tracks().subs.length < 2, t.R.P.subNow, tracks().sub]; // (without one, the bar has no CC)
+    t.page.ms.MediaStreams = [
+      { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DeliveryUrl: '/a.vtt' },
+      { Index: 4, Type: 'Subtitle', Codec: 'subrip', Language: 'ger', DeliveryUrl: '/b.vtt' }
+    ];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    eq('CC: there, and off', now(), [false, -1, -1]);
+    t.R.toggleCc();
+    eq('CC: on, the first one, and the list says so', now(), [false, 3, 3]);
+    t.R.pickSub(4);
+    t.R.toggleCc();
+    eq('CC: off', now(), [false, -1, -1]);
+    t.R.toggleCc();
+    eq('CC: on again, the one last on', now(), [false, 4, 4]);
+    t.page.ms.MediaStreams = [];
+    t.R.loadItem('i2', { trigger: 'item' });
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    eq('CC: an item without subtitles has none', now(), [true, -1, -1]);
+  }
+  // loaded again (another sound, a fallback): the lists and CC stay in use meanwhile; the player gone, so are they
+  {
+    const t = playerPage(),
+      tracks = () => t.R.shown.bar.get().tracks,
+      lists = () => [tracks().sounds.length, tracks().sound, tracks().subs.length, tracks().sub],
+      kept = key => [key, t.R.pref(key, null)];
+    t.page.ms.MediaStreams = [
+      { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'jpn' },
+      { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'eng' },
+      { Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/a.vtt' },
+      { Index: 4, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/b.vtt' }
+    ];
+    t.R.loadItem('i1', { trigger: 'item' });
+    eq('lists: a first load has none yet', lists(), [0, null, 0, -1]);
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    t.R.pickSub(3);
+    eq('lists: loaded', lists(), [2, 1, 3, 3]);
+    t.R.pickSound(2);
+    eq('lists: another sound, still loading: said at once', [t.R.P.loading, lists()], [true, [2, 2, 3, 3]]);
+    eq('lists: kept for the show', kept('wp_room_audio_s1'), ['wp_room_audio_s1', 'eng']);
+    t.R.toggleCc();
+    eq(
+      'lists: CC pressed meanwhile',
+      [lists(), kept('wp_room_sub_s1')],
+      [
+        [2, 2, 3, -1],
+        ['wp_room_sub_s1', '-1']
+      ]
+    );
+    t.R.pickSub(4);
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    eq('lists: a subtitle picked while it loaded is the one on then', [t.R.P.subNow, lists()], [4, [2, 2, 3, 4]]);
+    t.R.stopItem();
+    eq('lists: the player stopped: none, without a tick', lists(), [0, null, 0, -1]);
+    t.R.pickSound(2);
+    t.R.pickSub(3);
+    t.R.toggleCc();
+    eq('lists: and nothing to pick', t.R.P, null);
+  }
+  // how the subtitles look: a control under a hand is this page's alone, let go of it is everyone's
+  {
+    const t = playerPage(),
+      look = () => t.R.shown.bar.get().look,
+      box = t.$('wp-subbox'),
+      set = [];
+    box.style.setProperty = (k, v) => set.push(k + ' ' + v);
+    t.R.roomMeta = { subStyle: { size: 120 } };
+    t.R.renderSubStyle();
+    eq("style: the room's", [look().size, look().opacity], [120, 0]);
+    t.R.trySubStyle({ size: 150 });
+    t.R.renderSubStyle(); // (a frame from the room)
+    eq(
+      'style: moved, it shows here at once and the room pulls nothing away',
+      [look().size, set.at(-4), t.sent],
+      [150, '--wp-sub-pos 6%', []]
+    );
+    eq('style: on the subtitles too', set.includes('--wp-sub-size 1.5'), true);
+    t.R.dropSubStyle();
+    eq("style: let go of where it was: the room's again", look().size, 120);
+    t.R.trySubStyle({ size: 150 }); // (and nothing says it was let go of)
+    t.R.roomMeta = { subStyle: { size: 120, color: '#222222' } };
+    t.R.renderSubStyle();
+    eq("style: another's color shows while a hand is on the size", [look().size, look().color], [150, '#222222']);
+    t.R.setSubStyle({ pos: 20 });
+    eq(
+      'style: the next pick sends that color, and no size nobody let go of',
+      [t.sent.pop().subStyle, look().size].map(x => (x.color ? [x.size, x.pos, x.color] : x)),
+      [[120, 20, '#222222'], 120]
+    );
+    t.R.roomMeta = { subStyle: { size: 120 } };
+    t.R.renderSubStyle();
+    t.R.trySubStyle({ bg: '#102030' });
+    eq(
+      'style: a background picked while there is none is one that shows',
+      [look().bg, look().opacity],
+      ['#102030', 75]
+    );
+    t.R.setSubStyle({ bg: '#112233' });
+    t.R.setSubStyle({ opacity: 0 });
+    eq(
+      'style: let go of, it goes to the room',
+      t.sent.map(m => [m.type, m.subStyle.size, m.subStyle.bg, m.subStyle.opacity]),
+      [
+        ['room-meta', 120, '#112233', 75],
+        ['room-meta', 120, '#112233', 0]
+      ]
+    );
+    t.R.dropSubStyle(); // (the focus leaves the slider before the server answered)
+    eq('style: and stays until the room has it', look().bg, '#112233');
+    t.R.resetSubStyle();
+    eq('style: reset', t.sent.at(-1), { type: 'room-meta', subStyle: null });
+  }
+  // the bar says the timing there is; what draws the subtitles hears of it from whoever changed it
+  {
+    const t = playerPage();
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    t.R.P.octo = { timeOffset: 0, dispose() {} };
+    t.R.P.pgs = { timeOffset: 0, dispose() {} };
+    const now = () => [t.R.shown.bar.get().offset, t.R.P.octo.timeOffset, t.R.P.pgs.timeOffset];
+    t.R.suboffsets = { i1: 1.5 };
+    t.R.renderBar();
+    eq('subtitle timing: drawing the bar only draws', now(), [1.5, 0, 0]);
+    t.R.suboffsets = { i1: -2 };
+    t.R.applyOffset();
+    eq('subtitle timing: changed, it is said and used at once', now(), [-2, -2, -2]);
+    t.R.shiftSubs(0.1);
+    eq('subtitle timing: a step goes to the room', t.sent.at(-1), { type: 'suboffset', item: 'i1', s: -1.9 });
+  }
+  // what draws them doesn't load (there is no libpgs.js to import here), or the file itself
+  {
+    const t = playerPage(),
+      FAILED = 'These subtitles failed to load.',
+      last = () => t.page.msgs.at(-1);
+    t.page.gone = ['subtitles-octopus.js'];
+    t.page.fetch = () => Promise.reject(new Error('offline'));
+    t.page.ms.MediaStreams = [
+      { Index: 3, Type: 'Subtitle', Codec: 'ass', DeliveryUrl: '/s.ass' },
+      { Index: 4, Type: 'Subtitle', Codec: 'PGSSUB', DeliveryUrl: '/s.sup' },
+      { Index: 5, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/s.vtt' }
+    ];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    for (const index of [3, 4, 5]) {
+      t.R.shown.stage.set({ said: null });
+      t.page.msgs.length = 0;
+      t.R.setSub(index);
+      t.R.setSub(-1);
+      await t.settle();
+      eq('subtitles ' + index + ' fail to load once they are off: nothing said', last(), undefined);
+      t.R.setSub(index);
+      await t.settle();
+      eq('subtitles ' + index + ' fail to load: said', last(), FAILED);
+    }
+  }
+  // a text subtitle put on again, as the room's synced file for it came: the one asked for last is shown, whichever
+  // comes first
+  {
+    const t = playerPage(),
+      asked = [];
+    t.page.fetch = url => new Promise(done => asked.push({ url, done }));
+    t.page.ms.MediaStreams = [{ Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/s.vtt' }];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    asked.length = 0; // (the link's measure)
+    t.R.setSub(3);
+    t.R.subfiles = { i1: { sub: 3, fmt: 'srt', key: 'k' } };
+    t.R.setSub(3);
+    const come = ({ done }, text) => done({ ok: true, text: async () => 'WEBVTT\n\n00:01.000 --> 00:02.000\n' + text });
+    come(asked[1], 'synced');
+    await t.settle();
+    come(asked[0], 'as it was');
+    await t.settle();
+    eq(
+      'subtitles: the older file coming in late changes nothing',
+      [asked.map(a => a.url), t.R.P.cues.map(c => c.text)],
+      [['/s.vtt', 'http://x/subsync/file/k.srt'], ['synced']]
+    );
+  }
+  // the item loaded again: what each of the ways to it keeps of the load before, and what it starts over
+  {
+    const BURNED = { Index: 2, Type: 'Subtitle', Codec: 'dvdsub' },
+      TEXT = { Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/s.vtt' },
+      HEVC = { fatal: true, type: 'm', details: 'bufferAppendError' },
+      BROKEN = { fatal: true, type: 'other', details: 'x' };
+    const pieces = {
+      loaders: () => ({}),
+      sound: () => null,
+      url: 'u',
+      at() {},
+      info: () => ({ aheadS: 300 }),
+      done: () => false,
+      front: () => 1000,
+      frontLead: 30,
+      close() {},
+      toStream() {}
+    };
+    // a player as it can stand by then: every option of its load is one a load without any wouldn't have
+    const begin = async (o, lc, ms = { SupportsDirectPlay: false, TranscodingUrl: '/hls/main.m3u8' }) => {
+      const t = playerPage();
+      t.win.__wpLocalCopy = lc ?? noCopyHere('not-listed');
+      Object.assign(t.page.ms, { MediaStreams: [BURNED, TEXT] }, ms);
+      if (lc) t.page.item = { ...t.page.item, Type: 'Movie' };
+      t.R.loadItem('i1', { audio: 1, sub: 2, start: 10, h264: true, tries: 1, trigger: 'item', ...o });
+      await t.settle();
+      return t;
+    };
+    const STREAM = { burn: 2, noDirect: true, noCopy: true, why: 'copy-failed' };
+    const took = ({ R: { P: p } }) => {
+      const { audioPick: audio, subPick: sub, startAt: start, h264, burn, noDirect, noCopy, why, trigger, tries } = p;
+      return { audio, sub, start, h264, burn, noDirect, noCopy, why, trigger, tries };
+    };
+    const loadsAgain = (name, t, want) => {
+      const all = { audio: 1, sub: 2, start: 42, h264: true, ...want },
+        got = took(t);
+      const differ = Object.keys(got).filter(k => (got[k] ?? null) !== (all[k] ?? null));
+      eq(
+        'loaded again, ' + name,
+        differ.map(k => [k, got[k]]),
+        []
+      );
+    };
+    const file = () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 });
+
+    let t = await begin(STREAM);
+    t.R.reloadAt(77, 'far-seek');
+    loadsAgain('a far jump', t, { ...STREAM, start: 77, trigger: 'far-seek', tries: 1 });
+    t = await begin({ ...STREAM, tries: 0 });
+    t.R.reloadAt(77, 'not-ready');
+    loadsAgain('never ready', t, { ...STREAM, start: 77, trigger: 'not-ready', tries: 1 });
+
+    t = await begin({ ...STREAM, tries: 0 });
+    t.page.hls.h.e(null, BROKEN);
+    t.timers.find(x => x.ms === 5000 && x.f).f();
+    loadsAgain('a stream given up on', t, { ...STREAM, trigger: 'retry', tries: 1 });
+
+    t = playerPage();
+    t.page.late = true;
+    t.R.loadItem('i1', { audio: 1, sub: 2, h264: true, trigger: 'item', ...STREAM });
+    await t.settle();
+    loadsAgain('a load that is late', t, { ...STREAM, trigger: 'retry', tries: 1 });
+
+    t = await begin({ ...STREAM, h264: false });
+    t.page.hls.h.e(null, HEVC);
+    loadsAgain('HEVC refused', t, { ...STREAM, trigger: 'fallback', tries: 0 });
+
+    const over = { noDirect: false, noCopy: false, why: '', trigger: 'track', tries: 0 };
+    t = await begin(STREAM);
+    t.R.setSub(3);
+    loadsAgain('no burned-in subtitle any more', t, { ...over, sub: 3 });
+    t = await begin({ ...STREAM, burn: null });
+    t.R.setSub(2);
+    loadsAgain('a burned-in subtitle', t, { ...over, burn: 2 });
+
+    const noFile = { SupportsDirectPlay: true, TranscodingUrl: '/hls/main.m3u8' };
+    t = await begin({ noCopy: true, why: 'copy-failed' }, null, noFile);
+    t.last().error = { code: 4 };
+    t.last().fire('error');
+    loadsAgain('its file refused', t, {
+      noDirect: true,
+      noCopy: true,
+      why: 'copy-failed',
+      trigger: 'fallback',
+      tries: 0
+    });
+
+    t = await begin({ noDirect: true }, hasCopy({ copyFor: file }));
+    t.last().error = { code: 4 };
+    t.last().fire('error');
+    loadsAgain('a copy refused', t, {
+      noDirect: true,
+      noCopy: true,
+      why: 'copy-failed',
+      trigger: 'fallback',
+      tries: 1
+    });
+    t = await begin({ noDirect: true }, hasCopy({ copyFor: file, status: () => ({ state: 'none' }) }));
+    t.R.copyCheck();
+    loadsAgain('a copy deleted', t, {
+      noDirect: true,
+      noCopy: false,
+      why: 'copy-gone',
+      trigger: 'fallback',
+      tries: 0
+    });
+
+    const rolls = noCopyHere('queued', { roll: async () => pieces, rollSound: async () => 1 });
+    const streamed = { noDirect: true, noCopy: true, trigger: 'fallback', tries: 0 };
+    t = await begin({ noDirect: true }, rolls);
+    t.R.curPos = () => 990;
+    t.last().fire('seeking');
+    loadsAgain('past the pieces', t, { ...streamed, start: 990, why: 'past-converted' });
+    t = await begin({ noDirect: true }, rolls);
+    t.page.hls.h.e(null, BROKEN);
+    loadsAgain('its pieces refused', t, { ...streamed, why: 'pieces-failed' });
+
+    // (without the subtitle, the fallback's <video> found it missing and loaded a third time)
+    t = await begin({ burn: 2, h264: false, tries: 0 });
+    const asked = t.pi.length;
+    t.page.hls.h.e(null, HEVC);
+    await t.settle();
+    t.last().fire('loadedmetadata');
+    await t.settle();
+    eq(
+      'HEVC refused with a burned-in subtitle on: one load, with the subtitle',
+      [t.pi.slice(asked).map(b => b.SubtitleStreamIndex), t.R.P.subNow, t.R.P.h264],
+      [[2], 2, true]
+    );
+
+    t = await begin({ h264: false, tries: 0 }, null, noFile);
+    t.last().error = { code: 4 };
+    t.last().fire('error');
+    await t.settle();
+    t.page.hls.h.e(null, HEVC);
+    await t.settle();
+    eq(
+      'its file refused, then HEVC: the stream as H.264, not that file once more',
+      [t.pi.length, t.R.P.method === 'DirectPlay', t.R.P.h264],
+      [3, false, true]
+    );
   }
   // the next item made ready while this one ends (aheadTick), and what its load takes of it
   {
@@ -3401,10 +3961,39 @@ const noCopyHere = (why, extra) =>
     );
     eq('ahead: its row says so', [t.rows[rows].action, t.rows[rows].itemId, t.rows[rows].early], ['ok', 'i2', 'media']);
 
+    // made ready before this page's first tap: that one is for it too (Safari on an iPhone, player/elements.ts)
+    {
+      const s = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
+      await s.tick();
+      await s.tick();
+      s.R.tick(); // (from its first tick on the page hears clicks)
+      let loads = 0;
+      Object.assign(s.last(), { readyState: 1, load: () => loads++ });
+      await s.press('click');
+      await s.press('click');
+      eq('ahead: loaded again by the first tap, and by no other', loads, 1);
+    }
+
+    // its load ends before it took what is ready: stopped at once, or the room went on to another
+    for (const end of ['stopItem', 'loadItem']) {
+      const s = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
+      await s.tick();
+      await s.tick();
+      const early = s.last(),
+        loading = /i2/.test(early.src);
+      s.R.TL = { ...s.R.TL, item: 'i2', queue: [], rev: 2 };
+      s.R.loadItem('i2', { audio: null, sub: null, start: 0, trigger: 'item' });
+      s.R[end]('i3');
+      eq('ahead, then ' + end + ' at once: its file stops loading', [loading, early.src], [true, '']);
+    }
+
+    const copyOfEach = hasCopy({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
     // a copy: no link needed, and not yet on screen for the copies
     const calls = [];
     const c = await start(
-      { copyFor: (id, ms, a, early) => (calls.push([id, !!early]), Promise.resolve({ url: 'blob:' + id, why: '' })) },
+      hasCopy({
+        copyFor: (id, ms, a, early) => (calls.push([id, !!early]), Promise.resolve({ url: 'blob:' + id, why: '' }))
+      }),
       { link: { usual: 0, now: 0 } }
     );
     await c.tick();
@@ -3427,7 +4016,7 @@ const noCopyHere = (why, extra) =>
     );
 
     // what the load wants has changed: never the wrong file
-    const other = await start({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    const other = await start(copyOfEach);
     await other.tick();
     await other.tick();
     const ov = other.last();
@@ -3474,7 +4063,7 @@ const noCopyHere = (why, extra) =>
     // Jellyfin hears the last one stopped before it hears this one play, however quick it is
     const said = [];
     let answer;
-    const ord = await start({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    const ord = await start(copyOfEach);
     ord.R.P.reported = true;
     Object.assign(ord.page, { said, stopped: () => new Promise(d => (answer = d)) });
     await ord.tick();
@@ -3487,7 +4076,7 @@ const noCopyHere = (why, extra) =>
     eq('ahead: then it goes', said, ['Stopped i1', 'Playing i2']);
 
     // the room goes back, or the queue changes: let go
-    const back = await start({ copyFor: id => Promise.resolve({ url: 'blob:' + id, why: '' }) });
+    const back = await start(copyOfEach);
     await back.tick();
     await back.tick();
     const bv = back.last();
@@ -3609,6 +4198,46 @@ const noCopyHere = (why, extra) =>
       'stream: no playlist: loaded again, no tries first',
       [u.page.hls !== h0, u.R.P.trigger, u.rows.map(x => x.detail)],
       [true, 'retry', ['manifestLoadError 500']]
+    );
+  }
+  // hls.js itself doesn't load (a dropped request, a deploy): as any other stream that failed
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = noCopyHere('not-listed');
+    Object.assign(t.page.ms, { SupportsDirectPlay: false, TranscodingUrl: '/hls/main.m3u8' });
+    t.page.gone = ['hls.min.js'];
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    const again = () => t.timers.filter(x => x.ms === 5000 && x.f);
+    eq(
+      'no hls.js: said, and loaded again after a moment',
+      [t.page.msgs.at(-1), again().length, t.failed, t.rows.map(x => [x.action, x.detail])],
+      ['Reconnecting to the stream…', 1, [], [['failed', 'hls.min.js']]]
+    );
+    again()[0]?.f();
+    await t.settle();
+    eq(
+      'no hls.js twice: the Retry message',
+      [t.page.scripts.length, t.failed],
+      [2, ["Part of the player didn't load."]]
+    );
+    t.page.gone = [];
+    t.R.loadItem('i1', { trigger: 'retry' });
+    await t.settle();
+    eq('no hls.js, then there it is: it plays', [t.page.scripts.length, !!t.R.P.hls], [3, true]);
+  }
+  // a browser without MediaSource: hls.js would say nothing at all
+  {
+    const t = playerPage();
+    t.win.__wpLocalCopy = noCopyHere('not-listed');
+    Object.assign(t.page.ms, { SupportsDirectPlay: false, TranscodingUrl: '/hls/main.m3u8' });
+    t.page.noMse = true;
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq(
+      'no MediaSource: said at once, and no second try',
+      [t.failed, t.page.hls, t.timers.filter(x => x.ms === 5000 && x.f).length, t.rows.map(x => [x.action, x.detail])],
+      [["This browser can't play a video the server has to convert."], null, 0, [['failed', 'no MediaSource']]]
     );
   }
   // #25: a whole copy that won't play streams from the same place, it doesn't dead-end
@@ -3755,6 +4384,7 @@ const noCopyHere = (why, extra) =>
       Object.assign(
         {
           loaders: () => ({}),
+          sound: () => null,
           url: 'u',
           at() {},
           info: () => ({ aheadS: 300, held: 50 }),
@@ -3809,6 +4439,21 @@ const noCopyHere = (why, extra) =>
       [t.R.P.why, t.rows.map(x => [x.srcKind, x.action])],
       ['pieces-failed', [['pieces', 'failed']]]
     );
+    // hls.js didn't load, or this browser can't run it: the pieces are let go of, and the movie streams (its file
+    // may play as it is)
+    for (const without of [{ gone: ['hls.min.js'] }, { noMse: true }]) {
+      t = playerPage();
+      Object.assign(t.page, { item: movie }, without);
+      const s3 = sess();
+      t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(s3), rollStatus: () => null });
+      t.R.loadItem('i1', { trigger: 'item' });
+      await t.settle();
+      eq(
+        'pieces, ' + Object.keys(without) + ': closed, and streamed',
+        [s3.closed, t.R.P.why, t.R.P.method, t.rows.map(x => [x.srcKind, x.action])],
+        [true, 'pieces-failed', 'DirectPlay', [['pieces', 'failed']]]
+      );
+    }
     // why roll() said no is the reason, not the whole copy's
     t = playerPage();
     t.page.item = movie;
@@ -3911,12 +4556,10 @@ const noCopyHere = (why, extra) =>
         }
       });
     };
-    // (the fake element keeps every load's options: the last load's are the last two)
-    const menu = t =>
-      t.R.$('wp-audio')
-        .children.slice(-2)
-        .filter(o => o.selected)
-        .map(o => o.value);
+    const menu = t => {
+      const { sounds, sound } = t.R.shown.bar.get().tracks;
+      return sounds.map(s => s.index).filter(index => index === sound);
+    };
     const heard = t => [
       t.R.P.method === 'DirectPlay' ? 'file' : /AudioStreamIndex=(\d+)/.exec(t.R.P.ms.TranscodingUrl)[1] | 0,
       t.R.P.sound,
@@ -3952,13 +4595,13 @@ const noCopyHere = (why, extra) =>
     // the show's sound, saved by language, finds each episode's track; an old index that isn't a sound track here is dropped
     t = playerPage();
     jellyfin(t, s1, 2);
-    t.page.prefs['wp_room_audio_s1'] = 'jpn';
+    t.R.setPref('wp_room_audio_s1', 'jpn');
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     eq("sound: the show's Japanese is track 3 in S1", [t.pi[0].AudioStreamIndex, heard(t)], [3, [3, 3, [3]]]);
     t = playerPage();
     jellyfin(t, s1, 2);
-    t.page.prefs['wp_room_audio_s1'] = '1';
+    t.R.setPref('wp_room_audio_s1', '1');
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     eq(
@@ -3978,15 +4621,15 @@ const noCopyHere = (why, extra) =>
     // a copy: the menu says the copy's own track
     t = playerPage();
     jellyfin(t, mixed, 2);
-    t.win.__wpLocalCopy = { copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100, sound: 1 }) };
+    t.win.__wpLocalCopy = hasCopy({
+      copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100, sound: 1 })
+    });
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     eq('sound: a copy shows the track it plays', [t.R.P.copy, t.R.P.sound, menu(t)], [true, 1, [1]]);
   }
-  // the real room-shows.js and room-sync.js: the queue reaches the download list, and a load says what asked for it
+  // the timeline and the shows together: the queue reaches the download list, and a load says what asked for it
   {
-    const vm = require('vm'),
-      fs = require('fs');
     const items = {
       q1: { Id: 'q1', Type: 'Episode', Name: 'One' },
       q2: { Id: 'q2', Type: 'Movie', Name: 'Two' },
@@ -4003,49 +4646,18 @@ const noCopyHere = (why, extra) =>
         return id === 'q9' ? Promise.reject(new Error('no')) : Promise.resolve(items[id]);
       }
     };
-    const el = () => ({ style: {}, classList: { toggle() {} }, appendChild() {} });
-    const R = Object.assign({}, r, {
-      $: el,
-      BASE: '',
-      jf: () => Promise.resolve({}),
-      item: () => Promise.resolve({}),
-      msg() {},
-      send() {},
-      status() {},
-      pref: (k, d) => d,
-      showInfo: {},
-      SHOWS: [],
-      ready() {},
-      renderInfo() {},
-      renderBar() {},
-      err: Error,
-      sNow: () => 0,
-      curPos: () => 0,
-      loadItem: (id, o) => loads.push([id, o.trigger]),
-      me: 'a',
-      stopItem() {},
-      dropAhead() {},
-      dropFrame() {},
+    const { R, window, settle, start } = roomPage({ world: { setTimeout: () => 0, clearTimeout() {} } });
+    window.__wpLocalCopy = lcStub;
+    await start({
+      ...APART,
+      ...quiet('stopItem'),
+      feedCopies: R.feedCopies,
       infoShown: () => false,
       itemInfo: () => null,
-      askItem() {}
+      curPos: () => 0,
+      loadItem: (id, o) => loads.push([id, o.trigger]),
+      me: 'a'
     });
-    const ctx = {
-      window: { __wpRoomApp: R, __wpLocalCopy: lcStub },
-      console,
-      Promise,
-      document: {},
-      setTimeout: () => 0,
-      clearTimeout() {},
-      JSON,
-      Math,
-      Date
-    };
-    vm.runInNewContext(fs.readFileSync(__dirname + '/../../web/room-sync.js', 'utf8'), ctx);
-    vm.runInNewContext(fs.readFileSync(__dirname + '/../../web/room-shows.js', 'utf8'), ctx);
-    const settle = async () => {
-      for (let i = 0; i < 10; i++) await new Promise(d => setImmediate(d));
-    };
     const ids = () => fed[fed.length - 1].map(x => x.Id + ':' + x.Type);
     R.onTimeline({ item: 'now', pos: 0, phase: 'paused', at: 0, rev: 1, queue: ['q1', 'q2', 'q3'] }, true);
     eq("onTimeline: coming in on what's on is a join", loads, [['now', 'join']]);
@@ -4106,7 +4718,9 @@ const noCopyHere = (why, extra) =>
     ['merge: a 1 s gap', gap(1), 300, ['Outro Skip Credits 100 260']],
     ['merge: exactly 2 s', gap(2), 300, ['Outro Skip Credits 100 260']],
     ['merge: a 3 s gap', gap(3), 300, ['Outro Skip Credits 100 200', 'Preview Skip Preview 203 260']]
-  ].forEach(([name, l, end, want]) => eq('segments: ' + name, brief(r.parseSegments(l, end)), want));
+  ].forEach(([name, l, end, want]) =>
+    eq('segments: ' + name, brief(r.parseSegments(r.readSegments({ Items: l })?.Items, end)), want)
+  );
 
   const early = r.parseSegments([seg('Outro', 1300, 1400)], END),
     longIntro = r.parseSegments([seg('Intro', 1400, 1452)], END),
@@ -4201,9 +4815,8 @@ const noCopyHere = (why, extra) =>
   );
 }
 
-// ---- the wheel over a volume slider (a copy in chat-overlay.js) ----
+// ---- the wheel over a volume slider ----
 {
-  const ov = require('../../web/chat-overlay.js');
   const run = (f, evs) => {
     let acc = 0;
     return evs.map(([dy, mode]) => {
@@ -4231,53 +4844,18 @@ const noCopyHere = (why, extra) =>
     run(r.wheelSteps, evs),
     [1, -1, 1, 0, 0, 0, -1, 0, 0, 0, 0, -1]
   );
-  eq('wheel: copy agrees with chat-overlay.js', run(ov.wheelSteps, evs), run(r.wheelSteps, evs));
 }
 
-// ---- the homepage's name and color editor: copies of chat-overlay.js's (its Settings > You) ----
+// ---- the homepage's name and color editor ----
 {
-  const ov = require('../../web/chat-overlay.js');
-  const grin = String.fromCodePoint(0x1f600);
+  const { parseColor } = from('overlay', 'words');
   eq(
     "you: each color offered is a name the chat's /color takes, once",
-    [r.colorSwatches().filter(c => ov.parseColor(c.name) !== c.hex), new Set(r.colorSwatches().map(c => c.hex)).size],
+    [r.colorSwatches().filter(c => parseColor(c.name) !== c.hex), new Set(r.colorSwatches().map(c => c.hex)).size],
     [[], 15]
   );
-  const names = [
-    'Ally',
-    '  spaced  ',
-    'new\nline',
-    'tab\there',
-    String.fromCharCode(127) + 'del',
-    'x'.repeat(100),
-    grin.repeat(70),
-    'a'.repeat(63) + grin + grin,
-    '',
-    null,
-    undefined,
-    7
-  ];
-  eq('you: cleanNick copy agrees with chat-overlay.js', names.map(r.cleanNick), names.map(ov.cleanNick));
-  const colors = ['#ff00aa', '#FF00AA', '#fff', 'red', '#12345g', ' #ff00aa', '', null, undefined, 5];
-  eq('you: validColor copy agrees with chat-overlay.js', colors.map(r.validColor), colors.map(ov.validColor));
-  const pairs = [
-    ['Bob', 'alice'],
-    ['', 'alice'],
-    ['   ', 'alice'],
-    [null, 'alice'],
-    ['Bob', ''],
-    [undefined, undefined]
-  ];
-  eq(
-    'you: displayName copy agrees with chat-overlay.js',
-    pairs.map(p => r.displayName(p[0], p[1])),
-    pairs.map(p => ov.displayName(p[0], p[1]))
-  );
-  const users = ['alice', 'Bob', '', null, 'a much longer account name ' + grin];
-  eq('you: colorForUser copy agrees with chat-overlay.js', users.map(r.colorForUser), users.map(ov.colorForUser));
   const pid = '0123456789abcdef'.repeat(2);
   const ids = [pid, '', null, undefined, pid + '0', '../config.json', pid.toUpperCase(), 'javascript:alert(1)'];
-  eq('you: picPath copy agrees with chat-overlay.js', ids.map(r.picPath), ids.map(ov.picPath));
   eq('you: only a picture id has an address', ids.map(r.picPath), [
     '/pictures/' + pid + '.jpg',
     '',
@@ -4291,17 +4869,8 @@ const noCopyHere = (why, extra) =>
   const who = [{ user: 'alice', name: 'Ally', pic: pid }];
   eq('whoOf: the server says whose each name is', r.whoOf(who, ['Ally']), who);
   eq('whoOf: names alone', r.whoOf(undefined, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
+  eq('whoOf: a list of another kind', r.whoOf({}, ['Ally']), [{ user: 'Ally', name: 'Ally', pic: '' }]);
   eq('whoOf: nobody', r.whoOf(undefined, undefined), []);
-  const sq = (...a) => {
-    const s = r.cropSquare(...a);
-    return [s.x, s.y, s.side, s.cx, s.cy];
-  };
-  eq('cropSquare: the middle of a wide one', sq(400, 200, 1, 200, 100), [100, 0, 200, 200, 100]);
-  eq('cropSquare: the middle of a tall one', sq(200, 400, 1, 100, 200), [0, 100, 200, 100, 200]);
-  eq('cropSquare: never past an edge', sq(400, 200, 1, 9999, -50), [200, 0, 200, 300, 100]);
-  eq('cropSquare: zoomed in, around the point', sq(400, 200, 4, 300, 150), [275, 125, 50, 300, 150]);
-  eq('cropSquare: zoomed in, into the corner', sq(400, 200, 4, 0, 0), [0, 0, 50, 25, 25]);
-  eq('cropSquare: never wider than the picture', sq(400, 200, 0.2, 200, 100), [100, 0, 200, 200, 100]);
   eq(
     'you: no color picked is a hue from the account name',
     /^hsl\(\d+, 70%, 66%\)$/.test(r.colorForUser('alice')),
@@ -4366,7 +4935,13 @@ const noCopyHere = (why, extra) =>
     { t: t - day + 600000, bps: 3.2e6, src: 'test' }
   ]);
   eq("linkStandIn: the usual is another network's: the recent, lower", r.linkStandIn(away, t), 3.2e6);
-  eq('fmtMbps', [r.fmtMbps(5e6), r.fmtMbps(2.4e6), r.fmtMbps(800e3)], ['5 Mbps', '2.4 Mbps', '800 kbps']);
+  eq('fmtRate', [5e6, 4.6e6, 2.4e6, 800e3, 300e3].map(r.fmtRate), [
+    '5 Mbps',
+    '4.6 Mbps',
+    '2.4 Mbps',
+    '800 kbps',
+    '300 kbps'
+  ]);
   // the slow-night pop-up: 2026-11-20's two play stalls 17 s apart, within 3 minutes
   eq('slowDue: two stalls within 3 min', r.slowDue([t, t + 17000], t + 20000), true);
   eq(

@@ -20,7 +20,9 @@ GUARD = os.path.join(".claude", "hooks", "git-guard.js")
 
 
 def git(at: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(at), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True)
+    # (no signing: with it on for all repositories, git waits for a passphrase nobody is there to type)
+    own = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "-C", str(at), *own, *args], check=True)
 
 
 @pytest.fixture(scope="module")
@@ -137,8 +139,11 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> N
     git(here, "commit", "-q", "-m", "old")
     (here / "tests" / "new.py").write_text("", encoding="utf-8")
 
+    temp = tmp_path / "temp"
+    temp.mkdir()
+
     def run(*args: str) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, PY=sys.executable)
+        env = dict(os.environ, PY=sys.executable, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
         return subprocess.run(["node", "tests/on-commit.js", *args], cwd=here, env=env, capture_output=True, text=True)
 
     probe = "import os, sys, aiohttp; print(os.getcwd()); sys.exit(3 if os.path.exists('tests/new.py') else 4)"
@@ -147,6 +152,46 @@ def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> N
         assert got.returncode == code, got.stderr
         assert got.stdout.strip() != str(here) and not os.path.exists(got.stdout.strip())
     assert run("HEAD").returncode == 2
+    got = run("no-such-ref", "--", "node", "-v")
+    assert (got.returncode, got.stdout, got.stderr) == (2, "", "no such commit: no-such-ref\n")
+    assert not list(temp.iterdir())
+
+
+def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp_path: Path) -> None:
+    here = tmp_path / "repo"
+    (here / "web" / "src").mkdir(parents=True)
+    (here / "tests").mkdir()
+    for f in ("build-web.js", "tsconfig.json", "package-lock.json", "tests/on-commit.js", "tests/toolchain.js"):
+        shutil.copy(os.path.join(ROOT, f), here / f)
+    (here / "web/src/page.ts").write_text("import five from 'tiny';\nconsole.log(five);\n", encoding="utf-8")
+    (here / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+    git(here, "init", "-q")
+    git(here, "add", ".")
+    git(here, "commit", "-q", "-m", "x")
+    packages = here / "node_modules"
+    for name, script in (("tiny", "module.exports = 5;\n"), ("@some/tool", "")):
+        (packages / name).mkdir(parents=True)
+        (packages / name / "index.js").write_text(script, encoding="utf-8")
+        (packages / name / "package.json").write_text('{"name": "tiny", "version": "1.0.0"}', encoding="utf-8")
+        (packages / name / "LICENSE").write_text("Do as you like.", encoding="utf-8")
+    vite = json.dumps(os.path.join(ROOT, "node_modules/vite/dist/node/index.js"))
+    (packages / "vite").mkdir()
+    (packages / "vite/index.js").write_text(f"module.exports = require({vite});\n", encoding="utf-8")
+    before = {p: p.read_bytes() for p in packages.rglob("*") if p.is_file()}
+
+    # what a page prints, and then what npm does: `install` replaces single packages, `ci` empties node_modules/
+    install = "fs.rmSync('node_modules/@some/tool', { recursive: true });"
+    ci = "for (const n of fs.readdirSync('node_modules')) fs.rmSync('node_modules/' + n, { recursive: true });"
+    for js in ("", install, ci):
+        got = subprocess.run(
+            ["node", "tests/on-commit.js", "HEAD", "--", "node", "-e", "require('./web/dist/page.js');" + js],
+            cwd=here,
+            env=dict(os.environ, PY=sys.executable),
+            capture_output=True,
+            text=True,
+        )
+        assert (got.returncode, got.stdout) == (0, "5\n"), got.stderr
+        assert {p: p.read_bytes() for p in packages.rglob("*") if p.is_file()} == before
 
 
 def test_the_tests_leave_the_repository_being_committed_to_alone(tmp_path: Path) -> None:

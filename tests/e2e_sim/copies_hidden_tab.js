@@ -33,21 +33,16 @@ const nocache = process.argv[2] === 'nocache',
     await L.until(async () => (await L.state(A)).rs >= 3, 30000);
     await A.eval(() => {
       const i = document.getElementById('wp-search');
-      i.value = 'WP Show';
+      // (as typing does it: React hears no value a script sets)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'WP Show');
       i.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await L.until(
-      () =>
-        A.eval(() => {
-          const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x =>
-            /WP Show.*\(show\)/.test(x.textContent)
-          );
-          const b = r && r.querySelector('.wp-add');
-          if (b) b.click();
-          return !!b;
-        }),
-      10000
-    );
+    await A.click(() => {
+      const r = [...document.querySelectorAll('#wp-results .wp-res')].find(x =>
+        /WP Show.*\(show\)/.test(x.textContent)
+      );
+      return r && r.querySelector('.wp-add');
+    });
     const next = await L.until(
       () =>
         A.eval(() => {

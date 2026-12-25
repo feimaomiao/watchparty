@@ -17,6 +17,7 @@ import websockets
 from helpers import until_mark
 from test_call import A, B, C, _call_join, _join, _recv_type, _start, _state_where
 
+from watchparty import keys
 from watchparty.call import calls
 from watchparty.messages import PhotoEndOut, PhotoNoOut, PhotoPartOut, PhotoReqOut
 
@@ -239,6 +240,30 @@ def test_pure_call_switches_everyone_and_resets_when_the_call_empties() -> None:
         assert (st["pure"], st["pureBy"]) == (False, "")
         for ws in (a, b, watcher, late):
             await ws.close()
+        await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_pure_call_of_one_ends_with_the_page_they_reloaded() -> None:
+    # (Firefox: the socket ends with 1001, and the page is back under a new id before its old self has expired)
+    async def scenario() -> None:
+        runner, url, app = await _start()
+        a = await websockets.connect(url)
+        await _join(a, "room:group0", "Alice")
+        await _call_join(a, A)
+        await a.send(json.dumps({"type": "call-pure", "on": True}))
+        await _state_where(a, lambda s: s["pure"])
+        await a.close(code=1001)
+        room = app[keys.HUB].rooms["room:group0"]
+        while not room.call[A]["grace"]:
+            await asyncio.sleep(0.01)
+        async with websockets.connect(url) as again:
+            await _join(again, "room:group0", "Alice")
+            await _call_join(again, B)
+            st = await _state_where(again, lambda s: [m["id"] for m in s["members"]] == [B])
+            assert st["pure"] is False
+            assert app[keys.HUB].calllog.live["room:group0"]["peak"] == 1
         await runner.cleanup()
 
     asyncio.run(scenario())

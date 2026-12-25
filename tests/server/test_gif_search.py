@@ -18,7 +18,7 @@ import aiohttp
 import pytest
 import websockets
 from aiohttp import web
-from helpers import chat_ws, checked_cfg, recv_type, scratch_path, start, until_mark
+from helpers import admin_page, chat_ws, checked_cfg, recv_type, scratch_path, start, until_mark
 from test_settings import _basic
 
 from watchparty import config as cfgmod
@@ -293,7 +293,7 @@ def test_the_key_is_written_nowhere_but_the_settings_file(caplog: pytest.LogCapt
                 r = await srv.s.get(srv.base + path, headers=headers)
                 assert r.status == 200
                 said.append(await r.text())
-            assert 'id="klipyKey"' in said[-1] and 'data-kept="1"' in said[-1]
+            assert admin_page(said[-1])["kept"]["klipyKey"]
             status, says = await srv.save(klipyKey=KEY + " and more")
             assert status == 400 and says.startswith('{"error": "klipyKey')
             said.append(says)

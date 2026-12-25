@@ -1,47 +1,31 @@
 // A party room's window.__wpHost for the harness pages. chat-overlay.js runs only under one (room.js
-// sets the real one before it loads chat-overlay.js: see `window.__wpHost = {` in web/room.js), so a
+// sets the real one before it loads chat-overlay.js: see web/src/room/page/page-host.ts), so a
 // page loads this first. Each module reads the host at call time, so a page changes what its test
 // needs on window.__wpHost afterwards: token(), nowItem(), pause(), admin()... Not a harness itself
 // (run-tests.sh runs render-*.html).
 // No server here: the socket is a dead one (fakeSocket() makes a scriptable one), fetch answers {} and
 // beacons go nowhere; a page replaces any of these after loading this. Also for the pages, as globals:
-// fakeSocket(), callStub(snap, methods) + emit(patch), fakeStream(), tileSigns(tile), and uncaught (errors thrown in a
-// handler, which never reach a page's checks).
+// fakeSocket(), callStub(snap, methods) + emit(patch), fakeStream(), tileSigns(tile), uncaught (errors thrown in a
+// handler, which never reach a page's checks), drawn(), typeIn() and lostPointer().
+// The views have drawn what they were told. (On a page they do a moment later, before anybody sees it.)
+function drawn() {
+  window.__wpUiBase['react-dom'].flushSync();
+}
+// Text into a field, as a person types it: React hears no plain `field.value = ...`.
+function typeIn(field, text) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, text);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  drawn();
+}
+// What a browser tells the document when the element that has the pointer is taken away. (It captures none for an event a
+// script made: run-chat.js has the real one.)
+function lostPointer() {
+  document.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
+}
 var uncaught = [];
 window.addEventListener('error', function (e) {
   uncaught.push(e.message);
 });
-// A page's timers wait for the whole overlay. chat-overlay.js loads its parts (overlay-*.js) itself, and time goes
-// on meanwhile: on a busy machine a page that looked after 300 ms found nothing drawn yet.
-(function () {
-  var start = window.setTimeout,
-    waiting = [];
-  function parts() {
-    return [].slice.call(document.querySelectorAll('script[src*="/overlay-"]'));
-  }
-  window.setTimeout = function () {
-    if (!document.querySelector('script[src$="/chat-overlay.js"]')) return start.apply(window, arguments);
-    waiting.push(arguments);
-  };
-  document.addEventListener(
-    'load',
-    function (e) {
-      if (parts().indexOf(e.target) < 0) return;
-      e.target.isIn = true;
-      if (
-        !parts().every(function (s) {
-          return s.isIn;
-        })
-      )
-        return;
-      window.setTimeout = start;
-      waiting.splice(0).forEach(function (args) {
-        start.apply(window, args);
-      });
-    },
-    true
-  );
-})();
 function DeadSocket() {
   this.readyState = 0;
 }
@@ -167,9 +151,9 @@ function tileSigns(tile) {
   return { ring: onTop && w ? w[1] : '', icon: name.getAttribute('data-wp-icon') || '' };
 }
 (function () {
-  // the modules load their siblings from beside themselves: ../../web, as room.html's base is its own
-  if (window.__WATCHPARTY_BASE == null) window.__WATCHPARTY_BASE = new URL('../../web', location.href).href;
-  // The room's Settings sheet (room-home.js), as much of it as the overlay sees: the slot its parts go in,
+  // the modules load their siblings from beside themselves: ../../web/dist, as room.html's base is its own
+  if (window.__WATCHPARTY_BASE == null) window.__WATCHPARTY_BASE = new URL('../../web/dist', location.href).href;
+  // The room's Settings sheet (web/src/home/side.tsx), as much of it as the overlay sees: the slot its parts go in,
   // opened at a part (the last one asked for: window.__wpSettingsPart) with its wp-settings event, and
   // closeSettings() for a page to close it (the real one closes by its own ✕, Escape or Back).
   var sheet = null;
