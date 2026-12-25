@@ -3,7 +3,7 @@
 // keyboard's reach.
 import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from '../ui/icon.tsx';
-import { drawNow } from '../ui/page.tsx';
+import { drawNow } from '../ui/draw.ts';
 import { isPlain, stepTo } from '../ui/walk.ts';
 import { fitOf, pagingOf, type Fit } from './rail.ts';
 

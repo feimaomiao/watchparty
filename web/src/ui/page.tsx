@@ -46,9 +46,6 @@ export function mount(node: Element, view: ReactNode): () => void {
   };
 }
 
-/** Draws what the stores say now, not a moment later: for a script that gives the focus to what it has just shown. */
-export const drawNow = (): void => flushSync(() => {});
-
 const HELD = 'data-base-ui-scroll-locked'; // on <html> while a Dialog holds the page still, where a scrollbar takes room
 
 /**

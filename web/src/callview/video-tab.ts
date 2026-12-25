@@ -140,7 +140,7 @@ function buildTab(w: Window): HTMLElement {
   return stg;
 }
 // The room's colors, in that tab too (the dark ones: it is all pictures): it has the chat's stylesheet, and
-// none of what this page sets on <html> (room-colors.js; 'wp-theme' as they change)
+// none of what this page sets on <html> (room/parts/colors.tsx; 'wp-theme' as they change)
 export function popTheme(): void {
   const w = popWin();
   if (!w) return;

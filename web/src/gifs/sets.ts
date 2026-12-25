@@ -1,8 +1,9 @@
 // The two sets of GIFs people add: where each is kept, and what is said of it.
+import { readOwnGif, readRoomGif } from '../home/api.ts';
 import type { RoomApp } from '../room/app.ts';
 import { codeOf } from '../shared/errors.ts';
 import type { Gif, OwnGif } from '../shared/protocol.gen.ts';
-import { number, shape, text, type Reader } from '../shared/shape.ts';
+import type { Reader } from '../shared/shape.ts';
 import { mayRemove } from './names.ts';
 
 export interface GifSet<G extends OwnGif> {
@@ -23,10 +24,6 @@ export interface GifSet<G extends OwnGif> {
 /** What of the room's page they need. */
 type Room = Pick<RoomApp, 'BASE' | 'roomId' | 'me' | 'roomMeta' | 'roomsApi'>;
 
-const own = { name: text, id: text, ext: text, w: number, h: number, size: number };
-const readOwn = shape(own, {}),
-  readRooms = shape({ ...own, by: text }, {});
-
 /** What is the same for both. api: its routes; files: its pictures. */
 function kept<G extends OwnGif>(R: Room, api: () => string, files: string, read: Reader<G>) {
   return {
@@ -41,7 +38,7 @@ function kept<G extends OwnGif>(R: Room, api: () => string, files: string, read:
 }
 export function theRooms(R: Room): GifSet<Gif> {
   return {
-    ...kept(R, () => '/rooms/' + R.roomId + '/gifs', '/gifs/', readRooms),
+    ...kept(R, () => '/rooms/' + R.roomId + '/gifs', '/gifs/', readRoomGif),
     box: 'wp-roomgifs',
     head: 'GIFs',
     help: 'Anyone here can post it by its name, or stick it on the movie.',
@@ -53,7 +50,7 @@ export function theRooms(R: Room): GifSet<Gif> {
 }
 export function mine(R: Room): GifSet<OwnGif> {
   return {
-    ...kept(R, () => '/profile/gifs', '/profile-gifs/', readOwn),
+    ...kept(R, () => '/profile/gifs', '/profile-gifs/', readOwnGif),
     box: 'wp-mygifs',
     head: 'Your GIFs',
     help: 'Only you can post it or stick it on the movie, in any room.',

@@ -199,7 +199,7 @@ export function shareTick(): void {
       }
     );
 }
-// The room's player starts loading item id (room-player.js): no word about it, it's back in a moment
+// The room's player starts loading item id (room/player/): no word about it, it's back in a moment
 export function makeWay(id: string): void {
   room.quietAt = share.calmAt = Date.now();
   const j = st.job;

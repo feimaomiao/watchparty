@@ -2,6 +2,7 @@
 import type { RollSession } from '../../copies/app.ts';
 import { codeOf, thrown } from '../../shared/errors.ts';
 import type { Item } from '../../shared/jellyfin.ts';
+import { keepSignIn } from '../../shared/sign-in.ts';
 import type { LoadOptions, Player, Reload } from '../app.ts';
 import { el } from '../dom.ts';
 import { LOAD_TIMEOUT_MS, lateLoad, visibleMs } from '../loading.ts';
@@ -17,7 +18,6 @@ import { holdFrame } from './frame.ts';
 import { R } from '../page/core.ts';
 import { msg } from '../page/stage.ts';
 import { send } from '../page/wire.ts';
-import { setPref } from '../page/prefs.ts';
 import { setMediaSession } from './media-session.ts';
 import { setSrc } from './media-src.ts';
 import { inPieces } from './pieces.ts';
@@ -108,7 +108,7 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
     if (R.P !== me) return;
     const code = codeOf(e);
     if (code === 'auth') {
-      setPref('wp_room_auth', null);
+      keepSignIn(null);
       location.reload();
     } else if (code === 'timeout') late(me);
     else failed("Can't play this here: " + (thrown(e).message || String(e)) + '.');
@@ -239,7 +239,7 @@ async function choose(me: Player, it: Item, { ms }: PlayAnswer): Promise<Choice>
   me.why = c ? c.why : gate;
   me.pct = c && c.pct;
   if (c?.url) return { copy: { url: c.url, sound: c.sound ?? null } }; // (the copy's own track, whatever was asked)
-  // a movie with no whole copy here: in pieces (local-copy-roll.js) if it can be, else streamed
+  // a movie with no whole copy here: in pieces (copies/pieces/) if it can be, else streamed
   if (!c || !lc || it.Type !== 'Movie') return {};
   // (a pick: the track the roll would carry first, from the plan it opens with; it never opens for another)
   const picked = me.audioPick != null && me.audioPick >= 0,

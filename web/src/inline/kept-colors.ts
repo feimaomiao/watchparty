@@ -3,14 +3,14 @@
 // in the default colors.
 import { roomSettingGet } from '../room/kept.ts';
 import { parseJson } from '../shared/json.ts';
-import { recordOf, shape, text } from '../shared/shape.ts';
+import { recordOf, text } from '../shared/shape.ts';
+import { keptSignIn } from '../shared/sign-in.ts';
 
-const readSignIn = shape({ token: text }, {}),
-  readColors = recordOf(text);
+const readColors = recordOf(text);
 
 export function showKeptColors(room: string | null): void {
   try {
-    if (!readSignIn(parseJson(localStorage.getItem('wp_room_auth')))?.token) return;
+    if (!keptSignIn()) return;
     const colors = readColors(parseJson(roomSettingGet(localStorage, room, 'wp_room_theme', null)));
     for (const [name, value] of Object.entries(colors ?? [])) document.documentElement.style.setProperty(name, value);
   } catch {} // (a browser that lets no page keep anything)

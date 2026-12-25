@@ -1,4 +1,4 @@
-// What a picker shows, for the page's life: one in the chat, one in the sticker tray (each a bundle of its own).
+// What a picker shows, for the page's life: one in the chat, one in the sticker tray.
 import type { EmoteMap } from '../overlay/app.ts';
 import type { SearchShown } from '../gif-search/search.ts';
 import { createStore, keepRows, type Readable } from '../ui/store.ts';

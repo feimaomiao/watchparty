@@ -1,7 +1,7 @@
 // What the side panel and Settings do to the page around them, and find on it.
 import type { RoomApp } from '../room/app.ts';
 import { el } from '../room/dom.ts';
-import { drawNow } from '../ui/page.tsx';
+import { drawNow } from '../ui/draw.ts';
 import type { Address, Part, Place, SheetsPage, SheetsState } from './sheets.ts';
 
 const partOf = (section: HTMLElement): Part => ({

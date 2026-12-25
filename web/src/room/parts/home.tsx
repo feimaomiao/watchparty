@@ -18,6 +18,7 @@ import { el, onClick } from '../dom.ts';
 import { BASE, R } from '../page/core.ts';
 import { epWhere } from '../shows.ts';
 import { readUsers } from '../../shared/jellyfin.ts';
+import { keepSignIn } from '../../shared/sign-in.ts';
 import { libraryOf } from '../../shows/library.ts';
 import { mount } from '../../ui/page.tsx';
 
@@ -27,7 +28,7 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
     isAdmin = adminOf(api);
 
   function signedOut() {
-    R.setPref('wp_room_auth', null);
+    keepSignIn(null);
     location.reload();
   }
   const profile = createProfile({

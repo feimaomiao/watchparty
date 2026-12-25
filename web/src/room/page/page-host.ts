@@ -75,7 +75,7 @@ export const pageHost = (config: Promise<unknown>): Host => ({
   settingsChanged: () => R.settingsChanged(),
   gifForm: (box, mine, done) => R.gifForm(box, mine, done),
   // where the call's cameras go while the room info view is up (its right half), else null; the
-  // page fires 'wp-callslot' on window when that changes (overlay-call.js stages the call there)
+  // page fires 'wp-callslot' on window when that changes (callview/stage.ts stages the call there)
   callSlot: () => R.infoSlot(),
   // the info view is up ('wp-infoview' on window when that changes): no movie, so the overlay's dock
   // stays; and where stickers land while there's no <video> (the stage)

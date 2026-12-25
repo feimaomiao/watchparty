@@ -14,3 +14,6 @@ export function draw<T extends object>(store: Store<T>, change: Partial<T>): boo
     }
   return false;
 }
+
+/** Draws what the stores say now, not a moment later: for a script that gives the focus to what it has just shown. */
+export const drawNow = (): void => flushSync(() => {});

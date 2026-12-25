@@ -3,7 +3,7 @@
  * fetches its own video. So a viewer who downloaded the movie can play it from disk and stay in
  * the room: nothing about the sync changes, only where that one player reads its bytes.
  *
- * How the player is pointed at the file: the room's player (room-player.js) asks copyFor() what it
+ * How the player is pointed at the file: the room's player (room/player/) asks copyFor() what it
  * plays of an item; when this browser holds a complete copy of it, that is a blob URL of the copy,
  * and the player plays it as a plain file (no hls.js, no server stream). Movies can also come in
  * pieces (below) and play through hls.js from what's here.
@@ -159,7 +159,7 @@ const api: LocalCopy = {
   budget: budget,
   budgetSet: budgetSet,
   usedBytes: usedBytes,
-  // early: asked while the item before it plays (room-player.js aheadLook): it isn't on screen yet, and
+  // early: asked while the item before it plays (room/player/ahead.ts): it isn't on screen yet, and
   // nothing is put together for it
   copyFor(itemId, ms, audio, early) {
     const id = String(itemId || '').toLowerCase();
@@ -339,7 +339,7 @@ window.__WP_LC_TEST__ = {
 setTimeout(() => readyResolve(), 4000);
 listen();
 // 3. what the page's other scripts have of it
-// room-player.js: a fragment loading now shares the connection with a download (or did moments ago)
+// the room's player: a fragment loading now shares the connection with a download (or did moments ago)
 window.__wpLcShare = () => !!shareJob() || Date.now() - share.endedAt < SHARE_TAG_MS;
 window.__wpLocalCopy = api;
 // 4. whether copies are on here, then the index, and what goes by itself

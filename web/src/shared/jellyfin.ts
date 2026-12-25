@@ -1,5 +1,5 @@
-// Jellyfin's answers, as far as our pages read them. Add a field here when a file that is TypeScript needs it; the ones
-// only the .js files read are in the objects all the same (shape.ts).
+// Jellyfin's answers, as far as our pages read them. A field we don't name is in the objects all the
+// same (shape.ts), and no type has it: add it here to use it.
 import { flag, listOf, number, shape, text } from './shape.ts';
 import type { Shaped } from './shape.ts';
 

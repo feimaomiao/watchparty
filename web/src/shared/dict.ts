@@ -1,5 +1,6 @@
-// A map as an object, for the JavaScript beside us that indexes it by a name somebody chose (a call id, a user, an
-// item): it has no prototype, so nobody is called "constructor". Between TypeScript files it is a Map.
+// A map as an object, for what is JSON on its way in or out (the index of the copies, what a call reports), and for the
+// state that was one from the start (the call's peers, the room's subtitles): it has no prototype, so nobody is called
+// "constructor". A new map of ours is a Map.
 
 const isEmpty = <T>(o: unknown): o is Record<string, T> =>
   typeof o === 'object' && o !== null && !Object.keys(o).length;

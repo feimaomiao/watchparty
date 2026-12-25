@@ -6,6 +6,7 @@ import type { keptColors, themeColors } from '../colors/math.ts';
 import type { Api } from '../home/api.ts';
 import type { CodedError } from '../shared/errors.ts';
 import type { DeviceProfile, Item, ItemSource } from '../shared/jellyfin.ts';
+import type { SignIn } from '../shared/sign-in.ts';
 import type { Search } from '../shows/search.ts';
 import type {
   CopyUser,
@@ -126,14 +127,6 @@ export interface Player {
   syncPrev?: number | null; // the room's offset before Apply
 }
 
-/** This browser's sign-in at Jellyfin (Quick Connect). */
-export interface SignIn {
-  server?: string;
-  user?: string; // its id
-  name?: string;
-  token: string;
-}
-
 /** What any of the parts reads and writes. */
 export interface RoomState {
   BASE: string; // the path this server is served under
@@ -141,7 +134,7 @@ export interface RoomState {
   jfMin: string | undefined; // config.json jellyfinMin: the oldest Jellyfin that works here
   subsyncOn: boolean; // config.json subsync: this server can check subtitles against the sound
   appName: string; // config.json instanceName (the chat panel's title too)
-  A: SignIn | null;
+  A: SignIn | null; // this browser's sign-in at Jellyfin
   roomId: string | null;
   me: string;
   myName: string; // this viewer's name among `present`

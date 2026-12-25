@@ -58,36 +58,7 @@ export const pageData = (doc: Document): AdminPage | undefined =>
   readPage(parseJson(doc.getElementById('adminData')?.textContent));
 
 /** What is in the fields, by their ids. As typed: a number can be half of one. */
-export interface Draft {
-  instanceName: string;
-  reactionSet: string;
-  sevenEnabled: boolean;
-  sevenSetIds: string;
-  historySize: string;
-  callStun: string;
-  relayProbe: boolean;
-  partyCopies: boolean;
-  roomGraceMin: string;
-  copyCacheGb: string;
-  copyCacheDays: string;
-  jellyfinPublicUrl: string;
-  jellyfinServerUrl: string;
-  jellyfinAuth: boolean;
-  emotePollMin: string;
-  turnKeyId: string;
-  turnUrls: string;
-  turnTtlS: string;
-  turnForce: boolean;
-  ntfyUrl: string;
-  ntfyTopic: string;
-  clientIpHeader: string;
-}
-type IdsOf<T> = { [K in keyof Draft]: Draft[K] extends T ? K : never }[keyof Draft];
-export type TextId = IdsOf<string>;
-export type FlagId = IdsOf<boolean>;
-export type FieldId = keyof Draft | SecretId;
-
-export const drafted = (s: Settings): Draft => ({
+export const drafted = (s: Settings) => ({
   instanceName: s.instanceName,
   reactionSet: s.reactionSet.join(' '),
   sevenEnabled: s.sevenTv.enabled,
@@ -111,6 +82,11 @@ export const drafted = (s: Settings): Draft => ({
   ntfyTopic: s.ntfyTopic,
   clientIpHeader: s.clientIpHeader
 });
+export type Draft = ReturnType<typeof drafted>;
+type IdsOf<T> = { [K in keyof Draft]: Draft[K] extends T ? K : never }[keyof Draft];
+export type TextId = IdsOf<string>;
+export type FlagId = IdsOf<boolean>;
+export type FieldId = keyof Draft | SecretId;
 
 /**
  * A secret is never shown back: its field is empty while one is kept. It is sent only when typed (a new one) or

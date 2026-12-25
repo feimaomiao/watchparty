@@ -1,15 +1,9 @@
 // Who is asking. A session that has run out answers 401: with the Jellyfin sign-in this browser has on this site (the
 // home page's) a new one is opened and the request is sent again, unseen.
-import { parseJson } from '../shared/json.ts';
-import { shape, text } from '../shared/shape.ts';
-import { lsGet, lsSet } from '../shared/storage.ts';
-
-const SIGN_IN = 'wp_room_auth'; // room.js keeps it
-const readSignIn = shape({ token: text }, {});
+import { keptSignIn } from '../shared/sign-in.ts';
 
 /** The Jellyfin token of the home page's sign-in here, '' without one. */
-export const homeToken = (): string => readSignIn(parseJson(lsGet(SIGN_IN)))?.token ?? '';
-export const forgetHomeSignIn = (): void => lsSet(SIGN_IN, null);
+export const homeToken = (): string => keptSignIn()?.token ?? '';
 
 /** Asks for a session: with a Jellyfin token (whatever was kept as one: no header takes some), or a name and password. */
 export async function openSession(path: string, how: { token: string } | { name: string; password: string }) {

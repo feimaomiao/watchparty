@@ -1,5 +1,5 @@
 // The movie in pieces: hls.js plays a byte-range playlist of the server's conversion through the
-// roll's loaders (local-copy-roll.js: a fragment here is read from disk, one that isn't from the server's cache). It
+// roll's loaders (copies/pieces/read.ts: a fragment here is read from disk, one that isn't from the server's cache). It
 // hears where the room is, so the parts ahead come in and the ones played go.
 import type { RollSession } from '../../copies/app.ts';
 import type { Player } from '../app.ts';

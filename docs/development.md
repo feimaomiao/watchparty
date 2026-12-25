@@ -355,7 +355,7 @@ measure anything.
   picture. The player says all it knows through `say()`, 4 times a second too, and only what is new changes the store.
   What moves with the film is in `clock` alone, and only the seek bar and the time read it.
 - **A dialog that is filled in** is `<Dialog form>`: a click beside it doesn't close it, nor does the Escape that empties a search.
-- **The focus on what is only just shown**: `drawNow()` (`ui/page.tsx`) after the store is set, then `focus()`. The module says where
+- **The focus on what is only just shown**: `drawNow()` (`ui/draw.ts`) after the store is set, then `focus()`. The module says where
   to, and a file of its own does it to the page (`home/sheets-page.ts`), so that Node can test the module.
 - **A place for an older script's nodes** is an element with an id and nothing in it (`home/side.tsx`). React leaves what others put
   in there alone, as long as it never draws children of its own in it, and its key stays.
@@ -593,7 +593,7 @@ web/                            # what the browser loads; nothing else lives her
                                 #   first paint: the base path, light or dark, the room's colors, early requests), room-end.ts
     ui-base.ts                  # React and what else of npm a page has once (window.__wpUiBase), and ui-base.css
     ui/                         # the components of every React view (button, field, dialog, menu, setting, icon, ...);
-                                #   base.css: the tokens; store.ts, use-store.ts, draw.ts (only what is new, and at once);
+                                #   base.css: the tokens; store.ts, use-store.ts, draw.ts (at once);
                                 #   container.ts: where a popup goes; page.tsx: mount(), and what is there when a view breaks
     admin.tsx, admin-signin.tsx # /admin and its sign-in page (the HTML around them: watchparty/pages/)
     admin/                      # theirs. Without React: model.ts (what is typed, Save), settings.ts (the fields, what is

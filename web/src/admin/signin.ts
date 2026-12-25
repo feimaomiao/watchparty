@@ -3,7 +3,8 @@
 // home page is in at once; then the form.
 import { createStore, type Readable } from '../ui/store.ts';
 import { adminPath, here } from './path.ts';
-import { forgetHomeSignIn, homeToken, openSession } from './session.ts';
+import { ADMIN_MARK, keepSignIn } from '../shared/sign-in.ts';
+import { homeToken, openSession } from './session.ts';
 
 export interface SignInState {
   readonly note: string;
@@ -92,7 +93,7 @@ export function createSignIn({ jellyfin, quick }: { jellyfin: boolean; quick: bo
       if (r?.status === 503)
         return ask("Jellyfin can't be reached to check your sign-in. Try again in a moment.", true, true);
       // (that sign-in has ended. Forgotten here as the home page would, so Quick Connect asks afresh)
-      if (r?.status === 401) forgetHomeSignIn();
+      if (r?.status === 401) keepSignIn(null);
       ask('');
     },
     async submit(typed, password) {
@@ -118,10 +119,10 @@ export function createSignIn({ jellyfin, quick }: { jellyfin: boolean; quick: bo
       say(jellyfin ? "That isn't a Jellyfin administrator's name and password." : 'Wrong password.', true);
       store.set({ at: { field: 'password', select: true } });
     },
-    // the home page's own sign-in (room.js signIn: the code, the wait, the browser's own token), which brings the tab
-    // back here once it is done (this mark; room.js backToAdmin)
+    // the home page's own sign-in (room/page/signin.ts: the code, the wait, the browser's own token), which brings the tab
+    // back here once it is done (this mark; backToAdmin there)
     quickConnect() {
-      mark('wp_admin_qc', JSON.stringify({ t: Date.now(), at: location.hash }));
+      mark(ADMIN_MARK, JSON.stringify({ t: Date.now(), at: location.hash }));
       location.href = path.replace(/\/admin$/, '') + '/';
     }
   };

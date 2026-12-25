@@ -2,23 +2,19 @@
 import { codeOf } from '../../shared/errors.ts';
 import { parseJson } from '../../shared/json.ts';
 import { flag, number, shape, text } from '../../shared/shape.ts';
-import type { SignIn } from '../app.ts';
+import { ADMIN_MARK, keepSignIn, keptSignIn, type SignIn } from '../../shared/sign-in.ts';
 import { BASE, R } from './core.ts';
 import { el } from '../dom.ts';
 import { tooOld } from '../jellyfin-address.ts';
 import { HttpError, err, jf } from './jellyfin.ts';
-import { pref, setPref } from './prefs.ts';
 
-const readSignIn = shape({ token: text }, { server: text, user: text, name: text });
 /** What a sign-in before this one left here. */
 export function loadAuth(): SignIn | null {
-  const kept = readSignIn(parseJson(pref('wp_room_auth', null)));
-  R.A = kept?.token ? kept : null;
-  return R.A;
+  return (R.A = keptSignIn());
 }
 /** Jellyfin has dropped it, or never took it. */
 export function forgetAuth(): void {
-  setPref('wp_room_auth', null);
+  keepSignIn(null);
   R.A = null;
 }
 export function signOut(): void {
@@ -26,7 +22,7 @@ export function signOut(): void {
   // Forgotten here first: an open /admin page renews its session with this sign-in, and must not
   // while the rest is under way (the calls below use the copy in memory). Then an administrator's
   // session at /admin, which was opened with it, ends with it (keepalive: the page is leaving).
-  setPref('wp_room_auth', null);
+  keepSignIn(null);
   try {
     const adminAt = new URL(BASE + '/admin', location.href);
     fetch(adminAt.pathname + '/session', {
@@ -42,8 +38,7 @@ export function signOut(): void {
 // /admin's sign-in page sends a browser here for Quick Connect (its "Use Quick Connect": admin-signin.js)
 // and leaves a mark in the tab; signed in, the tab goes back there, where that sign-in opens the
 // page. The mark is a time and the page of /admin that was asked for, and is good for a while only.
-const ADMIN_QC_MS = 15 * 60 * 1000,
-  ADMIN_MARK = 'wp_admin_qc';
+const ADMIN_QC_MS = 15 * 60 * 1000;
 const readMark = shape({ t: number }, { at: text });
 export function dropAdminMark(): string | null {
   try {
@@ -135,7 +130,7 @@ function waitForCode(secret: string, then: () => void, again: () => void): void 
         );
         if (!r) throw err('session');
         R.A = { server: r.ServerId, user: r.User?.Id, name: r.User?.Name, token: r.AccessToken };
-        setPref('wp_room_auth', JSON.stringify(R.A));
+        keepSignIn(R.A);
         if (backToAdmin()) return;
         el('wp-signin').hidden = true;
         then();

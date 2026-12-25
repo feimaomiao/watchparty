@@ -1,7 +1,7 @@
 import { memo, useRef } from 'react';
 import type { OwnGif } from '../shared/protocol.gen.ts';
 import { Button } from '../ui/button.tsx';
-import { drawNow } from '../ui/page.tsx';
+import { drawNow } from '../ui/draw.ts';
 import { RowList } from '../ui/row-list.tsx';
 import { useStore } from '../ui/use-store.ts';
 import { openGifForm } from './gif-form.tsx';

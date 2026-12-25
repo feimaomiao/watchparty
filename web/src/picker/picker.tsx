@@ -5,7 +5,7 @@ import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { GifSearch } from '../gif-search/search.ts';
 import { Input } from '../ui/input.tsx';
 import { isIme } from '../ui/keys.ts';
-import { drawNow } from '../ui/page.tsx';
+import { drawNow } from '../ui/draw.ts';
 import { useStore } from '../ui/use-store.ts';
 import { CELL, CellButton, Cells, GIF, Grid, type Hand } from './cells.tsx';
 import { BAR, FIELD, GifSearchView, MoreGifs, SCROLL, TALLER } from './gif-search.tsx';

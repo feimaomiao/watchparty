@@ -10,10 +10,8 @@ export function newRoomId(rand = Math.random): string {
 export function roomIdFrom(pathname: string | null | undefined): string | null {
   return /\/room\/([a-z0-9]{6,32})\/?$/.exec(pathname || '')?.[1] ?? null;
 }
-// -- the viewer's own name and color, for the homepage's editor (home/you.tsx). These
-// are chat-overlay.js's (its Settings > You), copied because the homepage doesn't load the overlay;
-// a test checks the copies agree. --
-// The colors offered: the overlay's named ones, once each (only the hex goes to the server).
+// The colors offered for the viewer's own name (home/you.tsx): those /color knows by name (overlay/words.ts), once each. A
+// test checks that the two agree.
 const COLOR_SWATCHES: readonly (readonly [name: string, hex: string])[] = [
   ['red', '#ff4d4d'],
   ['orange', '#ff9f40'],

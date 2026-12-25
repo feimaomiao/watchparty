@@ -1,8 +1,7 @@
 // What the homepage and Settings ask of this server over HTTP, with the page's Jellyfin sign-in, and what it answers.
-import type { SignIn } from '../room/app.ts';
 import { CodedError } from '../shared/errors.ts';
-import type { OwnGif } from '../shared/protocol.gen.ts';
 import { flag, listOf, number, shape, text, type Shaped } from '../shared/shape.ts';
+import type { SignIn } from '../shared/sign-in.ts';
 
 /** `res`: some answers say why (gifs/sets.ts whyNot). */
 export class HttpError extends CodedError {
@@ -58,15 +57,12 @@ export async function makeRoom(api: Api, room: object): Promise<string> {
   return made.id;
 }
 
-const readGif = shape({ name: text, id: text, ext: text, w: number, h: number, size: number }, {});
-const readProfile = shape({}, { user: text, nick: text, color: text, pic: text, gifs: listOf(readGif) });
-export interface ProfileAnswer {
-  user?: string;
-  nick?: string;
-  color?: string;
-  pic?: string;
-  gifs?: OwnGif[];
-}
+const gif = { name: text, id: text, ext: text, w: number, h: number, size: number };
+/** A GIF of the viewer's own, and one of a room (by: who added it). */
+export const readOwnGif = shape(gif, {}),
+  readRoomGif = shape({ ...gif, by: text }, {});
+const readProfile = shape({}, { user: text, nick: text, color: text, pic: text, gifs: listOf(readOwnGif) });
+export type ProfileAnswer = Shaped<typeof readProfile>;
 export const profileOf = (x: unknown): ProfileAnswer => readProfile(x) ?? {};
 
 /** Whether this viewer is a Jellyfin administrator, as the server says: asked once, and again only after a failure. */

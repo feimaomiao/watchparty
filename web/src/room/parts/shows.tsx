@@ -1,5 +1,5 @@
 // The room's shows and movies. What every browser downloads ahead of them (the next episodes of each show, whole, and the
-// start of each movie, in pieces: local-copy-roll.js) goes on whether or not anybody looks at the list, which is a part of
+// start of each movie, in pieces: copies/pieces/) goes on whether or not anybody looks at the list, which is a part of
 // Settings.
 import type { RoomShows } from '../app.ts';
 import { el, onClick } from '../dom.ts';
