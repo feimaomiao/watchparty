@@ -246,8 +246,12 @@ body.wp-info-on #wp-status { display: none; }
 .wp-info-art { position: absolute; inset: 0; background: center 28% / cover no-repeat; opacity: 0; transform: scale(1.035);
   transition: opacity 1.1s ease, transform 2.4s cubic-bezier(.2, .7, .2, 1); }
 .wp-info-art.wp-in { opacity: 1; transform: none; }
+/* the shade holds for the column's own width before it lets the picture through: as a share of the stage it ended short of
+   the words with the chat open. Every word reads on it, over white artwork too (4.5:1); dim ones are lighter here for that */
+#wp-info { --wp-words: calc(clamp(16px, 6vw, 88px) + 44rem); --wp-dim: rgba(var(--wp-text-rgb), .72); --dim: var(--wp-dim); }
 .wp-info-scrim { position: absolute; inset: 0;
-  background: linear-gradient(90deg, rgba(var(--wp-base-rgb), .92) 0%, rgba(var(--wp-base-rgb), .74) 30%, rgba(var(--wp-base-rgb), .18) 62%, rgba(var(--wp-base-rgb), 0) 82%),
+  background: linear-gradient(90deg, rgba(var(--wp-base-rgb), .92) 0, rgba(var(--wp-base-rgb), .8) calc(var(--wp-words) * .7), rgba(var(--wp-base-rgb), .7) var(--wp-words),
+                rgba(var(--wp-base-rgb), .18) calc(var(--wp-words) + 14rem), rgba(var(--wp-base-rgb), 0) calc(var(--wp-words) + 28rem)),
               linear-gradient(0deg, rgba(var(--wp-base-rgb), .88) 0%, rgba(var(--wp-base-rgb), 0) 48%); }
 /* the words sit at the bottom; taller than the stage (a phone, half a stage in a call), they scroll */
 #wp-info-body { position: relative; min-width: 0; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column;
@@ -546,6 +550,7 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 /* the picture: a room's (or the invitation's) backdrop, darkened toward the lower left and the top */
 .wp-hero { position: relative; display: flex; flex-direction: column; justify-content: flex-end; height: 100%;
   box-sizing: border-box; padding: 76px var(--wp-gut) clamp(16px, 4.5vh, 48px); overflow: hidden; isolation: isolate; }
+.wp-hero { --wp-dim: rgba(var(--wp-text-rgb), .72); --dim: var(--wp-dim); }   /* (over a picture, as in #wp-info) */
 .wp-hero-wait { background: radial-gradient(ellipse at 30% 40%, var(--wp-elev) 0%, var(--wp-deep) 72%); }
 .wp-hero-art { position: absolute; inset: 0; z-index: -2; background: center 28% / cover no-repeat; }
 .wp-hero-art.wp-noart { background: radial-gradient(ellipse at 70% 30%, var(--wp-elev-2) 0%, var(--wp-deep) 70%); }
@@ -652,9 +657,10 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
   background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--wp-base-rgb), .6) 22%, rgba(var(--wp-base-rgb), 0) 52%),
               linear-gradient(180deg, rgba(var(--wp-base-rgb), .7) 0, rgba(var(--wp-base-rgb), 0) 120px),
               linear-gradient(90deg, rgba(var(--wp-base-rgb), .88) 0%, rgba(var(--wp-base-rgb), .6) 30%, rgba(var(--wp-base-rgb), 0) 56%),
-              linear-gradient(270deg, rgba(var(--wp-base-rgb), .9) 0%, rgba(var(--wp-base-rgb), .72) 26%, rgba(var(--wp-base-rgb), 0) 48%); }
-/* light: dark words need nearly the whole page color behind them, whatever the artwork, so the fade holds for the
-   listing's own width before it lets the picture through */
+              linear-gradient(270deg, rgba(var(--wp-base-rgb), .92) 0, rgba(var(--wp-base-rgb), .86) calc(var(--wp-listing) + var(--wp-gut)),
+                rgba(var(--wp-base-rgb), .24) calc(var(--wp-listing) + var(--wp-gut) + 9vw), rgba(var(--wp-base-rgb), 0) calc(var(--wp-listing) + var(--wp-gut) + 17vw)); }
+/* (both fades hold for the listing's own width before they let the picture through, or its words would not read over a
+   bright one.) light: dark words need nearly the whole page color behind them */
 :root[data-wp-mode="light"] .wp-hero-prog .wp-hero-scrim {
   background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--wp-base-rgb), .6) 22%, rgba(var(--wp-base-rgb), 0) 52%),
               linear-gradient(180deg, rgba(var(--wp-base-rgb), .7) 0, rgba(var(--wp-base-rgb), 0) 120px),
