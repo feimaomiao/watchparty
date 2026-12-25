@@ -51,7 +51,7 @@ export function resumeAudio(): void {
 }
 // ---- speaker + per-person volume (remote voices play from per-peer <audio> elements) ----
 export function applySink(peer: Peer): void {
-  if (boostCtx?.setSinkId && boostCtx.sinkId !== S.dev.spk) boostCtx.setSinkId(S.dev.spk).then(null, function () {});
+  aimBoost();
   const el = peer.audioEl;
   if (!el || !CAN_SINK || el.sinkId === S.dev.spk) return;
   el.setSinkId(S.dev.spk).then(
@@ -90,6 +90,8 @@ function askLock(): void {
 }
 const needsGraph = (v: number): boolean => v > 1 || (!!locked && v > 0 && v < 1);
 let boostCtx: AudioContext | null = null,
+  boostAll: GainNode | null = null, // every boosted voice, on the way to the speaker
+  boostEl: HTMLAudioElement | null = null, // what plays them where the context can't be given one
   curve: Float32Array<ArrayBuffer> | null = null;
 // the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
 function softClip() {
@@ -102,9 +104,45 @@ export function boostContext(): AudioContext | null {
   } catch {
     return null;
   }
-  if (S.dev.spk) boostCtx.setSinkId?.(S.dev.spk).then(null, function () {});
+  boostAll = boostCtx.createGain();
+  boostAll.connect(boostCtx.destination);
+  aimBoost();
   boostCtx.onstatechange = applyVols;
   return boostCtx;
+}
+// The boosted voices to the chosen speaker. Firefox and Safari can give an element one, but not a context, which
+// plays on the default: once another is chosen, the voices go through an element there.
+function aimBoost(): void {
+  const { spk } = S.dev;
+  if (!boostCtx || !boostAll) return;
+  if (boostCtx.setSinkId) {
+    if (boostCtx.sinkId !== spk) boostCtx.setSinkId(spk).then(null, function () {});
+    return;
+  }
+  if (!CAN_SINK || (!spk && !boostEl)) return;
+  if (!boostEl) {
+    const to = boostCtx.createMediaStreamDestination();
+    boostEl = document.createElement('audio');
+    boostEl.setAttribute('data-wp-call-boost', '');
+    boostEl.style.display = 'none';
+    boostEl.srcObject = to.stream;
+    (document.body || document.documentElement).appendChild(boostEl);
+    boostAll.disconnect();
+    boostAll.connect(to);
+  }
+  const el = boostEl;
+  if (el.sinkId !== spk)
+    el.setSinkId(spk).then(null, function () {
+      el.setSinkId('').then(null, function () {});
+    });
+  playBoost();
+}
+function playBoost(): void {
+  if (boostEl?.paused) boostEl.play().then(null, e => log('boost play', e)); // (waits for a click, as the context does)
+}
+function dropBoost(): void {
+  boostEl?.remove();
+  boostCtx = boostAll = boostEl = null;
 }
 /** The context restBoost() suspended, running again (a join). */
 export function wakeBoost(): void {
@@ -240,7 +278,7 @@ function boostRetry(): void {
     S.boostStalled = false;
     for (const peer of pairs()) boostOff(peer);
     const old = boostCtx;
-    boostCtx = null;
+    dropBoost();
     try {
       old.close().then(null, function () {});
     } catch {}
@@ -265,7 +303,7 @@ export function applyVol(peer: Peer): void {
     boostOnClick();
     ctx = null;
   }
-  if (!ctx || !tr) {
+  if (!ctx || !tr || !boostAll) {
     // the element alone (a NaN volume throws, and froze emit())
     boostOff(peer);
     // undo only our own mute: something else may mute it on purpose (e2e_call's harness mutes
@@ -290,9 +328,10 @@ export function applyVol(peer: Peer): void {
     lim.curve = softClip();
     src.connect(gain);
     gain.connect(lim);
-    lim.connect(ctx.destination);
+    lim.connect(boostAll);
     b = peer.boost = { src, gain, lim, mon: listen(ctx, lim), track: tr, v: 0 };
   }
+  playBoost();
   b.v = v;
   b.gain.gain.value = v / VOL_MAX; // (the curve scales it back up by VOL_MAX)
   peer.audioEl.volume = 1;
