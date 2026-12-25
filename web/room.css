@@ -160,7 +160,7 @@ a.wp-helplink:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
 .wp-dim { color: var(--dim); font-size: 13px; margin: 2px 0 10px; }
 
 /* ---- the room: header, stage, control bar ---- */
-#wp-room { position: relative; display: flex; flex-direction: column; height: 100vh; }
+#wp-room { position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 #wp-top, #wp-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--panel); }
 #wp-top { border-bottom: 1px solid var(--line); min-width: 0; }
 #wp-top > * { flex: none; }
@@ -322,7 +322,7 @@ body.wp-open.wp-side-left #wp-room { margin-left: var(--wp-w); }
    floats on the picture: the menu button (the side panel: you, Rooms, Settings, Sign out) and New room,
    which opens a dialog. */
 body.wp-home-mode #wp-room { display: none; }
-#wp-home { --wp-gut: clamp(16px, 5vw, 72px); position: relative; min-height: 100vh; padding-bottom: 64px; }
+#wp-home { --wp-gut: clamp(16px, 5vw, 72px); position: relative; min-height: 100vh; min-height: 100dvh; padding-bottom: 64px; }
 #wp-home, #wp-edit { color-scheme: var(--wp-scheme); accent-color: var(--accent); }
 #wp-home[hidden] { display: none; }
 .wp-home-top { position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;

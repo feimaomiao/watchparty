@@ -87,7 +87,7 @@
 [data-wp-icon]:empty::before { display: block; }   /* a button that is only its icon */
 
 .wp-panel {
-  position: fixed; top: 0; right: 0; height: 100vh; width: var(--wp-w);
+  position: fixed; top: 0; right: 0; height: 100vh; height: 100dvh; width: var(--wp-w);
   transform: translateX(100%); transition: transform .22s cubic-bezier(.22, .61, .36, 1);
   background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%);
   border-left: 1px solid var(--wp-line);
@@ -613,7 +613,7 @@ button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
 
 /* camera column: Sidebar video when the chat isn't the docked column */
 .wp-camcol {
-  position: fixed; top: 0; right: 0; width: var(--wp-w); height: 100vh; box-sizing: border-box; display: none;
+  position: fixed; top: 0; right: 0; width: var(--wp-w); height: 100vh; height: 100dvh; box-sizing: border-box; display: none;
   flex-direction: column; z-index: 2147483000; border-left: 1px solid var(--wp-line);
   background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%); box-shadow: -14px 0 34px rgba(0, 0, 0, .55);
   color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
@@ -811,7 +811,7 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
    beside it), above the player, under our chat, dock, settings and pop-ups. JS
    places each picture (stageRects); you are a mirrored inset in the top-right corner. */
 .wp-stage {
-  position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 2147482999; display: none;
+  position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh; z-index: 2147482999; display: none;
   overflow: hidden; box-sizing: border-box;
   background: radial-gradient(ellipse at 50% 38%, var(--wp-elev) 0%, var(--wp-deep) 72%);
   color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;

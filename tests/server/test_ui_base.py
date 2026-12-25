@@ -178,3 +178,13 @@ def test_tailwinds_classes_are_none_of_the_older_views() -> None:
     assert len(new) > 100 and len(old) > 100  # (it read them)
     clash = new & old
     assert not clash
+
+
+def test_a_page_as_high_as_the_window_is_as_high_as_what_shows() -> None:
+    """An iPhone's 100vh is the window without Safari's bars: with them the last row lies under one."""
+    found = 0
+    for sheet in (ROOT / "web").glob("*.css"):
+        for name, then in re.findall(r"([\w-]+): 100vh;\s*([^;]*)", sheet.read_text(encoding="utf-8")):
+            assert then == f"{name}: 100dvh", f"{sheet.name}: {name}: 100vh; and no {name}: 100dvh; after it"
+            found += 1
+    assert found > 3  # (it read them)
