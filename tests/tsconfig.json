@@ -7,15 +7,6 @@
   },
   "include": [".", "../build-web.ts", "../eslint.config.ts"],
   "exclude": [
-    "web/test-gifsearch-logic.ts",
-    "web/test-telemetry-logic.ts",
-    "web/test-relayprobe-logic.ts",
-    "web/test-localcopy-roll-logic.ts",
-    "web/test-copies-window.ts",
-    "web/test-chat-logic.ts",
-    "web/test-admin-logic.ts",
-    "web/test-call-logic.ts",
-    "web/test-overlay-logic.ts",
     "web/test-localcopy-logic.ts"
   ],
   "references": [{ "path": "tsconfig.pages.json" }]
