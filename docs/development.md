@@ -276,7 +276,7 @@ measure anything.
 - **What the browser number leaves out**:
   - The headless-Chrome layers (`tests/harness/*`, run by Chrome from the command line) aren't
     measured, so 26.8% isn't the whole picture of the browser code's testing. Several files at 0%
-    here, such as `overlay-call.js` and `room-home.js`, are exercised by those harnesses.
+    here, such as `web/src/callview/stage.ts` and `room-home.js`, are exercised by those harnesses.
   - Code a test loads with `vm.runInNewContext` and no filename isn't credited to its file. That is how
     `test-localcopy-logic.js` runs `local-copy.js` and `local-copy-roll.js` as built, so what of
     `web/src/copies/` only a page reaches reads low.
@@ -578,6 +578,12 @@ web/                            # what the browser loads; nothing else lives her
                                 #   they share: their entries import only types of these). Pure: tiers.ts, pressure.ts,
                                 #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send). Of
                                 #   call photos: photo-channel.ts, still.ts. The probe's Worker: probe-worker.ts
+    overlay-call.ts             # the chat overlay's call UI (loaded beside it, on window.__wpOverlayApp)
+    callview/                   # its modules. render.ts draws a snapshot of the call: look.ts (which cameras), tiles.ts,
+                                #   homes.ts (where each tile lives), stage.ts, boxes.ts, video-tab.ts, glide.ts, dock.ts,
+                                #   people.ts, quality.ts. Besides: wire.ts (what the controls do), join.ts, said.ts (what
+                                #   it says as things change), watchdog.ts, photos.ts, mic.ts, devices.ts, bridge.ts (to
+                                #   call.js), state.ts (V, what they keep). Pure: words, chips, flight, spots, watch
     copies/                     # the party copies': app.ts (what others ask them), core.ts (what it puts on the namespace),
                                 #   index-file.ts (index.json, which every version must read), state.ts (local-copy.js's
                                 #   alone: local-copy-roll.js imports only what keeps nothing), pieces/ (local-copy-roll.js's)
@@ -592,7 +598,7 @@ web/                            # what the browser loads; nothing else lives her
                                 #   list.ts (the list, with this viewer's changes in it at once), ahead.ts, feed.ts, view.ts
     telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
   chat-overlay.js               # the chat over the room page (WS client, chat + dock UI), loaded by room.js
-  overlay-call.js, overlay-stickers.js   # its parts: the call's UI; stickers + pop-ups (loaded beside it)
+  overlay-stickers.js           # a part of it: stickers + pop-ups (loaded beside it)
   overlay-gifsearch.js          # another: the KLIPY search, in the emote picker and the sticker tray
   chat-overlay.css              # panel + button styles
   local-copy-dialog.js          # the party copies' manager dialog, loaded at the first open
