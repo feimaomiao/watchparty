@@ -18,13 +18,17 @@ export function wireUi(): void {
   setInterval(() => R.sendCopyState(), 15000); // how much of what's on this browser holds (Settings, Shows)
   wireDownload();
   wireKeys();
-  // Firefox ends the first script that runs once a tab is closing, wherever it is (its setting
-  // dom.abort_script_on_child_shutdown; 2026-12-25, Firefox 156): this one, before all others
-  window.addEventListener('pagehide', () => {}, true);
-  // the page goes: Jellyfin hears Stopped, the transcode ends
-  window.addEventListener('pagehide', () => {
-    if (R.P?.reported) void R.report('Stopped');
-  });
+  // The page goes: Jellyfin hears Stopped, the transcode ends. Two listeners, of which the second does what the first didn't
+  // get to: Firefox ends one script of a tab that is closing, whichever runs at that moment, and only that one (its setting
+  // dom.abort_script_on_child_shutdown; 2026-12-25, Firefox 156)
+  let told: Event | null = null;
+  const stopped = (leaving: Event): void => {
+    if (told === leaving || !R.P?.reported) return;
+    void R.report('Stopped');
+    told = leaving;
+  };
+  window.addEventListener('pagehide', stopped, true);
+  window.addEventListener('pagehide', stopped);
 }
 
 function copyLink(): void {

@@ -131,8 +131,8 @@ The layers, individually:
   hover, Tab, the wheel, pictures the server holds back, a `ResizeObserver`. `node tests/harness/run-chat.js webkit`
   (or `firefox`, and so for all three) is the same in that browser. `run-room.js` opens the served `room.html` and `help.html`
   themselves and plays the server: what is there before the first paint, and what takes the whole page.
-- **In the other browsers** (`./run-tests.sh --browsers`) — the three scripts above in Playwright's Firefox and WebKit, then the
-  `render-test-*.html` pages in the Mac's own Safari (`node tests/harness/run-safari.js [pages]`), one after another, in about five
+- **In the other browsers** (`./run-tests.sh --browsers`) — the three scripts above in Playwright's Firefox and WebKit, a
+  downloaded movie in Firefox, then the `render-test-*.html` pages in the Mac's own Safari (`node tests/harness/run-safari.js [pages]`), one after another, in about five
   minutes. Only you run it, not the plain `./run-tests.sh`, the commit hook or CI: Safari opens a window on your screen, one
   with none of your tabs or sign-ins in it. It needs `npx playwright install firefox webkit`, and Safari's Settings >
   Developer > Allow remote automation. What can't run is named in the last line as SKIPPED, with what to do about it, and the

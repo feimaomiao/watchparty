@@ -363,15 +363,23 @@ const ROOM = 'k3x9q2m7pa',
     // -- the tab is closed (what it asks for then gets past no route: it is gone) --
     pages[ROOM] = fs.readFileSync(path.join(WEB_DIST, 'room.html'));
     pages['config.json'] = JSON.stringify({ jellyfinPublicUrl: srv.url + '/jf' });
-    const last = await (await browser.newContext()).newPage();
-    await last.goto(srv.url + '/room/' + ROOM);
-    await last.evaluate(() => {
-      window.__wpRoomApp.P = { reported: true, item: 'm1', ms: { Id: 'm1' }, v: document.createElement('video') };
-    });
-    await last.close();
-    const stopped = () => heard.includes('/jf/Sessions/Playing/Stopped');
-    for (let i = 0; i < 100 && !stopped(); i++) await new Promise(r => setTimeout(r, 20));
-    ok('a tab closed while it plays: Jellyfin hears Stopped', stopped(), heard.slice(-3));
+    const stopped = () => heard.includes('/jf/Sessions/Playing/Stopped'),
+      closed = BROWSER === 'firefox' ? 12 : 2; // (Firefox ends a script of a closing tab, not always the same one)
+    let missed = 0;
+    for (let n = 0; n < closed; n++) {
+      heard.length = 0;
+      const last = await (await browser.newContext()).newPage();
+      await last.goto(srv.url + '/room/' + ROOM);
+      await last.waitForFunction(() => window.__wpRoomApp.JF);
+      await last.evaluate(() => {
+        window.__wpRoomApp.P = { reported: true, item: 'm1', ms: { Id: 'm1' }, v: document.createElement('video') };
+      });
+      await last.close();
+      for (let i = 0; i < 50 && !stopped(); i++) await new Promise(r => setTimeout(r, 20));
+      if (!stopped()) missed++;
+      await last.context().close();
+    }
+    ok('a tab closed while it plays: Jellyfin hears Stopped', !missed, `not ${missed} times of ${closed}`);
   } catch (e) {
     fails.push('threw ' + e.stack);
   }
