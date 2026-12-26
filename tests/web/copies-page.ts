@@ -34,7 +34,8 @@ export const turns = async (n = 40) => {
   for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r));
 };
 export async function until(what: string, fn: () => unknown) {
-  for (const end = Date.now() + 5000; !fn(); await turns(2)) if (Date.now() > end) throw new Error('never: ' + what);
+  for (const end = Date.now() + 5000; !(await fn()); await turns(2))
+    if (Date.now() > end) throw new Error('never: ' + what);
 }
 
 const JELLYFIN = {
@@ -65,6 +66,8 @@ export interface PageOptions {
   index?: object;
   files?: [folder: string, name: string, bytes: string][];
   on?: boolean;
+  locks?: TabLocks;
+  afterFirstLook?: (disk: Folder) => Promise<void>;
 }
 interface Make {
   create?: boolean;
@@ -92,6 +95,26 @@ interface Folder {
   values(): { next(): Promise<IteratorResult<DiskFile | Folder>> };
 }
 
+type Locked<T> = (lock: { name: string } | null) => T | Promise<T>;
+export class TabLocks {
+  private readonly held = new Map<string, Promise<unknown>>();
+  async request<T>(name: string, how: { ifAvailable?: boolean } | Locked<T>, then?: Locked<T>): Promise<T> {
+    const fn = then ?? (typeof how === 'function' ? how : undefined);
+    if (!fn) throw new TypeError('nothing to do with the lock');
+    if (typeof how === 'object' && how.ifAvailable && this.held.has(name)) return fn(null);
+    while (this.held.has(name)) await this.held.get(name);
+    const going = Promise.resolve(fn({ name })).finally(() => this.held.delete(name));
+    this.held.set(
+      name,
+      going.catch(() => {})
+    );
+    return going;
+  }
+  query() {
+    return Promise.resolve({ held: [...this.held.keys()].map(name => ({ name })), pending: [] });
+  }
+}
+
 const readRow = recordOf((x): unknown => x),
   readAsk = shape({ op: text }, { lease: text });
 interface Rec {
@@ -115,7 +138,15 @@ export const readSaved = shape(
 );
 const json = (s: string | undefined): unknown => JSON.parse(s ?? '');
 
-export async function page({ kind = 'original', type = 'Episode', index, files = [], on = true }: PageOptions = {}) {
+export async function page({
+  kind = 'original',
+  type = 'Episode',
+  index,
+  files = [],
+  on = true,
+  locks,
+  afterFirstLook
+}: PageOptions = {}) {
   const media: number[] = [],
     leases = new Set<string>(),
     toasts: string[] = [],
@@ -205,10 +236,22 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
         files.delete(name) || folders.delete(name) ? Promise.resolve() : Promise.reject(missing(name)),
       values: () => {
         const kids = [...folders.values(), ...files.values()].values();
-        return { next: () => Promise.resolve(kids.next()) };
+        return {
+          next: async () => {
+            const kid = kids.next();
+            if (top && kid.done) await looked();
+            return kid;
+          }
+        };
       }
     };
   }
+  let first = true;
+  const looked = async () => {
+    if (!first) return;
+    first = false;
+    await afterFirstLook?.(disk);
+  };
   const disk = dir('', true);
   const put = async (d: Folder, name: string, x: string) => {
     (await d.getFileHandle(name, { create: true })).data = new Blob([x]);
@@ -333,6 +376,14 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
       querySelectorAll: () => []
     },
     navigator: {
+      locks: locks && {
+        request: locks.request.bind(locks),
+        query: async () => {
+          const said = await locks.query();
+          await looked();
+          return said;
+        }
+      },
       storage: {
         getDirectory: async () => {
           await step('root');
@@ -365,6 +416,11 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
     for (const f of intervals.values()) f();
     await turns();
   };
+  const otherTabSaves = async (change: (saved: Awaited<ReturnType<typeof readIndex>>) => void) => {
+    const saved = await readIndex();
+    change(saved);
+    await put(disk, 'index.json', JSON.stringify(saved));
+  };
   const readIndex = async () => there(readSaved(json(await there(disk.files.get('index.json')).data.text())));
   return Object.assign(p, {
     lc,
@@ -385,6 +441,8 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
       there(heard.get('playing'))({ target: { tagName: 'VIDEO', src: 'http://jf/stream', closest: () => null } }),
     file: async (d: string, name: string) => (await disk.folders.get(d)?.files.get(name)?.getFile())?.size,
     index: readIndex,
+    otherTabSaves,
+    folders: () => [...disk.folders.keys()],
     left: async () => {
       await until('its end', () => !st.job);
       await turns();

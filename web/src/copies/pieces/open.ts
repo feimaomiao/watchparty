@@ -102,12 +102,12 @@ function begin(s: Session): Promise<Session | null> {
       if (!top || s.closed) return null;
       return lockRoll(s).then(() => top);
     })
-    .then(top => {
+    .then(async top => {
       if (!top || s.closed) return null;
       const rec = recordOf(s, top);
       if (!rec) return null;
       s.rec = rec;
-      return top.getDirectoryHandle(rec.dir, { create: !!s.owner });
+      return s.owner ? makeListedDir(s, top, rec) : top.getDirectoryHandle(rec.dir);
     })
     .then(dir => {
       if (!dir || s.closed) return null;
@@ -167,9 +167,12 @@ function recordOf(s: Session, top: FileSystemDirectoryHandle): RollRecord | null
       sourceSize: p.sourceSize || null
     };
     rolls()[id] = rec;
-    void saveIndex();
   }
   return rec;
+}
+async function makeListedDir(s: Session, top: FileSystemDirectoryHandle, rec: RollRecord) {
+  await saveIndex();
+  return s.closed ? null : top.getDirectoryHandle(rec.dir, { create: true });
 }
 const ROLL_OPEN_MS = 30000;
 function inTime(s: Session, o: RollAs): Promise<Session | null> {
