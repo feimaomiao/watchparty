@@ -123,7 +123,7 @@ async def emotes_json(request: web.Request) -> web.Response:
     """The resolved 7TV emote map; ?room=<id>: that party room's, else the server's."""
     cache = request.app[keys.EMOTES]
     rid = request.query.get("room", "")
-    group = tlmod.ROOM_PREFIX + rid if re.fullmatch(r"[a-z0-9]{6,32}", rid) else None
+    group = tlmod.ROOM_PREFIX + rid if tlmod.ROOM_ID_RE.fullmatch(rid) else None
     _, h, rev = cache.view(group)
     etag = '"%s-%d"' % (h, rev)
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}

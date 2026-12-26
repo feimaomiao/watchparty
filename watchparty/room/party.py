@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict
 
 from watchparty import wire
 from watchparty.chat import gifs as gifrules
+from watchparty.chat.emotes import SEVENTV_ID_RE
 from watchparty.room import timeline as tlmod
 from watchparty.wire import _clean_field
 
@@ -24,7 +25,6 @@ SHOWS_MAX = 30
 # KLIPY's content_filter: docs.klipy.com/content-filtering
 GIF_FILTERS, GIF_FILTER = ("high", "medium", "low", "off"), "medium"
 EMOTE_SETS_MAX = 5
-_EMOTE_SET_RE = re.compile(r"^[0-9A-Za-z]{1,40}$")
 
 
 SUB_FONTS = ("sans", "bold", "wide", "serif", "mono")
@@ -123,7 +123,7 @@ def clean_emote_sets(v: object) -> list[str]:
     out: list[str] = []
     for x in v if isinstance(v, list) else []:
         x = x.strip() if isinstance(x, str) else ""
-        if _EMOTE_SET_RE.match(x) and x not in out:
+        if SEVENTV_ID_RE.fullmatch(x) and x not in out:
             out.append(x)
     return out[:EMOTE_SETS_MAX]
 

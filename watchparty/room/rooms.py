@@ -189,7 +189,7 @@ class PartyRooms:
     def delete(self, rid: str, user: str) -> None:
         hub = self.hub
         group = tlmod.ROOM_PREFIX + rid
-        room = hub.rooms.get(group) if _ROOM_ID_RE.match(rid) else None
+        room = hub.rooms.get(group) if _ROOM_ID_RE.fullmatch(rid) else None
         if room is None:
             raise LookupError(rid)
         if user != room.party.meta.get("by"):
@@ -367,7 +367,7 @@ PAGE_HEADERS = {
 async def room_page(request: web.Request) -> web.FileResponse:
     """The party room (room.html) at /room and /room/<id>, and the homepage at /."""
     rid = request.match_info.get("rid")
-    if rid is not None and not _ROOM_ID_RE.match(rid):
+    if rid is not None and not _ROOM_ID_RE.fullmatch(rid):
         raise web.HTTPNotFound()
     return web.FileResponse(
         os.path.join(settings.WEB_DIR, "room.html"),

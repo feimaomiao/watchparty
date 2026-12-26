@@ -8,9 +8,9 @@ from pathlib import Path
 
 from watchparty import admin, messages, profiles, wire
 from watchparty.call import calls, relayprobe
-from watchparty.chat import gifs, hub, stickers
+from watchparty.chat import emotes, gifs, hub, stickers
 from watchparty.media import copies
-from watchparty.room import party, rooms
+from watchparty.room import party, rooms, timeline
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "web/src/shared/protocol.gen.ts"
@@ -44,6 +44,7 @@ def limit_table() -> dict[str, Limit]:
         "DUCK_DB": party.DUCK_DB,
         "DUCK_DB_MAX": party.DUCK_DB_MAX,
         "DUCK_DB_MIN": party.DUCK_DB_MIN,
+        "EMOTE_SETS_MAX": party.EMOTE_SETS_MAX,
         "EMOTICON_GLYPHS": sorted(stickers.EMOTICON_GLYPHS),
         "GIF_FILTER": party.GIF_FILTER,
         "GIF_FILTERS": party.GIF_FILTERS,
@@ -56,6 +57,8 @@ def limit_table() -> dict[str, Limit]:
         "REPLY_EXCERPT_MAX": wire.REPLY_EXCERPT_MAX,
         "ROOM_ID_CHARS": rooms.ROOM_ID_CHARS,
         "ROOM_ID_LEN": rooms.ROOM_ID_LEN,
+        "ROOM_ID_PATTERN": timeline.ROOM_ID_PATTERN,
+        "SEVENTV_ID_PATTERN": emotes.SEVENTV_ID_PATTERN,
         "SHOWS_MAX": party.SHOWS_MAX,
         "STICKER_BUDGET": stickers.STICKER_BUDGET,
         "STICKER_RATE_N": stickers.STICKER_RATE_N,

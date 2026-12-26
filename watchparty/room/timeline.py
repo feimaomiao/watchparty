@@ -20,7 +20,8 @@ if TYPE_CHECKING:
     from watchparty.wire import Play
 
 ROOM_PREFIX = "room:"
-ROOM_ID_RE = re.compile(r"^[a-z0-9]{6,32}$")
+ROOM_ID_PATTERN = "[a-z0-9]{6,32}"
+ROOM_ID_RE = re.compile(ROOM_ID_PATTERN)
 START_LEAD_MS = 250
 QUEUE_MAX = 100
 POS_MAX = 1e6
@@ -67,7 +68,9 @@ class TimelineWire(TypedDict):
 
 def is_room(group: object) -> TypeGuard[str]:
     return (
-        isinstance(group, str) and group.startswith(ROOM_PREFIX) and bool(ROOM_ID_RE.match(group[len(ROOM_PREFIX) :]))
+        isinstance(group, str)
+        and group.startswith(ROOM_PREFIX)
+        and bool(ROOM_ID_RE.fullmatch(group[len(ROOM_PREFIX) :]))
     )
 
 

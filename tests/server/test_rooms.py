@@ -25,6 +25,7 @@ from watchparty.messages import (
     ShowsOut,
 )
 from watchparty.room import rooms
+from watchparty.room.timeline import is_room
 
 if TYPE_CHECKING:
     from websockets.asyncio.client import ClientConnection
@@ -78,7 +79,7 @@ def test_create_list_rename_and_delete_a_room(caplog: pytest.LogCaptureFixture) 
             )
             assert r.status == 200
             rid = (await r.json())["id"]
-            assert rooms._ROOM_ID_RE.match(rid) and (await r.json())["name"] == "Movie nights"
+            assert rooms._ROOM_ID_RE.fullmatch(rid) and (await r.json())["name"] == "Movie nights"
             listed = (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]
             assert [(x["id"], x["name"], x["by"], x["shows"], x["people"]) for x in listed] == [
                 (rid, "Movie nights", "alice", [{"series": S1, "next": E1, "by": "alice"}], [])
@@ -371,7 +372,11 @@ def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused() -> None:
 
 
 def test_every_character_of_a_room_id_makes_a_link() -> None:
-    assert all(rooms._ROOM_ID_RE.match(c * rooms.ROOM_ID_LEN) for c in rooms.ROOM_ID_CHARS)
+    assert all(rooms._ROOM_ID_RE.fullmatch(c * rooms.ROOM_ID_LEN) for c in rooms.ROOM_ID_CHARS)
+
+
+def test_a_room_id_ends_where_its_link_does() -> None:
+    assert is_room("room:k3x9q2m7pa") and not is_room("room:k3x9q2m7pa\n")
 
 
 def test_a_link_to_no_room_says_so_and_leaves_nothing_in_the_list() -> None:

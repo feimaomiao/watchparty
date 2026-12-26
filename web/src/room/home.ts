@@ -1,6 +1,8 @@
 import { NAMED_COLORS } from '../shared/colors.ts';
-import { ROOM_ID_CHARS, ROOM_ID_LEN } from '../shared/limits.gen.ts';
+import { ROOM_ID_CHARS, ROOM_ID_LEN, ROOM_ID_PATTERN } from '../shared/limits.gen.ts';
 import type { Present } from '../shared/protocol.gen.ts';
+
+const ROOM_PATH = new RegExp(`/room/(${ROOM_ID_PATTERN})/?$`);
 
 export function newRoomId(rand = Math.random): string {
   let s = '';
@@ -9,7 +11,7 @@ export function newRoomId(rand = Math.random): string {
   return s;
 }
 export function roomIdFrom(pathname: string | null | undefined): string | null {
-  return /\/room\/([a-z0-9]{6,32})\/?$/.exec(pathname || '')?.[1] ?? null;
+  return ROOM_PATH.exec(pathname || '')?.[1] ?? null;
 }
 export function colorSwatches(): { name: string; hex: string }[] {
   return NAMED_COLORS.map(([name, hex]) => ({ name, hex }));

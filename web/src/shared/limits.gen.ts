@@ -7,6 +7,7 @@ export const COPY_SLOT_TTL_S = 90;
 export const DUCK_DB = 12;
 export const DUCK_DB_MAX = 30;
 export const DUCK_DB_MIN = 3;
+export const EMOTE_SETS_MAX = 5;
 export const EMOTICON_GLYPHS = [
   '❤️',
   '💔',
@@ -37,6 +38,8 @@ export const PROBE_BAD_TICKET_CODE = 4401;
 export const REPLY_EXCERPT_MAX = 120;
 export const ROOM_ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789';
 export const ROOM_ID_LEN = 10;
+export const ROOM_ID_PATTERN = '[a-z0-9]{6,32}';
+export const SEVENTV_ID_PATTERN = '[0-9A-Za-z]{1,40}';
 export const SHOWS_MAX = 30;
 export const STICKER_BUDGET = 5;
 export const STICKER_RATE_N = 3;

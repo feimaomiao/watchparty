@@ -7,8 +7,10 @@ import {
   DUCK_DB,
   DUCK_DB_MAX,
   DUCK_DB_MIN,
+  EMOTE_SETS_MAX,
   GIF_FILTER,
   GIF_FILTERS as FILTERS,
+  SEVENTV_ID_PATTERN,
   SUB_DEFAULTS,
   SUB_FONT_NAMES
 } from '../shared/limits.gen.ts';
@@ -86,9 +88,12 @@ export function subStyleVars(s: Look) {
     bg: 'rgba(' + hexRgb(s.bg).join(', ') + ', ' + s.opacity / 100 + ')'
   };
 }
+const EMOTE_SET_LINK = new RegExp(`emote-sets/(${SEVENTV_ID_PATTERN})`),
+  EMOTE_SET_ID = new RegExp(`^${SEVENTV_ID_PATTERN}$`);
+
 export function parseEmoteSets(typed: string | null | undefined): string[] {
   const ids = String(typed || '')
     .split(/[\s,]+/)
-    .map(w => /emote-sets\/([0-9A-Za-z]{1,40})/.exec(w)?.[1] ?? (/^[0-9A-Za-z]{1,40}$/.test(w) ? w : ''));
-  return [...new Set(ids.filter(Boolean))].slice(0, 5);
+    .map(w => EMOTE_SET_LINK.exec(w)?.[1] ?? (EMOTE_SET_ID.test(w) ? w : ''));
+  return [...new Set(ids.filter(Boolean))].slice(0, EMOTE_SETS_MAX);
 }

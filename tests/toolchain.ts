@@ -206,7 +206,8 @@ function freePort(): number {
 }
 
 function run(script: string, args: string[]): number {
-  builtWeb();
+  const writesWhatTheBuildReads = path.basename(script) === 'gen_protocol.py';
+  if (!writesWhatTheBuildReads) builtWeb();
   const env: NodeJS.ProcessEnv = { ...process.env, PY: toolchain.PY, NODE_PATH: modules() || '' };
   env.CHROME = chrome() ?? undefined;
   const py = /\.py$/.test(script);

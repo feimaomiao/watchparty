@@ -1870,9 +1870,11 @@ eq(
     r.roomIdFrom('/watchparty/room/k3x9q2m7pa/'),
     r.roomIdFrom('/room'),
     r.roomIdFrom('/room/AB'),
-    r.roomIdFrom('/room/../x')
+    r.roomIdFrom('/room/../x'),
+    r.roomIdFrom('/room/' + 'a'.repeat(33)),
+    r.roomIdFrom('/room/k3x9q2m7pa/more')
   ],
-  ['k3x9q2m7pa', 'k3x9q2m7pa', null, null, null]
+  ['k3x9q2m7pa', 'k3x9q2m7pa', null, null, null, null, null]
 );
 eq('time', [r.fmtTime(0), r.fmtTime(65.9), r.fmtTime(3725), r.fmtTime(-3)], ['0:00', '1:05', '1:02:05', '0:00']);
 const tl = (o: Partial<Timeline>) =>
