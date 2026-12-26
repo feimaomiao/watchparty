@@ -62,6 +62,7 @@ About half of what agents spend here goes on finding and reading code, so ask fo
   grep starts.
 - **A doc**: `grep -n '^#' docs/development.md`, then the section.
 - **A diff**: `git diff --stat` first, then the files that matter. **A long log**: into a file, then its `tail`.
+- **Several look-ups** that don't wait for each other's answer: in one step. Each step pays for the whole conversation again.
 
 ## Rules and what enforces them
 
@@ -77,6 +78,7 @@ with the reason, a date it ends, and who approved it.
 | Work in a worktree of your own (`git worktree add`) and stage files by name. No `git stash`, `add -A`/`-u`, or checkout over uncommitted files: they take other agents' work | `.claude/hooks/git-guard.ts` in Claude Code; you in any other agent |
 | Run a test on older code with `node tests/on-commit.ts <commit> [--with <new test>] -- <command>` | the guard names it when it refuses a stash |
 | Never commit with `--no-verify`, never push a branch that was not made from `origin/main` | the guard; you in any other agent |
+| Once your pull request is merged, its worktree and local branch go: `git worktree remove`, `git branch -d`, without force. When one refuses, something isn't saved or merged: ask. Other agents' stay | You (GitHub deletes its own branch) |
 | Never weaken `ruff.toml`, `.prettierrc.json`, `.prettierignore` or `.pre-commit-config.yaml` (`&vendored` included), or add `# noqa` or a blanket type ignore, to get a commit through. A wrong rule changes in a commit of its own that says why | You |
 | `ruff` and `prettier` hook versions match `uv.lock` and `package-lock.json` | `test_precommit.py` |
 | No home folders, private addresses, host names or remarks about people in files or commit messages. Host notes go in `AGENTS.local.md` (gitignored) | `tests/private_details.py` (commit hook, CI). It knows shapes; names only from your own `git config watchparty.privateWords` |
@@ -108,6 +110,7 @@ another process is editing.
 | The pages keep the ids, `wp-` classes, `data-*` attributes, `window.__wp*` hooks with their members, and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is in no source any more (stylesheets don't count); `e2e.yml` for one on the wrong thing, and with `tsc` for a hook's members |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
+| A new test catches a break that no other test does: look for one to extend first | You |
 | A workflow job after a skipped one says when it runs. The check main requires, `test` in `ci.yml`, waits for every job that must pass | `test_workflows.py` |
 
 **Server (`watchparty/`)**
@@ -163,6 +166,8 @@ another process is editing.
 | Call media is browser-to-browser (WebRTC mesh); the server only relays signaling. No server-side media relay or SFU (see [docs/architecture.md](docs/architecture.md)) | You |
 | Never log or store a Jellyfin access token. `watchparty.log` and `telemetry.jsonl` hold usernames, IPs and watch history: never paste them unredacted into issues, PRs or tests | You |
 | [web/help.html](web/help.html) follows any change viewers see, [README.md](README.md) any setting or security change | You |
+| A new setting is one of three: everyone's in a room, a person's in one room, or a person's in every room. One room's never reach another. Ask when the request doesn't say which | You |
+| Nobody deploys to a host or restarts its server unasked, or while somebody is watching | You |
 | Never register a self-hosted GitHub Actions runner here (see [docs/development.md](docs/development.md#ci)) | You |
 
 ## Agent skills
