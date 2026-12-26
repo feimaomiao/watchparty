@@ -5,6 +5,9 @@
     <title>COPIES_PENDING</title>
   </head>
   <body>
+    <script>
+      const movieBeforeFetchIsFaked = fetch('black-60s.mp4');
+    </script>
     <script src="room-host-stub.js"></script>
     <script>
       Object.assign(window.__wpHost, {
@@ -22,7 +25,7 @@
         PAD = 1 << 20, // nothing, before each fragment: a few KB would be read whole at once, whatever it lies in
         PARTS = 3;
       async function bytes() {
-        var raw = new Uint8Array(await (await fetch('black-60s.mp4')).arrayBuffer()),
+        var raw = new Uint8Array(await (await movieBeforeFetchIsFaked).arrayBuffer()),
           view = new DataView(raw.buffer),
           out = [];
         for (var at = 0; at < raw.length; at += view.getUint32(at)) {
