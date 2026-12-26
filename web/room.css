@@ -663,19 +663,16 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
   background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--wp-base-rgb), .6) 22%, rgba(var(--wp-base-rgb), 0) 52%),
               linear-gradient(180deg, rgba(var(--wp-base-rgb), .7) 0, rgba(var(--wp-base-rgb), 0) 120px),
               linear-gradient(90deg, rgba(var(--wp-base-rgb), .88) 0%, rgba(var(--wp-base-rgb), .6) 30%, rgba(var(--wp-base-rgb), 0) 56%),
-              linear-gradient(270deg, rgba(var(--wp-base-rgb), .92) 0, rgba(var(--wp-base-rgb), .86) calc(var(--wp-listing) + var(--wp-gut)),
-                rgba(var(--wp-base-rgb), .24) calc(var(--wp-listing) + var(--wp-gut) + 9vw), rgba(var(--wp-base-rgb), 0) calc(var(--wp-listing) + var(--wp-gut) + 17vw)); }
-/* (both fades hold for the listing's own width before they let the picture through, or its words would not read over a
-   bright one.) light: dark words need nearly the whole page color behind them */
-:root[data-wp-mode="light"] .wp-hero-prog .wp-hero-scrim {
-  background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--wp-base-rgb), .6) 22%, rgba(var(--wp-base-rgb), 0) 52%),
-              linear-gradient(180deg, rgba(var(--wp-base-rgb), .7) 0, rgba(var(--wp-base-rgb), 0) 120px),
-              linear-gradient(90deg, rgba(var(--wp-base-rgb), .88) 0%, rgba(var(--wp-base-rgb), .6) 30%, rgba(var(--wp-base-rgb), 0) 56%),
-              linear-gradient(270deg, rgba(var(--wp-base-rgb), .95) 0, rgba(var(--wp-base-rgb), .92) calc(var(--wp-listing) + var(--wp-gut)),
-                rgba(var(--wp-base-rgb), .72) calc(var(--wp-listing) + var(--wp-gut) + 6vw), rgba(var(--wp-base-rgb), .3) calc(var(--wp-listing) + var(--wp-gut) + 14vw),
-                rgba(var(--wp-base-rgb), 0) calc(var(--wp-listing) + var(--wp-gut) + 23vw)); }
+              linear-gradient(270deg, rgba(var(--wp-base-rgb), .5) 0%, rgba(var(--wp-base-rgb), .3) 26%, rgba(var(--wp-base-rgb), 0) 48%); }
 .wp-hero-prog .wp-hero-body { grid-column: 1; grid-row: 1; }
-.wp-prog { grid-column: 2; grid-row: 1; align-self: stretch; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+.wp-prog { --wp-out: 180px; position: relative; grid-column: 2; grid-row: 1; align-self: end; max-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+/* the listing's own shade, as large as it is: over a bright picture its words would not read without one, and one for the
+   whole side of the page hides the picture. It thins out slowly past the first and widest of them, so no edge shows */
+.wp-prog::before { content: ""; position: absolute; z-index: -1; inset: calc(-1 * var(--wp-out)) calc(-1 * var(--wp-gut)) -48px calc(-1 * var(--wp-out)); background: rgba(var(--wp-base-rgb), .84);
+  --wp-thin: transparent 0, rgba(var(--wp-base-rgb), .12) calc(var(--wp-out) * .25), rgba(var(--wp-base-rgb), .5) calc(var(--wp-out) * .6), rgba(var(--wp-base-rgb), .88) calc(var(--wp-out) * .88), rgb(var(--wp-base-rgb)) var(--wp-out);
+  -webkit-mask: linear-gradient(90deg, var(--wp-thin)), linear-gradient(180deg, var(--wp-thin)); -webkit-mask-composite: source-in;
+  mask: linear-gradient(90deg, var(--wp-thin)), linear-gradient(180deg, var(--wp-thin)); mask-composite: intersect; }
+:root[data-wp-mode="light"] .wp-prog::before { background: rgba(var(--wp-base-rgb), .92); }
 .wp-prog-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; padding: 0 12px; font: 600 17px/1.3 var(--wp-serif); }
 .wp-prog-list { min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain;
   border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: rgba(var(--wp-ink-rgb), .18) transparent;
@@ -702,7 +699,8 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
     background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--wp-base-rgb), .93) 46%, rgba(var(--wp-base-rgb), .84) 68%, rgba(var(--wp-base-rgb), 0) 90%),
                 linear-gradient(180deg, rgba(var(--wp-base-rgb), .8) 0, rgba(var(--wp-base-rgb), 0) 120px); }
   /* (the listing takes what the title card leaves, at most 42% of the screen: it shrinks first) */
-  .wp-prog { flex: 0 1 auto; min-height: min(120px, 24dvh); max-height: 42vh; max-height: 42dvh; }
+  .wp-prog::before { content: none; }
+  .wp-prog { align-self: stretch; flex: 0 1 auto; min-height: min(120px, 24dvh); max-height: 42vh; max-height: 42dvh; }
 }
 
 /* a short window (a laptop's, a phone on its side): smaller words, a slimmer row */
