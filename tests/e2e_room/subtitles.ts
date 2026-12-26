@@ -1,19 +1,5 @@
-// End-to-end: a subtitle picked in the party room is seen, whatever kind it is (production 2026-12-25: a streamed
-// episode's SRT tracks showed nothing and said nothing. Jellyfin 12 names no file for them while its "Allow subtitle
-// extraction on the fly" is off, and draws the account's last one into the picture instead).
-// REAL watchparty (watchparty_server.py), the REAL throwaway Jellyfin (throwaway_jellyfin.sh) with that setting off,
-// one headless Chrome. The fixture is an episode Jellyfin has to convert (AC3), its picture one flat color, with three
-// tracks: SRT, ASS and PGS. Cue n is there from 10n+1 to 10n+8 s: a line of text, or a bar whose place says which n.
-// What is on the picture is read from screenshots. Checks, for each kind:
-//   - the right cue is drawn while it plays, after a seek, and put on while paused; Off takes it away
-// and:
-//   - a text subtitle left on isn't in the picture itself after a reload: Off is a clean picture, and it is only copied
-//   - a file that is a while in coming says so, one that doesn't come says that, and the next pick takes it away
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~2 min). By hand, with Docker:
-//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
-//   node tests/e2e_room/subtitles.ts
-// It adds "WP Lines" (Season 01) to the throwaway's /tv, and takes it out again when done. HEADED=1 shows the
-// browser, SHOTS=<dir> keeps a screenshot of each check.
+// Jellyfin 12 names no file for a streamed SRT track while its "Allow subtitle extraction on the fly" is off, and draws
+// the account's last one into the picture instead.
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -22,16 +8,14 @@ import { readItem, readItems, readPlaybackInfo } from '../../web/src/shared/jell
 import { shape } from '../../web/src/shared/shape.ts';
 import * as L from './lib.ts';
 
-// the episode, made for the run and taken out after it (unfixture: the folder)
 const SHOW = '/tv/WP Lines';
 const inJellyfin = (...cmd: string[]) => execFileSync('docker', ['exec', L.NAME, ...cmd]);
 const unfixture = () => inJellyfin('rm', '-rf', SHOW);
 const CUES = 30,
-  LENGTH = CUES * 10; // s
+  LENGTH = CUES * 10;
 const cueAt = (t: number) => (t % 10 >= 1 && t % 10 < 8 ? Math.floor(t / 10) : null);
 const cues = Array.from({ length: CUES }, (_, n) => ({ n, on: 10 * n + 1, off: 10 * n + 8 }));
 const clock = (s: number) => new Date(s * 1000).toISOString().slice(11, 19);
-// a cue's bar, in the 1920x1080 that both picture kinds are made for: its left edge says which
 const BAR = { w: 300, h: 80, y: 720 },
   barX = (n: number) => 640 + 15 * n;
 const srt = () => cues.map(c => `${c.n + 1}\n${clock(c.on)},000 --> ${clock(c.off)},000\nline ${c.n}\n`).join('\n');
@@ -46,7 +30,6 @@ const ass = () =>
         `{\\pos(${barX(c.n)},${BAR.y})\\p1}m 0 0 l ${BAR.w} 0 ${BAR.w} ${BAR.h} 0 ${BAR.h}`
     )
   ].join('\n') + '\n';
-// (PGS, a Blu-ray's pictures: ffmpeg makes none, it only copies them)
 function pgs() {
   const u16 = (n: number) => [n >> 8, n & 255],
     parts: Buffer[] = [];
@@ -59,7 +42,7 @@ function pgs() {
     parts.push(h, Buffer.from(data));
   };
   const frame = [...u16(1920), ...u16(1080), 0x10];
-  const line = [0, 0xc0 | (BAR.w >> 8), BAR.w & 255, 1, 0, 0]; // BAR.w of color 1, and the line's end
+  const line = [0, 0xc0 | (BAR.w >> 8), BAR.w & 255, 1, 0, 0];
   const image = [...u16(BAR.w), ...u16(BAR.h), ...Array.from({ length: BAR.h }, () => line).flat()];
   const none = (t: number, count: number) => {
     seg(t, 0x16, [...frame, ...u16(count), 0, 0, 0, 0]);
@@ -70,7 +53,7 @@ function pgs() {
     const at = [...u16(barX(n)), ...u16(BAR.y)];
     seg(on, 0x16, [...frame, ...u16(2 * n + 1), 0x80, 0, 0, 1, 0, 0, 0, 0, ...at]);
     seg(on, 0x17, [1, 0, ...at, ...u16(BAR.w), ...u16(BAR.h)]);
-    seg(on, 0x14, [0, 0, 1, 210, 146, 16, 255]); // color 1: yellow
+    seg(on, 0x14, [0, 0, 1, 210, 146, 16, 255]);
     seg(on, 0x15, [0, 0, 0, 0xc0, 0, ...u16(image.length), ...image]);
     seg(on, 0x80, []);
     none(off, 2 * n + 2);
@@ -80,7 +63,6 @@ function pgs() {
 function fixture() {
   for (const [name, input] of Object.entries({ 'l.srt': srt(), 'l.ass': ass(), 'l.sup': pgs() }))
     execFileSync('docker', ['exec', '-i', L.NAME, 'sh', '-c', 'cat > /tmp/' + name], { input });
-  // (there whole or not at all, as audio_tracks.ts's)
   inJellyfin(
     'bash',
     '-euc',
@@ -106,7 +88,6 @@ const video = async <K extends 'currentTime' | 'paused' | 'readyState' | 'seekin
   )?.[what];
 let shots = 0;
 type Kind = 'text' | 'ass' | 'pgs';
-/** What lies on the picture: {t, line: the text shown, ass, pgs: the cue whose bar is there, ink: anything at all}. */
 async function look(p: Page, name?: string) {
   const t = await video(p, 'currentTime');
   if (t === undefined) throw new Error('no video to look at');
@@ -123,7 +104,7 @@ async function look(p: Page, name?: string) {
         box = document.getElementById('wp-video')?.getBoundingClientRect(),
         line = document.getElementById('wp-textsubs');
       if (!g || !box || !line) throw new Error('no picture');
-      const k = Math.min(box.width / 1920, box.height / 1080), // screen pixels to one of the film's 1920x1080
+      const k = Math.min(box.width / 1920, box.height / 1080),
         left = box.x + (box.width - 1920 * k) / 2,
         top = box.y + (box.height - 1080 * k) / 2;
       c.width = im.width;
@@ -138,7 +119,6 @@ async function look(p: Page, name?: string) {
         const [first] = on;
         return first !== undefined && on.length > w0 * k * 0.9 ? Math.round(((first - left) / k - 640) / 15) : null;
       };
-      // where bars and lines go, clear of the pop-ups and the status line
       const part = g.getImageData(left + 600 * k, top + 660 * k, 800 * k, 400 * k).data;
       let ink = 0;
       for (let i = 0; i < part.length; i += 4) if (!like(part, i, [32, 48, 96])) ink++;
@@ -158,14 +138,12 @@ const shows = (kind: Kind, s: Seen) => {
   const n = cueAt(s.t);
   return s.ink > 100 && (kind === 'text' ? s.line === 'line ' + n : s[kind] === n);
 };
-/** The film well inside a cue: a screenshot takes a moment. */
 async function inCue(p: Page) {
   const well = async () => {
     const t = ((await video(p, 'currentTime')) ?? 0) % 10;
     return t > 1.5 && t < 6;
   };
   await L.until(well, 15000, 100);
-  // (what the room says of a pause lies over the picture for a moment)
   await L.until(() => p.evaluate(() => !document.querySelector('.wp-notice')), 10000, 100);
   await L.until(well, 15000, 100);
 }
@@ -189,7 +167,7 @@ async function drawn(p: Page, kind: Kind, name: string) {
 async function pick(p: Page, index: number) {
   await p.click('#wp-avbtn');
   await p.selectOption('#wp-sub', String(index));
-  await p.click('#wp-avbtn'); // (its panel would lie over the picture)
+  await p.click('#wp-avbtn');
 }
 const clean = async (p: Page, name: string) => {
   const s = await L.until(async () => {
@@ -229,7 +207,7 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } });
   const A = await ctx.newPage();
   const streams: string[] = [];
-  let offer: ReturnType<typeof tracks> = []; // the last one: the room asks again when Jellyfin first offers a file this browser can't play as it is
+  let offer: ReturnType<typeof tracks> = [];
   A.on('response', r => {
     if (/\/PlaybackInfo/.test(r.url()))
       void r.json().then((x: unknown) => {
@@ -247,8 +225,8 @@ try {
     offer.map(s => [s.Codec, s.DeliveryUrl])
   );
   await A.click('#wp-pp');
-  await seekTo(A, 20); // (not where the account was in it)
-  await pick(A, -1); // (Jellyfin's default for the account may be any of them)
+  await seekTo(A, 20);
+  await pick(A, -1);
   await clean(A, 'Off from the start: a clean picture');
 
   let at = 40;
@@ -275,8 +253,7 @@ try {
     await paused(A, false);
   }
 
-  // a text subtitle left on: Jellyfin hears of it with the next Progress, and it is the account's from then on
-  await seekTo(A, 20); // (clear of the end)
+  await seekTo(A, 20);
   await pick(A, TEXT);
   const kept = await L.until(
     async () => (await L.ask(readItem, '/Items/' + ep.Id, ta)).MediaSources?.[0]?.DefaultSubtitleStreamIndex === TEXT,
@@ -286,7 +263,7 @@ try {
   L.ck('reload: Jellyfin has the text subtitle for the account', !!kept);
   streams.length = 0;
   await A.reload();
-  if (!(await paused(A, false, 8000))) await A.click('#wp-pp'); // (the room may have stopped with its only viewer away)
+  if (!(await paused(A, false, 8000))) await A.click('#wp-pp');
   await paused(A, false);
   await drawn(A, 'text', 'reload: the text subtitle is on again');
   await pick(A, -1);
@@ -297,7 +274,6 @@ try {
     streams.map(u => /Subtitle\w+=[^&]*/gi.exec(u)?.[0] ?? 'none')
   );
 
-  // a file that is slow, and one that fails
   const file = new RegExp(`/Subtitles/${PGS}/`);
   let letGo = () => {};
   await ctx.route(file, async r => {

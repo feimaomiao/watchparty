@@ -1,6 +1,3 @@
-// The movie in pieces: hls.js plays a byte-range playlist of the server's conversion through the
-// roll's loaders (copies/pieces/read.ts: a fragment here is read from disk, one that isn't from the server's cache). It
-// hears where the room is, so the parts ahead come in and the ones played go.
 import type { RollSession } from '../../copies/app.ts';
 import type { Player } from '../app.ts';
 import { hlsRecovery } from '../loading.ts';
@@ -11,9 +8,7 @@ import { playDone } from './play-row.ts';
 
 const LOOK_MS = 1000;
 
-/** The same place, streamed. */
-const streamed = (me: Player, why: string): void =>
-  R.loadAgain(me, { noCopy: true, why, trigger: 'fallback', tries: 0 });
+const streamed = (me: Player, why: string): void => R.loadAgain(me, { kind: 'fallback', noCopy: true, why });
 
 export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): void {
   clearSrc(me, v);
@@ -24,7 +19,6 @@ export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): vo
   me.roll = roll;
   me.sound = roll.sound();
   const isOn = (): boolean => R.P === me && me.roll === roll;
-  // the room past what the server has converted (a seek far ahead while it converts): the rest streams
   const past = (): boolean => {
     const at = R.curPos();
     if (roll.done() || !(at > roll.front() - roll.frontLead)) return false;
@@ -46,7 +40,6 @@ export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): vo
   void play(me, v, roll);
 }
 async function play(me: Player, v: HTMLVideoElement, roll: RollSession): Promise<void> {
-  // it won't play: its video refused, the server's file gone, no hls.js, no MediaSource
   const refused = (): void => {
     playDone('failed');
     streamed(me, 'pieces-failed');
@@ -57,7 +50,6 @@ async function play(me: Player, v: HTMLVideoElement, roll: RollSession): Promise
     refused();
     return;
   }
-  // a small buffer: the window on disk is the bank, and a fragment not here comes from the server
   const hls = (me.hls = new Hls({
     startPosition: me.startAt,
     ...roll.loaders(),

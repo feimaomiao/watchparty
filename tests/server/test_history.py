@@ -1,8 +1,3 @@
-"""Chat history on disk (history.json).
-
-Kept across a restart and a quick rejoin, wiped once an unnamed room has been empty for /admin's roomGraceMin.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +21,7 @@ if TYPE_CHECKING:
 
     from watchparty.wire import HistoryEntry
 
-QUICK = 0.1 / 60  # roomGraceMin: an empty room goes after 0.1 s
+QUICK = 0.1 / 60
 
 
 async def _start(history_path: str, grace_min: float | None = None) -> tuple[web.AppRunner, str, web.Application]:
@@ -54,14 +49,14 @@ def test_history_survives_a_restart() -> None:
             two = await _say(a, "two")
             await a.send(json.dumps({"type": "react", "id": two["id"], "emoji": "👍"}))
             await _recv_type(a, ReactOut)
-        await runner.cleanup()  # a deploy: flushed on the way down
+        await runner.cleanup()
         runner, url, _ = await _start(path)
         async with websockets.connect(url) as b:
             joined = await _join(b, "room:group0", "Bob")
             assert [m["text"] for m in joined["history"]] == ["one", "two"]
             assert joined["history"][1]["reactions"] == {"👍": ["Alice"]}
             three = await _say(b, "three")
-            assert int(three["id"]) > int(two["id"])  # ids keep counting: no reused id
+            assert int(three["id"]) > int(two["id"])
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -73,7 +68,7 @@ def test_quick_rejoin_keeps_history() -> None:
         async with websockets.connect(url) as a:
             await _join(a, "room:group0", "Alice")
             await _say(a, "still here?")
-        async with websockets.connect(url) as a:  # the only viewer reloads
+        async with websockets.connect(url) as a:
             joined = await _join(a, "room:group0", "Alice")
             assert [m["text"] for m in joined["history"]] == ["still here?"]
         await runner.cleanup()
@@ -137,8 +132,6 @@ def test_unreadable_history_file_starts_empty() -> None:
 
 
 def test_an_unencodable_entry_does_not_freeze_history_for_every_room() -> None:
-    # The debounced writer runs in a timer callback: an exception there is invisible, and it used
-    # to fire on every save until the bad entry aged out.
     path = scratch_path("history.json")
     store = hub.HistoryStore(path)
 
@@ -150,11 +143,11 @@ def test_an_unencodable_entry_does_not_freeze_history_for_every_room() -> None:
 
     good = cast("HistoryEntry", {"id": "1", "user": "Alice", "text": "fine", "ts": 1, "reactions": {}})
     bad = cast("HistoryEntry", {"id": "2", "user": "Bob", "text": "half " + chr(0xD83D), "ts": 2, "reactions": {}})
-    store.write({"G1": R([good]), "G2": R([bad])})  # must not raise
+    store.write({"G1": R([good]), "G2": R([bad])})
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     assert data["G1"]["entries"][0]["text"] == "fine"
-    assert data["G2"]["entries"][0]["text"] == "half " + chr(0xD83D)  # its JSON escape, loaded back
+    assert data["G2"]["entries"][0]["text"] == "half " + chr(0xD83D)
 
 
 S1, E1 = "1" * 32, "e" * 32
@@ -162,7 +155,6 @@ RID = "room:abcdefghij"
 
 
 def test_a_named_room_with_a_broken_chat_comes_back_named_with_its_shows() -> None:
-    # the party parts are a section of their own: a chat that won't load costs the chat, never the room
     path = scratch_path("history.json")
     shows = [{"series": S1, "next": E1, "by": "alice"}]
     with open(path, "w", encoding="utf-8") as f:

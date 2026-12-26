@@ -1,4 +1,3 @@
-// The chat's list: messages, its own lines, "New messages". What is in it is rows.ts's, and where it is scrolled follow.ts's.
 import { cn } from 'cn';
 import { Component, createRef, memo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
@@ -17,7 +16,6 @@ import { jumpTo } from './rows.ts';
 import { sendReact } from './wire.ts';
 import { PlainButton } from '../../ui/button.tsx';
 
-/** Whether it was pressed by keyboard: the focus then goes on from it, which a mouse's needn't. */
 const byKeys = (e: MouseEvent<HTMLElement>): boolean => e.currentTarget.matches(':focus-visible');
 
 function QuoteLine({ of }: { of: Quote }) {
@@ -42,7 +40,6 @@ function QuoteLine({ of }: { of: Quote }) {
   );
 }
 
-/** The account picture before a name: none where there is none, or where it doesn't load. */
 function Pic({ src }: { src: string }) {
   const [broken, setBroken] = useState('');
   if (!src || src === broken) return null;
@@ -50,7 +47,6 @@ function Pic({ src }: { src: string }) {
 }
 
 function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
-  // the emoji to react with, while they are open
   const [emojis, setEmojis] = useState<string[] | null>(null),
     add = useRef<HTMLButtonElement>(null),
     first = useRef<HTMLButtonElement>(null);
@@ -63,7 +59,6 @@ function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
     });
     if (byKeys(e)) first.current?.focus();
   }
-  /** at: what has the focus from here on. */
   function shut(at?: HTMLElement | null): void {
     at?.focus();
     flushSync(() => setEmojis(null));
@@ -72,7 +67,6 @@ function Message({ row, lit }: { row: MessageRow; lit: boolean }) {
     if (row.id) sendReact(row.id, emoji);
     const keys = byKeys(e);
     shut(keys ? add.current : null);
-    // (by touch, that would bring its keyboard up; and a floating chat with the focus in it never fades)
     if (!keys && matchMedia('(hover: hover)').matches && !document.body.classList.contains('wp-chat-float')) focusBox();
   }
   const react = (emoji: string): void => void (row.id && sendReact(row.id, emoji));
@@ -161,7 +155,6 @@ function System({ row }: { row: SystemRow }) {
     <div className="wp-sys">
       <span className="wp-sys-t">
         {row.text}
-        {/* the viewers' guide (web/help.html); a new tab, so a party room's own tab stays in the room */}
         {row.more === 'help' && (
           <a href={BASE + '/help.html'} target="_blank" rel="noopener" style={{ color: 'inherit' }}>
             How Watch Party works
@@ -206,7 +199,6 @@ class List extends Component<ListProps> {
     this.unfollow?.();
   }
 
-  /** The row a keyboard is at, and what puts back whoever reads further up. */
   override getSnapshotBeforeUpdate(was: ListProps): { row: Element | null; back: (() => void) | null } {
     measure();
     const at = document.activeElement,
@@ -217,7 +209,6 @@ class List extends Component<ListProps> {
     };
   }
 
-  /** What had the focus can be gone, a reaction taken back or a row too many: its row has it then, or the first one. */
   override componentDidUpdate(
     _was: ListProps,
     _state: unknown,
@@ -247,7 +238,6 @@ export function Messages() {
   return <List rows={useStore(chat, s => s.rows)} flash={useStore(chat, s => s.flash)} />;
 }
 
-/** How many came while the viewer reads further up. */
 export function NewBar() {
   const n = useStore(chat, s => s.fresh);
   return (
@@ -257,7 +247,7 @@ export function NewBar() {
       data-wp-icon-after="arrow_downward"
       style={{ display: n ? '' : 'none' }}
       onClick={e => {
-        if (byKeys(e)) focusBox(); // (it goes)
+        if (byKeys(e)) focusBox();
         toEnd();
         clearNewbar();
       }}

@@ -1,39 +1,5 @@
-// End-to-end: the party room.
-// REAL watchparty (watchparty_server.py, its own origin, as in production) serving
-// web/room.html, and the REAL throwaway Jellyfin (throwaway_jellyfin.sh) — another
-// origin, so every Jellyfin call, stream, segment and subtitle crosses origins like production.
-// Two headless Chromes (separate profiles): wp-alice (A) and wp-bob (B), each signing in with Quick
-// Connect (the code approved through Jellyfin's API as that user, what jellyfin-web's Quick Connect
-// page does). Then:
-//   1. A opens a new room with ?item= (a direct-play mp4): both load it paused, together
-//   2. A presses play: both start from the shared instant; after 20 s the two players agree
-//   3. B pauses (keyboard): A shows "Bob paused at …"; B seeks +10 s: both move
-//   4. a converted movie (mkv with AC3 + embedded subrip -> since 11-02 in pieces, hls.js over the
-//      server's conversion: tests/e2e_room/movie_pieces.ts; + VTT): plays in step, its text
-//      subtitles show and follow the room's offset and look (4a); 4b. ASS with an attached font, drawn by libass
-//   5. B reloads: back in the room at the room's position, playing
-//   6. an episode near its end: the room moves on to the next one by itself; 6b. ▶ from the very end
-//      of an HLS episode; 6c. ▶ on a finished movie starts it over; 6d. a failed player doesn't hold
-//      the start, and Retry brings it back; 6e. chat, who-did-what lines, a call and pure call's
-//      pause, all inside the room (chat-overlay.js in room mode), and the movie ducking under a voice
-//   6f. (before 7) Skip and up next, in a second
-//      room, with Jellyfin's MediaSegments stubbed: Skip Intro, the countdown on both, Cancel, Play next;
-//      then auto at 95/120 marks the episode Played for both
-//   9. (before 7) the room's shows: + Show from search, both browsers download its next episodes while
-//      paused (9b. one deleted by hand comes back with Download now, Streaming only too: warned, then off), ▶ plays them from each one's copy
-//      in step, and the show follows the room along
-//   10. (before 7) a third browser with no copies, "also while streaming" on: it downloads the next episode
-//      alongside the room's stream, and its bar shows it
-//   7. Jellyfin saw both devices; Stopped when B closes its tab
-//   11. the homepage: the rooms listed, New room (a show, a chosen start), Settings (rename, a
-//       new start), Delete room
-//   12. who can join: an invite-only room is hidden from and closed to others; the creator ticks someone
-//       in (they can join; no guest list or Delete for them) and off again (let go on the spot)
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~4 min). By hand, with Docker:
-//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
-//   node tests/e2e_room/room.ts;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
-// HEADED=1 shows the browsers; SHOTS=dir gets a picture of the chat.
 import type { Locator, Page } from 'playwright';
+import { VOL_DEFAULT } from '../../web/src/room/settings.ts';
 import { readItem } from '../../web/src/shared/jellyfin.ts';
 import { flag, number, shape, text } from '../../web/src/shared/shape.ts';
 import * as L from './lib.ts';
@@ -43,7 +9,6 @@ const readConfig = shape({}, {}),
   readStopped = shape({ ItemId: text }, { PositionTicks: number }),
   readSeen = shape({ UserData: shape({ Played: flag }, {}) }, {});
 
-// the page's player, as the room page sees it
 const state = (p: Page) =>
   p.evaluate(() => {
     const v = document.querySelector<HTMLVideoElement>('#wp-video video'),
@@ -60,7 +25,6 @@ const state = (p: Page) =>
       src: v ? (v.currentSrc || '').slice(0, 5) : ''
     };
   });
-// the two players' positions at one instant (same machine, same clock); NaN without one
 async function gap(a: Page, b: Page) {
   const [x, y] = await Promise.all([state(a), state(b)]);
   const at = Math.max(x.now, y.now),
@@ -74,13 +38,11 @@ async function gap(a: Page, b: Page) {
   };
 }
 type Gap = Awaited<ReturnType<typeof gap>>;
-// a text subtitle of the fixtures says when it starts: "line N at m:ss" is there from a second after that
 const cueStart = (subs: string) => {
   const m = /at (\d):(\d\d)/.exec(subs);
   return m ? Number(m[1]) * 60 + Number(m[2]) + 1 : null;
 };
 
-// the bar's settings popover (sound, subtitles, timing, quality): open, for the controls inside
 async function openAv(p: Page) {
   if (await p.evaluate(() => document.getElementById('wp-avpop')?.hidden)) await p.click('#wp-avbtn');
 }
@@ -103,7 +65,6 @@ try {
   L.logErrors(A, 'A');
   L.logErrors(B, 'B');
   const onBoth = <T>(f: (p: Page) => Promise<T>): Promise<[T, T]> => Promise.all([f(A), f(B)]);
-  // both play, and as `is` wants them
   const playing = (ms: number, is: (g: Gap) => boolean = () => true, a = A, b = B) =>
     L.until(async () => {
       const g = await gap(a, b);
@@ -115,7 +76,6 @@ try {
     await L.until(async () => (await state(A)).paused, 8000);
   };
 
-  // 1. A opens a new room for the movie; B follows the link
   await L.signIn(A, ta, srv.url + '/room?item=' + movieA, L.NO_SHARE);
   const room = await L.roomId(A);
   L.ck('1 a new room got an id in the URL', !!room, room);
@@ -131,7 +91,6 @@ try {
   );
   L.ck('1 the title shows', loaded && /WP Test A/.test(loaded[1].title));
 
-  // 2. A presses play
   await A.click('#wp-pp');
   const both = await playing(15000);
   L.ck('2 both playing after A pressed play', !!both, both);
@@ -139,7 +98,6 @@ try {
   const g2 = await gap(A, B);
   L.ck('2 in step after 20 s (< 100 ms apart)', Math.abs(g2.gap) < 0.1 && g2.a > 15, g2);
 
-  // 3. B pauses with the keyboard, then seeks +10 s
   await B.focus('body');
   await B.keyboard.press(' ');
   const p3 = await L.until(async () => {
@@ -161,7 +119,6 @@ try {
   const st3 = await state(A);
   L.ck('3 A reads "wp-bob moved to …"', /^wp-bob moved to/.test(st3.status), st3.status);
 
-  // 4. a transcoded item with text subtitles, picked from the search
   await A.fill('#wp-search', 'WP Test C');
   await A.waitForSelector('#wp-results button', { timeout: 8000 });
   await A.click('#wp-results button');
@@ -199,17 +156,14 @@ try {
   );
   L.ck('4 B shows the text subtitle', !!sub4, sub4 && { t: sub4.t, subs: sub4.subs });
   if (sub4) {
-    // (a line of theirs stays 7 s)
     const cueAt = cueStart(sub4.subs) ?? NaN,
       t = sub4.t ?? NaN;
     L.ck('4 ... at the right time', t >= cueAt - 0.3 && t <= cueAt + 7.3, { t, cueAt });
   }
-  // +3 s offset for everyone (B's buttons): A's subtitle moves early by 3 s
   await openAv(B);
   for (let i = 0; i < 6; i++) await B.click('#wp-off button[data-d="0.5"]');
   const off = await L.until(() => A.evaluate(() => document.getElementById('wp-offv')?.textContent === '+3.0 s'), 5000);
   L.ck('4 the offset reached A', !!off);
-  // the first moment a NEW line shows on A: with +3 s it comes 3 s before its own time
   const was = (await state(A)).subs;
   const shifted = await L.until(
     async () => {
@@ -227,7 +181,6 @@ try {
     shifted
   );
 
-  // 4a. the subtitles' look is the room's: B sets it under tune, A's lines take it
   const look = (p: Page) =>
     p.evaluate(() => {
       const box = document.getElementById('wp-subbox'),
@@ -278,9 +231,8 @@ try {
     { plain, styled: styled || (await look(A)) }
   );
 
-  // 4b. ASS with an attached font (libass), A only: subtitle picks are each viewer's own
   await openAv(B);
-  for (let i = 0; i < 6; i++) await B.click('#wp-off button[data-d="-0.5"]'); // back to 0 for D's check
+  for (let i = 0; i < 6; i++) await B.click('#wp-off button[data-d="-0.5"]');
   await A.fill('#wp-search', 'WP Test D');
   await A.waitForSelector('#wp-results button', { timeout: 8000 });
   await A.click('#wp-results button');
@@ -298,7 +250,6 @@ try {
   await openAv(A);
   await A.selectOption('#wp-sub', assIdx);
   await L.slideTo(A, 20.5, 60);
-  // opaque pixels on libass's canvas = something drawn; A's room is paused at 20.5 s
   const inked = () =>
     A.evaluate(() => {
       const c = document.querySelector<HTMLCanvasElement>('canvas.libassjs-canvas');
@@ -325,7 +276,6 @@ try {
     ink: ink || (await inked()),
     player: await L.player(A)
   });
-  // the bar's CC button: off, then back on to the same track; m mutes the movie and gives it back
   const cc = () =>
     A.evaluate(() => {
       const b = document.getElementById('wp-cc');
@@ -377,13 +327,11 @@ try {
   await A.click('#wp-pp');
   await playing(20000);
 
-  // 5. B reloads
   await B.reload();
   const back = await playing(30000, g => Math.abs(g.gap) < 0.3);
   L.ck('5 B is back in the room, playing in step', !!back, back || (await gap(A, B)));
   L.ck("5 ... with the room's subtitle style", (await look(B)).weight === '700', await look(B));
 
-  // 6. an episode near its end moves on by itself
   await A.fill('#wp-search', 'WP Show');
   await A.waitForSelector('#wp-results button', { timeout: 8000 });
   await A.click('#wp-results button:has-text("E1 ")');
@@ -393,7 +341,6 @@ try {
   }, 40000);
   await A.click('#wp-pp');
   L.ck('6 playing', !!(await playing(20000)));
-  // seek to 6 s before the end (episodes are 120 s)
   await L.slideTo(A, 114, 120);
   const next = await L.until(
     async () => {
@@ -424,8 +371,6 @@ try {
   const p6 = await playing(30000);
   L.ck('6 ... and it plays', !!p6, p6);
 
-  // 6b. the slider dragged to the very end of an HLS episode while paused, then ▶: no hang at the
-  // start gate (the seek stops a second short of the end; the tail needs less buffered), and it ends
   await A.click('#wp-pp');
   await L.until(async () => {
     const g = await gap(A, B);
@@ -448,7 +393,6 @@ try {
     e3 || (await A.evaluate(() => window.__wpRoom._debug.tl()))
   );
 
-  // 6c. ▶ on a finished movie starts it over for both
   await A.fill('#wp-search', 'WP Test D');
   await A.waitForSelector('#wp-results button', { timeout: 8000 });
   await A.click('#wp-results button');
@@ -472,7 +416,6 @@ try {
   const again = await playing(20000, g => g.a < 10);
   L.ck('6c ▶ after "Finished." starts it over for both', !!again, again || (await gap(A, B)));
 
-  // 6d. B's player gives up: A can still start; Retry brings B back in step
   await B.evaluate(() => window.__wpRoom._debug.fail('Test failure.'));
   await pause();
   await A.click('#wp-pp');
@@ -489,8 +432,6 @@ try {
   const rejoined = await playing(30000, g => Math.abs(g.gap) < 0.3);
   L.ck('6d Retry: B plays in step again', !!rejoined, rejoined || (await gap(A, B)));
 
-  // 6e. the chat in the room (chat-overlay.js in room mode): messages, who-did-what notices (pop-ups),
-  // a call, and pure call's pause going through the room's timeline
   const chatText = (p: Page) =>
     p.evaluate(() => document.querySelector<HTMLElement>('.wp-panel [data-wp="msgs"]')?.textContent ?? '');
   L.ck(
@@ -503,7 +444,6 @@ try {
   });
   const got = await L.until(async () => /hello from the room/.test(await chatText(B)), 8000);
   L.ck('6e a chat message reaches B', !!got, (await chatText(B)).slice(-200));
-  // one socket per tab (review S6): the overlay rides the room page's socket, so two tabs are two clients
   const joins = srv.lines.filter(l => l.includes('join group=room:' + room + ' '));
   L.ck(
     '6e one socket per tab: the room never held more clients than tabs',
@@ -522,9 +462,7 @@ try {
   );
   await A.click('#wp-pp');
   await playing(15000);
-  // (the dock takes no click for 0.6 s after it comes back over the movie, chat-overlay.js DOCK_SHOW_GUARD_MS, and
-  // the message above or the mouse just brought it back: pressed again until it did something, as a person would)
-  const press = async (p: Page, name: string, did: string) => {
+  const pressPastDockGuard = async (p: Page, name: string, did: string) => {
     const done = () => p.locator(did).isVisible();
     await L.until(async () => {
       if (await done()) return true;
@@ -533,7 +471,7 @@ try {
     }, 10000);
   };
   for (const p of [A, B]) {
-    await press(p, 'callbtn', '[data-wp="callbtnvoice"]'); // Call, then Voice only
+    await pressPastDockGuard(p, 'callbtn', '[data-wp="callbtnvoice"]');
     await p.click('[data-wp="callbtnvoice"]');
   }
   const call = await L.until(
@@ -558,8 +496,6 @@ try {
   }, 8000);
   L.ck('6e pure call paused the movie for both, through the room', !!purePause, purePause || (await state(B)));
   await A.evaluate(() => window.__WATCHPARTY_TEST__.setPureCall(false));
-  // the movie ducks under the partner's voice (A's fake mic beeps inside the hold, so the depth stays
-  // up): only the <video>'s own volume moves, a new <video> picks it up, and leaving gives it back
   const duckB = () =>
     B.evaluate(() => {
       const v = document.querySelector<HTMLVideoElement>('#wp-video video');
@@ -570,34 +506,37 @@ try {
         pref: localStorage.getItem('wp_room_vol')
       };
     });
-  const VOL0 = 0.6; // the movie's default volume (room/player/volume.ts VOL_DEFAULT)
   const dip = await L.until(
     async () => {
       const x = await duckB();
-      return x.vol !== null && x.vol < VOL0 * 0.4 ? x : null;
+      return x.vol !== null && x.vol < VOL_DEFAULT * 0.4 ? x : null;
     },
     8000,
     200
   );
   L.ck("6e A's voice lowers B's movie: .volume dips", !!dip, dip || (await duckB()));
-  L.ck("6e the slider and wp_room_vol don't see it", !!dip && dip.slider === '60' && dip.pref === null, dip);
-  await A.fill('#wp-search', 'WP Test A'); // (direct play: no roll to hold step 9's download slot)
+  L.ck(
+    "6e the slider and wp_room_vol don't see it",
+    !!dip && dip.slider === String(VOL_DEFAULT * 100) && dip.pref === null,
+    dip
+  );
+  await A.fill('#wp-search', 'WP Test A');
   await A.waitForSelector('#wp-results button', { timeout: 8000 });
   await A.click('#wp-results button');
   const dip2 = await L.until(
     async () => {
       const x = await duckB();
-      return dip && x.item !== dip.item && x.vol !== null && x.vol < VOL0 * 0.4 ? x : null;
+      return dip && x.item !== dip.item && x.vol !== null && x.vol < VOL_DEFAULT * 0.4 ? x : null;
     },
     30000,
     200
   );
   L.ck('6e the duck survives an item change (the new <video> starts lowered)', !!dip2, dip2 || (await duckB()));
-  for (const p of [A, B]) await press(p, 'callleave', '[data-wp="callbtn"]');
+  for (const p of [A, B]) await pressPastDockGuard(p, 'callleave', '[data-wp="callbtn"]');
   const undip = await L.until(
     async () => {
       const x = await duckB();
-      return x.vol !== null && Math.abs(x.vol - VOL0) < 0.01 ? x : null;
+      return x.vol !== null && Math.abs(x.vol - VOL_DEFAULT) < 0.01 ? x : null;
     },
     5000,
     200
@@ -605,11 +544,7 @@ try {
   L.ck('6e after leaving the call .volume is back (to the 60% default)', !!undip, undip || (await duckB()));
   await L.camera(process.env.SHOTS)(A, 'room-chat.png');
 
-  // 6f. Skip and up next on the 120 s WP Show episodes, in a second room on pages
-  // of their own: a page keeps an item's segments for its life, and A and B already asked Jellyfin (none).
-  // The throwaway's MinResumeDurationSeconds goes to 0 for it: Jellyfin marks anything under it (300 s)
-  // Played at any stop past 5%, so with the default these episodes come out Played with or without
-  // report()'s fix. Played is cleared afterwards, or repeat runs fail steps 9 and 10.
+  // Jellyfin marks an item under MinResumeDurationSeconds (300 s) Played at any stop past 5%.
   await pause();
   const SEGS = JSON.stringify({
     Items: [
@@ -712,7 +647,7 @@ try {
     });
     await seekPage(A2, 79);
     L.ck('6f armed again on episode 2', !!(await bothPages(x => x.nextAt === 95, 15000)));
-    stops.length = 0; // (a jump ahead loads a Jellyfin stream again: a Stopped of its own, where it was)
+    stops.length = 0;
     let last = 0;
     const auto = await L.until(
       async () => {
@@ -746,21 +681,17 @@ try {
   } finally {
     await A2.close();
     await B2.close();
-    await L.sleep(1500); // (their tabs' Stopped lands first)
+    await L.sleep(1500);
     await L.jf('/System/Configuration', ta, { method: 'POST', body: JSON.stringify(sysConfig) });
     await clearPlayed();
   }
 
-  // 9. the room's shows: added from search, both browsers download the next episodes while the room
-  // is paused, ▶ plays from each one's copy, in step, and the show follows the room along
   for (const p of [A, B])
     await p.evaluate(() => {
       localStorage.setItem('wp_lc_room_quiet_ms', '1000');
       window.__wpHost.setPref('wp_lc_ahead', '2');
     });
   await pause();
-  // (B's downloads get no further than their booking until 9 has used the bar's chip, there only while one is
-  // under way: here they take a second or two)
   let onWithIt = () => {};
   const held9 = new Promise<void>(res => {
     onWithIt = res;
@@ -782,7 +713,7 @@ try {
     '9 ... and leads to Settings, Shows',
     await A.evaluate(() => !!document.querySelector('#wp-set-shows.wp-set-on'))
   );
-  await A.click('#wp-settings-close'); // (over the page)
+  await A.click('#wp-settings-close');
   await B.click('#wp-showsbtn');
   const panel = await L.until(
     () =>
@@ -796,7 +727,6 @@ try {
     8000
   );
   L.ck("9 B's Settings, Shows lists it at its next episode", !!panel, panel);
-  // the other ways there: the bar's download chip, and a show added from the search that the list already has
   const atShows = () => B.evaluate(() => !!document.querySelector('#wp-set-shows.wp-set-on:not([hidden])'));
   await B.click('#wp-settings-close');
   L.ck(
@@ -840,8 +770,6 @@ try {
   );
   const nextId = listed?.next;
   if (!nextId) throw new Error('no show to go on with');
-  // a copy deleted here by hand isn't fetched ahead again, but Download now fetches it (10-31: the
-  // room's episodes, deleted while not wanting copies, stayed blocked and the button said "all downloaded")
   const del9 = await B.evaluate(
     id => window.__WP_LC_TEST__.remove(id).then(() => window.__wpLocalCopy.nowState()),
     nextId
@@ -858,8 +786,6 @@ try {
     !!back9,
     back9 || (await B.evaluate(id => window.__wpLocalCopy.status(id), nextId))
   );
-  // with Streaming only on, Download now still downloads: a first click warns it turns Streaming only
-  // off (nothing changes), the second does that and downloads
   const so9 = await B.evaluate(id => {
     window.__WP_LC_TEST__.setStreamOnly(true);
     return window.__WP_LC_TEST__.remove(id).then(() => window.__wpLocalCopy.nowState());
@@ -913,7 +839,6 @@ try {
   await L.sleep(8000);
   const g9 = await gap(A, B);
   L.ck('9 the copies play in step (< 100 ms)', Math.abs(g9.gap) < 0.1, g9);
-  // to the end: the room moves on, and the show's start follows
   await L.slideTo(A, 120, 120);
   const moved = await L.until(
     () =>
@@ -931,8 +856,6 @@ try {
     moved || (await A.evaluate(() => window.__wpRoom._debug.tl()))
   );
 
-  // 9c. (2026-11-11) the room leaves an episode at 95% for a movie: the show moves on past it (it had
-  // stayed on Show B S2E19, left at 96% for another show), then ▶ on the show plays where it is now
   await pause();
   await L.slideTo(A, 114, 120);
   await L.until(
@@ -975,8 +898,6 @@ try {
   L.ck('9c ▶ on the show plays the episode after the one left', !!back9c);
   await A.click('#wp-pp');
   await playing(15000);
-  // the night's other blind spots, in this run's telemetry: each page, what each browser holds, the
-  // copy deleted by hand in 9b
   const pages9 = L.rowsOf(srv, 'page');
   L.ck(
     "9c each room page reported itself, with its device and the server's User-Agent",
@@ -997,20 +918,16 @@ try {
     plays9.slice(-3)
   );
 
-  // 10. a third browser with no copies (D) joins while the room streams an episode, with "also while
-  // streaming" on: once its stream holds the rest of the episode it downloads the show's next one
-  // alongside, and its bar says so
   const ctxD = await browser.newContext({ viewport: { width: 1200, height: 760 } });
   await ctxD.addInitScript(wp => {
     if (location.origin !== wp) return;
-    localStorage.setItem('wp_room_sets_at', '9e15'); // (the room's settings seed from these)
+    localStorage.setItem('wp_room_sets_at', '9e15');
     localStorage.setItem('wp_lc_stream_share', 'on');
     localStorage.setItem('wp_lc_share_calm_ms', '3000');
     localStorage.setItem('wp_lc_ahead', '2');
-    localStorage.setItem('wp_lc_room_quiet_ms', '600000'); // (not the paused kind)
+    localStorage.setItem('wp_lc_room_quiet_ms', '600000');
   }, srv.url);
   const D = await ctxD.newPage();
-  // D on a ~4 Mbps link: the stream fills its bank in ~30 s, the copy takes ~30 s more
   const cdp = await ctxD.newCDPSession(D);
   await cdp.send('Network.enable');
   await cdp.send('Network.emulateNetworkConditions', {
@@ -1022,12 +939,8 @@ try {
   const roomNow = await A.evaluate(() => location.pathname);
   const showsNow = await A.evaluate(() => window.__wpRoom._debug.shows());
   await L.signIn(D, ta, srv.url + roomNow, L.NO_SHARE);
-  const want = showsNow?.[0]?.next; // the room is on the show's next episode: D downloads the one after
+  const want = showsNow?.[0]?.next;
   const seen = new Set<string>();
-  // job.share is only ever set for a download alongside a stream (local-copy.js shareTick), so it alone
-  // is the check. It used to also need D's video NOT paused: on 10-31 every sample with a share job
-  // had D paused by a room-wide wait (any phase but playing pauses the player), and the step failed
-  // although the copy was saved. Paused is kept in the detail instead.
   const shared = await L.until(
     async () => {
       const x = await D.evaluate(() => {
@@ -1079,7 +992,6 @@ try {
   );
   await L.until(
     async () => {
-      // the bar updates once a second: watch it while the download runs
       const t = await D.evaluate(() => {
         const dl = document.getElementById('wp-dl');
         return dl && !dl.hidden ? dl.textContent : '';
@@ -1134,7 +1046,6 @@ try {
   );
   L.ck('7 B closing its tab reported Stopped', stopped);
 
-  // 11. the homepage: the rooms, New room (a show + a chosen start), Settings (Shows, This room), Delete room
   const thisRoom = async (p: Page) => {
     await p.click('#wp-showsbtn');
     await p.click('.wp-set-go[data-for="wp-set-room"]');
@@ -1155,19 +1066,18 @@ try {
     !!homeList,
     homeList || (await E.evaluate(() => document.body.innerText.slice(0, 300)))
   );
-  await E.click('#wp-newroom'); // (the room editor, in its dialog)
+  await E.click('#wp-newroom');
   await E.fill('#wp-editor .wp-ed-name', 'Film Fridays');
   await E.fill('#wp-editor .wp-ed-find input', 'WP Show');
   await E.waitForSelector('#wp-editor .wp-ed-res [role=option]', { timeout: 8000 });
   await E.click('#wp-editor .wp-ed-res [role=option]');
-  // the episode a show starts at, once its select has them. -> its id
   const startAt = async (select: Locator, name: string) => {
     await L.until(async () => (await select.locator('option').count()) >= 5, 10000);
     return select.evaluate((x: HTMLSelectElement, start) => {
       const o = [...x.options].find(y => y.textContent.startsWith(start));
       if (!o) throw new Error('no episode ' + start);
       x.value = o.value;
-      x.dispatchEvent(new Event('change', { bubbles: true })); // (as a real one does)
+      x.dispatchEvent(new Event('change', { bubbles: true }));
       return o.value;
     }, name + ' ');
   };
@@ -1210,7 +1120,6 @@ try {
       shows: window.__wpRoom._debug.shows()
     }))
   );
-  // a movie added, moved up over the show, and the show taken off (each a click, saved at once)
   await E.click('.wp-set-go[data-for="wp-set-shows"]');
   await E.fill('#wp-showadd input', 'WP Test A');
   await E.click('#wp-showadd .wp-ed-res [role=option]', { timeout: 8000 });
@@ -1254,7 +1163,7 @@ try {
     () =>
       E.evaluate(() => {
         const box = document.getElementById('wp-roomlist');
-        if (!box || box.querySelector('.wp-hero-wait')) return null; // (not drawn yet)
+        if (!box || box.querySelector('.wp-hero-wait')) return null;
         return !/Movie Saturdays/.test(box.innerText) ? box.innerText : null;
       }),
     15000
@@ -1265,8 +1174,6 @@ try {
     gone || (await E.evaluate(() => document.getElementById('wp-roomlist')?.innerText))
   );
 
-  // 12. who can join: Alice (E) creates an invite-only room; Bob (F) can't see or enter it; she ticks
-  // him in Settings and he can; his own has no guest list or Delete; taken off, he's let go
   await E.goto(srv.url + '/');
   await E.click('#wp-newroom', { timeout: 10000 });
   await E.waitForSelector('#wp-editor .wp-ed-name', { timeout: 10000 });

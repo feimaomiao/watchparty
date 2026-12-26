@@ -1,10 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8">
 <title>CALLPROTO_PENDING</title></head>
 <body>
-<!-- Peer-chosen keys that are also Object.prototype names (review 2026-10-10 #2): a person called
-     "constructor" made every other member's emit() throw (a NaN volume), and a call id
-     "hasOwnProperty" shadowed the method every peer loop called. Real call.js, no overlay.
-     Title: CALLPROTO_OK / CALLPROTO_FAIL: <reasons>. -->
 <script>
   try { localStorage.setItem('wp_call_vol', JSON.stringify({ Bob: { v: 0.5, m: false }, Cara: { v: 'loud' } })); } catch (e) {}
 </script>
@@ -25,7 +21,7 @@
     S.peers['cbob-0001'] = peer('cbob-0001', 'Bob');
     S.peers['cctor-0001'] = peer('cctor-0001', 'constructor');
     S.peers['ccara-0001'] = peer('ccara-0001', 'Cara');
-    S.peers.hasOwnProperty = peer('hasOwnProperty', 'Mallory');      // an id no server would accept
+    S.peers.hasOwnProperty = peer('hasOwnProperty', 'Mallory');
     S.members = [{ id: 'cbob-0001', user: 'Bob' }, { id: 'cctor-0001', user: 'constructor' },
                  { id: 'ccara-0001', user: 'Cara' }, { id: 'hasOwnProperty', user: 'Mallory' },
                  { id: 'toString', user: 'valueOf' }];

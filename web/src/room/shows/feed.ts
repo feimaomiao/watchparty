@@ -1,13 +1,10 @@
-// What this browser downloads ahead (local-copy.js), and what it tells the room it holds.
 import type { Item } from '../../shared/jellyfin.ts';
 import type { CopyStateIn } from '../../shared/protocol.gen.ts';
 import { copyFeed, downloadPlan } from '../shows.ts';
 import { episodesOf, feedN, infoOf } from './ahead.ts';
 import { R } from '../page/core.ts';
 
-// The room's queue is ids: each one's item (a movie must come in pieces, never whole) is looked up once, and goes on the
-// list when it is known.
-const queued = new Map<string, Item | null>(); // null while asked
+const queued = new Map<string, Item | null>();
 function queuedItems(n: number, itemOf: (id: string) => Promise<Item>): Item[] {
   const out: Item[] = [];
   for (const id of (R.TL?.queue ?? []).slice(0, n)) {
@@ -25,10 +22,6 @@ function queuedItems(n: number, itemOf: (id: string) => Promise<Item>): Item[] {
   }
   return out;
 }
-/**
- * The list's movies (their start, or where the room is in the one on now), what is queued, then the shows' episodes. Downloading
- * ahead by itself still needs aheadN().
- */
 export function feedCopies(): void {
   const lc = window.__wpLocalCopy;
   if (!lc) return;
@@ -52,7 +45,6 @@ export function feedCopies(): void {
   );
 }
 
-/** How much of it this page has, past where it is: a movie in pieces, a whole copy, or what a stream has buffered. */
 function here(): Pick<CopyStateIn, 'mode' | 'ahead' | 'held'> {
   const { P } = R,
     v = P?.v;
@@ -68,7 +60,6 @@ function here(): Pick<CopyStateIn, 'mode' | 'ahead' | 'held'> {
       ahead = v.buffered.end(k) - v.currentTime;
   return { mode: 'stream', ahead, held: 0 };
 }
-/** For everyone's Settings, Shows: what this page holds of what the room plays, and how its player is doing. */
 export function sendCopyState(): void {
   const { P, TL } = R;
   if (!P || TL?.item !== P.item) return;

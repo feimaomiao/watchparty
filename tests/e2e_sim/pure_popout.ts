@@ -1,19 +1,9 @@
-// 2026-12-10 14:55: pure call on in a party room, the call's video out in its own tab (the dock's ↗,
-// a tab in the same window: the room tab really is hidden while it's in front), and when that tab
-// was closed the cameras came back to the side, not to the pure-call stage, while the call was
-// still in pure call (the ⛶ button showed on; off + on brought the stage back).
-//   alice and bob in a video call in a room, alice floating chat + video (as one viewer had them); then
-//   order "pop-first" (what the log shows: ↗ at 14:55:44, ⛶ at 14:55:47), "pure-first", or "night"
-//   (pop-first, then bob presses play during pure call, as a viewer did at 14:57:27): the tab
-//   closed, alice's cameras must be on the stage over the room.
-//   node tests/e2e_sim/pure_popout.ts [pop-first|pure-first|night]      (lib.ts has the setup)
 import * as L from './lib.ts';
 import { everyOf, shape, text } from '../../web/src/shared/shape.ts';
 import { Browser, type Tab } from './cdp.ts';
 
 const order = process.argv[2] || 'pop-first',
   port = L.freePort();
-// where alice's pictures are, and what her page thinks
 const where = (tab: Tab) =>
   tab.eval(() => {
     const tiles = [...document.querySelectorAll('.wp-tile')];
@@ -65,7 +55,7 @@ try {
     return w.tiles.some(t => /^cam@/.test(t)) ? w : null;
   }, 20000);
   L.ck("alice sees bob's camera", !!cams, cams || (await where(A)));
-  await A.click('#wp-pp'); // the movie plays (pure call then pauses it)
+  await A.click('#wp-pp');
   await L.until(async () => !(await L.state(A)).paused, 30000);
   await L.sleep(1500);
   const targets = async () => {
@@ -89,7 +79,7 @@ try {
   await L.sleep(1500);
   L.note('alice with the video tab in front', await where(A));
   if (order === 'pop-first' || order === 'night') {
-    await A.activate(); // back to the room tab to press ⛶
+    await A.activate();
     await L.sleep(800);
     await pure();
     await L.sleep(1500);
@@ -98,8 +88,6 @@ try {
     await L.sleep(3000);
   }
   if (order === 'night') {
-    // 14:57:27 bob pressed play during pure call (alice's room tab behind the video tab)
-    // (with the space bar: pure call lies over the player's bar)
     await B.press(' ');
     await L.until(async () => !(await L.state(B)).paused, 20000);
     await L.sleep(5000);
@@ -113,7 +101,7 @@ try {
   const w = await where(A);
   L.ck('still pure call (the call never left it)', w.pure, w);
   L.ck('tab closed: the cameras are back on the pure-call stage', onStage(w), w);
-  await L.sleep(1000); // the tab's pictures are reported 1.5 s after it closed
+  await L.sleep(1000);
   const pops = srv.grep(/ call pop /);
   L.ck('the server log has the video tab opening and closing', pops.length >= 2, pops);
   bad = 0;

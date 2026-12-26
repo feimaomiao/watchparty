@@ -11,20 +11,18 @@ import { langKey } from './record.ts';
 import { levelPick, pref, quality, smallBps, wantWhole } from './settings.ts';
 import { err, jfAuth, resolved, st } from './state.ts';
 
-/** What a plan was made of: when one of these has changed since, it's made again. */
 export interface Asked {
   item: Item;
-  want: number | null; // the sound track, Jellyfin's index
+  want: number | null;
   quality: Quality;
   bps: number;
-  auto: boolean; // the level is Auto's pick
+  auto: boolean;
   itemId: string;
   ms0: ItemSource | undefined;
   resuming: boolean;
   lang: string;
 }
 export type Plan = HowTo & Asked;
-/** One the server's slot can be booked for. */
 export type ConversionPlan = Conversion & Asked;
 
 export function getItem(itemId: string): Promise<Item> {
@@ -37,18 +35,11 @@ export function getItem(itemId: string): Promise<Item> {
       return it;
     });
 }
-// The plan for this browser. want = the audio track (Jellyfin index) the copy should carry; else
-// the series' remembered language; else the server's own pick for this account (its language
-// preference or remembered choice: the item's DefaultAudioStreamIndex). Always asked for by
-// index: left to the server, a file could come back "plays as is" judged on the account's track
-// while the browser plays directSound()'s. A file that would come down as is but sounds like another
-// track, or whose sound isn't known (plan.mixed: Show A S2's dual-audio MKVs), is converted instead (the
-// picture copied: DirectPlayError only, measured 2026-11-10), so the copy holds the wanted track.
-// At the Smaller quality the request carries capFor()'s cap.
+// Always asked for by index: left to the server, a file could come back "plays as is" judged on the account's track
+// while the browser plays directSound()'s.
 export function getPlan(itemId: string, wanted?: number | null): Promise<Plan> {
   const have = st.plans[itemId],
     qual = quality();
-  // (the same test the dialog applies: a cached plan it rejects here would ask again forever)
   if (have && have.how !== 'refuse' && (wanted == null || have.want === wanted) && planCurrent(have))
     return resolved(have);
   return getItem(itemId).then(item => {
@@ -97,7 +88,7 @@ export function getPlan(itemId: string, wanted?: number | null): Promise<Plan> {
     };
     return ask(true)
       .then(how =>
-        how.how === 'original' && (how.mixed || (want != null && how.audio && how.audio.index !== want))
+        how.how === 'original' && (how.soundUnknown || (want != null && how.audio && how.audio.index !== want))
           ? ask(false)
           : how
       )
@@ -114,17 +105,15 @@ export function getPlan(itemId: string, wanted?: number | null): Promise<Plan> {
           resuming: resuming,
           lang: lang
         };
-        if (planCurrent(plan)) st.plans[itemId] = plan; // (not one the quality changed under)
+        if (planCurrent(plan)) st.plans[itemId] = plan;
         return plan;
       });
   });
 }
-// a stopped original of this item, same source: it resumes, whatever the quality
 function resumable(itemId: string, ms0: ItemSource | undefined): boolean {
   const prev = st.idx?.copies[itemId];
   return !!prev && prev.kind === 'original' && !prev.complete && !prev.stale && !!ms0 && prev.msId === ms0.Id;
 }
-// (lang: the show's sound it was planned with -- changed since, it plans again in the new one)
 function planCurrent(plan: Plan): boolean {
   return (
     plan.how === 'refuse' ||
@@ -134,8 +123,6 @@ function planCurrent(plan: Plan): boolean {
       plan.lang === pref(langKey(plan.item), ''))
   );
 }
-// How a listed movie comes: 'convert' (in pieces), 'original' (it plays as it is, so there's nothing
-// to cut: whole), 'refuse'; '' until its plan is known (asked for here; again after a failure).
 const HOW_RETRY_MS = 60000,
   howAsked = new Map<string, number>();
 export function movieHow(itemId: string): '' | Plan['how'] {
@@ -154,8 +141,6 @@ export function movieHow(itemId: string): '' | Plan['how'] {
   }
   return '';
 }
-// it can't come in pieces, so it comes as one file: it plays as it is, or (all of it wanted) the server
-// has no room to keep its conversion
 export function wholeOnly(itemId: string): boolean {
   const id = String(itemId).toLowerCase(),
     how = movieHow(id);

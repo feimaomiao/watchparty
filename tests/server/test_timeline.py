@@ -1,5 +1,3 @@
-"""The party room timeline as pure state (timeline.py): no sockets, no clock."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -31,7 +29,6 @@ def started(
 
 
 def to_save(t: Timeline, now: int | None = None) -> TimelineWire:
-    """What history.json keeps of a timeline with something loaded."""
     d = t.to_json(now)
     assert d is not None
     return d
@@ -54,7 +51,7 @@ def test_a_load_nobody_else_is_playing_starts_at_once_a_moment_ahead() -> None:
     t = started(pos=30)
     assert (t.phase, t.pos, t.at, t.rev) == ("playing", 30.0, T0 + START_LEAD_MS, 2)
     assert (t.by, t.by_nick, t.why) == ("alice", "Ali", "load")
-    assert t.position(T0) == 30.0  # before `at`: not moving yet
+    assert t.position(T0) == 30.0
     assert t.position(T0 + START_LEAD_MS + 1500) == 31.5
 
 
@@ -62,8 +59,8 @@ def test_a_start_waits_for_every_player_to_be_ready_for_this_rev() -> None:
     t = started({1, 2})
     assert t.phase == "starting"
     rev = t.rev
-    assert not t.mark_ready(T0, {1, 2}, 1, rev - 1)  # an older rev's ready doesn't count
-    assert not t.mark_ready(T0, {1, 2}, 1, rev)  # one of two
+    assert not t.mark_ready(T0, {1, 2}, 1, rev - 1)
+    assert not t.mark_ready(T0, {1, 2}, 1, rev)
     assert t.phase == "starting"
     assert t.mark_ready(T0 + 900, {1, 2}, 2, rev)
     assert (t.phase, t.at, t.rev) == ("playing", T0 + 900 + START_LEAD_MS, rev + 1)
@@ -72,7 +69,7 @@ def test_a_start_waits_for_every_player_to_be_ready_for_this_rev() -> None:
 def test_someone_joining_during_a_start_is_waited_for_too() -> None:
     t = started({1})
     rev = t.rev
-    assert not t.mark_ready(T0, {1, 2}, 1, rev)  # 2 joined meanwhile
+    assert not t.mark_ready(T0, {1, 2}, 1, rev)
     assert t.mark_ready(T0, {1, 2}, 2, rev) and t.phase == "playing"
 
 
@@ -86,12 +83,12 @@ def test_pause_keeps_the_position_and_play_starts_again_through_the_gate() -> No
     t = started()
     assert t.command(T0 + START_LEAD_MS + 10_000, set(), BOB, "pause")
     assert (t.phase, t.pos, t.by, t.why) == ("paused", 10.0, "bob", "pause")
-    assert not t.command(T0, set(), BOB, "pause")  # already paused: nothing to send
+    assert not t.command(T0, set(), BOB, "pause")
     assert t.command(T0 + 60_000, {1}, ALICE, "play")
     assert (t.phase, t.pos) == ("starting", 10.0)
     assert t.mark_ready(T0 + 61_000, {1}, 1, t.rev)
     assert t.phase == "playing" and t.position(T0 + 61_000 + START_LEAD_MS + 2000) == 12.0
-    assert not t.command(T0, {1}, ALICE, "play")  # already playing
+    assert not t.command(T0, {1}, ALICE, "play")
 
 
 def test_seeking_while_playing_lines_everyone_up_again_and_while_paused_just_moves() -> None:
@@ -107,12 +104,12 @@ def test_seeking_while_playing_lines_everyone_up_again_and_while_paused_just_mov
 
 def test_a_seek_made_before_someone_elses_later_seek_is_dropped() -> None:
     t = started()
-    seen = t.rev  # both saw this
+    seen = t.rev
     assert t.command(T0, set(), ALICE, "seek", 100, rev=seen)
-    assert not t.command(T0, set(), BOB, "seek", 200, rev=seen)  # Bob's view predates Alice's seek
+    assert not t.command(T0, set(), BOB, "seek", 200, rev=seen)
     assert t.pos == 100.0
     assert t.command(T0, set(), BOB, "seek", 200, rev=t.rev) and t.pos == 200.0
-    t.command(T0, set(), BOB, "pause")  # a pause doesn't make a seek stale
+    t.command(T0, set(), BOB, "pause")
     assert t.command(T0, set(), ALICE, "seek", 300, rev=t.rev - 1) and t.pos == 300.0
 
 
@@ -123,21 +120,21 @@ def test_buffering_holds_the_room_with_no_time_cap_until_every_waiter_recovers()
     rev = t.rev
     assert t.wait(T0 + START_LEAD_MS + 4000, {1, 2}, 1, BOB, rev, True)
     assert (t.phase, t.pos, t.by, t.why) == ("waiting", 4.0, "bob", "buffering")
-    assert not t.wait(T0, {1, 2}, 2, ALICE, rev, True)  # a second staller joins the wait quietly
-    assert t.position(T0 + 3_600_000) == 4.0  # an hour later: still waiting, still at 4 s
+    assert not t.wait(T0, {1, 2}, 2, ALICE, rev, True)
+    assert t.position(T0 + 3_600_000) == 4.0
     assert not t.wait(T0, {1, 2}, 1, BOB, t.rev, False)
-    assert t.phase == "waiting"  # 2 still buffering
+    assert t.phase == "waiting"
     assert t.wait(T0, {1, 2}, 2, ALICE, t.rev, False)
-    assert (t.phase, t.why) == ("starting", "resume")  # everyone lines up again before playing
-    assert not t.wait(T0, {1, 2}, 1, BOB, t.rev - 1, True)  # a stall from an older rev: ignored
+    assert (t.phase, t.why) == ("starting", "resume")
+    assert not t.wait(T0, {1, 2}, 1, BOB, t.rev - 1, True)
 
 
 def test_a_player_leaving_stops_counting_for_the_gate_and_the_wait() -> None:
     t = started({1, 2})
     t.mark_ready(T0, {1, 2}, 1, t.rev)
-    assert t.leave(T0, {1}, 2) and t.phase == "playing"  # the one we waited for closed its tab
+    assert t.leave(T0, {1}, 2) and t.phase == "playing"
     t.wait(T0 + START_LEAD_MS, {1}, 1, ALICE, t.rev, True)
-    assert t.leave(T0, set(), 1) and t.phase == "starting"  # the waiter left; nobody else to wait for
+    assert t.leave(T0, set(), 1) and t.phase == "starting"
     assert not t.leave(T0, set(), 99)
 
 
@@ -146,9 +143,9 @@ def test_the_last_player_out_stops_the_clock_and_the_room_holds_its_place() -> N
     t.mark_ready(T0, {1}, 1, t.rev)
     now = T0 + START_LEAD_MS + 10_000
     assert t.leave(now, set(), 1) and (t.phase, t.pos) == ("starting", 10.0)
-    assert t.position(now + 3_600_000) == 10.0  # an hour later it hasn't moved
-    assert not t.leave(now, set(), 2)  # a chat page going: nothing more to do
-    assert t.mark_ready(now + 3_600_000, {3}, 3, t.rev) and t.phase == "playing"  # the first one back
+    assert t.position(now + 3_600_000) == 10.0
+    assert not t.leave(now, set(), 2)
+    assert t.mark_ready(now + 3_600_000, {3}, 3, t.rev) and t.phase == "playing"
     assert t.position(t.at + 2000) == 12.0
 
 
@@ -162,12 +159,12 @@ def test_the_last_player_out_of_a_load_or_a_start_leaves_it_for_whoever_comes_ba
 
 def test_the_end_moves_on_to_the_queue_with_the_same_tracks_then_stops() -> None:
     t = started(audio=2, sub=5, queue=[A, B, "junk", C])
-    assert t.queue == [B, C]  # not the item itself
+    assert t.queue == [B, C]
     rev = t.rev
     assert not t.ended(T0, set(), BOB, rev - 1)
     assert t.ended(T0, set(), BOB, rev)
     assert (t.item, t.pos, t.audio, t.sub, t.queue, t.why, t.phase) == (B, 0.0, 2, 5, [C], "next", "playing")
-    assert not t.ended(T0, set(), ALICE, rev)  # the second tab's ended for the same rev
+    assert not t.ended(T0, set(), ALICE, rev)
     t.ended(T0, set(), BOB, t.rev)
     assert t.item == C and t.ended(T0 + START_LEAD_MS + 1000, set(), BOB, t.rev)
     assert (t.phase, t.why, t.pos) == ("paused", "ended", 1.0)
@@ -175,7 +172,7 @@ def test_the_end_moves_on_to_the_queue_with_the_same_tracks_then_stops() -> None
 
 def test_bad_frames_change_nothing() -> None:
     t = Timeline()
-    assert not t.command(T0, set(), ALICE, "play")  # nothing loaded
+    assert not t.command(T0, set(), ALICE, "play")
     assert not t.load(T0, set(), ALICE, "not-an-id")
     assert not t.load(T0, set(), ALICE, A, pos=-1)
     assert not t.load(T0, set(), ALICE, A, audio="2")
@@ -214,16 +211,14 @@ def test_the_end_also_counts_while_the_room_waits_on_a_stall_at_the_end() -> Non
 
 def test_starting_an_item_keeps_the_queue_unless_one_is_given() -> None:
     t = started(queue=[B, C])
-    assert t.load(T0, set(), ALICE, B) and t.queue == [C]  # B came off it as it started
+    assert t.load(T0, set(), ALICE, B) and t.queue == [C]
     assert t.load(T0, set(), ALICE, A, queue=[C, B]) and t.queue == [C, B]
 
 
-# ---- a viewer who dropped (spec 2026-11-06 A) ----
-BOB_GONE = {1, 3}  # alice's socket and a third viewer's: bob's (2) has gone
+BOB_GONE = {1, 3}
 
 
 def dropped(players: tuple[int, int, int] = (1, 2, 3), pos: int = 60) -> Timeline:
-    """Playing with bob's socket 2 about to go."""
     t = started(pos=pos)
     assert t.phase == "playing"
     assert t.leave(T0 + 1250, BOB_GONE, 2, BOB)
@@ -266,20 +261,20 @@ def test_the_last_player_out_is_no_drop() -> None:
 
 def test_coming_back_clears_the_drop_and_the_gate_waits_for_everyone() -> None:
     t = dropped()
-    assert not t.back(T0 + 2000, {1, 3}, "alice")  # someone else's return: no such waiter
+    assert not t.back(T0 + 2000, {1, 3}, "alice")
     assert t.back(T0 + 2000, {1, 3, 4}, "bob")
     assert (t.phase, t.why, t.waiters) == ("starting", "resume", set())
     assert t.pos == 61.0
     rev = t.rev
     assert not t.mark_ready(T0 + 2100, {1, 3, 4}, 1, rev) and not t.mark_ready(T0 + 2100, {1, 3, 4}, 3, rev)
-    assert t.phase == "starting"  # bob's new socket isn't ready yet
+    assert t.phase == "starting"
     assert t.mark_ready(T0 + 2200, {1, 3, 4}, 4, rev)
     assert t.phase == "playing" and t.at == T0 + 2200 + START_LEAD_MS
 
 
 def test_coming_back_after_someone_released_it_changes_nothing() -> None:
     t = dropped()
-    assert t.command(T0 + 2000, BOB_GONE, ALICE, "play")  # Keep watching
+    assert t.command(T0 + 2000, BOB_GONE, ALICE, "play")
     assert (t.phase, t.why, t.waiters) == ("starting", "play", set())
     t.mark_ready(T0 + 2000, BOB_GONE, 1, t.rev)
     t.mark_ready(T0 + 2000, BOB_GONE, 3, t.rev)
@@ -296,7 +291,6 @@ def test_pause_ends_a_drops_hold_too() -> None:
 
 
 def test_a_seek_moves_a_held_room_and_the_room_stays_held() -> None:
-    # Skip Intro or an arrow key is no decision to go on without them: only play is
     t = dropped()
     rev = t.rev
     assert t.command(T0 + 2000, BOB_GONE, ALICE, "seek", pos=10, rev=rev)
@@ -318,7 +312,7 @@ def test_two_viewers_dropping_hold_until_both_are_back() -> None:
     assert (t.phase, t.by, t.by_nick, t.waiters) == ("waiting", "cara", "Car", {"drop:bob", "drop:cara"})
     assert t.pos == 61.0 and t.rev == rev + 1
     assert t.back(T0 + 3000, {1, 5}, "cara")
-    assert (t.phase, t.why, t.by, t.waiters) == ("waiting", "dropped", "bob", {"drop:bob"})  # who's left is who's shown
+    assert (t.phase, t.why, t.by, t.waiters) == ("waiting", "dropped", "bob", {"drop:bob"})
     assert t.back(T0 + 4000, {1, 5, 6}, "bob")
     assert (t.phase, t.why) == ("starting", "resume")
 
@@ -329,7 +323,7 @@ def test_two_viewers_dropping_one_press_of_play_releases_both() -> None:
     assert t.command(T0 + 2100, {1}, ALICE, "play")
     assert (t.phase, t.waiters) == ("starting", set())
     assert t.mark_ready(T0 + 2200, {1}, 1, t.rev)
-    assert t.phase == "playing"  # alice alone: nobody else to wait for
+    assert t.phase == "playing"
 
 
 def test_a_drop_takes_over_a_buffering_wait_and_outlasts_it() -> None:
@@ -340,7 +334,7 @@ def test_a_drop_takes_over_a_buffering_wait_and_outlasts_it() -> None:
     assert (t.why, t.waiters) == ("buffering", {1})
     assert t.leave(T0 + 2300, {1, 3}, 2, BOB)
     assert (t.phase, t.why, t.by, t.waiters) == ("waiting", "dropped", "bob", {1, "drop:bob"})
-    assert not t.wait(T0 + 2400, {1, 3}, 1, ALICE, t.rev, False)  # alice caught up: bob still holds it
+    assert not t.wait(T0 + 2400, {1, 3}, 1, ALICE, t.rev, False)
     assert (t.phase, t.why, t.waiters) == ("waiting", "dropped", {"drop:bob"})
 
 
@@ -355,16 +349,16 @@ def test_the_staller_dropping_swaps_their_waiter_for_the_drop() -> None:
 
 def test_a_buffering_waiter_left_after_a_drop_comes_back() -> None:
     t = dropped()
-    assert not t.wait(T0 + 2000, BOB_GONE, 1, ALICE, t.rev, True)  # alice stalls behind the hold
+    assert not t.wait(T0 + 2000, BOB_GONE, 1, ALICE, t.rev, True)
     assert t.back(T0 + 2100, {1, 3, 4}, "bob")
-    assert (t.phase, t.why, t.waiters) == ("waiting", "buffering", {1})  # the room still waits, for buffering now
+    assert (t.phase, t.why, t.waiters) == ("waiting", "buffering", {1})
     assert t.wait(T0 + 2200, {1, 3, 4}, 1, ALICE, t.rev, False)
     assert t.phase == "starting"
 
 
 def test_the_last_player_out_ends_a_drops_hold() -> None:
     t = dropped()
-    assert not t.leave(T0 + 2000, {3}, 1)  # alice goes (not a drop): bob still holds it
+    assert not t.leave(T0 + 2000, {3}, 1)
     assert t.phase == "waiting"
     assert t.leave(T0 + 3000, set(), 3)
     assert (t.phase, t.waiters) == ("starting", set())
@@ -372,7 +366,7 @@ def test_the_last_player_out_ends_a_drops_hold() -> None:
 
 def test_a_page_that_gave_up_or_a_socket_leaving_normally_holds_nothing() -> None:
     t = started(pos=60)
-    assert not t.leave(T0 + 1250, {1}, 2)  # no `dropped`: hub.py says it wasn't one
+    assert not t.leave(T0 + 1250, {1}, 2)
     assert t.phase == "playing"
 
 
@@ -385,15 +379,13 @@ def test_a_saved_hold_comes_back_lined_up_with_nobody_waited_for() -> None:
     assert not r.back(T0, {1}, "bob")
 
 
-# ---- up next (spec 2026-11-06, B): the room moves on at an item position, unless someone cancels ----
 def credits(queue: tuple[str, ...] = (B, C), pos: int = 100, audio: int = 2, sub: int = 3) -> Timeline:
-    """Playing item A at `pos` from T0 on (the start lead over), with something queued."""
     t = started(pos=pos, queue=list(queue), audio=audio, sub=sub)
     assert t.phase == "playing"
     return t
 
 
-AT = T0 + START_LEAD_MS  # credits() is at `pos` here
+AT = T0 + START_LEAD_MS
 NOBODY: set[int] = set()
 
 
@@ -403,7 +395,7 @@ def test_arm_stores_the_value_keeps_the_rev_and_later_arms_change_nothing() -> N
     assert t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 115.5)
     assert (t.next_at, t.rev, t.phase) == (115.5, rev, "playing")
     assert t.wire()["nextAt"] == 115.5 and t.wire()["stay"] == ""
-    assert not t.up_next(AT, NOBODY, BOB, "arm", A, rev, 120)  # one number for both screens
+    assert not t.up_next(AT, NOBODY, BOB, "arm", A, rev, 120)
     assert t.next_at == 115.5
 
 
@@ -411,7 +403,7 @@ def test_arm_keeps_a_ready_or_ended_already_in_flight_good() -> None:
     t = credits()
     rev = t.rev
     assert t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 200)
-    assert t.ended(AT + 1000, NOBODY, ALICE, rev) and t.item == B  # named the rev before the arm
+    assert t.ended(AT + 1000, NOBODY, ALICE, rev) and t.item == B
 
 
 def test_arm_is_refused_paused_for_another_item_stale_or_with_nothing_queued() -> None:
@@ -424,7 +416,7 @@ def test_arm_is_refused_paused_for_another_item_stale_or_with_nothing_queued() -
     )
     assert not t.up_next(AT, NOBODY, ALICE, "arm", A, rev, "soon")
     assert not t.up_next(AT, NOBODY, ALICE, "jump", A, rev, 115)
-    t.command(AT, NOBODY, BOB, "seek", 50)  # a seek came first: that arm is stale
+    t.command(AT, NOBODY, BOB, "seek", 50)
     assert not t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 115)
     t.command(AT, NOBODY, BOB, "pause")
     assert not t.up_next(AT, NOBODY, ALICE, "arm", A, t.rev, 115)
@@ -440,9 +432,9 @@ def test_auto_waits_for_the_deadline_and_keeps_the_tracks() -> None:
     t = credits()
     rev = t.rev
     t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 110)
-    assert not t.up_next(AT + 8900, NOBODY, ALICE, "auto", A, rev)  # 108.9: more than the slack early
+    assert not t.up_next(AT + 8900, NOBODY, ALICE, "auto", A, rev)
     assert t.item == A and t.next_at == 110
-    assert t.up_next(AT + 9000, NOBODY, BOB, "auto", A, rev)  # 109: within the slack
+    assert t.up_next(AT + 9000, NOBODY, BOB, "auto", A, rev)
     assert (t.item, t.why, t.queue, t.audio, t.sub, t.pos) == (B, "next", [C], 2, 3, 0.0)
     assert (t.next_at, t.stay) == (None, "")
 
@@ -460,12 +452,12 @@ def test_two_autos_advance_once_and_a_late_ended_for_the_old_rev_is_refused() ->
 def test_auto_needs_an_armed_room_and_it_holds_while_paused() -> None:
     t = credits()
     rev = t.rev
-    assert not t.up_next(AT + 99_000, NOBODY, ALICE, "auto", A, rev)  # never armed
+    assert not t.up_next(AT + 99_000, NOBODY, ALICE, "auto", A, rev)
     t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 110)
     t.command(AT + 2000, NOBODY, BOB, "pause")
-    assert not t.up_next(AT + 99_000, NOBODY, ALICE, "auto", A, t.rev)  # paused: the position stopped too
+    assert not t.up_next(AT + 99_000, NOBODY, ALICE, "auto", A, t.rev)
     assert t.next_at == 110 and t.item == A
-    t.command(AT + 99_000, NOBODY, BOB, "play")  # (nobody to wait for: playing at once)
+    t.command(AT + 99_000, NOBODY, BOB, "play")
     assert not t.up_next(AT + 99_000 + START_LEAD_MS, NOBODY, ALICE, "auto", A, t.rev)
     assert t.up_next(AT + 99_000 + START_LEAD_MS + 7000, NOBODY, ALICE, "auto", A, t.rev)
 
@@ -475,18 +467,18 @@ def test_auto_goes_past_someone_buffering_but_never_past_someone_who_dropped() -
     for k in (1, 2, 3):
         t.mark_ready(T0, {1, 2, 3}, k, t.rev)
     t.up_next(AT, {1, 2, 3}, ALICE, "arm", A, t.rev, 100.5)
-    assert t.wait(AT + 1000, {1, 2, 3}, 2, BOB, t.rev, True)  # stuck at the deadline: looks like buffering
+    assert t.wait(AT + 1000, {1, 2, 3}, 2, BOB, t.rev, True)
     assert t.phase == "waiting"
     t2 = started({1, 2, 3}, pos=100, queue=[B])
     for k in (1, 2, 3):
         t2.mark_ready(T0, {1, 2, 3}, k, t2.rev)
     t2.up_next(AT, {1, 2, 3}, ALICE, "arm", A, t2.rev, 100.5)
-    assert t2.leave(AT + 1000, {1, 2}, 3, BOB) and t2.why == "dropped"  # bob's connection went
+    assert t2.leave(AT + 1000, {1, 2}, 3, BOB) and t2.why == "dropped"
     assert not t2.up_next(AT + 60_000, {1, 2}, ALICE, "auto", A, t2.rev)
     assert t2.item == A and t2.next_at == 100.5
-    assert t2.up_next(AT + 60_000, {1, 2}, ALICE, "go", A, t2.rev)  # a person may
+    assert t2.up_next(AT + 60_000, {1, 2}, ALICE, "go", A, t2.rev)
     assert (t2.item, t2.why) == (B, "next")
-    assert t.up_next(AT + 1000, {1, 2, 3}, ALICE, "auto", A, t.rev)  # buffering doesn't stop it
+    assert t.up_next(AT + 1000, {1, 2, 3}, ALICE, "auto", A, t.rev)
     assert (t.item, t.why) == (B, "next")
 
 
@@ -496,7 +488,7 @@ def test_stay_blocks_auto_and_arm_and_the_room_stops_at_the_end_with_its_queue()
     t.up_next(AT, NOBODY, ALICE, "arm", A, rev, 110)
     assert t.up_next(AT + 1000, NOBODY, BOB, "stay", A, rev)
     assert (t.stay, t.next_at, t.rev) == ("Bob", None, rev)
-    assert not t.up_next(AT + 1000, NOBODY, ALICE, "stay", A, rev)  # already: Bob's name stays
+    assert not t.up_next(AT + 1000, NOBODY, ALICE, "stay", A, rev)
     assert t.stay == "Bob"
     assert not t.up_next(AT + 99_000, NOBODY, ALICE, "auto", A, rev)
     assert not t.up_next(AT + 1000, NOBODY, ALICE, "arm", A, rev, 110)
@@ -522,11 +514,11 @@ def test_go_made_before_a_seek_is_dropped_and_go_after_a_pause_counts() -> None:
     t = credits()
     rev = t.rev
     t.command(AT, NOBODY, BOB, "seek", 30)
-    assert not t.up_next(AT, NOBODY, ALICE, "go", A, rev) and t.item == A  # stale: the seek came after it
+    assert not t.up_next(AT, NOBODY, ALICE, "go", A, rev) and t.item == A
     t = credits()
     rev = t.rev
     t.command(AT, NOBODY, BOB, "pause")
-    assert t.up_next(AT, NOBODY, ALICE, "go", A, rev) and t.item == B  # a pause doesn't move the position
+    assert t.up_next(AT, NOBODY, ALICE, "go", A, rev) and t.item == B
 
 
 def test_a_seek_clears_next_at_a_seek_back_clears_stay_and_a_load_clears_both() -> None:
@@ -536,11 +528,11 @@ def test_a_seek_clears_next_at_a_seek_back_clears_stay_and_a_load_clears_both() 
     assert t.next_at is None
     t = credits()
     t.up_next(AT, NOBODY, BOB, "stay", A, t.rev)
-    t.command(AT, NOBODY, BOB, "seek", 115)  # on through the credits (Skip Credits after a Cancel)
+    t.command(AT, NOBODY, BOB, "seek", 115)
     assert t.stay == "Bob"
-    t.command(AT, NOBODY, BOB, "seek", 30)  # back before it: the cancel was for that ending
+    t.command(AT, NOBODY, BOB, "seek", 30)
     assert t.stay == ""
-    assert t.ended(AT + 1000, NOBODY, ALICE, t.rev) and t.item == B  # so this ending moves on
+    assert t.ended(AT + 1000, NOBODY, ALICE, t.rev) and t.item == B
     t = credits()
     t.up_next(AT, NOBODY, BOB, "stay", A, t.rev)
     t.load(AT, NOBODY, ALICE, C)
@@ -574,15 +566,14 @@ def test_an_old_save_or_a_bad_next_at_is_none() -> None:
         assert Timeline.from_json(saved).next_at is None, junk
 
 
-# ---- one viewer, two tabs (2026-11-09: a background tab never loaded its video and held a start) ----
-TABS = {1: "alice", 2: "bob", 3: "bob"}  # bob has two tabs in the room
+TABS = {1: "alice", 2: "bob", 3: "bob"}
 
 
 def test_a_viewer_with_two_tabs_is_ready_when_either_tab_is() -> None:
     t = started(TABS)
     assert t.phase == "starting" and t.unready(TABS) == ["alice", "bob"]
     assert not t.mark_ready(T0, TABS, 2, t.rev) and t.unready(TABS) == ["alice"]
-    assert t.mark_ready(T0, TABS, 1, t.rev)  # tab 3 never got ready: bob is anyway
+    assert t.mark_ready(T0, TABS, 1, t.rev)
     assert t.phase == "playing" and t.unready(TABS) == []
 
 
@@ -597,9 +588,9 @@ def test_a_stall_from_a_tab_that_never_got_ready_holds_nobody_when_its_viewer_ha
     for k in (1, 2):
         t.mark_ready(T0, TABS, k, t.rev)
     assert t.phase == "playing"
-    assert not t.wait(T0 + 1000, TABS, 3, BOB, t.rev, True)  # the background duplicate
+    assert not t.wait(T0 + 1000, TABS, 3, BOB, t.rev, True)
     assert t.phase == "playing"
-    assert t.wait(T0 + 1000, TABS, 2, BOB, t.rev, True)  # the tab bob watches: it holds
+    assert t.wait(T0 + 1000, TABS, 2, BOB, t.rev, True)
     assert (t.phase, t.why) == ("waiting", "buffering")
 
 
@@ -616,7 +607,7 @@ def test_the_good_tab_leaving_lets_the_other_tabs_stalls_count_again() -> None:
 def test_a_viewer_with_one_tab_that_never_got_ready_still_holds_the_room_when_it_stalls() -> None:
     t = started({1: "alice"})
     assert t.mark_ready(T0, {1: "alice"}, 1, t.rev) and t.phase == "playing"
-    players = {1: "alice", 2: "bob"}  # bob came in during play: never "ready"
+    players = {1: "alice", 2: "bob"}
     assert t.wait(T0 + 1000, players, 2, BOB, t.rev, True) and t.phase == "waiting"
 
 
@@ -625,22 +616,20 @@ def test_a_new_item_forgets_which_tabs_got_ready() -> None:
     for k in (1, 2):
         t.mark_ready(T0, TABS, k, t.rev)
     t.load(T0 + 9000, TABS, ALICE, B)
-    for k in (1, 3):  # this time tab 3 is the one that loads
+    for k in (1, 3):
         t.mark_ready(T0 + 9000, TABS, k, t.rev)
     assert t.phase == "playing"
     assert t.wait(T0 + 10000, TABS, 3, BOB, t.rev, True) and t.phase == "waiting"
 
 
-# ---- a drop with no goodbye: the room plays on for a grace, then a returner is reconciled (2026-11-10) ----
 GRACE_MS = int(tlmod.DROP_GRACE_S * 1000)
 
 
 def soft_dropped(pos: int = 60, heard_at: int | None = None) -> Timeline:
-    """Playing (61.0 s at T0 + 1250), and bob's socket 2 dies without a goodbye then."""
     t = started(pos=pos)
     rev = t.rev
     assert not t.leave(T0 + 1250, BOB_GONE, 2, BOB, grace=True, heard_at=heard_at)
-    assert t.phase == "playing" and t.rev == rev and not t.waiters  # nothing anyone sees changes
+    assert t.phase == "playing" and t.rev == rev and not t.waiters
     return t
 
 
@@ -649,37 +638,37 @@ def play(pos: float, at: int, playing: bool = True, item: str = A) -> Play:
 
 
 def test_a_drop_with_no_goodbye_plays_on_and_says_who_it_is_for() -> None:
-    t = soft_dropped(heard_at=T0 + 1250 - 9000)  # their link last answered 9 s before the close
+    t = soft_dropped(heard_at=T0 + 1250 - 9000)
     assert t.in_grace("bob") and not t.in_grace("alice")
     assert t.dropped_users() == ["bob"]
-    assert t.drops["bob"]["lo"] == 60.0  # (9 s before: the start, 60 s, as `at` was later)
+    assert t.drops["bob"]["lo"] == 60.0
     assert t.drops["bob"]["until"] == T0 + 1250 + GRACE_MS
 
 
 def test_back_inside_the_grace_on_the_rooms_clock_changes_nothing() -> None:
     t = soft_dropped()
     rev = t.rev
-    now = T0 + 9000  # the room is at 68.75 s
-    assert not t.back(now, {1, 3, 4}, "bob", play(68.5, now - 200))  # 68.7 projected: on the clock
+    now = T0 + 9000
+    assert not t.back(now, {1, 3, 4}, "bob", play(68.5, now - 200))
     assert t.phase == "playing" and t.rev == rev and not t.drops and t.note == "back in grace: kept"
-    assert not t.grace_over(T0 + 1250 + GRACE_MS, {1, 3, 4}, "bob")  # its timer then finds nothing
+    assert not t.grace_over(T0 + 1250 + GRACE_MS, {1, 3, 4}, "bob")
     assert t.phase == "playing" and t.rev == rev
 
 
 def test_back_inside_the_grace_behind_lines_everyone_up_where_they_are() -> None:
     t = soft_dropped()
     now = T0 + 9000
-    assert t.back(now, {1, 3, 4}, "bob", play(63.0, now, playing=False))  # their stream stalled at 63 s
+    assert t.back(now, {1, 3, 4}, "bob", play(63.0, now, playing=False))
     assert (t.phase, t.why, t.by, t.by_nick, t.pos) == ("starting", "recon", "bob", "Bob", 63.0)
     assert t.pos_rev == t.rev and not t.drops
     for k in (1, 3):
         assert not t.mark_ready(now + 100, {1, 3, 4}, k, t.rev)
-    assert t.phase == "starting"  # the gate waits for bob too
+    assert t.phase == "starting"
     assert t.mark_ready(now + 200, {1, 3, 4}, 4, t.rev) and t.phase == "playing"
 
 
 def test_a_returner_is_never_lined_up_before_where_their_link_last_answered() -> None:
-    t = soft_dropped(heard_at=T0 + 1250)  # lo 61.0
+    t = soft_dropped(heard_at=T0 + 1250)
     now = T0 + 9000
     assert t.back(now, {1, 3, 4}, "bob", play(20.0, now))
     assert t.pos == 61.0
@@ -687,22 +676,21 @@ def test_a_returner_is_never_lined_up_before_where_their_link_last_answered() ->
 
 def test_a_returner_a_little_behind_carries_on_and_one_ahead_too() -> None:
     t = soft_dropped()
-    now = T0 + 9000  # room 68.75
+    now = T0 + 9000
     assert not t.back(now, {1, 3, 4}, "bob", play(68.75 - tlmod.RECON_SLACK_S + 0.1, now))
     t = soft_dropped()
-    assert not t.back(now, {1, 3, 4}, "bob", play(80.0, now))  # ahead (their clock): the drift loop's
+    assert not t.back(now, {1, 3, 4}, "bob", play(80.0, now))
     assert t.phase == "playing"
 
 
 def test_a_stale_or_odd_play_projects_no_further() -> None:
     t = soft_dropped()
-    now = T0 + 20000  # room 79.75
-    assert t.back(now, {1, 3, 4}, "bob", play(70.0, now - 60000))  # a minute old: not 130 s
+    now = T0 + 20000
+    assert t.back(now, {1, 3, 4}, "bob", play(70.0, now - 60000))
     assert t.pos == 70.0
 
 
 def test_back_inside_the_grace_with_no_word_from_the_player_carries_on() -> None:
-    # an old page, or no player yet: nothing says they're behind, and it would rewind everyone for nothing
     t = soft_dropped()
     assert not t.back(T0 + 9000, {1, 3, 4}, "bob")
     assert t.phase == "playing" and t.note == "back in grace: kept (no play)"
@@ -710,7 +698,7 @@ def test_back_inside_the_grace_with_no_word_from_the_player_carries_on() -> None
 
 def test_back_inside_the_grace_after_the_room_moved_follows_the_room() -> None:
     t = soft_dropped()
-    assert t.command(T0 + 3000, BOB_GONE, ALICE, "seek", pos=200, rev=t.rev)  # someone skipped the intro
+    assert t.command(T0 + 3000, BOB_GONE, ALICE, "seek", pos=200, rev=t.rev)
     t.mark_ready(T0 + 3000, BOB_GONE, 1, t.rev)
     t.mark_ready(T0 + 3000, BOB_GONE, 3, t.rev)
     assert t.phase == "playing"
@@ -726,12 +714,12 @@ def test_back_inside_the_grace_after_the_room_moved_follows_the_room() -> None:
 def test_the_grace_over_holds_the_room_where_it_has_reached() -> None:
     t = soft_dropped()
     end = T0 + 1250 + GRACE_MS
-    assert not t.grace_over(end - 1000, BOB_GONE, "bob")  # too early: a stale timer
+    assert not t.grace_over(end - 1000, BOB_GONE, "bob")
     assert t.grace_over(end, BOB_GONE, "bob")
     assert (t.phase, t.why, t.by, t.by_nick, t.waiters) == ("waiting", "dropped", "bob", "Bob", {"drop:bob"})
     assert t.pos == round(60 + (end - T0 - START_LEAD_MS) / 1000, 3)
     assert not t.in_grace("bob") and t.dropped_users() == ["bob"]
-    assert not t.grace_over(end + 10, BOB_GONE, "bob")  # once
+    assert not t.grace_over(end + 10, BOB_GONE, "bob")
 
 
 def test_the_grace_over_in_a_room_that_stopped_holds_nothing() -> None:
@@ -748,7 +736,7 @@ def test_back_after_the_grace_still_playing_resumes_where_it_held() -> None:
     t.grace_over(end, BOB_GONE, "bob")
     held = t.pos
     now = end + 10000
-    assert t.back(now, {1, 3, 4}, "bob", play(held + 10, now))  # their copy played on through the hold
+    assert t.back(now, {1, 3, 4}, "bob", play(held + 10, now))
     assert (t.phase, t.why, t.pos) == ("starting", "resume", held)
 
 
@@ -760,14 +748,14 @@ def test_back_after_the_grace_behind_lines_up_where_they_are() -> None:
     now = end + 10000
     assert t.back(now, {1, 3, 4}, "bob", play(70.0, now, playing=False))
     assert (t.phase, t.why, t.pos) == ("starting", "resume", 70.0)
-    assert t.pos_rev > rev  # a seek from before the move is stale
+    assert t.pos_rev > rev
 
 
 def test_a_goodbye_or_a_drop_at_a_start_holds_at_once_grace_or_not() -> None:
     t = started({1, 2}, pos=30)
-    assert t.leave(T0, {1}, 2, BOB, grace=True)  # starting: it would open without him
+    assert t.leave(T0, {1}, 2, BOB, grace=True)
     assert (t.phase, t.why) == ("waiting", "dropped") and not t.in_grace("bob")
-    t = dropped()  # (grace False: a reload, a closed tab)
+    t = dropped()
     assert not t.in_grace("bob") and t.waiters == {"drop:bob"}
 
 
@@ -786,13 +774,13 @@ def test_dropping_again_inside_the_grace_starts_a_new_one_and_the_old_timer_is_s
     t = soft_dropped()
     assert not t.back(T0 + 5000, {1, 3, 4}, "bob", play(64.75, T0 + 5000))
     assert not t.leave(T0 + 20000, BOB_GONE, 4, BOB, grace=True)
-    assert not t.grace_over(T0 + 1250 + GRACE_MS, BOB_GONE, "bob")  # the first drop's timer
+    assert not t.grace_over(T0 + 1250 + GRACE_MS, BOB_GONE, "bob")
     assert t.phase == "playing" and t.in_grace("bob")
     assert t.grace_over(T0 + 20000 + GRACE_MS, BOB_GONE, "bob") and t.phase == "waiting"
 
 
 def test_letting_a_drop_in_grace_go_forgets_it() -> None:
-    t = soft_dropped()  # (rooms.py: the setting went off)
+    t = soft_dropped()
     assert not t.back(T0 + 3000, BOB_GONE, "bob")
     assert not t.in_grace("bob") and t.dropped_users() == []
     assert not t.grace_over(T0 + 1250 + GRACE_MS, BOB_GONE, "bob") and t.phase == "playing"
@@ -804,7 +792,6 @@ def test_the_last_one_out_forgets_the_drops() -> None:
     assert t.phase == "starting" and not t.drops
 
 
-# ---- Play again right after the end (2026-11-26: the room sat on a finished episode overnight) ----
 def ended_room(queue: tuple[str, ...] = (B, C)) -> Timeline:
     t = credits(queue=queue)
     t.up_next(AT, NOBODY, BOB, "stay", A, t.rev)
@@ -819,7 +806,7 @@ def test_a_restart_left_at_once_moves_the_room_on_paused() -> None:
     assert t.again
     t.command(AT + 29_000, {1, 2}, BOB, "pause")
     assert t.leave(AT + 30_000, {2}, 1) is not None
-    assert t.item == A  # someone's still here: nothing moves
+    assert t.item == A
     assert t.leave(AT + 32_000, set(), 2)
     assert (t.item, t.pos, t.phase, t.why, t.queue, t.again) == (B, 0, "paused", "next", [C], False)
     assert t.note.startswith("restarted after the end")
@@ -832,10 +819,10 @@ def test_a_restart_watched_past_again_s_or_a_later_seek_stays() -> None:
     t.mark_ready(AT + 27_000, {1}, 1, t.rev)
     assert t.phase == "playing"
     t.leave(AT + 27_000 + int(tlmod.AGAIN_S * 1000) + 5000, set(), 1)
-    assert t.item == A and not t.again  # they meant it: the room holds its place
+    assert t.item == A and not t.again
     t = ended_room()
     t.command(AT + 27_000, {1}, ALICE, "seek", 0)
-    t.command(AT + 28_000, {1}, ALICE, "seek", 5)  # not a restart of the end any more
+    t.command(AT + 28_000, {1}, ALICE, "seek", 5)
     t.leave(AT + 29_000, set(), 1)
     assert t.item == A
 

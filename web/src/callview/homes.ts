@@ -1,4 +1,3 @@
-// Where each tile goes: the stage, one grid (Speaker view), or a place each.
 import type { Snapshot } from '../call/view.ts';
 import { gridLayout, speakerCols } from '../overlay/cams.ts';
 import { stageRects } from '../overlay/stage.ts';
@@ -11,22 +10,20 @@ import { SELF, SPK } from './types.ts';
 import type { Tile } from './types.ts';
 
 export interface Homes {
-  tiles: Tile[]; // in their order
-  speaker: boolean; // Speaker view
-  floatMode: boolean; // Floating video
+  tiles: Tile[];
+  speaker: boolean;
+  floatMode: boolean;
   pure: boolean;
-  popW: Window | null; // the video tab
-  slot: HTMLElement | null; // the room's place for the call
-  noCams: boolean; // nobody's camera is on
+  popW: Window | null;
+  slot: HTMLElement | null;
+  noCams: boolean;
 }
-/** Puts them there; how many are in the column's grid now. */
 export function placeTiles(snap: Snapshot, h: Homes, grid: HTMLElement): number {
   const staged = h.pure || !!h.popW || !!h.slot,
     spk = h.speaker && h.tiles.length > 0 && !staged;
   if (!(spk && h.floatMode)) dropBox(SPK);
-  // where it was before set this too; left on, a tile came back into its window invisible (2026-10-10)
   for (const t of h.tiles) t.el.classList.toggle('wp-tile--pip', t.pip);
-  let stg: HTMLElement | null = null; // (the stage they are on, where they are on one)
+  let stg: HTMLElement | null = null;
   if (staged) {
     stg = (h.popW ? V.popStage : null) ?? (h.slot ? ensureSlotStage(h.slot) : ensureStage());
     onStage(stg, snap, h);
@@ -36,7 +33,6 @@ export function placeTiles(snap: Snapshot, h: Homes, grid: HTMLElement): number 
   }
   if (V.slotStage && stg !== V.slotStage) renderStagePeople(V.slotStage, snap, false);
   const n = staged ? 0 : spk ? inOneGrid(h, grid) : aPlaceEach(h, grid);
-  // Sidebar: each section is its 16:9 picture (you smaller, see the CSS); two across from 4
   if (spk && !h.floatMode) grid.classList.remove('wp-call-grid--scroll');
   else {
     const lay = gridLayout(n);
@@ -46,8 +42,6 @@ export function placeTiles(snap: Snapshot, h: Homes, grid: HTMLElement): number 
   }
   return n;
 }
-// the stage (this page's, the video tab's, or the room's slot): every camera in it (rects from
-// stageRects), you as a corner inset
 function onStage(stg: HTMLElement, snap: Snapshot, { tiles, popW, speaker, noCams }: Homes): void {
   for (const t of tiles) dropBox(t.key);
   const vis = tiles.filter(t => t.key !== SELF && !t.pip);
@@ -59,7 +53,7 @@ function onStage(stg: HTMLElement, snap: Snapshot, { tiles, popW, speaker, noCam
   );
   let moved = false;
   vis.forEach(function (t, i) {
-    homeTile(t, stg); // positioned absolutely: DOM order doesn't matter
+    homeTile(t, stg);
     t.el.classList.add('wp-tile--staged');
     if (stagePlace(t, rects[i], popW)) moved = true;
   });
@@ -74,10 +68,8 @@ function onStage(stg: HTMLElement, snap: Snapshot, { tiles, popW, speaker, noCam
   renderStagePeople(stg, snap, noCams);
   if (!popW) renderStageNote();
 }
-/** The next one after tiles[i] that is in `home` already: what keeps the order without moving those in place. */
 const nextIn = (home: HTMLElement, tiles: Tile[], i: number): HTMLElement | null =>
   tiles.slice(i + 1).find(t => t.el.parentNode === home)?.el ?? null;
-// homes: Speaker view = one grid (the column, or one window when Floating)
 function inOneGrid({ tiles, floatMode }: Homes, grid: HTMLElement): number {
   const sb = floatMode ? speakerBox() : null,
     home = sb ? sb.inner : grid;
@@ -92,9 +84,8 @@ function inOneGrid({ tiles, floatMode }: Homes, grid: HTMLElement): number {
     sb.fresh = false;
     sb.place();
   }
-  return floatMode ? 0 : n; // (0: nothing in the column)
+  return floatMode ? 0 : n;
 }
-// Everyone = a window each (Floating) or a section each in the column (Sidebar)
 function aPlaceEach({ tiles, floatMode }: Homes, grid: HTMLElement): number {
   tiles.forEach(function (t, i) {
     if (floatMode) {

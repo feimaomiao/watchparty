@@ -1,8 +1,5 @@
 // Jellyfin's fragments carry an absolute base-data-offset in each tfhd, which Chrome's MSE refuses
-// ("TFHD base-data-offset not allowed by MSE"). Patched in place, the same length: the field goes,
-// default-base-is-moof comes, an 8-byte free box after the tfhd keeps every size; each trun's data
-// offset moves by (base - the moof's own file offset), 0 for Jellyfin's. buf: an ArrayBuffer whose
-// byte 0 is at file offset off. -> trafs patched.
+// ("TFHD base-data-offset not allowed by MSE").
 export function mseFix(buf: ArrayBuffer, off: number): number {
   const u = new Uint8Array(buf),
     dv = new DataView(buf);
@@ -40,7 +37,7 @@ export function mseFix(buf: ArrayBuffer, off: number): number {
       u[tf + sz - 4] = 102;
       u[tf + sz - 3] = 114;
       u[tf + sz - 2] = 101;
-      u[tf + sz - 1] = 101; // 'free'
+      u[tf + sz - 1] = 101;
       runs.forEach(function (p) {
         if (dv.getUint32(p + 8) & 1) dv.setInt32(p + 16, dv.getInt32(p + 16) + delta);
       });

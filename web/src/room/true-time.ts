@@ -1,11 +1,6 @@
-// -- a Jellyfin stream on the item's own time (2026-12-15) --
-// Jellyfin starts a mid-movie encode on the keyframe before the piece asked for (-noaccurate_seek),
-// so a piece holds an earlier moment than its place in the playlist says (by 0 to ~10 s), and by
-// another amount after every restart (a jump out of what it has encoded). hls.js times a stream by
-// the first piece it loads, set at that piece's playlist place, and again by any piece 3 s or more
-// off: the picture and sound ran late (1 to 8 s, the subtitles on time), and pieces of two encodes
-// left holes between them. Its pieces do say their real time (-copyts), so the loader reads it and
-// puts each piece there before hls.js times it: nothing is ever off.
+// Jellyfin starts a mid-movie encode on the keyframe before the piece asked for (-noaccurate_seek), so a piece holds an
+// earlier moment than its place in the playlist says, by another amount after every restart. hls.js times a stream
+// by the first piece it loads, and again by any piece 3 s or more off. The pieces say their real time (-copyts).
 function mp4Boxes(dv: DataView, s: number, e: number, fn: (type: string, start: number, end: number) => void) {
   while (s + 8 <= e) {
     const sz = dv.getUint32(s);
@@ -14,10 +9,8 @@ function mp4Boxes(dv: DataView, s: number, e: number, fn: (type: string, start: 
     s += sz;
   }
 }
-/** By a track's id: its clock, units per second. */
 export type Tracks = Map<number, number>;
 
-// an fMP4 stream's init -> its tracks; null: not one
 export function pieceTracks(buf: ArrayBuffer): Tracks | null {
   const out: Tracks = new Map();
   try {
@@ -44,8 +37,6 @@ export function pieceTracks(buf: ArrayBuffer): Tracks | null {
   }
   return out.size ? out : null;
 }
-// when a piece begins, s, by its own clock: the first tfdt of its sound or its picture, whichever is
-// earlier (what hls.js times by). null: can't tell
 export function pieceTime(buf: ArrayBuffer, tracks: Tracks): number | null {
   let first: number | null = null;
   try {
@@ -73,17 +64,11 @@ export function pieceTime(buf: ArrayBuffer, tracks: Tracks): number | null {
   }
   return first;
 }
-// Where a stream loads from, to play from `at`. Jellyfin 12.0 to 12.4 cut the sound they convert at 0.5 s past
-// the piece an encode begins with, the picture at its start (no -noaccurate_seek: 10.11 has it, 12.5 again): a load
-// in that half second found no sound there, asked for the piece before, which is another encode, and stood in
-// the hole between them for good (2026-12-24). From a second earlier the piece before comes first, where it is needed,
-// and the rest out of its encode.
+// Jellyfin 12.0 to 12.4 cut the sound they convert at 0.5 s past the piece an encode begins with, the picture at its
+// start: a load in that half second finds no sound there.
 const LATE_SOUND_S = 1;
 export const loadFrom = (at: number): number => Math.max(0, at - LATE_SOUND_S);
 
-// Where a piece goes on the item's time. time: its own (pieceTime); base: the item's own start (the
-// first piece's time, when that one was loaded: some files don't begin at 0); place: the playlist's.
-// null: leave it to hls.js (no time read, or one too far off to be the keyframe before).
 const PIECE_OFF_MAX_S = 30;
 export function pieceStart(time: number | null, base: number, place: number): number | null {
   if (time == null || !isFinite(time) || !isFinite(place)) return null;
@@ -91,7 +76,6 @@ export function pieceStart(time: number | null, base: number, place: number): nu
   return Math.abs(at - place) <= PIECE_OFF_MAX_S ? at : null;
 }
 
-// hls.js's loader, as far as this needs it
 interface Frag {
   sn: number | 'initSegment';
   playlistOffset: number;
@@ -105,7 +89,6 @@ interface Loader {
 }
 export type LoaderClass = new (config: unknown) => Loader;
 
-// hls.js's own loader (an fLoader for one stream), with each piece put at its real time
 export function trueTimeLoader(Base: LoaderClass): LoaderClass {
   let tracks: Tracks | null = null,
     base = 0;
@@ -119,7 +102,7 @@ export function trueTimeLoader(Base: LoaderClass): LoaderClass {
     const time = pieceTime(data, tracks);
     if (frag.playlistOffset === 0) {
       if (time != null) base = Math.max(0, time);
-      return; // the item's first piece is at 0 whatever its clock says
+      return;
     }
     const at = pieceStart(time, base, frag.playlistOffset);
     if (at != null) frag.setStart(at);
@@ -134,7 +117,7 @@ export function trueTimeLoader(Base: LoaderClass): LoaderClass {
           onSuccess(res, stats, c, net) {
             try {
               place(ctx.frag, res.data);
-            } catch {} // (as hls.js would have it)
+            } catch {}
             cbs.onSuccess(res, stats, c, net);
           }
         });

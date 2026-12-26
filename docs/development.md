@@ -31,7 +31,8 @@ Two ways to develop locally, depending on what you are working on:
   and `tests/e2e_room/`): run `bash tests/e2e_jellyfin/throwaway_jellyfin.sh up` with local Docker.
   It starts Jellyfin on `http://127.0.0.1:18096` (it prints the address) with generated test movies/episodes and two
   accounts (`wp-alice`, an admin, and `wp-bob`, password `wp-e2e-test`). It picks the
-  image's platform itself (`WP_SPTEST_PLATFORM` overrides it; the script's header says why). Open `/admin`, sign in as `wp-alice`, and set **Jellyfin address** to
+  image's platform itself (the docker host's own, but `linux/amd64` on an arm64 VM that advertises SME, where Jellyfin's arm64 image dies;
+  `WP_SPTEST_PLATFORM` overrides it). Open `/admin`, sign in as `wp-alice`, and set **Jellyfin address** to
   that address. Each `up` starts with a new Jellyfin and keeps the movies; tear all of it down with
   `bash tests/e2e_jellyfin/throwaway_jellyfin.sh down`.
 
@@ -107,9 +108,11 @@ The layers, individually:
   `node_modules/.cache/`, so a type that something exported of `web/src/` uses is exported as well. TypeScript stays on 6.0 until
   typescript-eslint takes a newer one.
 - **The messages of `/ws`** (`web/src/shared/protocol.gen.ts`) are written from `watchparty/messages.py`:
-  `node tests/toolchain.ts run tests/gen_protocol.py` after a change there. `tests/server/test_protocol.py` fails on an
-  old one, and shows that a renamed field or phase, or a message no `switch` names, fails `tsc`. That holds for what the
-  server sends. In what a page sends (`PageMessage`) every field is optional, so `tsc` passes a frame that lacks one.
+  `node tests/toolchain.ts run tests/gen_protocol.py` after a change there. The same run writes `limits.gen.ts`: the
+  server's constants that the pages use too, named in the table in `gen_protocol.py`. `tests/server/test_protocol.py`
+  fails on an old one of either, and shows that a renamed field or phase, or a message no `switch` names, fails `tsc`.
+  That holds for what the server sends. In what a page sends (`PageMessage`) every field is optional, so `tsc` passes a
+  frame that lacks one.
 - **ty** (every Python file, config `[tool.ty]` in `pyproject.toml`) — the type check. `.venv/bin/ty check`.
   What `json.loads` and a few `aiohttp` calls return is `Any` in their own types: give the variable a type
   (`Json`, or the shape you checked), or nothing after it is checked.
@@ -157,7 +160,10 @@ Before merging a call change, run `node tests/e2e_call/e2e_call.ts [screenshot-d
 `restart`, `big` or `photos` for a part of it, on a call of its own). It's
 the only check that runs the **real** server, overlay, `call.js` and UI together (every
 harness stubs one side):
-With `--firefox` the third person is in the Firefox that is installed, not in WebKit.
+With `--firefox` the third person is in the Firefox that is installed, not in WebKit. With `WP_E2E_TURN=1` the server
+hands out STUN and TURN, and each pair is checked to have got them. With `WP_E2E_TURN_URLS` and `WP_E2E_TURN_SECRET`
+too, for a real coturn (`use-auth-secret`, on a LAN address), a pair can connect only through it;
+`WP_E2E_TURN_FORCE=1` leaves that to the server's **Always use the relay**.
 
 - two Chrome pages and one WebKit page (a Safari stand-in; `npx playwright install webkit`)
   join through the real buttons and turn cameras on;
@@ -209,9 +215,12 @@ one finds watched. One at a time: they sign in as the same two people.
   `/admin`, a GIF posted and one stuck, the room's filter changed by the other person, the key changed while a
   page is offline, then cleared; and the key looked for in the pages, their storage, what they send, and the
   server's files. Under a minute.
-- `tests/e2e_jellyfin/throwaway_jellyfin.sh` (see its header) makes the throwaway Jellyfin these
-  scripts run against, one for each worktree.
-- `tests/e2e_sim/` (its `lib.ts` lists them; `bash tests/e2e_sim/run.sh` runs all, about 30 minutes):
+- `tests/e2e_jellyfin/throwaway_jellyfin.sh` makes the throwaway Jellyfin these scripts run against, one for each
+  worktree: `up` (the default) a new one, `down` removes it with its volumes, `url` prints its address and `platform`
+  the platform it would run on. It runs on the docker host: for another machine's docker, copy it there, run it, and
+  tunnel its port back (`WP_SPTEST_URL`). On Windows, in Git Bash.
+- `tests/e2e_sim/` (`bash tests/e2e_sim/run.sh` lists them with their arguments and runs all, about 30 minutes;
+  `run.sh reload.ts 'downloads_bad_link.ts .* conv'` only the runs that begin like that):
   what went wrong on real nights, replayed on the throwaway Jellyfin with plain headless Chrome, for
   the two things Playwright can't have: a tab that really is in the background (Chrome loads no video
   in one) and Chrome's own autoplay rules. A start with a viewer's second tab hidden; episodes
@@ -224,14 +233,14 @@ one finds watched. One at a time: they sign in as the same two people.
   with the real hls.js in Chrome: the picture stays on time, no hole is left, and a player paused in one
   gets out. `--old` shows what hls.js does on its own. Run it for any change to `trueTimeLoader`, `farSeek`
   or `atHole` in `room.js`, and for a new hls.js.
-- `node tests/e2e_room/room.ts`: the party room end to end on the throwaway Jellyfin (two viewers, its
-  header lists the steps); `show_switch.ts` the room's shows from the main screen; `audio_tracks.ts`
+- `node tests/e2e_room/room.ts`: the party room end to end on the throwaway Jellyfin (two viewers:
+  sign-in, play and pause in step, subtitles, episode changes, skip and up next, shows, the homepage, who can join); `show_switch.ts` the room's shows from the main screen; `audio_tracks.ts`
   the sound picked is the sound heard; `subtitles.ts` the subtitle picked (SRT, ASS, PGS) is the one seen, and
   only there, on a Jellyfin that names no file for it; `next_early.ts` the next episode made ready before the
   change, timed with and without.
 - `node tests/e2e_call/devices_check.ts`: call device settings in a real 2-person call with Chrome's
   fake devices (mic, speaker and camera switching, echo cancellation, a saved mic that is gone).
-- `node tests/e2e_room/movie_pieces.ts`: movies in pieces on the throwaway Jellyfin (its header): plays
+- `node tests/e2e_room/movie_pieces.ts`: movies in pieces on the throwaway Jellyfin: plays
   from parts within a small budget, played parts deleted, a seek out of the window, paced in a call,
   a second viewer from the server's cache, who holds how much (Settings, Shows), a listed movie downloaded ahead.
 - `node tests/e2e_room/room_downloads.ts`: a room created on the homepage downloads its movies, in parts
@@ -239,7 +248,12 @@ one finds watched. One at a time: they sign in as the same two people.
   rooms' settings stay apart.
 - `node tests/e2e_call/voicegate_check.ts`: voice isolation's gate, measured offline on speech
   (macOS `say`) over static: how far the gaps between words drop, and that the starts and ends of
-  words survive.
+  words survive. `VG_TABLE=1` prints each phrase's numbers, `VG_GATE='{"loudDb":99}'` tries other settings of the gate.
+
+`HEADED=1` shows the browsers of a `tests/e2e_room/` script. Pictures of what it checks go to a folder: the first
+argument of `home_profile.ts`, `room_gifs.ts`, `gif_search.ts` and `room_colors.ts`, `SHOTS=<dir>` for `room.ts`,
+`subtitles.ts` and `room_downloads.ts`, `WP_SHOT=<dir>` for `episode_change.ts`, `show_switch.ts` and
+`tests/e2e_call/weak_link.ts`.
 
 After a deploy, `tests/deploy_smoke.py [ws-url]` drives a real join / color / reply /
 orphan-reply sequence against the live server (default `http://127.0.0.1:8770/ws`) and
@@ -624,7 +638,7 @@ web/                            # what the browser loads; nothing else lives her
     colors/                     # its colors, and light or dark (room/parts/colors.tsx): math.ts (the colors made readable), block.ts and colors.tsx (the Colors block,
                                 #   New room's too), swatch.tsx, paint.ts (sets them on <html>), mode.ts, mode-view.tsx
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
-                                #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
+                                #   protocol.gen.ts (the messages of /ws) and limits.gen.ts (the server's constants), made by tests/gen_protocol.py
     call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's
                                 #   messages), pairs.ts (one connection each), ctl.ts (what they say on it), links.ts
                                 #   (what a link carries, once a second), report.ts (its stats), devices.ts, voice-iso.ts, sound.ts, duck.ts, view.ts
@@ -712,14 +726,14 @@ tests/
     run-room.ts                 #   the real room.html and help.html, with a server played to them
     run-safari.ts               #   the render-*.html in the Mac's own Safari, through safaridriver
     serve.ts                    #   the server of all of these, and the browser they ask for
-  fixtures/                     # frag.mp4 (a real fMP4 fragment)
+  fixtures/                     # frag.mp4 (a real fMP4 fragment); black-60s.mp4 and make_black_movie.sh
   e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
   e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server
   e2e_room/                     # the party room end to end against a throwaway Jellyfin (lib.ts: what its scripts share)
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh, instance.ts) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
-  gen_protocol.py               # writes web/src/shared/protocol.gen.ts from watchparty/messages.py
+  gen_protocol.py               # writes web/src/shared/protocol.gen.ts and limits.gen.ts from watchparty/
 run-tests.sh                    # every automated check (see above); --browsers, --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image

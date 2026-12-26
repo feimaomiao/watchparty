@@ -1,9 +1,6 @@
-// The room bar's Quality (the stream's, this room's): the connection as measured first (a line that
-// can't be picked), Auto with what it measured, and the level the connection usually carries marked.
 import { R } from './core.ts';
 import { fmtRate } from '../../shared/connection.ts';
 import { LEVELS } from '../link.ts';
-import { AFRESH } from '../loading.ts';
 import { pref, setPref } from './prefs.ts';
 import { say } from '../shown.ts';
 
@@ -29,5 +26,5 @@ export function pickQuality(level: string): void {
   setPref('wp_room_bitrate', level === '0' ? null : level);
   R.bitrate = null;
   qualityMenu();
-  if (R.P) R.loadAgain(R.P, { ...AFRESH, trigger: 'track' });
+  if (R.P) R.loadAgain(R.P, { kind: 'pick' });
 }

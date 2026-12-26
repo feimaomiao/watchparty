@@ -12,19 +12,20 @@ function pad3(n: number): string {
 export function partName(i: number): string {
   return 'part-' + pad3(i) + '.bin';
 }
-// a copy's own: one that came in pieces (pieces/end.ts: settle) keeps their names (rec.pre)
 export function recPart(rec: Pick<CopyRecord, 'pre'>, i: number): string {
   return rec.pre ? rec.pre + i : partName(i);
 }
 const FORBIDDEN = /[\\/:*?"<>|\u0000-\u001f]+/g;
-// the copy's folder name: readable in a folder store, unique by the item id
 function cleanName(n: string | undefined): string {
   return (n || '')
     .replace(FORBIDDEN, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[.\s]+|[.\s]+$/g, '');
 }
-/** What a name is made of: Jellyfin's item, as far as it goes. */
+const FOLDER_TAG = / \[([0-9a-f]{8})\]$/;
+export const folderTag = (itemId: string): string => itemId.slice(0, 8);
+export const ourFolderTag = (name: string): string | undefined => FOLDER_TAG.exec(name)?.[1];
+export const dirNameWith = (dir: string, words: string): string => dir.replace(FOLDER_TAG, ' (' + words + ') [$1]');
 type Named = Pick<Item, 'Id' | 'Type' | 'Name' | 'SeriesName' | 'ParentIndexNumber' | 'IndexNumber' | 'ProductionYear'>;
 export function dirName(item: Named): string {
   let n =
@@ -38,10 +39,8 @@ export function dirName(item: Named): string {
         (item.Name || '')
       : (item.Name || 'Item') + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '');
   n = cleanName(n).slice(0, 110);
-  return (n || 'Item') + ' [' + item.Id.slice(0, 8) + ']';
+  return (n || 'Item') + ' [' + folderTag(item.Id) + ']';
 }
-// What a copy is: {kind: 'episode'|'movie', seriesId, series, season, episode, title}. Anything
-// not an episode counts as a movie -- kept by default, never swept as an episode.
 export type CopyMeta =
   | { kind: 'episode'; seriesId: string | null; series: string; season: number; episode: number; title: string }
   | { kind: 'movie'; title: string };
@@ -58,7 +57,6 @@ export function copyMeta(rec: Described): CopyMeta {
     };
   return { kind: 'movie', title: rec.name || '' };
 }
-// The copies list: movies by name, then series by name -> seasons -> episodes in order.
 type Listed = Described & Pick<CopyRecord, 'bytes'>;
 interface Season<T> {
   season: number;
@@ -96,40 +94,32 @@ export function groupCopies<T extends Listed>(recs: T[]) {
       .sort((a, b) => byName(a.name, b.name))
   };
 }
-// whether a watched copy is due for deletion: an episode once off screen for graceMs (if clean),
-// a movie once off screen for movieMs (0: movies are kept). An outdated copy (the library file
-// changed: never played again) goes STALE_MS after it was found out.
 export const STALE_MS = 2 * 86400000;
 interface DropRules {
   clean: boolean;
   graceMs: number;
   movieMs: number;
   staleMs?: number;
-  roomItems?: Record<string, true> | null; // the party rooms are on them
+  roomItems?: Record<string, true> | null;
 }
 type Watched = Pick<CopyRecord, 'itemId' | 'stale' | 'staleAt' | 'watched' | 'seen'> & Described;
 export function dueForDrop(rec: Watched, now: number, o: DropRules): boolean {
   if (rec.stale) return !!rec.staleAt && now - rec.staleAt >= (o.staleMs || STALE_MS);
   if (!rec.watched) return false;
-  if (o.roomItems?.[rec.itemId]) return false; // a party room is still on it (/copies/rooms)
+  if (o.roomItems?.[rec.itemId]) return false;
   const off = now - (rec.seen || rec.watched);
   return copyMeta(rec).kind === 'episode' ? o.clean && off >= o.graceMs : o.movieMs > 0 && off >= o.movieMs;
 }
-// the record's state for the UI: none | partial | done | stale
 export type RecState = 'none' | 'partial' | 'done' | 'stale';
 export function recState(rec: Pick<CopyRecord, 'stale' | 'complete'> | null | undefined): RecState {
   if (!rec) return 'none';
   if (rec.stale) return 'stale';
   return rec.complete ? 'done' : 'partial';
 }
-// a copy played as far as maxPos (s) of duration (s) counts as watched at pct (0..1)
 export function watchedEnough(maxPos: number, duration: number, pct: number): boolean {
   return duration > 0 && maxPos >= duration * pct;
 }
 
-// A record whose tab died mid-conversion still names its slot booking (rec.lease): the reloaded
-// page frees it now instead of waiting out the server's 90 s TTL, during which the dead booking
-// reads as someone else's and keeps Download off. -> the /copies/slot body, or null; clears it.
 export function reloadFree(rec: Pick<CopyRecord, 'lease'> | null | undefined) {
   const lease = rec?.lease;
   if (rec) delete rec.lease;
@@ -138,14 +128,10 @@ export function reloadFree(rec: Pick<CopyRecord, 'lease'> | null | undefined) {
     : null;
 }
 
-// A download that stopped part-way resumes after its last committed part: an original from
-// Jellyfin's /Download with a Range header; a conversion from the server's copy cache only from
-// that very file (the ver /copies/slot gave: the cache may have fetched it again since, and a
-// conversion run twice is not the same bytes); anything else starts over.
+// A conversion run twice is not the same bytes: it resumes only from that very file (ver).
 export function canResume(rec: Pick<CopyRecord, 'kind' | 'ver'> | null | undefined): boolean {
   return !!rec && (rec.kind === 'original' || !!rec.ver);
 }
-// prev: the saved record; plan: what this download is now; ver: the server file's, if from the cache
 type Partly = Pick<CopyRecord, 'stale' | 'complete' | 'bytes' | 'kind' | 'msId' | 'ver'>;
 export function keepPartial(
   prev: Partly | null | undefined,
@@ -156,8 +142,6 @@ export function keepPartial(
     return false;
   return plan.how === 'original' || (!!ver && prev.ver === ver);
 }
-// -> where the bytes come from: { url, range: 'bytes=N-' | undefined, from }; at, to (exclusive): that
-// stretch of it, of one that can resume
 export interface Stretch {
   url: string;
   range?: string;
@@ -177,14 +161,11 @@ export function fetchFrom(
     return { url: url + '&from=' + at + (to ? '&to=' + to : '') + '&ver=' + encodeURIComponent(ver), from: at };
   return { url: url, from: 0 };
 }
-/** The bytes a movie in pieces holds. */
 export function rollBytes(roll: Partial<Pick<RollRecord, 'init' | 'parts'>>): number {
   let t = roll.init || 0;
   for (const n of valuesOf(roll.parts)) t += n || 0;
   return t;
 }
-// where the language picked for a series (or a movie) is remembered: the show's sound, set by a
-// pick in the room's player (soundPick)
 export function langKey(item: Pick<Item, 'Id' | 'SeriesId'>): string {
   return 'wp_lc_lang:' + (item.SeriesId || item.Id);
 }

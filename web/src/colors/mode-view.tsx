@@ -2,7 +2,6 @@ import { Segmented } from '../ui/segmented.tsx';
 import { useStore } from '../ui/use-store.ts';
 import { MODES, type ModePick } from './mode.ts';
 
-/** Light or dark, in Settings, Appearance. */
 export const Mode = ({ mode }: { mode: ModePick }) => (
   <Segmented
     label="Light or dark"

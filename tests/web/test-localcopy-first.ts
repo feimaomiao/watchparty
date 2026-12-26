@@ -1,9 +1,3 @@
-// Who asks for a movie's record first: the player's clock or the player opening it in pieces. The real local-copy.js,
-// as built, on a stub page. Run: node tests/web/test-localcopy-first.ts
-//
-// What the room says is on (nowItem()) is a few names, no record: no Type, no MediaSources. The clock that looks at the
-// player every 2 s kept it as the item's record, and when it came round before the player had opened the movie, that
-// was refused as no movie ('notmovie') and streamed, for as long as the page was open (2026-12-23).
 import vm from 'node:vm';
 import { script, started, type CopiesWindow } from './copies-page.ts';
 import { nothing } from './no-react.ts';
@@ -25,7 +19,6 @@ process.on('exit', () => {
 
 const MOVIE = 'f'.repeat(32);
 
-// a disk that remembers names only
 function dir(): object {
   const kids = new Map<string, object>();
   const get = (make: () => object) => (name: string, o?: { create?: boolean }) => {
@@ -54,7 +47,6 @@ function dir(): object {
   };
 }
 
-/** A page whose room is on MOVIE. clock(): 2 s and more go by for what looks at the player. */
 async function page() {
   const p: { asked: number; skew: number; hold: Promise<void> | null } = { asked: 0, skew: 0, hold: null };
   let drive = (): void => {
@@ -143,7 +135,6 @@ async function page() {
       drive();
       await turns();
     },
-    // -> what the room's player gets
     open: async () => ((await lc.roll(MOVIE, { pos: 0 })) ? 'in pieces' : lc.rollWhy()),
     turns,
     close: () => intervals.forEach(t => clearInterval(t))

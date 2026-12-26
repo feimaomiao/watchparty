@@ -1,6 +1,3 @@
-// ---- call.js bridge (voice/video; own lifecycle in call.js) ----
-// call.js owns every RTC object; the chat socket is only its signaling pipe to the server.
-// Frames that arrive before call.js has loaded wait here (bounded), then flush in order.
 import type { Call } from '../call/api.ts';
 import type { CallFrame } from '../call/app.ts';
 import { state } from '../overlay/page/core.ts';
@@ -16,8 +13,6 @@ let attached = false;
 function callSend(m: PageMessage): void {
   if (state.ws?.readyState === 1) state.ws.send(JSON.stringify(m));
 }
-// call telemetry: the stats reports carry the layout this viewer is using (the overlay
-// owns those settings; call.js only relays them)
 function layoutNow(): object {
   const e = currentLayout(),
     p = layoutPrefs();

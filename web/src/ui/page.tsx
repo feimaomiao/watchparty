@@ -1,14 +1,8 @@
-// How a view gets onto its page, what is there when it breaks, and the page's scroll.
 import { Component, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Button } from './button.tsx';
 
-/**
- * What `children` throw while they draw takes them off the page, and nothing around them. In their place it says so,
- * with a button that draws them again: what they showed is in a store, so it is still there. The error is reported
- * as one nobody caught, which it would have been without this: telemetry and the tests hear it on window.
- */
 export class Boundary extends Component<{ children: ReactNode }, { broken: boolean }> {
   override state = { broken: false };
 
@@ -32,12 +26,8 @@ export class Boundary extends Component<{ children: ReactNode }, { broken: boole
   }
 }
 
-/**
- * Draws a view in `node`, in place of what is there: it is on the page once this returns. -> how to take it away again.
- * `data-ui-view` is for base.css: what is `hidden` in a view is not there, whatever its classes say.
- */
 export function mount(node: Element, view: ReactNode): () => void {
-  const root = createRoot(node, { onCaughtError: () => {} }); // (componentDidCatch has it)
+  const root = createRoot(node, { onCaughtError: () => {} });
   node.setAttribute('data-ui-view', '');
   flushSync(() => root.render(<Boundary>{view}</Boundary>));
   return () => {
@@ -48,10 +38,7 @@ export function mount(node: Element, view: ReactNode): () => void {
 
 const HELD = 'data-base-ui-scroll-locked'; // on <html> while a Dialog holds the page still, where a scrollbar takes room
 
-/**
- * Shows the page from its top: what an effect for "another page is shown" calls and returns. A Dialog that shuts with it
- * puts back the scroll there was, a moment later: then it does it again.
- */
+/** A Dialog that shuts meanwhile puts back the scroll there was, a moment later. */
 export function toTop(): () => void {
   window.scrollTo(0, 0);
   const again = new MutationObserver(() => {

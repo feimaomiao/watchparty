@@ -1,12 +1,4 @@
-"""The workflows run what they are there for.
-
-GitHub skips a job when any job before it was skipped, however far back, and the run is still green.
-Skipping `test` on pushes to main stopped `image` (9252aca) and then `publish` (e143e65): no image was
-published for a day while every run passed.
-
-The end-to-end scripts each have a job in e2e.yml, or a reason here why not: the ones nobody ran broke along
-with the pages they drive.
-"""
+"""GitHub skips a job when any job before it was skipped, however far back, and the run is still green."""
 
 from __future__ import annotations
 
@@ -27,8 +19,6 @@ Job = TypedDict("Job", {"if": str, "needs": str | list[str]}, total=False)
 
 
 def skipped_in_silence(jobs: Mapping[str, Job]) -> list[str]:
-    """The jobs that go when a conditional job before them does, without saying so in an `if` of their own."""
-
     def before(name: str) -> Iterator[str]:
         needs = jobs[name].get("needs", [])
         for n in [needs] if isinstance(needs, str) else needs:
@@ -51,7 +41,6 @@ def test_no_job_is_skipped_in_silence(path: Path) -> None:
 
 
 def test_a_change_to_anything_in_the_image_builds_it() -> None:
-    """ci.yml names the image's inputs twice; the Dockerfile's COPY lines are what they really are."""
     root = WORKFLOWS[0].parents[2]
     text = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     on_push = set(yaml.safe_load(text)[True]["push"]["paths"])  # (YAML 1.1 reads the key `on` as true)
@@ -81,15 +70,12 @@ def test_the_two_that_were() -> None:
 
 
 def test_the_required_check_waits_for_every_job() -> None:
-    """Main's ruleset names `test` alone: a job it doesn't wait for can fail and the pull request still merges."""
     jobs = yaml.safe_load((WORKFLOWS[0].parent / "ci.yml").read_text(encoding="utf-8"))["jobs"]
     after = {"test", "image", "publish"}
     assert set(jobs["test"]["needs"]) == set(jobs) - after - {"windows"}, "ci.yml: test.needs (windows isn't required)"
 
 
-# what a person runs, and why no job can
 MANUAL = {"tests/e2e_call/voicegate_check.ts": "its speech comes from macOS's `say`"}
-# what the scripts are made of
 PARTS = {
     "tests/e2e_call/addresses.ts",
     "tests/e2e_call/calls.ts",
@@ -107,17 +93,12 @@ PARTS = {
 
 
 def sim_runs() -> list[str]:
-    """Each line of tests/e2e_sim/run.sh's list: a script and its arguments."""
     listed = re.search(r"^runs='(.+?)'$", (ROOT / "tests/e2e_sim/run.sh").read_text(encoding="utf-8"), re.M | re.S)
     assert listed
     return listed[1].splitlines()
 
 
 def e2e_jobs() -> tuple[list[str], list[str]]:
-    """What e2e.yml's jobs name: the scripts, and the pattern of each that picks runs out of run.sh's list.
-
-    A script that several jobs share out by --part= is one script here.
-    """
     jobs = yaml.safe_load((ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8"))["jobs"]
     lines = [ln.split() for job in jobs["e2e"]["strategy"]["matrix"]["include"] for ln in job["scripts"].splitlines()]
     shared = {script for script, *args in lines if args}
@@ -130,7 +111,7 @@ def e2e_jobs() -> tuple[list[str], list[str]]:
 
 
 def test_every_end_to_end_script_has_a_job() -> None:
-    got = subprocess.run(  # (every file, so a script in a language new here counts too)
+    got = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", "tests/e2e_*/*"],
         capture_output=True,
         text=True,
@@ -156,10 +137,8 @@ def test_every_part_of_the_call_script_has_a_job() -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="the step runs on Linux; bash here may be WSL's")
 @pytest.mark.parametrize(("scripts", "runs"), [(" ", ""), ("", ""), ("\n", " ")])
 def test_a_job_that_tests_nothing_fails(scripts: str, runs: str) -> None:
-    """A blank `scripts`, typed by hand, was green with nothing run."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8"))["jobs"]
     [step] = [s["run"] for s in jobs["picked"]["steps"] if "$SCRIPTS" in s.get("run", "")]
-    # (bash -e, as GitHub runs it, with no docker or node to reach)
     env = {"SCRIPTS": scripts, "RUNS": runs, "PATH": "/nowhere"}
     bash = shutil.which("bash")
     assert bash

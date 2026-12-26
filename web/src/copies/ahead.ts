@@ -6,13 +6,8 @@ import { streamOnly } from './settings.ts';
 import { deletedHere, jobNow, resolved, st, tries, triesOf, untry } from './state.ts';
 import { withLockIfFree } from './store.ts';
 
-// -- automatic downloads (the room's list, alongside a stream): one at a time across tabs (a lock),
-// each item tried NEXT_TRIES times at most (a failure that can't pass, NEXT_HARD: not again now).
-// Never fetched by themselves: copies deleted here, watched or by hand (idx.done).
 export const NEXT_TRIES = 2;
 const NEXT_HARD = new Set<unknown>(['refuse', 'space', 'forbidden', 'permission', 'nofolder', 'unsupported', 'budget']);
-// The first of eps that isn't saved, deleted here, or tried out, downloaded automatically while
-// still() holds. -> 'none' (nothing to do, or stopped), 'more' (one saved: look again), 'later'.
 export function autoWanted(ep: Item): boolean {
   const id = String(ep.Id).toLowerCase();
   return !(recState(st.idx?.copies[id]) === 'done' || deletedHere(id) || triesOf(id) >= NEXT_TRIES);
@@ -37,7 +32,7 @@ export function autoFetch(eps: Item[], still: () => boolean, shared?: boolean): 
             const had = heldOf(id),
               dl = download(id, true);
             const j = jobNow();
-            if (shared && j?.itemId === id) j.share = true; // (download sets st.job at once)
+            if (shared && j?.itemId === id) j.share = true;
             return dl.then(code => {
               if (!code) return 'more';
               if (code === 'stopped' || code === 'streamonly') return 'none';
@@ -49,7 +44,7 @@ export function autoFetch(eps: Item[], still: () => boolean, shared?: boolean): 
                 toast('Not downloaded ahead — ' + st.note);
                 return 'none';
               }
-              if (heldOf(id) > had) untry(id); // it got further (kept to resume): not a wasted try
+              if (heldOf(id) > had) untry(id);
               return 'later';
             });
           },
@@ -62,9 +57,6 @@ function heldOf(id: string): number {
   return r && !r.complete ? r.bytes || 0 : 0;
 }
 
-// An automatic download gives the bandwidth back to a stream: stopped, its committed parts kept to
-// resume later when it can, and not counted as one of its NEXT_TRIES (a pause/play or two would
-// otherwise give an episode up for good). Verifying: every byte is already here.
 export function pauseAuto(): void {
   const j = st.job;
   if (!j?.auto || j.state === 'verifying') return;

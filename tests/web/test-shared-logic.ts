@@ -1,5 +1,3 @@
-// web/src/shared/: what several scripts have in common. Run: node tests/web/test-shared-logic.ts
-// A script still in web/ can't import it: one that keeps a copy of its own has a test that holds it to these.
 import { readConfig } from '../../web/src/shared/config.ts';
 import { dict, lookUp, own } from '../../web/src/shared/dict.ts';
 import { CodedError, codeOf, thrown } from '../../web/src/shared/errors.ts';
@@ -19,7 +17,6 @@ function eq(name: string, got: unknown, want: unknown) {
   } else console.log(`ok  ${name}`);
 }
 
-// ---- a frame of /ws ----
 eq('message: one of ours', readServerMessage('{"type":"clock","c":1,"s":2}'), { type: 'clock', c: 1, s: 2 });
 [
   '',
@@ -36,7 +33,6 @@ eq('message: one of ours', readServerMessage('{"type":"clock","c":1,"s":2}'), { 
 ].forEach(raw => eq(`message: ${JSON.stringify(raw)} is none`, readServerMessage(raw), null));
 eq('message: parsed already', [isServerMessage({ type: 'msg' }), isServerMessage({ type: 1 })], [true, false]);
 
-// ---- shapes ----
 const read = shape({ id: text }, { n: number, on: flag, tags: listOf(text), in: shape({ x: number }, {}) });
 eq('shape: all of it', read({ id: 'a', n: 1, on: false, tags: ['t'], in: { x: 1 } }), {
   id: 'a',
@@ -59,7 +55,6 @@ const came = { id: 'a', n: 'x' };
 read(came);
 eq('shape: what came in is left as it was', came, { id: 'a', n: 'x' });
 
-// ---- Jellyfin ----
 eq('item: a season number that is null', readItem({ Id: 'i', Name: 'N', IndexNumber: null }), { Id: 'i', Name: 'N' });
 const nothing: object = {};
 eq('items: none', [readItems({}), readItems({ Items: [] }), readItems('x')], [nothing, { Items: [] }, undefined]);
@@ -78,7 +73,6 @@ eq('direct sound: no source', [directSound(null), directSound({ Id: 's' })], [nu
 
 eq('config: a part of it is one', readConfig({ partyCopies: true }), { partyCopies: true });
 
-// ---- errors, storage ----
 eq(
   'error: its code, its text, no name of its own',
   [
@@ -121,7 +115,6 @@ eq(
   ]
 );
 
-// ---- a map as an object ----
 {
   const d = dict<number>();
   eq(
@@ -138,7 +131,6 @@ eq(
   eq('lookUp: no map', lookUp(null, 'a') === undefined, true);
 }
 
-// ---- how a person is shown ----
 {
   const grin = String.fromCodePoint(0x1f600),
     pid = '0123456789abcdef'.repeat(2);

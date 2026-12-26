@@ -1,10 +1,3 @@
-// /admin and its sign-in page in a real browser, with the real server: signing in, the pages, a save, a value the server
-// refuses, a secret, the calls table; by the keyboard alone; on a phone; a server that is slow or gone, a session that
-// ended, two admins at once. The way in is the admin password (servers.py has no Jellyfin);
-// tests/e2e_jellyfin/admin_login.py has the Jellyfin sign-in's requests. The pages alone, on answers made up for them:
-// tests/harness/render-test-admin.html.
-// Not in run-tests.sh; .github/workflows/e2e.yml runs it.
-// Usage (repo root): node tests/e2e_call/admin_check.ts
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { Browser, Page } from 'playwright';
@@ -17,7 +10,6 @@ const ck = (name: string, ok: boolean, info?: unknown) => {
   console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok || info === undefined ? '' : ' ' + JSON.stringify(info)));
   if (!ok) fails++;
 };
-/** Tab until `sel` has the focus, as a person without a mouse does. */
 const tabTo = async (p: Page, sel: string, key = 'Tab') => {
   for (let i = 0; i < 60; i++) {
     if (await p.evaluate(s => !!document.activeElement?.matches(s), sel)) return true;
@@ -121,13 +113,12 @@ try {
       (await p.isVisible('.clr[data-for="klipyKey"]'))
   );
 
-  // --- leaving with something typed: the browser asks
   const asked: string[] = [];
   p.on('dialog', d => {
     asked.push(d.type());
     return d.accept();
   });
-  await p.click('#historySize'); // (it asks nobody who hasn't touched the page)
+  await p.click('#historySize');
   await p.reload();
   ck('leaving: nothing typed, nothing asked', !asked.length, asked);
   await p.fill('#historySize', '78');
@@ -136,7 +127,6 @@ try {
   ck('leaving: something typed, the browser asks', asked.join() === 'beforeunload', asked);
   await p.waitForSelector('#page-chat', { state: 'visible' });
 
-  // --- the keyboard alone, from the sign-in on
   const keys = await (await browser.newContext({ viewport: { width: 1100, height: 800 } })).newPage();
   keys.setDefaultTimeout(10000);
   await keys.goto(BASE + '/admin');
@@ -167,7 +157,6 @@ try {
   await keys.waitForSelector('[data-slot="tooltip"]', { state: 'detached' });
   ck('keys: a button that is an icon says what it does, and Escape puts that away', true);
 
-  // --- two admins: `p` still has the page from before that save
   await p.click('#nav-chat');
   await p.fill('#historySize', '88');
   await Promise.all([saved(), p.click('#page-chat .save')]);
@@ -180,7 +169,6 @@ try {
     await keys.inputValue('#instanceName')
   );
 
-  // --- a phone: the menu is a dialog
   const phone = await (
     await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })
   ).newPage();
@@ -221,7 +209,6 @@ try {
   await phone.setViewportSize({ width: 390, height: 780 });
   await phone.waitForSelector('#menu');
   ck('phone: turned and turned back, it is away', !(await phone.isVisible('#drawer')));
-  // in a narrow window with a mouse: a scrollbar that takes room, and Base UI holds the page still in another way
   await keys.setViewportSize({ width: 700, height: 600 });
   await keys.addStyleTag({ content: '::-webkit-scrollbar { width: 15px }' });
   await keys.evaluate(() => (location.hash = 'calls'));
@@ -251,7 +238,6 @@ try {
     await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
   );
 
-  // --- a server that is slow, then gone, and a session that ended
   let go = () => {};
   const held = new Promise<void>(r => (go = r));
   await p.route(BASE + '/admin', async route => {

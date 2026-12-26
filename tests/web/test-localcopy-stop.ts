@@ -1,7 +1,3 @@
-// A download that ends before its time: Stop (or a pause) at every step of its planning, and a storage that is full.
-// The real local-copy.js, as built, on a page of our own (copies-page.ts). Run: node tests/web/test-localcopy-stop.ts
-//
-// Until 2026-12-24 nothing looked at Stop between the click and the first byte: the whole file came and was saved.
 import { dict } from '../../web/src/shared/dict.ts';
 import { thrown } from '../../web/src/shared/errors.ts';
 import { DIR, ID, KINDS, MB, indexOf, page, turns, type Kind } from './copies-page.ts';
@@ -45,7 +41,6 @@ for (const kind of KINDS)
     eq(`${kind}: Stop at "${step}"`, [await ends, p.st.note, await p.left()], ['stopped', 'Stopped.', NOTHING]);
     if (STEPS.indexOf(step) < STEPS.indexOf('slot')) eq('...and no slot was asked for', p.takes, 0);
   }
-// all of it is here, and its record is being saved: not checked yet, so not a copy yet
 for (const kind of KINDS)
   for (const how of ['Stop', 'Delete']) {
     const p = await page({ kind });
@@ -67,7 +62,6 @@ for (const kind of KINDS)
     eq('...it is no whole copy', !!p.idx().copies[ID]?.complete, false);
     if (how === 'Delete') eq('...and marked as deleted here', (p.idx().done[ID] ?? 0) > 0, true);
   }
-// downloading ahead, paused by a stream
 for (const step of ['plan', 'slot', 'dir'] as const) {
   const p = await page({ kind: 'fetching' });
   p.hold = step;
@@ -80,7 +74,6 @@ for (const step of ['plan', 'slot', 'dir'] as const) {
   eq('...and its row says why', [row?.action, row?.stopBy], ['stopped', 'stream']);
 }
 
-// an earlier copy that got half-way
 const begun = {
   itemId: ID,
   msId: 'm',
@@ -100,8 +93,8 @@ for (const kind of ['original', 'fetching'] as const)
   for (const step of stepsOf(kind).filter(s => s !== 'dir')) {
     const p = await page({
       kind,
-      index: indexOf([half[kind]]),
-      files: [[DIR, 'part-000.bin', 'half']]
+      savedIndex: indexOf([half[kind]]),
+      savedFiles: [[DIR, 'part-000.bin', 'half']]
     });
     p.hold = step;
     const ends = p.lc.downloadNow();
@@ -121,11 +114,10 @@ for (const kind of ['original', 'fetching'] as const)
     );
   }
 {
-  // the conversion is another one by now, so what is here can't go on: it goes only once the new one begins
   const p = await page({
     kind: 'fetching',
-    index: indexOf([{ ...half.fetching, ver: 'v0' }]),
-    files: [[DIR, 'part-000.bin', 'half']]
+    savedIndex: indexOf([{ ...half.fetching, ver: 'v0' }]),
+    savedFiles: [[DIR, 'part-000.bin', 'half']]
   });
   p.hold = 'slot';
   const ends = p.lc.downloadNow();
@@ -141,7 +133,7 @@ for (const kind of ['original', 'fetching'] as const)
 }
 {
   const p = await page({ kind: 'direct' });
-  p.slot = { ok: false, busy: { user: 'bob', name: 'B' } };
+  p.bookingAnswer = { ok: false, busy: { user: 'bob', name: 'B' } };
   p.hold = 'slot';
   const ends = p.lc.downloadNow();
   await p.reached('slot');
@@ -151,7 +143,6 @@ for (const kind of ['original', 'fetching'] as const)
   eq("...and Download now doesn't wait for it", p.lc.nowState().why, '');
 }
 {
-  // the store switched: the index is the new one's, with a whole copy of the same item
   const p = await page({ kind: 'original' });
   p.hold = 'dir';
   const ends = p.lc.downloadNow();
@@ -189,15 +180,14 @@ for (const when of ['write', 'close']) {
   eq('...said once', p.toasts.slice(1), ['Not downloaded ahead — Download failed: out of storage space.']);
 }
 
-// a movie in pieces (three of 1 MB), the storage full after the first
 for (const when of ['write', 'close']) {
   const p = await page({ kind: 'cached', type: 'Movie' });
   p.full = 'p1 ' + when;
   const roll = await p.lc.roll(ID, { pos: 0 });
-  for (let i = 0; i < 3; i++) await p.tick(); // (the init, then the parts)
+  for (let i = 0; i < 3; i++) await p.tick();
   p.media.length = 0;
   for (let i = 0; i < 12; i++) {
-    p.skew += 130000;
+    p.clockAheadMs += 130000;
     await p.tick();
   }
   const dirs = await p.left();
@@ -223,7 +213,7 @@ for (const when of ['write', 'close']) {
   p.full = 'init close';
   const roll = await p.lc.roll(ID, { pos: 0 });
   for (let i = 0; i < 12; i++) {
-    p.skew += 130000;
+    p.clockAheadMs += 130000;
     await p.tick();
   }
   eq('pieces: no room for the init: asked for once, and said', [p.media, p.toasts.length], [[0], 1]);
@@ -254,7 +244,6 @@ for (const when of ['write', 'close']) {
   eq('...and none once it has stopped', calls, ['c']);
 }
 {
-  // (a conversion can't resume: one taken for failed is deleted)
   const p = await page({ kind: 'cached' }),
     said: string[] = [];
   const hear = (e: Error) => said.push(e.message);
@@ -265,7 +254,6 @@ for (const when of ['write', 'close']) {
   eq('a listener that throws: the download is saved all the same', (await p.lc.downloadNow()) ?? 'saved', 'saved');
   eq('...whole', (await p.index()).copies[ID]?.complete, true);
   off();
-  // (the page throws it from a timer: one set after its last comes after that)
   await new Promise(done => setTimeout(done));
   process.off('uncaughtException', hear);
   eq("...and the error is the page's", [...new Set(said)], ['drawing']);

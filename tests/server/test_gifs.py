@@ -1,9 +1,3 @@
-"""A room's own GIFs (chat/gifs.py, room/roomgifs.py).
-
-Which files are taken, who may add and remove one, who hears of it, and that a file lives exactly as long as a
-room lists it.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -11,6 +5,7 @@ import dataclasses
 import json
 import os
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import aiohttp
@@ -23,6 +18,7 @@ from watchparty import keys
 from watchparty.app import create_app
 from watchparty.chat import gifs as g
 from watchparty.messages import GifsOut, StickerNoOut, StickerOut
+from watchparty.room.roomgifs import may_remove
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,7 +40,6 @@ def gif(
     pad: int = 0,
     sig: bytes = b"GIF89a",
 ) -> bytes:
-    """A GIF as far as the server reads one: the screen, a color table, extensions, the first frame's header."""
     x, y, fw, fh = frame or (0, 0, w, h)
     out = sig + w.to_bytes(2, "little") + h.to_bytes(2, "little") + (b"\x81" if table else b"\0") + b"\0\0"
     out += bytes(12) if table else b""
@@ -72,7 +67,7 @@ def webp(kind: bytes = b"VP8X", w: int = 40, h: int = 30) -> bytes:
         (gif(1, 1, frame=(0, 0, 60000, 60000)), ("gif", 60000, 60000)),  # browsers grow the screen to it
         (gif(0, 0, frame=(0, 0, 40, 30)), ("gif", 40, 30)),
         (gif(frame=(0, 0, 0, 30)), None),
-        (gif(ext=b"\x21\xfe\xff"), None),  # a comment that runs past the end
+        (gif(ext=b"\x21\xfe\xff"), None),
         (gif(ext=b"\x21\xfe" + b"\x01a" * g.GIF_HEAD_MAX + b"\0"), None),
         (webp(b"VP8 "), ("webp", 40, 30)),
         (webp(b"VP8L"), ("webp", 40, 30)),
@@ -93,7 +88,7 @@ def test_a_file_is_what_its_headers_say(data: bytes, got: tuple[str, int, int] |
 
 @pytest.mark.parametrize("whole", [gif(), webp(b"VP8 "), webp(b"VP8X")])
 def test_a_file_cut_off_in_its_headers_is_none(whole: bytes) -> None:
-    head = len(whole) - (1 if whole[:3] == b"GIF" else 0)  # (up to where its size is known)
+    head = len(whole) - (1 if whole[:3] == b"GIF" else 0)
     assert g.parse_gif(whole[:head])
     assert [n for n in range(head) if g.parse_gif(whole[:n])] == []
 
@@ -106,7 +101,6 @@ def entry(
 
 
 def spoiled(name: str, n: int, /, **kw: Json) -> object:
-    """An entry with something else under some of its keys."""
     return {**entry(name, n), **kw}
 
 
@@ -131,9 +125,6 @@ def test_a_bad_saved_entry_costs_only_itself() -> None:
     assert g.clean_gifs(g.ROOM, [good[0], *bad, spoiled("__proto__", 2, ext="webp", junk=1)]) == good
     assert g.clean_gifs(g.ROOM, {"cat": 1}) == [] and g.clean_gifs(g.ROOM, None) == []
     assert len(g.clean_gifs(g.ROOM, [entry("g%d" % n, n) for n in range(80)])) == g.ROOM.most
-
-
-# ---- over the wire ----
 
 
 async def _start(
@@ -172,7 +163,6 @@ async def posted(
     who: dict[str, str] = ALICE,
     rid: str = RID,
 ) -> Gif:
-    """A GIF the room takes -> its entry."""
     status, got = await post(s, base, name, data, who, rid)
     assert status == 200 and not isinstance(got, str), (status, got)
     return got
@@ -205,7 +195,6 @@ def test_add_serve_hear_and_remove() -> None:
                 **{"user": "bob", "nick": "Bobby"},
             }
             assert os.listdir(folder) == [one["id"] + ".gif"]
-            # an <img> asks with no sign-in; whatever the file is, it can only be a picture
             r = await s.get(base + "/gifs/%s.gif" % one["id"])
             assert r.status == 200 and await r.read() == gif() and r.headers["Content-Type"] == "image/gif"
             assert r.headers["X-Content-Type-Options"] == "nosniff"
@@ -217,13 +206,12 @@ def test_add_serve_hear_and_remove() -> None:
             r = await s.get(base + "/gifs/%s.webp" % two["id"])
             assert r.headers["Content-Type"] == "image/webp"
             await recv_type(a, GifsOut)
-            assert (await drop(s, base, one["id"]))[0] == 204  # (alice's room)
+            assert (await drop(s, base, one["id"]))[0] == 204
             m = await recv_type(a, GifsOut)
             assert m["gifs"] == [two] and (m["op"], m["name"], m["user"]) == ("remove", "party_cat", "alice")
             assert os.listdir(folder) == [two["id"] + ".webp"]
             assert (await s.get(base + "/gifs/%s.gif" % one["id"])).status == 404
             assert (await drop(s, base, one["id"]))[0] == 404
-            # no other room hears of it, and the list is nowhere a stranger can ask
             assert not [f for f in await until_mark(b) if f["type"] == "gifs"]
             assert two["id"] not in await (await s.get(base + "/emotes.json", params={"room": RID})).text()
             async with websockets.connect(url) as c:
@@ -289,7 +277,7 @@ def test_a_room_that_filled_up_or_went_while_the_file_came_in(monkeypatch: pytes
         async def add(meanwhile: Callable[[], object]) -> int:
             loop = asyncio.get_running_loop()
 
-            def slow(data: bytes, ext: str) -> str:  # (runs off the loop, as the file is written)
+            def slow(data: bytes, ext: str) -> str:
                 fid = keep(data, ext)
                 done = asyncio.run_coroutine_threadsafe(asyncio.to_thread(lambda: None), loop)
                 done.result(5)
@@ -312,6 +300,12 @@ def test_a_room_that_filled_up_or_went_while_the_file_came_in(monkeypatch: pytes
         await runner.cleanup()
 
     asyncio.run(scenario())
+
+
+def test_who_may_remove_a_gif_is_what_the_page_shows() -> None:
+    vectors = Path(__file__).parents[1] / "fixtures/may_remove_gif.json"
+    for case in json.loads(vectors.read_text(encoding="utf-8")):
+        assert may_remove(case["by"], case["user"], case["roomBy"]) is case["may"], case
 
 
 def test_only_who_added_it_or_the_creator_removes_it() -> None:
@@ -339,7 +333,7 @@ def test_an_invite_only_room_takes_only_its_guests() -> None:
             assert (await post(s, base, "out", who=CAROL))[0] == 403
             assert (await drop(s, base, one["id"], CAROL))[0] == 403
             party.meta["allowed"] = []
-            assert (await drop(s, base, one["id"], BOB))[0] == 403  # (his own, but no longer let in)
+            assert (await drop(s, base, one["id"], BOB))[0] == 403
             assert party.gifs == [one]
         await runner.cleanup()
 
@@ -372,7 +366,6 @@ def test_a_gif_is_a_sticker_with_7tv_off_and_only_in_its_room() -> None:
         async with websockets.connect(chat_ws(base)) as a, websockets.connect(chat_ws(base)) as b:
             await join(a, "room:" + RID, "alice")
             await join(b, "room:other1", "bob")
-            # (called from the server itself, as a search's pick will be)
             one = await app[keys.HUB].gifs.add(RID, "alice", "party_cat", gif())
             put = json.dumps({"type": "sticker", "e": "party_cat", "x": 0.5, "y": 0.5, "s": 1})
             await a.send(put)
@@ -414,7 +407,7 @@ def test_gifs_outlive_a_restart_and_files_nobody_lists_do_not() -> None:
 @pytest.mark.parametrize("broken", ["{", "[]", None])
 def test_a_history_that_cannot_be_read_costs_no_gif(broken: str | None) -> None:
     folder, path = scratch_path("gifs"), scratch_path("history.json")
-    if broken is not None:  # (None: it isn't there at all, as while a backup is being put back)
+    if broken is not None:
         with open(path, "w", encoding="utf-8") as f:
             f.write(broken)
 
@@ -438,7 +431,6 @@ def test_a_rooms_files_go_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
             await post(s, base, "cat")
             assert (await s.delete(base + "/rooms/" + RID, headers=ALICE)).status == 204
             assert os.listdir(folder) == []
-            # an unnamed room goes once it has been empty for a while
             room = hub.room("room:passing1")
             one = await posted(s, base, "cat", rid="passing1")
             hub.config["roomGraceMin"] = 0
@@ -454,7 +446,6 @@ def test_a_rooms_files_go_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_list_that_cannot_be_saved_keeps_its_files() -> None:
-    # history.json still names it: after a restart it must be there
     folder, path = scratch_path("gifs"), scratch_path("history.json")
 
     async def scenario() -> None:
@@ -462,7 +453,7 @@ def test_a_list_that_cannot_be_saved_keeps_its_files() -> None:
         async with aiohttp.ClientSession() as s:
             one = await posted(s, base, "cat")
             app[keys.HUB].flush_history()
-            os.mkdir(path + ".tmp")  # the atomic write's temp file can't be made
+            os.mkdir(path + ".tmp")
             assert (await drop(s, base, one["id"]))[0] == 204
             assert os.listdir(folder) == [one["id"] + ".gif"]
             assert one["id"] in open(path, encoding="utf-8").read()
@@ -473,7 +464,7 @@ def test_a_list_that_cannot_be_saved_keeps_its_files() -> None:
 
 def test_a_folder_that_cannot_be_written_adds_nothing() -> None:
     blocked = scratch_path("gifs")
-    with open(blocked, "w", encoding="utf-8") as f:  # a file where the folder should be
+    with open(blocked, "w", encoding="utf-8") as f:
         f.write("x")
 
     async def scenario() -> None:

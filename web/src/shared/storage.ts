@@ -1,5 +1,4 @@
-// What this browser keeps for this site. A browser that keeps nothing (blocked, full, private) is no error: the page
-// goes on with what it has.
+// localStorage throws where it is blocked or full.
 
 export function lsGet(key: string): string | null {
   try {
@@ -9,7 +8,6 @@ export function lsGet(key: string): string | null {
   }
 }
 
-/** null: forget it. */
 export function lsSet(key: string, value: string | null): void {
   try {
     if (value === null) localStorage.removeItem(key);

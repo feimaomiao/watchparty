@@ -1,6 +1,5 @@
-// The room's page: what is wired as it starts.
 import type { CopyJob } from '../../copies/app.ts';
-import { BASE, R } from './core.ts';
+import { R } from './core.ts';
 import { el, onClick, setIcon } from '../dom.ts';
 import { wireFullscreen } from './fullscreen.ts';
 import { wireKeys } from './keys.ts';
@@ -10,17 +9,16 @@ import { dlText } from '../shows.ts';
 
 export function wireUi(): void {
   wireFullscreen();
-  R.applyVolume(); // (kept in this browser)
+  R.applyVolume();
   qualityMenu();
   onClick('wp-copy', copyLink);
   R.wireShows();
   wireHome();
-  setInterval(() => R.sendCopyState(), 15000); // how much of what's on this browser holds (Settings, Shows)
+  setInterval(() => R.sendCopyState(), 15000);
   wireDownload();
   wireKeys();
-  // The page goes: Jellyfin hears Stopped, the transcode ends. Two listeners, of which the second does what the first didn't
-  // get to: Firefox ends one script of a tab that is closing, whichever runs at that moment, and only that one (its setting
-  // dom.abort_script_on_child_shutdown; 2026-12-25, Firefox 156)
+  // Firefox ends one script of a tab that is closing, whichever runs at that moment, and only that one
+  // (dom.abort_script_on_child_shutdown): hence two listeners.
   let told: Event | null = null;
   const stopped = (leaving: Event): void => {
     if (told === leaving || !R.P?.reported) return;
@@ -32,7 +30,7 @@ export function wireUi(): void {
 }
 
 function copyLink(): void {
-  const link = location.origin + BASE + '/room/' + R.roomId,
+  const link = location.origin + R.BASE + '/room/' + R.roomId,
     b = el('wp-copy');
   (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject(new Error('no clipboard'))).then(
     () => {
@@ -49,10 +47,8 @@ function copyLink(): void {
   );
 }
 
-// ← Room while an item is on: the room's home first (info/view.ts goHome), the picture in a small window;
-// from there, or with nothing on, ← Home page: the homepage (a middle or modified click opens that as usual)
 function wireHome(): void {
-  el('wp-homelink').setAttribute('href', BASE + '/');
+  el('wp-homelink').setAttribute('href', R.BASE + '/');
   onClick('wp-homelink', e => {
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     if (R.goHome()) e.preventDefault();
@@ -60,7 +56,6 @@ function wireHome(): void {
   onClick('wp-mini', () => R.leaveHome());
 }
 
-// this browser's download under way, in the bar
 function wireDownload(): void {
   setInterval(() => {
     const j = window.__wpLocalCopy?.job(),

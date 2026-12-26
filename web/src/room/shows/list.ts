@@ -1,24 +1,16 @@
-// The room's list of shows and movies, with this viewer's changes in it at once: over what the room last sent, until
-// it sends a list that has them. The next change builds on them, not on what the room had before its answer came (quick
-// ones would undo each other). One the room never took (someone else's went the other way) is let go after HOLD_MS.
 import type { PageMessage, ShowWire } from '../../shared/protocol.gen.ts';
 import { keyOf } from '../shows.ts';
 
 type List = readonly ShowWire[];
-/** The list with a change in it, or the same one when it has it already. */
 type Op = (list: List) => List;
 
 export interface ShowList {
   readonly get: () => List;
   readonly of: (key: string) => ShowWire | null;
-  /** What the room sent. */
   readonly came: (list: List) => void;
-  // each of these: whether it was sent, or needn't be
   readonly add: (x: ShowWire) => boolean;
   readonly takeOff: (key: string) => boolean;
-  /** Over the one before it. */
   readonly moveUp: (key: string) => boolean;
-  /** The episode a show is at. */
   readonly pickNext: (series: string, episode: string) => boolean;
 }
 
@@ -32,7 +24,6 @@ export function createShowList({
   changed
 }: {
   send: (m: PageMessage) => boolean;
-  /** The server's clock, ms. */
   now: () => number;
   changed: (list: List) => void;
 }): ShowList {
@@ -54,7 +45,6 @@ export function createShowList({
     said = text;
     changed(list);
   }
-  /** `frame`: how to say it. A removal and a new order have none of their own: the whole list as it leaves it. */
   function change(op: Op, frame?: PageMessage) {
     const next = op(list);
     if (next === list) return true;
@@ -107,11 +97,7 @@ export function createShowList({
   };
 }
 
-/**
- * The key React knows each row by, in the list's new order. It moves a node by putting it in again, which shuts an
- * open <select> in it: the row in use (`held`) stays where it is, and those it would have moved for are made anew around
- * it.
- */
+/** React moves a node by putting it in again, which shuts an open <select> in it. */
 export function rowKeys(
   was: readonly { readonly id: string; readonly key: string }[],
   ids: readonly string[],

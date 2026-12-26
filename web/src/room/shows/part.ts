@@ -1,13 +1,12 @@
-// The part itself: what is looked up as the list changes, and what the buttons do.
 import type { Item } from '../../shared/jellyfin.ts';
 import { el } from '../dom.ts';
+import { SHOWS_MAX } from '../../shared/limits.gen.ts';
 import { advanceShow, feedN, lookUp, nameOf } from './ahead.ts';
 import { feedCopies } from './feed.ts';
 import { R } from '../page/core.ts';
 import { createShowList } from './list.ts';
 import { createShowsView } from './view.ts';
 
-const SHOWS_MAX = 30; // (party.py's, which takes no more and says nothing)
 const DRAW_MS = 2000;
 
 const list = createShowList({
@@ -16,14 +15,14 @@ const list = createShowList({
   changed(all) {
     R.SHOWS = [...all];
     if (all.length) R.fresh = false;
-    render(); // (at once: what a new one's row needs is still to be asked for)
+    render();
     void refresh();
     R.renderInfo();
   }
 });
 export const view = createShowsView(list);
 
-let fedN = 0; // the episodes ahead last looked up: Streaming only off, or a new count, looks again
+let fedN = 0;
 async function refresh() {
   if (!R.A) return;
   fedN = feedN();
@@ -40,7 +39,6 @@ export function render(): void {
   view.draw();
 }
 
-/** `next`: the episode a show starts at (none: the viewer's own Next Up). -> whether it is on the list; what went wrong was said */
 async function add(id: string, movie: boolean, next?: string | null): Promise<boolean> {
   if (list.of(id)) return true;
   let from = next ?? null;
@@ -57,7 +55,6 @@ async function add(id: string, movie: boolean, next?: string | null): Promise<bo
   return list.add(movie ? { movie: id, by: R.me } : { series: id, next: from, nextAt: R.sNow(), by: R.me });
 }
 
-/** What a click does to the list. */
 export const acts = {
   play(id: string) {
     const now = list.of(id),
@@ -82,19 +79,16 @@ export const acts = {
 };
 export type ShowsActs = Readonly<typeof acts>;
 
-/** What the rest of the room calls. */
 export const parts = {
   onShows: list.came,
   renderShows: render,
   showOf: list.of,
   advanceShow: (series: string, episode: string, by: number) => void advanceShow(series, episode, by),
-  /** From elsewhere on the page (its search): added, and seen in the list. */
   async addToList(id: string, movie: boolean, next?: string | null) {
     if (await add(id, movie, next)) R.openSettings('shows');
   }
 };
 
-/** In a room: Settings opens at this part, and leaves it. Up, it is looked at again and again: what is here grows. */
 export function follow(): void {
   let up = false;
   window.addEventListener('wp-settings', ({ detail }) => {

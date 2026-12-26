@@ -1,4 +1,3 @@
-// KLIPY's search as it is drawn: in place of the rest of a picker.
 import { cn } from 'cn';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Found } from '../gif-search/klipy.ts';
@@ -15,13 +14,12 @@ import { intoCells, walkCells } from './walk-cells.ts';
 export const BAR = 'flex gap-1.5';
 export const FIELD =
   'w-auto flex-1 rounded-[7px] bg-paper/40 px-2.25 py-1.75 font-sans text-sm leading-[normal] focus:border-accent/55';
-export const TALLER = 'leading-[1.5]'; // in the chat
+export const TALLER = 'leading-[1.5]';
 const PRESS =
   'wp-gs-btn gap-0 bg-elev-2 px-2.25 py-0 font-sans text-xs leading-[normal] transition-[background,border-color] ' +
   'duration-120 before:text-[16px] before:content-[attr(data-wp-icon)] hover:border-ink/16 hover:bg-raised-hi';
 export const SCROLL = 'wp-emote-scroll overflow-y-auto overscroll-contain';
 
-/** Its way in, beside a picker's own search: there while the server has the search. */
 export function MoreGifs({ gifs, model }: { gifs: GifSearch; model: PickerModel }) {
   const on = useStore(gifs.store, s => s.on);
   return (
@@ -68,7 +66,7 @@ export function GifSearchView({
     scroll = useRef<HTMLDivElement>(null),
     found = useRef<HTMLDivElement>(null),
     more = useRef<HTMLButtonElement>(null),
-    inFound = useRef(false), // the focus is on one of them
+    inFound = useRef(false),
     had = useRef(0);
   const cells = useMemo(() => items.map(cellOf), [items]);
 
@@ -77,14 +75,12 @@ export function GifSearchView({
     box.current?.focus();
     box.current?.select();
   }, [up]);
-  // Another search: from the top, and a GIF that had the focus is gone
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
     if (inFound.current && !found.current?.contains(document.activeElement)) box.current?.focus();
     inFound.current = false;
     had.current = 0;
   }, [run]);
-  // The last page: its first GIF has the focus that More had
   useLayoutEffect(() => {
     const first = found.current?.querySelectorAll('button')[had.current];
     if (more.current?.hidden && document.activeElement === more.current) (first ?? box.current)?.focus();
@@ -100,7 +96,7 @@ export function GifSearchView({
       onKeyDown={e => {
         if (e.key !== 'Escape' || isIme(e)) return;
         e.preventDefault();
-        e.stopPropagation(); // (one step back: the picker or the tray stays)
+        e.stopPropagation();
         back();
       }}
     >

@@ -1,8 +1,7 @@
 import type { At, Box } from '../overlay/app.ts';
 
-const GAP = 8; // between it and the dock
+const GAP = 8;
 
-/** Where the tray goes, px: above the dock or below it, or beside one that has room at neither. */
 export function placeBeside(
   dock: Box,
   tray: Pick<Box, 'width' | 'height'>,

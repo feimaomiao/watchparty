@@ -1,4 +1,3 @@
-// What the call's view keeps (V), for as long as the page is there.
 import { dict } from '../shared/dict.ts';
 import type { CallView } from './types.ts';
 

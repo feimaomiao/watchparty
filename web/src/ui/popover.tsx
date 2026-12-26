@@ -1,5 +1,3 @@
-// A panel of controls over a button. It takes the focus and its keys, not the page: what is beside it still works, and
-// a click there, or the focus going there, closes it, as Escape does. The focus is then back on the button.
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { cn } from 'cn';
 import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
@@ -18,14 +16,11 @@ export function Popover({
 }: {
   open: boolean;
   onOpen: (now: boolean) => void;
-  /** What opens and closes it: one Button. */
   button: ReactElement;
   id?: string;
   label: string;
-  /** The button is over the picture now (.wp-dark), and it may not have been as the page began. */
   dark?: boolean;
   className?: string;
-  /** Always on the page, as the panel is: only not seen. */
   children: ReactNode;
 }) {
   const from = useRef<HTMLButtonElement>(null),

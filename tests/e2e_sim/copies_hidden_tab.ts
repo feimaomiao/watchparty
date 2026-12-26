@@ -1,15 +1,3 @@
-// 2026-11-08: a party copy (a conversion) came down whole in a background room tab that had never
-// played media, then failed its check as "probe" -- the <video> reading its length got no answer --
-// and so did the retry (fixed 4843a08: the check waits for the tab). 2026-11-09: that wait held the
-// whole queue, so only ONE episode downloaded until the tab was looked at. Now a copy read from the
-// server's cache is saved on the server's word for that file (local-copy.js cacheVouches), hidden or not.
-//   1. alice's room has a show (mkv + AC3: every copy is a conversion); bob's room tab is in the
-//      background and never played anything
-//   2. while hidden: the next episode AND the one after are saved, each on the server's check
-//   3. bob looks at the tab: the copy saved unseen is a movie of the right length
-//   nocache: the server's copy cache off, so the copy comes straight from Jellyfin and nobody can
-//      vouch for it: it waits for the tab (no "probe" failure), and is saved once bob looks
-//   node tests/e2e_sim/copies_hidden_tab.ts [nocache]      (lib.ts has the setup)
 import { flag, shape, text } from '../../web/src/shared/shape.ts';
 import * as L from './lib.ts';
 import { Browser } from './cdp.ts';
@@ -33,7 +21,7 @@ try {
   const A = await brA.newTab('about:blank');
   await L.openRoom(A, ta, srv.url + '/room?item=' + movieA);
   const room = await L.roomId(A);
-  await L.setting(A, 'wp_lc_ahead', '0'); // alice downloads nothing: bob's are the only jobs
+  await L.setting(A, 'wp_lc_ahead', '0');
   await L.until(async () => ((await L.state(A)).rs ?? 0) >= 3, 30000);
   const next = await L.addShow(A, 'WP Show');
   const i1 = eps.indexOf(next ?? ''),
@@ -43,7 +31,6 @@ try {
     of: eps.length
   });
   if (!next || !second) throw new Error('no two episodes to download');
-  // bob: the homepage in front (never plays anything), the room in a background tab
   const B0 = await brB.newTab('about:blank');
   await L.openRoom(B0, tb, srv.url + '/room');
   await B0.eval(() => {
@@ -119,7 +106,6 @@ try {
   await Bhid.activate();
   const all = await watch(150000, s => s.e1 === 'done' && s.e2 === 'done');
   L.ck('once bob looks at the tab, both episodes are saved', !!all, all || (await look()));
-  // what was saved really is the episode: its parts, read back, are a movie of the item's length
   const len = await Bhid.eval(async id => {
     const r = window.__WP_LC_TEST__.st.idx?.copies[id];
     if (!r) throw new Error('no copy of ' + id);

@@ -1,5 +1,3 @@
-// Party copies (web/src/copies/): the pure helpers, and local-copy.js as built, each case on a
-// stub page. Run: node tests/web/test-localcopy-logic.ts
 import vm from 'node:vm';
 import * as check from '../../web/src/copies/check.ts';
 import * as cuts from '../../web/src/copies/cuts.ts';
@@ -59,7 +57,6 @@ process.on('exit', () => {
 const ok = (name: string, c: unknown, info?: unknown) =>
   eq(name + (info !== undefined && !c ? ' ' + JSON.stringify(info) : ''), !!c, true);
 
-// ---- heldSummary: what a browser holds, for its `copies` row (2026-11-11) ----
 {
   const ep = (id: string, n: number, extra?: Partial<CopyRecord>): CopyRecord => ({
     itemId: id,
@@ -115,7 +112,6 @@ const ok = (name: string, c: unknown, info?: unknown) =>
   });
 }
 
-// ---- fallbackProfile: what this browser can decode ----
 {
   const f = fallbackProfile({ hevc: true, mkv: false });
   ok('fallbackProfile: hevc when the browser decodes it', /hevc/.test(there(f.DirectPlayProfiles[0]).VideoCodec));
@@ -128,7 +124,6 @@ const ok = (name: string, c: unknown, info?: unknown) =>
     !/hevc/.test(there(fallbackProfile({}).DirectPlayProfiles[0]).VideoCodec)
   );
 }
-// ---- downloadProfile (on fallbackProfile's, as local-copy.js calls it): one progressive mp4 for the HLS target ----
 {
   const f = fallbackProfile({ hevc: true, mkv: true });
   const before = JSON.stringify(f);
@@ -154,7 +149,6 @@ const ok = (name: string, c: unknown, info?: unknown) =>
     [p.DirectPlayProfiles, p.CodecProfiles],
     [f.DirectPlayProfiles, f.CodecProfiles]
   );
-  // Smaller: the cap and the width limit
   const cap = { bps: 5e6, width: 1920 };
   const c = h.downloadProfile(f, cap);
   eq('downloadProfile leaves the input alone (with a cap or without)', JSON.stringify(f), before);
@@ -179,7 +173,6 @@ const ok = (name: string, c: unknown, info?: unknown) =>
   ];
   for (const [why, args, want] of cases) eq('capFor: ' + why, h.capFor(...args), want);
 }
-// ---- quality levels (2026-12-11): the picture's width per level, and the stored setting ----
 {
   eq(
     'levelWidth: 4K kept from 20 Mbps, 1080p from 4, 720p below',
@@ -196,7 +189,6 @@ const ok = (name: string, c: unknown, info?: unknown) =>
   );
 }
 
-// ---- planDownload ----
 const ID = '85bf5a793047af6ad04258be4ff9ffb2';
 const streams = (vr?: string | null, a1?: string): ItemStream[] => [
   { Index: 0, Type: 'Video', Codec: vr ? 'hevc' : 'h264', BitRate: 5000000, VideoRangeType: vr || 'SDR' },
@@ -207,13 +199,11 @@ const streams = (vr?: string | null, a1?: string): ItemStream[] => [
 const convertUrl = (reasons: string) =>
   `/videos/85bf5a79-3047-af6a-d042-58be4ff9ffb2/stream.mp4?&DeviceId=browser-dev&MediaSourceId=${ID}&VideoCodec=av1,hevc,h264,vp9&AudioCodec=aac,mp2,opus,flac&AudioStreamIndex=1&VideoBitrate=999616000&AudioBitrate=384000&PlaySessionId=abc&ApiKey=tok&TranscodingMaxAudioChannels=2&TranscodeReasons=${encodeURIComponent(reasons)}`;
 const OPT: PlanOptions = { runTicks: 600 * 1e7, deviceId: 'browser-dev', playSessionId: 'wpcopy1' };
-/** The plan, which has to be the original as it is. */
 function original(ms: ItemSource) {
   const plan = h.planDownload(ID, ms, OPT);
   if (plan.how !== 'original') throw new Error('not the original: ' + plan.how);
   return plan;
 }
-/** The plan, which has to be a conversion. */
 function conversion(ms: ItemSource, opt = OPT) {
   const plan = h.planDownload(ID, ms, opt);
   if (plan.how !== 'convert') throw new Error('not a conversion: ' + plan.how);
@@ -238,7 +228,7 @@ function conversion(ms: ItemSource, opt = OPT) {
   );
   eq(
     "plan: an original whose first and default-flagged tracks differ: its sound isn't known (converted instead)",
-    [pl.audio, pl.mixed],
+    [pl.audio, pl.soundUnknown],
     [null, true]
   );
   eq('plan: originals are never re-encoded', pl.reencode, false);
@@ -255,11 +245,10 @@ function conversion(ms: ItemSource, opt = OPT) {
   });
   eq(
     'plan: an original whose first track is the flagged one plays it',
-    [one.audio, one.mixed],
+    [one.audio, one.soundUnknown],
     [{ index: 1, codec: 'opus', channels: 2, lang: 'jpn' }, false]
   );
 }
-// ---- an original copy made before 2026-11-10 says the track it really plays (Show A S2: Japanese first, English flagged) ----
 {
   const mixed = {
     Id: 'm1',
@@ -447,7 +436,6 @@ function conversion(ms: ItemSource, opt = OPT) {
   eq('plan: no media source → refused', h.planDownload(ID, null, OPT).how, 'refuse');
 }
 
-// ---- small things ----
 eq(
   'setParams replaces case-insensitively and appends missing ones',
   h.setParams('/v?deviceid=a&x=1', { DeviceId: 'b c', New: '1' }),
@@ -493,7 +481,6 @@ eq('recState', [null, { complete: true }, { complete: false }, { complete: true,
 ]);
 eq('partName', [0, 13].map(h.partName), ['part-000.bin', 'part-013.bin']);
 
-// ---- the server's one conversion slot ----
 ok(
   'slotText: who, what, how long',
   /^alice is converting Dune right now \(for 7 min\)\. /.test(
@@ -511,7 +498,6 @@ eq(
 );
 eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key=S')], ['/v?a=1', '/v']);
 
-// ---- copyMeta / groupCopies: what a copy is, and the copies list ----
 {
   const ep = (
     ...[id, series, s, e, title, bytes]: [
@@ -584,7 +570,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
   );
 }
 
-// ---- dueForDrop: when a watched copy goes ----
 {
   const now = 1e12,
     epi = { type: 'Episode', watched: now - 3e6, seen: now - 7e5 },
@@ -612,12 +597,10 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     eq('dueForDrop: ' + why, h.dueForDrop({ itemId: 'x', ...rec }, now, { ...o, ...opts }), want);
 }
 
-// ---- downloading alongside a stream: shareGate / sharePace / shareBudget ----
 {
   const P = { calmMs: 60000, tailS: 3, startS: 400, stopS: 240, fallS: 45, frac: 0.5, floorBps: 5e5, maxBps: 1e7 };
   type Bank = Parameters<typeof h.shareGate>[0];
   const s = (o: Partial<Bank>): Bank => ({ ...{ ahead: 600, toEnd: 900, calmMs: 1e6, fall: 0, sharing: false }, ...o });
-  // want: the mode it goes in, or '-' and why not
   const gates: [why: string, o: Partial<Bank>, want: string][] = [
     ['settling after a start, stall or seek: no, whatever the bank', { calmMs: 59000, toEnd: 0 }, '-settling'],
     ['the rest of the item is in the bank: tail (full speed), even under the floor', { ahead: 100, toEnd: 2 }, 'tail'],
@@ -634,7 +617,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
       h.shareGate(s(o), P),
       want[0] === '-' ? { go: false, why: want.slice(1) } : { go: true, mode: want }
     );
-  // shareDepth: the thresholds for the bank the player holds (production: hls.js topped out ~325 s)
   const D = { ...P, minStartS: 120, startFrac: 0.8, plateauMs: 90000 };
   eq('shareDepth: still growing: startS/stopS as set', h.shareDepth(327, 89999, D, null), { startS: 400, stopS: 240 });
   eq('shareDepth: nothing seen yet: as set', h.shareDepth(0, 1e6, D, null), { startS: 400, stopS: 240 });
@@ -671,17 +653,13 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     [h.sharePace(null, 1e6, P), h.sharePace(3e6, null, P)],
     [5e5, 5e5]
   );
-  // a viewer's numbers: 24-min episodes (1452 s), a 600 s bank, a 500 MB copy; mid starts with ~1300 s left
   const o = (tail: number, mid: number) => ({ capS: 600, startS: 400, calmS: 60, tailBps: tail, midBps: mid });
   const mb = (x: number | null) => (x === null ? null : Math.round(x / 1e6));
-  // at 3 Mbps (mid at the 0.5 Mbps floor): this item's tail 225 MB + mid 40 MB = 265 MB before E(n+1);
-  // + 225 + 50 = 540 MB before E(n+2): E(n+1) won't make it, E(n+2) will
   eq(
     'shareBudget: 3 Mbps: ~265 MB before the next episode, ~540 MB before the one after',
     h.shareBudget(1300, [1452, 1452], o(3e6, 5e5)).map(mb),
     [265, 540]
   );
-  // at 20 Mbps (mid paced to 10 Mbps less the stream: 9 Mbps): plenty before the next one
   eq('shareBudget: 20 Mbps: the next episode fits', h.shareBudget(1300, [1452], o(20e6, 9e6)).map(mb), [2220]);
   eq(
     'shareBudget: a bank that never reaches the mid start (30 s, unpatched): the tail only',
@@ -696,11 +674,8 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
   eq('shareBudget: no speed known yet: try them all', h.shareBudget(1300, [1452, 1452], o(0, 5e5)), [null, null]);
 }
 
-// ---- readIndexFile: people's downloads hang on what other versions of the page wrote ----
 {
-  // (as a file has it: written by that version's code, its fields in its order)
   const first = {
-    // 2026-10-13, the first version: no rolls yet, and a record has no level, dl, ver, type or title
     v: 1,
     copies: {
       a1: {
@@ -803,7 +778,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
   eq("...nor in the first version's", JSON.stringify(old.copies), JSON.stringify(first.copies));
   eq('...which gets what it had none of', [old.v, old.rolls, old.done], [1, dict(), dict()]);
   eq('noCopies is one it reads', h.readIndexFile(JSON.parse(JSON.stringify(h.noCopies()))), h.noCopies());
-  // one that can't be read: the whole file isn't, so no save writes over the copies in it
   const broken = (part: object) =>
     h.readIndexFile({ ...now, copies: { ...now.copies, b2: { ...now.copies.b2, ...part } } });
   eq(
@@ -813,7 +787,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     ),
     [true, true, true, true, true]
   );
-  // ...nor where a field its deletion hangs on is there, but of a type no version wrote
   const odd = {
     complete: 1,
     kind: 1,
@@ -855,7 +828,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
   );
 }
 
-// ---- mergeIndex: two tabs, one index file ----
 {
   const J = (x: object) => JSON.stringify(x),
     rec = (id: string, extra?: Partial<CopyRecord>): CopyRecord => ({
@@ -869,7 +841,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     b = rec('b'),
     c = rec('c');
   const base = { a: J(a), b: J(b), c: J(c) };
-  // this tab: changed a, deleted b, added n; the file: another tab added x, deleted c, changed b
   const mem = {
     copies: { a: { ...a, watched: 5 }, c: rec('c'), n: rec('n') },
     done: { e1: 10 }
@@ -908,7 +879,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     Object.keys(h.mergeIndex(null, { copies: { n: rec('n') } }, dict()).copies),
     ['n']
   );
-  // an entry is never removed, only overtaken: a tombstone cleared here
   eq(
     "mergeIndex: a tombstone cleared here (a newer -when) beats the file's older one",
     h.mergeIndex({ copies: dict(), done: { e1: 4 } }, { copies: dict(), done: { e1: -8 } }, dict()).done.e1,
@@ -919,7 +889,6 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
     h.mergeIndex({ copies: dict(), done: { e1: 12 } }, { copies: dict(), done: { e1: -8 } }, dict()).done.e1,
     12
   );
-  // movies in pieces (idx.rolls): the same rules, their own base keys, apart from copies
   const r1: RollRecord = { itemId: 'm1', dir: 'm1', parts: { 0: 5 } },
     r2: RollRecord = { itemId: 'm2', dir: 'm2', parts: dict() };
   const rb = { a: J(a), 'roll:m1': J(r1), 'roll:m2': J(r2) };
@@ -989,13 +958,11 @@ eq('slotSrc: last or only', [h.slotSrc('/v?a=1&ApiKey=S'), h.slotSrc('/v?api_key
   eq('pickAudio: never an external track', h.pickAudio(ext, 'eng'), null);
 }
 
-// ---- watchedEnough: Jellyfin's "played" line ----
 eq('watchedEnough: past 90% of a 24-min episode', h.watchedEnough(1310, 1452, 0.9), true);
 eq('watchedEnough: just short of it', h.watchedEnough(1300, 1452, 0.9), false);
 eq('watchedEnough: no duration known yet', h.watchedEnough(50, 0, 0.9), false);
 eq('watchedEnough: NaN duration (metadata not loaded)', h.watchedEnough(50, NaN, 0.9), false);
 
-/** A folder that keeps what is written to it, and in which order files were closed or given up. */
 function fakeDir() {
   const files = dict<Buffer>(),
     log: string[] = [];
@@ -1029,7 +996,6 @@ function fakeDir() {
   return { files, log, getFileHandle };
 }
 
-// ---- PartSink: a byte stream into 10-byte parts in a fake directory; commits: rec.bytes at each ----
 const mk = () => {
   const dir = fakeDir(),
     rec: Pick<CopyRecord, 'parts' | 'bytes'> = { parts: [], bytes: 0 },
@@ -1067,11 +1033,10 @@ eq(
   [b.rec.parts, b.dir.log],
   [[10], ['close part-000.bin', 'abort part-001.bin']]
 );
-// a cut that can resume keeps what came down (2026-11-09): flushed and buffered bytes become a short part
 const k = mk();
 await k.sink.push(new Uint8Array(13));
 await k.sink.flush();
-await k.sink.push(new Uint8Array(2)); // buffered, not yet written
+await k.sink.push(new Uint8Array(2));
 await k.sink.keep();
 eq(
   'PartSink: keep commits the open part, short, so a resume starts after it',
@@ -1085,7 +1050,6 @@ const x = mk();
 await x.sink.push(new Uint8Array(20));
 await x.sink.end();
 eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10]);
-// ---- reloadFree: a dead tab's slot booking is freed by the reloaded page, once ----
 {
   const rec: Partial<CopyRecord> = { itemId: 'x', lease: 'abcdefghijklmnopqrstuvwx' },
     never: Partial<CopyRecord> = { itemId: 'y' };
@@ -1184,7 +1148,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   cancel2();
   eq('visibleDeadline: cancelled before it runs out', [live(), late], [0, 0]);
 }
-// ---- resuming: what a stopped download keeps, and where the rest comes from ----
 {
   const conv = {
     kind: 'convert',
@@ -1229,7 +1192,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     ],
     [true, true, true, false, false, false, false]
   );
-  // why a download was cut (2026-11-10: 37 retries in one download, and nothing on what ended each)
   eq(
     'cutKind: our own stall, a 5xx, else where the attempt was when the browser gave up',
     [
@@ -1238,9 +1200,10 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
       h.cutKind(new TypeError('Failed to fetch'), 'connect'),
       h.cutKind(new TypeError('network error'), 'body'),
       h.cutKind(null),
-      h.cutKind(new Error('x'), 'write')
+      h.cutKind(new Error('x'), 'write'),
+      h.cutKind(ce('short'), 'body')
     ],
-    ['stall', 'http503', 'connect', 'body', 'connect', 'write']
+    ['stall', 'http503', 'connect', 'body', 'connect', 'write', 'body']
   );
   eq(
     'cutKind: an error with a name of its own says so (a disk error counted as a drop)',
@@ -1290,10 +1253,9 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     ['empty: no', { ...conv, bytes: 0 }, plan, 'abc123', false]
   ];
   for (const [why, rec, pl, ver, want] of again) eq('keepPartial: ' + why, h.keepPartial(rec, pl, ver), want);
-  // a hidden tab's copy check on the server's word (2026-11-09: the queue waited behind it for the tab)
   const have = { ...conv, bytes: 5000 },
     ix: WholeWord = { ok: true, done: true, ver: 'abc123', init: 1355, whole: true, secs: 1440.2, size: 5000 };
-  const fine: object = { bad: null }; // (as the server says it)
+  const fine: object = { bad: null };
   const said = (o: object) => h.cacheVouches({ ...ix, ...fine, ...o }, have, 1440);
   eq(
     "cacheVouches: that file, whole, all here, the item's length",
@@ -1377,12 +1339,10 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   h.freshSession(orig);
   eq('freshSession: an original has none', orig.url, `/Items/${ID}/Download`);
 }
-// movies in pieces, each case on a page of its own (copies-page.ts): the server and Jellyfin say what they say there
 {
   const movie = (o?: PageOptions) => moviePage({ kind: 'cached', type: 'Movie', ...o }),
     OTHER = 'b'.repeat(32),
     play = { play: true, pos: 0 };
-  // open() twice for one movie (a fill ahead, then Play): both get the session's API
   const p = await movie();
   const got = await Promise.all([p.T.openPieces(MOVIE, { pos: 0 }), p.T.openPieces(MOVIE, play)]);
   eq(
@@ -1390,7 +1350,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     [typeof got[1]?.loaders, typeof got[1]?.close, got[0] === got[1]],
     ['function', 'function', true]
   );
-  // why open() gave the player nothing (the room's play row), each exit
   eq('rollWhy: a session given: none', p.lc.rollWhy(), '');
   eq("standAside: the player's movie stays", p.T.standAside(), false);
   const why = async (o: PageOptions, set?: (x: Awaited<ReturnType<typeof movie>>) => void) => {
@@ -1400,11 +1359,14 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     return [(await x.lc.roll(MOVIE, { pos: 0 })) === null, x.lc.rollWhy()];
   };
   eq('rollWhy: plays as is', await why({ kind: 'original' }), [true, 'as-is']);
-  eq('rollWhy: slot busy', await why({}, x => (x.slot = { ok: false, busy: { user: 'bob' } })), [true, 'slot-busy']);
-  eq('rollWhy: slot down', await why({}, x => (x.slot = { status: 500 })), [true, 'slot-error']);
+  eq('rollWhy: slot busy', await why({}, x => (x.bookingAnswer = { ok: false, busy: { user: 'bob' } })), [
+    true,
+    'slot-busy'
+  ]);
+  eq('rollWhy: slot down', await why({}, x => (x.bookingAnswer = { status: 500 })), [true, 'slot-error']);
   eq('rollWhy: no cache', await why({ kind: 'direct' }), [true, 'no-cache']);
-  eq('rollWhy: anything else', await why({}, x => (x.planned = 500)), [true, 'error']);
-  eq('rollWhy: off', await why({ on: false }), [true, 'off']);
+  eq('rollWhy: anything else', await why({}, x => (x.planStatus = 500)), [true, 'error']);
+  eq('rollWhy: off', await why({ partyCopies: false }), [true, 'off']);
   eq('rollWhy: no index yet', await why({}, x => (x.st.idx = null)), [true, 'not-ready']);
   eq('rollWhy: streaming only', await why({}, x => (x.streamOnly = true)), [true, 'streaming-only']);
   eq('rollWhy: play off', await why({}, x => x.kept.set('wp_lc_play', 'stream')), [true, 'play-off']);
@@ -1420,13 +1382,12 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     await x.T.openPieces(OTHER, { pos: 0 });
     eq('rollWhy: a fill ahead never writes it', x.lc.rollWhy(), 'kept');
   }
-  // not at the conversion yet: the player's wait runs out
   {
     const x = await movie({ kind: 'fetching' }),
-      { ix } = x;
-    x.ix = { ...ix, frags: [], done: false };
-    x.asks = () => (x.skew += 5000); // (between two looks at it)
-    x.lc.setRoomList([]); // (nothing books it again to download it ahead)
+      { serverIndex: ix } = x;
+    x.serverIndex = { ...ix, frags: [], done: false };
+    x.asks = () => (x.clockAheadMs += 5000);
+    x.lc.setRoomList([]);
     eq(
       'rollWhy: not converted that far',
       [await x.lc.roll(MOVIE, { pos: 0 }), x.lc.rollWhy()],
@@ -1438,27 +1399,25 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
       [...x.leases],
       ['L']
     );
-    x.ix = ix;
+    x.serverIndex = ix;
     await x.tick();
     eq('...until the server has all of it', [[...x.leases], x.takes], [[], 1]);
   }
-  // a step of the player's open that went quiet (2026-11-10 review): the player isn't held, nor the session left open
   {
     const x = await movie();
     const quiet = async (id: string) => {
       x.hold = 'plan';
       const opening = x.lc.roll(id, { pos: 0 });
-      await until('its deadline', () => x.later.some(([, ms]) => ms === 30000));
-      for (const [f] of x.later.splice(0).filter(([, ms]) => ms === 30000)) f();
+      await until('its deadline', () => x.longTimers.some(([, ms]) => ms === 30000));
+      for (const [f] of x.longTimers.splice(0).filter(([, ms]) => ms === 30000)) f();
       return [await opening, x.lc.rollWhy()];
     };
     eq('openPieces: a quiet step: the movie streams', await quiet(MOVIE), [null, 'slow']);
     eq("openPieces: and the next movie isn't held off as busy", await quiet(OTHER), [null, 'slow']);
   }
-  // an episode due and a movie filling ahead: it stops only once the server holds the whole conversion
   {
     const x = await movie();
-    x.ix = { ...x.ix, done: false };
+    x.serverIndex = { ...x.serverIndex, done: false };
     const fill = there(await x.T.openPieces(MOVIE, { pos: 0 }));
     eq(
       'standAside: still converting (the slot is taken anyway, and the parts would go)',
@@ -1473,7 +1432,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
       [true, true, false]
     );
   }
-  // the movies nobody opened for two weeks go half a minute after the first need of one in pieces, not before
   {
     const DAY = 86400000,
       roll = (id: string, days: number) => ({
@@ -1485,28 +1443,26 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
         used: Date.now() - days * DAY
       });
     const x = await movie({
-      index: indexOf([], [roll(OTHER, 15), roll('c'.repeat(32), 13)]),
-      files: [
+      savedIndex: indexOf([], [roll(OTHER, 15), roll('c'.repeat(32), 13)]),
+      savedFiles: [
         ['b', 'p0', 'x'],
         ['c', 'p0', 'x']
       ]
     });
-    const sweeps = () => x.later.filter(([, ms]) => ms === 30000).length;
+    const sweeps = () => x.longTimers.filter(([, ms]) => ms === 30000).length;
     x.lc.setRoomList([]);
     await x.quiet();
     eq('sweep: none on a page that needs no movie in pieces', sweeps(), 0);
     await x.lc.roll(MOVIE, { pos: 0 });
     await x.lc.roll(MOVIE, { pos: 0 });
-    for (const [f] of x.later.splice(0)) f();
+    for (const [f] of x.longTimers.splice(0)) f();
     await x.tick();
     const left = Object.keys((await x.index()).rolls).map(id => id[0]);
     eq('sweep: what is two weeks old goes, and its folder', left.sort(), ['c', MOVIE[0]]);
     eq('...the other one stays', [await x.file('b', 'p0'), await x.file('c', 'p0')], [undefined, 1]);
   }
 }
-// ---- the room's player: what plays, and why not (pure) ----
 {
-  // (the rest of copyWhy, sourceDiff, soundFits and copyGone: end to end, through copyFor below)
   const why = (o: Partial<Parameters<typeof h.copyWhy>[0]>) =>
     h.copyWhy({
       ...{ enabled: true, idx: true, streamOnly: false, playOff: false, rec: { complete: true } },
@@ -1546,10 +1502,9 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   eq('roomOrder: no episodes', h.roomOrder([], [{ Id: 'm' }], wanted), 'movies');
   eq('roomOrder: nothing', h.roomOrder([{ Id: 'done' }], [], wanted), '');
 }
-// ---- the real local-copy.js on a stub page: copyFor, roomTick ----
 {
   const bare = (name: string) => Object.assign(new Error(name), { name });
-  type Mode = 'ok' | 'busy' | 'missing' | 'noroot'; // of the disk: how a file, or all of it, can't be read
+  type Mode = 'ok' | 'busy' | 'missing' | 'noroot';
   const page: {
     mode: Mode;
     so: boolean;
@@ -1576,7 +1531,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
         : page.mode === 'missing'
           ? Promise.reject(bare('NotFoundError'))
           : Promise.resolve({ getFile }),
-    getDirectoryHandle: (): Promise<object> => Promise.resolve(folder), // (root() gives this too: the store's folder)
+    getDirectoryHandle: (): Promise<object> => Promise.resolve(folder),
     removeEntry: () => (page.rm ? Promise.reject(bare(page.rm)) : Promise.resolve())
   };
   const readRow = recordOf((x): unknown => x),
@@ -1674,7 +1629,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   });
   const download = (o?: Partial<Job>): Job => ({
     ...{ itemId: id, auto: false, state: 'downloading', ctrl: new AbortController() },
-    ...{ samples: [], speed: 0, t0: 0, hidden0: false },
+    ...{ samples: [], bytesPerS: 0, t0: 0, hidden0: false },
     ...o
   });
   const fresh = (rec?: CopyRecord) => {
@@ -1698,7 +1653,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   eq('copyFor: but not on screen', st.playing, 'before');
   eq('copyFor: a whole copy', await ask(), { url: 'blob:copy', why: '', pct: 100, sound: null });
   eq('copyFor: it counts as on screen', [st.playing, stale()], [id, false]);
-  // #17, the failures: a copy is lost only if it really is
   const unread: [mode: Mode, gone: boolean][] = [
     ['busy', false],
     ['noroot', false],
@@ -1734,7 +1688,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     fresh(copy());
     eq('copyFor: a new copy of it', [(await ask()).url, page.urls], ['blob:copy', 1]);
   }
-  // the room moves on: the address of the one before goes, once no player shows it
   {
     const other = 'b'.repeat(32),
       ids = () => Object.keys(st.urls).sort();
@@ -1753,7 +1706,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     page.videos = [];
     page.url = 'blob:copy';
   }
-  // #17, the library file
   fresh(copy());
   eq('copyFor: the file changed', await ask({ Id: 'm1', Size: 101 }), { url: null, why: 'source-changed', pct: 100 });
   eq('copyFor: that makes it stale', stale(), true);
@@ -1765,7 +1717,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   );
   fresh(copy());
   eq('copyFor: the same source, whatever the case', (await ask({ Id: 'M1', Size: 100 })).url, 'blob:copy');
-  // the sound: the copy's own
   fresh(copy({ audio: { index: 2 } }));
   eq("copyFor: the copy's sound asked for", (await ask(MS, 2)).url, 'blob:copy');
   eq(
@@ -1774,7 +1725,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     ['other-audio', null]
   );
   eq('copyFor: none asked for', (await ask(MS, null)).url, 'blob:copy');
-  // the reasons, end to end
   fresh();
   eq('copyFor: nothing here', await ask(), { url: null, why: 'not-listed', pct: null });
   lc.setRoomList([{ Id: id.toUpperCase(), Type: 'Episode' }]);
@@ -1803,7 +1753,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   fresh(copy());
   st.idx = null;
   eq('copyFor: no index', (await ask()).why, 'not-ready');
-  // a decode error (room/player/): it goes as an outdated copy does
   fresh(copy());
   lc.copyBad(id.toUpperCase());
   eq('copyBad: stale', stale(), true);
@@ -1813,7 +1762,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     ['b'.repeat(32) in idx().copies, stale()],
     [false, true]
   );
-  // a sound picked in the room becomes the show's
   const ms2 = {
     Id: 'm2',
     MediaStreams: [
@@ -1828,11 +1776,9 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   lc.soundPick('s1', ms2, 9);
   eq('soundPick: no language, no track: it stays', store.get('wp_lc_lang:s1'), 'jpn');
   eq('getItem: a queued id', (await lc.getItem(id.toUpperCase())).Type, 'Episode');
-  // roomTick: the episodes on the list before its movies, through the real tick
   const opened: string[] = [],
     mv = { Id: 'c'.repeat(32), Type: 'Movie', pos: 0 },
     ep = { Id: 'b'.repeat(32), Type: 'Episode', Name: 'E' };
-  // (a movie opened in pieces ends at once too, on the stub; a fill() of ours stays)
   let cur: Session | null = null;
   Object.defineProperty(T.pieces, 'cur', {
     get: () => cur,
@@ -1845,13 +1791,12 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   const fill = (o: Partial<Session>): Session => {
     const s: Session = {
       ...{ itemId: mv.Id, job: { itemId: mv.Id, auto: true }, play: false, now: false, pos: 0, closed: false },
-      ...{ files: new Map(), fetch: { i: 0, ctrl: new AbortController() }, bursting: false, samples: [], speed: 0 },
+      ...{ files: new Map(), fetch: { i: 0, ctrl: new AbortController() }, bursting: false, samples: [], bytesPerS: 0 },
       ...{ ix: null, ...o }
     };
     cur = s;
     return s;
   };
-  // (a download started here ends at once, on the stub: the job is seen as it starts)
   let job: Job | null = null;
   const jobs: string[] = [];
   Object.defineProperty(st, 'job', {
@@ -1878,7 +1823,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   };
   planned(mv.Id, 'convert');
   const tick = async () => {
-    page.skew += 11 * 60000; // (a movie that didn't come is tried again after ten)
+    page.skew += 11 * 60000;
     there(page.drive)();
     for (let i = 0; i < 20; i++) await new Promise(d => setImmediate(d));
   };
@@ -1892,7 +1837,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   jobs.length = 0;
   await tick();
   eq('roomTick: the episodes here: the movie', [opened, jobs], [[mv.Id], []]);
-  // a fill ahead under way: it stays while it can't yield, and an episode due stops it when it can
   opened.length = 0;
   fresh();
   const ix = coming(false),
@@ -1909,7 +1853,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   const alone = fill({ ix: coming(true) });
   await tick();
   eq("roomTick: no episode due: the fill isn't stopped", [alone.closed, opened.length], [false, 0]);
-  // ---- 2026-11-24: a room's movies: not held by Episodes ahead, whole where they play as they are ----
   cur = null;
   fresh();
   store.set('wp_lc_ahead', '0');
@@ -1923,7 +1866,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   lc.setRoomList([asIs]);
   await tick();
   eq('roomTick: a movie that plays as it is comes whole', [opened, jobs], [[], [asIs.Id]]);
-  planned(asIs.Id, 'original'); // (the try dropped its plan, to ask afresh)
+  planned(asIs.Id, 'original');
   eq('nowState: a movie can be downloaded now', [lc.nowState().can, lc.nowState().why], [true, '']);
   fresh();
   jobs.length = 0;
@@ -1950,7 +1893,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   fill({ now: true });
   eq('nowState: filling now', lc.nowState(), { can: false, why: 'downloading' });
   cur = null;
-  // the room's settings: the page's, when it says a key is the room's; another room's page has its own
   store.delete('wp_lc_ahead');
   const rooms = { A: new Map<string, string>(), B: new Map<string, string>() };
   let now: keyof typeof rooms = 'A';
@@ -1974,13 +1916,11 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     ['wp_lc_ahead', 'wp_lc_budget_gb', 'wp_lc_quality'].map(k => store.get(k)),
     [undefined, '40', undefined]
   );
-  // the storage: every room's copies count in it
   fresh(copy({ bytes: 100 }));
   idx().rolls.x = { itemId: 'x', dir: 'x', parts: { 0: 7 }, init: 0 };
   eq('usedBytes: in room B, all of it', lc.usedBytes(), 107);
   now = 'A';
   eq('usedBytes: in room A, the same', lc.usedBytes(), 107);
-  // the storage row (2026-11-25): what the browser lets the site keep, and what's in use
   eq("storageRow: the browser's storage", h.storageRow({ quota: 10e9, usage: 3e9 }, 2e9, 10.74e9, 'browser'), {
     quotaMb: 10000,
     usedMb: 3000,
@@ -2023,7 +1963,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     ['full', 10000, 1200, 'carol']
   ]);
   delete storage.estimate;
-  // a movie taken as a whole copy from its pieces plays its parts under their own names
   const asked2: string[] = [],
     gf = folder.getFileHandle;
   Object.assign(folder, {
@@ -2045,7 +1984,6 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     [true, true]
   );
   H.roomSetting = () => false;
-  // ---- 2026-11-11: what stopped a download, and every delete, reach /telemetry ----
   fresh(copy());
   st.job = download();
   T.stop('stream');

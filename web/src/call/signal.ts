@@ -19,12 +19,10 @@ export const readCandidate: Reader<RTCIceCandidateInit> = shape(
 );
 export const readDescription: Reader<RTCSessionDescriptionInit> = shape({ type: sdpType }, { sdp: text });
 
-/** What an `rtc` carries for its sender: `g`, the generation of their connection, and the signal itself. */
 export function readRtc(data: unknown): { g?: unknown; d?: unknown } {
   return fields(data);
 }
 
-/** On a pair's `ctl` channel. `g`, `kind` and `data` are what `rtc` carries too: pairs.ts reads both alike. */
 export type CtlMessage =
   | { t: 'sig'; kind: unknown; g: unknown; data: unknown }
   | { t: 'caps'; down: Tier } // the most I want from you

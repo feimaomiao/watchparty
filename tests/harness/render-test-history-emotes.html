@@ -4,17 +4,13 @@
 <body>
 <script src="room-host-stub.js"></script>
 <script>
-  // Harness for the join race: the `joined` frame's history is drawn before /emotes.json
-  // answers, so those rows were tokenized against an empty map. When the map lands, the rows
-  // already on screen (and the quote of a reply) must show the emote images, and a row that is
-  // nothing but emotes must turn jumbo.
   function svg(w, h, fill) {
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
       '<rect width="100%" height="100%" fill="' + fill + '"/></svg>');
   }
   var MAP = { KEKW: { url: svg(32, 32, '#e0a030'), zw: false } };
-  var releaseEmotes;              // the harness decides when /emotes.json answers
+  var releaseEmotes;
   var emotesGate = new Promise(function (r) { releaseEmotes = r; });
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {
@@ -37,20 +33,18 @@
     T.state.user = 'Alice';
     T.state.open = true;
 
-    // history replay, before the emote map is here
     T.addMessage({ id: 1, user: 'bob', nick: 'Bob', text: 'KEKW', ts: T0 }, true);
     T.addMessage({ id: 2, user: 'bob', nick: 'Bob', text: 'that was KEKW :)', ts: T0 + 10,
                    reactions: { '👍': ['Alice'] } }, true);
     T.addMessage({ id: 3, user: 'carol', nick: 'Carol', text: 'agreed', ts: T0 + 20,
                    replyTo: { id: 1, user: 'bob', nick: 'Bob', text: 'KEKW' } }, true);
-    // the board's replayed stickers, also before the map: one emote, one plain glyph
     var O = window.__WATCHPARTY_TEST__;
     O.addSticker({ id: 's1', user: 'bob', nick: 'Bob', e: 'KEKW', x: 0.5, y: 0.5, s: 1, ttl_ms: 60000, replayed: true });
     O.addSticker({ id: 's2', user: 'bob', nick: 'Bob', e: '🎉', x: 0.3, y: 0.3, s: 1, ttl_ms: 60000, replayed: true });
-    c.stkBefore = document.querySelectorAll('.wp-stk .wp-stk-img').length;              // want 0
+    c.stkBefore = document.querySelectorAll('.wp-stk .wp-stk-img').length;
     var rows = document.querySelectorAll('.wp-msg');
-    c.before = document.querySelectorAll('.wp-msg img.wp-emote').length;   // want 0: the race
-    c.beforeText = rows[0].querySelector('.wp-text').textContent;           // 'KEKW' as a word
+    c.before = document.querySelectorAll('.wp-msg img.wp-emote').length;
+    c.beforeText = rows[0].querySelector('.wp-text').textContent;
 
     releaseEmotes();
     setTimeout(function () {
@@ -62,14 +56,14 @@
       c.row2Glyph = rows[1].querySelectorAll('.wp-text .wp-emoji').length;
       c.row2Text = rows[1].querySelector('.wp-text').textContent;
       c.row2Jumbo = rows[1].classList.contains('wp-msg--jumbo');
-      c.row2Cont = rows[1].classList.contains('wp-msg--cont');      // grouping left alone
+      c.row2Cont = rows[1].classList.contains('wp-msg--cont');
       c.row2Reacts = rows[1].querySelectorAll('[data-wp="reacts"] *').length > 0;
       c.quoteImgs = rows[2].querySelectorAll('.wp-quote-text img.wp-emote').length;
       c.row3Text = rows[2].querySelector('.wp-text').textContent;
-      c.stkImgs = document.querySelectorAll('.wp-stk .wp-stk-img').length;               // KEKW
+      c.stkImgs = document.querySelectorAll('.wp-stk .wp-stk-img').length;
       c.stkGlyphs = Array.prototype.map.call(document.querySelectorAll('.wp-stk .wp-stk-glyph'),
-        function (g) { return g.textContent; });                                         // ['🎉']
-      c.stkWho = document.querySelectorAll('.wp-stk .wp-stk-who').length;                // 2, kept
+        function (g) { return g.textContent; });
+      c.stkWho = document.querySelectorAll('.wp-stk .wp-stk-who').length;
 
       var ok = c.before === 0 && c.beforeText === 'KEKW' && c.rows === 3 &&
         c.row1Imgs === 1 && c.row1Jumbo === true &&

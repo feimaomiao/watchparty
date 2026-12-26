@@ -1,9 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>call peer</title>
-<!-- One call peer for realtime-test-call.html (loaded in an iframe, #name in the URL). Talks to
-     the parent (a fake watchparty relay) over postMessage, since file:// frames are opaque
-     origins. Not a harness itself: run-tests.sh only runs render-*.html and realtime-*.html. -->
+<!-- file:// frames are opaque origins: the parent is reached by postMessage. -->
 <script>window.__wpCallDebug = /debug/.test(location.search);</script>
 <script src="../../web/dist/call.js"></script>
 <script>
@@ -44,8 +42,6 @@
     });
   }
 
-  // The party room's two duck methods (each fixture has them only after duckHost), what they were
-  // pushed, and a 10 ms watch of the received voice: when it went over the open threshold.
   var duck = { on: true, log: [], onsets: [], watch: null };
   function duckHost(on) {
     duck.log = [];
@@ -105,7 +101,6 @@
       else if (d.cmd === 'duckWanted') { duck.on = !!d.on; reply(true); }
       else if (d.cmd === 'duckCfg') { Object.assign(__WP_CALL_TEST__.DUCK, d.cfg); reply(true); }
       else if (d.cmd === 'setMic') { __wpCall.setMic(d.on); reply(true); }
-      // silence with the mic still announced as on: what a pause in talking looks like to the peer
       else if (d.cmd === 'gate') { __wpCall._debug.S.local.getAudioTracks()[0].enabled = !!d.on; reply(true); }
       else if (d.cmd === 'peerVol') { __wpCall.setPeerVolume(d.user, d.v, d.m); reply(true); }
       else if (d.cmd === 'audioMuted') {

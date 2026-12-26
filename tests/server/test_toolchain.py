@@ -1,10 +1,3 @@
-"""One lookup of the checkout's Python, Google Chrome and npm packages, tests/toolchain.ts.
-
-Each script used to carry its own, right on the machine it was written on: on Windows ./run-tests.sh said
-there was no .venv, so neither the tests nor the commit hook ran there, and a fix to one e2e script left
-eleven copies behind.
-"""
-
 from __future__ import annotations
 
 import os
@@ -24,10 +17,8 @@ HARD_CODED = re.compile(
     r"|\brequire\(\s*['\"]playwright|(\bfrom|\bimport) *\(?\s*['\"](playwright|vite|eslint)\b"
     r"|web['\"/\\, ]+dist\b"
 )
-# the build and the lint themselves, and what a harness page loads, which only a browser of toolchain.ts opens
 OWN_LOOKUP = ("build-web.ts", "eslint.config.ts", "tests/harness/room-host-stub.js")
 
-# a type is gone before anything runs (and `import ts from 'typescript'` is this checkout's, whoever asks)
 TYPE_IMPORT = re.compile(r"^import type\b[^;]*;", re.M)
 
 MADE = re.compile(r"mkdtempSync\(.*['\"](wp-[\w-]+-)['\"]\)")
@@ -44,12 +35,10 @@ def scripts() -> list[str]:
         text=True,
         check=True,
     )
-    # .claude/ and .agents/ hold vendored skills
     return [f for f in got.stdout.split() if f != OWNER and not f.startswith((".claude/skills/", ".agents/"))]
 
 
 def looked_up(code: str, comment: str = r"(^|\s)//.*") -> list[int]:
-    """The lines that find one of these themselves."""
     code = TYPE_IMPORT.sub(lambda m: "\n" * m[0].count("\n"), code)
     return [n for n, line in enumerate(code.splitlines(), 1) if HARD_CODED.search(re.sub(comment, "", line))]
 
@@ -90,7 +79,6 @@ def test_what_counts_as_a_lookup() -> None:
 
 
 def test_no_script_picks_a_port_itself() -> None:
-    """The same script in two worktrees met on it, and a server left on it answered with old code."""
     fixed = re.compile(
         r"--port['\", ]+\d|[lL]isten\([1-9]|TCPSite\([^)]*, [1-9]\d+\)|(?<!\$)\bport\s*[=:|(]+\s*[1-9]\d{3}"
         r"|goto\(['\"`]http://127\.0\.0\.1:\d|(?:BASE|WP2?) = ['\"`]http://127\.0\.0\.1:\d",
@@ -111,7 +99,6 @@ def test_no_script_picks_a_port_itself() -> None:
 
 
 def test_a_script_that_starts_the_server_takes_its_port_from_us() -> None:
-    """freePort() builds web/dist/ first: a server started on another port could answer with old pages."""
     asks = re.compile(r"\bfreePort\(\)|\bfreePort\b.*\btoolchain\b|['\"]\./addresses\.ts['\"]")
     e2e = [f for f in scripts() if f.startswith("tests/e2e_") and not f.endswith(".sh")]
     start = [f for f in e2e if re.search(r"spawn\(\s*(?:\w+\.)?PY\b", read(f))]
@@ -145,7 +132,6 @@ def test_what_old_runs_left_is_swept(tmp_path: Path) -> None:
 
 
 def test_a_scratch_script_finds_what_the_repo_uses(tmp_path: Path) -> None:
-    """Scripts written outside the repo kept meeting "Cannot find module 'playwright'"."""
     js, py = tmp_path / "x.js", tmp_path / "x.py"
     js.write_text("require('playwright'); console.log(process.argv[2]);", encoding="utf-8")
     py.write_text("import aiohttp, watchparty; print('ok')", encoding="utf-8")
@@ -157,7 +143,6 @@ def test_a_scratch_script_finds_what_the_repo_uses(tmp_path: Path) -> None:
 
 
 def checkout(tmp_path: Path, build: str = "") -> Path:
-    """tests/toolchain.ts alone in a folder, with a build that leaves a mark and packages that do nothing."""
     for name in ("vite", "playwright", "typescript/bin"):
         (tmp_path / "repo/node_modules" / name).mkdir(parents=True)
     (tmp_path / "repo/node_modules/playwright/index.js").write_text("exports.chromium = null;", encoding="utf-8")
@@ -176,7 +161,6 @@ def node(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_a_worktree_uses_its_own_packages_alone(tmp_path: Path) -> None:
-    """With the main checkout's, all went well until the sources imported a package: Vite looks beside them only."""
     repo, tree = checkout(tmp_path), tmp_path / "tree"
     git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
     subprocess.run([*git, "init", "-q"], check=True)
@@ -191,22 +175,19 @@ def test_a_worktree_uses_its_own_packages_alone(tmp_path: Path) -> None:
         assert len(got.stderr.strip().split("\n")) == 1, got.stderr
 
 
-# what a script needs to look at a page, or to serve it
 HANDLES = (".CHROME", ".playwright", ".WEB_DIST", ".freePort()")
 
 
 def test_no_script_gets_at_the_pages_without_a_build(tmp_path: Path) -> None:
-    """The harness runners passed on an old web/dist/ when run by themselves."""
     repo = checkout(tmp_path)
     for name in HANDLES:
         got = node(repo, "-e", f"const t = require('./tests/toolchain.ts').default; t{name}; t.WEB_DIST")
-        assert (got.returncode, got.stderr) == (0, "BUILT\n"), name  # once
+        assert (got.returncode, got.stderr) == (0, "BUILT\n"), name
     got = node(repo, OWNER, "run", "scratch.js")
     assert (got.stdout, got.stderr) == ("ran\n", "BUILT\n")
 
 
 def test_a_build_that_fails_stops_the_script(tmp_path: Path) -> None:
-    """Even one that takes a missing package for a reason to skip (run-realtime.ts)."""
     repo = checkout(tmp_path, "process.exit(1);")
     for name in HANDLES:
         got = node(repo, "-e", f"try {{ require('./tests/toolchain.ts').default{name} }} catch {{}}; console.log('on')")
@@ -224,7 +205,6 @@ module.exports = { chromium: { launch: async () => ({ newContext }), connect: as
 
 @pytest.mark.parametrize("start", ["launch", "connect"])
 def test_an_error_on_a_page_fails_the_script(tmp_path: Path, start: str) -> None:
-    """Scripts passed, or only logged it, with a ReferenceError every second in room.js."""
     repo = checkout(tmp_path)
     (repo / "node_modules/playwright/index.js").write_text(FAKE_PLAYWRIGHT, encoding="utf-8")
     js = """
@@ -247,7 +227,6 @@ def test_the_python_it_finds_runs_the_server() -> None:
 
 
 def test_a_simulation_on_another_checkout_asks_for_its_packages(tmp_path: Path) -> None:
-    """In one line, before anything is built or Chrome is looked for: Vite named the first import it couldn't find."""
     (tmp_path / "build-web.ts").write_text("", encoding="utf-8")
     env = dict(os.environ, WP_SIM_ROOT=str(tmp_path))
     script = os.path.join(ROOT, "tests", "e2e_sim", "lib.ts")

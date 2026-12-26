@@ -5,19 +5,12 @@
 <link rel="stylesheet" href="../../web/dist/ui-base.css">
 <link rel="stylesheet" href="no-motion.css"></head>
 <body>
-<!-- Harness for the call's video in its own tab (the dock's ↗, callview/video-tab.ts popOut): the tiles
-     move into a stage in that window (every camera apart, you as the inset), this page shows none
-     of them, the pictures are measured there for call.js, pure call keeps them there, and they come
-     home when ↗ is pressed again, when the tab is closed, and are gone when the call ends (which
-     closes it). A blocked pop-up says so. The "tab" is a same-origin iframe off screen (window.open
-     is stubbed to return its window). Title: POPOUT_OK / POPOUT_FAIL: <reasons>. -->
 <video id="movie" muted></video>
 <script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
   var movie = document.getElementById('movie');
   Object.defineProperty(movie, 'paused', { get: function () { return true; } });
-  // window.open: a fresh off-screen iframe per call (null while "blocked"); close() removes it
   var frames = [], blocked = false, openedNames = [];
   window.open = function (u, name) {
     openedNames.push(name);
@@ -56,7 +49,6 @@
     var a = rs[i], b = rs[j]; if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) return false; } return true; }
   function T() { return window.__WATCHPARTY_TEST__; }
   function remoteTiles(root) { return $$('.wp-tile:not(.wp-tile--self)', root); }
-  // the notices (pop-ups since 10-31: the overlay's record of them, as they fade after 5 s)
   function sysText() { return (T().notices || []).map(function (n) { return n.text; }).join(' | '); }
   var NAMES = ['Bob', 'Cara', 'Dan'], STREAMS = {};
   function call() {
@@ -71,7 +63,6 @@
            local: { stream: STREAMS.me, mic: true, cam: true }, peers: peers });
   }
   function popDoc() { var f = frames[frames.length - 1]; return f && f.parentNode ? f.contentDocument : null; }
-  // a pointer drag on el (in the tab: its own PointerEvent), from its point (fx, fy) by (dx, dy)
   function drag(el, dx, dy, fx, fy) {
     var W = el.ownerDocument.defaultView, r = R(el), x = r.left + r.width * (fx === undefined ? 0.5 : fx), y = r.top + r.height * (fy === undefined ? 0.5 : fy);
     function ev(type, cx, cy) { el.dispatchEvent(new W.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 7, clientX: cx, clientY: cy })); }
@@ -85,13 +76,12 @@
   setTimeout(function () {
     var p = T().state.panel, btn, d, stage;
     try {
-      T().state.btn.click();                                   // the chat open, docked (default sidebar)
+      T().state.btn.click();
       call();
       btn = $('[data-wp="callpop"]');
       ck('0 dock has the ↗ button, not pressed', vis(btn) && btn.getAttribute('aria-pressed') === 'false');
       ck('0 cameras in the sidebar', remoteTiles(p).length === 3);
 
-      // ---- 1 ↗: every picture moves to the stage in the new tab ----
       btn.click();
       d = popDoc();
       stage = d && $('[data-wp="popstage"]', d);
@@ -103,20 +93,19 @@
       ck('1 the same streams', st.every(function (t) { var v = $('video', t); return v.muted && [STREAMS.p0, STREAMS.p1, STREAMS.p2].indexOf(v.srcObject) !== -1; }));
       ck('1 ↗ pressed', btn.getAttribute('aria-pressed') === 'true' && btn.classList.contains('wp-cb--on'));
     } catch (e) { fails.push('A threw: ' + e.message); done(); return; }
-    setTimeout(function () {                                  // the stylesheet in the tab, then a relayout
+    d.querySelector('link[rel="stylesheet"]').addEventListener('load', function () {
       try {
         var sr = R(stage), rs = remoteTiles(stage).map(R);
         ck('2 the stage fills the tab', vis(stage) && Math.abs(sr.width - 960) <= 1 && Math.abs(sr.height - 540) <= 1, sr.width + 'x' + sr.height);
         ck('2 pictures apart, 16:9, big', rs.length === 3 && apart(rs) && rs.every(function (r) { return Math.abs(r.width / r.height - 16 / 9) < 0.03 && r.height > 120; }),
            JSON.stringify(rs.map(function (r) { return [r.width, r.height]; })));
-        emit({});                                              // a later snapshot keeps them there
+        emit({});
         ck('2 still in the tab after a render', remoteTiles(stage).length === 3 && $$('.wp-tile', document).length === 0);
         var h = lastHeights();
         ck('2 call.js told their size in the tab', ['p0', 'p1', 'p2'].every(function (k) { return h[k] > 120; }), JSON.stringify(h));
         ck('2 no picture-in-picture button there', $$('[data-wp="pip"]', stage).every(function (b) { return !vis(b); }));
-        T().checkTiles();                                      // the watchdog judges them there (no throw)
+        T().checkTiles();
 
-        // ---- 2b the pictures in the tab are dragged: moved, resized, kept through renders ----
         var arrange = $('[data-wp="poparrange"]', d), t0 = remoteTiles(stage)[0], auto0 = R(t0), selfT = $('.wp-tile--self', stage), autoSelf = R(selfT);
         ck('2b no Arrange before anything moved', arrange && !vis(arrange));
         drag($('video', t0), -60, 40);
@@ -141,14 +130,12 @@
         drag(pinB, 80, 0);
         ck('2b a button is still a click, not a drag', near(R(t0), beforePin), rs4(beforePin) + ' -> ' + rs4(R(t0)));
 
-        // ---- 3 pure call keeps them in the tab; this page's stage stays hidden ----
         $('[data-wp="callpure"]').click();
         ck('3 pure: still in the tab', has('wp-pure') && remoteTiles(stage).length === 3);
         ck('3 pure: no stage over this page', !$$('.wp-stage', document).some(vis));
         $('[data-wp="callpure"]').click();
         ck('3 pure off: still in the tab', !has('wp-pure') && remoteTiles(stage).length === 3);
 
-        // ---- 4 ↗ again: the tab closes, the pictures come home ----
         btn.click();
         ck('4 the tab closed', !popDoc());
         ck('4 back in the sidebar', remoteTiles(p).length === 3 && !has('wp-callpop') && btn.getAttribute('aria-pressed') === 'false');
@@ -157,10 +144,8 @@
            $$('.wp-tile', p).map(function (t) { return t.className + '|' + t.style.cssText; }).join(' / '));
         ck('4 no resize corner on this page', $$('.wp-tile-size', p).every(function (g) { return !vis(g); }));
 
-        // ---- 5 the viewer closes the tab ----
         btn.click();
         ck('5 out again', remoteTiles(popDoc()).length === 3);
-        // (the tab's stylesheet is still loading: its spots read from the inline geometry)
         var d5 = popDoc(), st5 = $('[data-wp="popstage"]', d5);
         function spot(t) { return { left: parseFloat(t.style.left), top: parseFloat(t.style.top), width: parseFloat(t.style.width) }; }
         ck('5 the moved pictures are back where they were put', near(spot($('.wp-tile--self', st5)), s0) && remoteTiles(st5).some(function (t) { return near(spot(t), g0); }),
@@ -176,20 +161,17 @@
           ck('5 closed by the viewer: back in the sidebar', remoteTiles(p).length === 3 && !has('wp-callpop') && btn.getAttribute('aria-pressed') === 'false',
              remoteTiles(p).length);
 
-          // ---- 6 a blocked pop-up says so ----
           blocked = true;
           btn.click();
           blocked = false;
           ck('6 blocked: told', /blocked the new tab/.test(sysText()), sysText());
           ck('6 blocked: pictures stay', remoteTiles(p).length === 3);
 
-          // ---- 7 the call ends: the tab closes ----
           btn.click();
           ck('7 out', !!popDoc());
           emit({ inCall: false, peers: {}, members: [] });
           ck('7 call over: tab closed, no tiles', !popDoc() && $$('.wp-tile', document).length === 0 && !has('wp-callpop'));
 
-          // ---- 8 pure call, out to the tab, the viewer closes it: back on this page's stage ----
           call();
           $('[data-wp="callpure"]').click();
           btn.click();
@@ -207,7 +189,6 @@
                t8.length + ' ' + t8.map(function (t) { return t.className + '|' + rs4(R(t)); }).join(' / '));
             ck('8 nothing in the sidebar', remoteTiles(p).length === 0, remoteTiles(p).length);
             ck('8 pictures apart', apart(t8.map(R)), t8.map(function (t) { return rs4(R(t)); }).join(' / '));
-            // 8b however a camera ends up off the stage in pure call, the watchdog puts it back
             p.appendChild(t8[0]);
             ck('8b (a camera moved off the stage by hand)', remoteTiles(stg8).length === 2);
             T().checkTiles();
@@ -217,7 +198,7 @@
           done();
         }, 200);
       }, 200);
-    }, 300);
+    });
   }, 5000);
 })();
 </script></body></html>

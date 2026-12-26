@@ -1,12 +1,11 @@
-// What Settings, Shows says.
 import type { CopyStatus, NowState } from '../../copies/app.ts';
 import type { Item } from '../../shared/jellyfin.ts';
+import { neverHeard } from '../../shared/message.ts';
 import type { CopyUser } from '../../shared/protocol.gen.ts';
 import { sizeText } from '../../shared/size.ts';
 import { copyBadge } from '../shows.ts';
 import { epLabel, fmtTime } from '../words.ts';
 
-/** An episode kept ahead, and how much of it is here. */
 export interface Badge {
   readonly id: string;
   readonly text: string;
@@ -32,15 +31,14 @@ function holder(u: CopyUser): string {
   if (u.mode === 'copy') return who + ': the whole thing downloaded';
   return `${who}: streaming (${fmtTime(u.ahead)} buffered)`;
 }
-/** Who holds how much of what is on: each browser's own storage decides. '': nobody has said, or nothing is on. */
 export function holdersLine(all: readonly CopyUser[], item: string | null | undefined): string {
   const on = item ? all.filter(u => u.item === item) : [];
   return on.length ? 'Now playing — ' + on.map(holder).join(' · ') : '';
 }
 
-/** `sure`: it was clicked with Streaming only on, which it turns off: the next click goes ahead. */
 export function nowSays({ can, why }: NowState, sure: boolean): { text: string; title: string } {
   const text = why === 'streamonly' && sure ? 'Turn off Streaming only and download?' : 'Download now';
+  const ready = { text, title: "Download the next episode (or movie) of the room's list now, even while you stream" };
   switch (why) {
     case 'streamonly':
       return {
@@ -59,7 +57,9 @@ export function nowSays({ can, why }: NowState, sure: boolean): { text: string; 
     case 'off':
       return { text, title: "Party copies aren't ready here" };
     case '':
-    default: // (local-copy.js can be of another build)
-      return { text, title: "Download the next episode (or movie) of the room's list now, even while you stream" };
+      return ready;
+    default:
+      neverHeard(why);
+      return ready;
   }
 }

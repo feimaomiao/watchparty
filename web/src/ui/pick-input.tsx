@@ -8,9 +8,7 @@ export function PickInput({
   ...props
 }: Omit<ComponentProps<'input'>, 'onChange' | 'ref' | 'type'> & {
   type: 'range' | 'color';
-  /** Each value it is dragged over. */
   onStep: (value: string) => void;
-  /** The one it is left at. */
   onPick: (value: string) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);

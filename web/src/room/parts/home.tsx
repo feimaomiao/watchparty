@@ -1,5 +1,3 @@
-// The homepage (its rooms, New room), and the side panel and Settings, there and in a room. Its modules are in home/. Other
-// parts and scripts have places in Settings, which are there once this has been drawn.
 import { adminOf, apiOf } from '../../home/api.ts';
 import { createNewRoom } from '../../home/create.ts';
 import { createGuests } from '../../home/guests.ts';
@@ -15,7 +13,7 @@ import { Side } from '../../home/side.tsx';
 import { createThisRoom } from '../../home/this-room.ts';
 import type { Part, RoomCore, RoomHome, RoomState } from '../app.ts';
 import { el, onClick } from '../dom.ts';
-import { BASE, R } from '../page/core.ts';
+import { R } from '../page/core.ts';
 import { epWhere } from '../shows.ts';
 import { readUsers } from '../../shared/jellyfin.ts';
 import { keepSignIn } from '../../shared/sign-in.ts';
@@ -23,7 +21,6 @@ import { libraryOf } from '../../shows/library.ts';
 import { createAsk } from '../../ui/ask.ts';
 import { mount } from '../../ui/page.tsx';
 
-/** `core`: R, as far as it goes without the parts. What is called later asks R. */
 export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
   const api = apiOf(core),
     isAdmin = adminOf(api);
@@ -36,12 +33,11 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
     api,
     signedOut,
     gotGifs(gifs) {
-      if (!R.joined) R.renderMyGifs(gifs); // (in a room its socket says them, and says them first)
+      if (!R.joined) R.renderMyGifs(gifs);
     }
   });
   const placer = createPlacer({ open: openPicture, send: profile.sendPicture, say: profile.say });
 
-  /** Jellyfin's accounts: the full list needs an administrator's sign-in, else those its sign-in screen shows. */
   async function accounts(): Promise<string[]> {
     const all = await R.jf('/Users').catch(() => R.jf('/Users/Public'));
     return (readUsers(all) ?? []).map(u => u.Name);
@@ -54,29 +50,26 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
     sure: ask.sure,
     async remove() {
       await api('DELETE', '/rooms/' + R.roomId);
-      location.href = BASE + '/';
+      location.href = R.BASE + '/';
     }
   });
   function renderRoomSet(fresh = false) {
     if (R.roomId && (fresh || sheets.store.get().settings)) room.follow(R.roomMeta, R.me, R.gifSearch, fresh);
   }
 
-  const onPhone = matchMedia('(max-width: 640px)'); // (room.css)
+  const onPhone = matchMedia('(max-width: 640px)');
   const sheets = createSheets({
     page: sheetsPage(core),
     address: pageAddress,
     phone: onPhone.matches,
     onOpen(first) {
-      // (a room's chat, or another browser, may have changed the name and color since; the page's start has just asked)
       if (!first) profile.load();
       if (sheets.store.get().inRoom) renderRoomSet(true);
     }
   });
-  // What is asked is about something in Settings: the browser's Back closes both, and is a no.
   sheets.store.subscribe(() => {
     if (!sheets.store.get().settings) ask.answer(false);
   });
-  /** The homepage hears it with every poll of the rooms; a room asks once. */
   function showAdmin(on: boolean) {
     sheets.admin(on);
     sheets.changed();
@@ -84,10 +77,9 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
   function startSheets(inRoom: boolean) {
     profile.start(R.A?.name ?? '');
     onPhone.addEventListener('change', () => sheets.phone(onPhone.matches));
-    // (their own keys stop at them: this is Escape with the focus elsewhere, after a click on their text)
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) return;
-      if (sheets.escape()) e.stopImmediatePropagation(); // (in a room, Escape would also leave the room's home)
+      if (sheets.escape()) e.stopImmediatePropagation();
     });
     addEventListener('popstate', sheets.moved);
     sheets.start(inRoom);
@@ -115,13 +107,12 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
       rooms: () => lobby.store.get().rooms,
       preview: theme => R.previewTheme(theme),
       made(id, prefs) {
-        R.freshRoom(id);
+        R.startSettingsEmpty(id);
         for (const [key, value] of prefs) R.setPrefOf(id, key, value);
-        location.href = BASE + '/room/' + id;
+        location.href = R.BASE + '/room/' + id;
       }
     });
     let opener: HTMLElement | null = null;
-    // Where the focus goes back to: the invitation's button may have gone meanwhile, with the invitation.
     const from = {
       get current() {
         return opener?.isConnected ? opener : el('wp-newroom');
@@ -139,7 +130,7 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
           sheets={sheets}
           lobby={lobby}
           profile={profile}
-          at={{ base: BASE, jellyfin: R.JF }}
+          at={{ base: R.BASE, jellyfin: R.JF }}
           newRoom={button => {
             opener = button;
             sheets.nav(false);
@@ -149,7 +140,6 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
         <NewRoomDialog room={newRoom} from={from} />
       </>
     );
-    // (back from the room it made, with this page as it was left)
     addEventListener('pageshow', e => {
       if (e.persisted) newRoom.close();
     });
@@ -174,8 +164,8 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
         const { name = '' } = R.roomMeta;
         el('wp-roomname').textContent = name;
         if (name) document.title = name + ' · ' + R.appName;
-        R.renderInfo(); // (an empty room's lobby says its name)
-        renderRoomSet(); // (Settings, if it is up: what someone else set)
+        R.renderInfo();
+        renderRoomSet();
       },
       isAdmin,
       roomsApi: api,
@@ -184,7 +174,15 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
     draw() {
       mount(
         el('wp-side'),
-        <Side sheets={sheets} profile={profile} placer={placer} room={room} base={BASE} signOut={R.signOut} ask={ask} />
+        <Side
+          sheets={sheets}
+          profile={profile}
+          placer={placer}
+          room={room}
+          base={R.BASE}
+          signOut={R.signOut}
+          ask={ask}
+        />
       );
     }
   };

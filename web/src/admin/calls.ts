@@ -1,8 +1,5 @@
-// The Dashboard's calls (/admin/calls.json, watchparty/call/calltel.py) as tables: what each cell says, and which
-// numbers stand out.
 import { flag, listOf, number, shape, text, type Reader, type Shaped } from '../shared/shape.ts';
 
-/** An object somebody else chose the names in, as a list of its pairs. */
 const pairsOf =
   <T>(one: Reader<T>): Reader<(readonly [string, T])[]> =>
   x => {
@@ -60,7 +57,6 @@ type Pair = Shaped<typeof readPair>;
 type Live = Shaped<typeof readLive>;
 
 export type Tone = 'ok' | 'warn' | 'bad';
-/** null: nothing is known, a dash. */
 export type Cell = string | number | null | { readonly t: string; readonly tone?: Tone | undefined };
 export interface Table {
   readonly head: readonly string[];
@@ -85,7 +81,6 @@ const above = (v: number, warn: number, bad: number): Tone | undefined =>
 const ms = (v: number | undefined): Cell => (v === undefined ? null : { t: v + ' ms', tone: above(v, 150, 400) });
 const kbps = (v: number | undefined): Cell => (v === undefined ? null : v + ' kbps');
 
-/** The relay probe (relayprobe.py): this viewer's round trip through the server, typical / worst 1%, and the longest silence. */
 function relay(r: Pair): Cell {
   if (r.relayP50 === undefined) return null;
   const gap = r.relayGapMs ?? 0,

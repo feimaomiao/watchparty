@@ -14,5 +14,4 @@ export async function volumeLocked(): Promise<boolean> {
   }
   return false;
 }
-/** Whether a level goes through Web Audio, as an element can't play it. */
 export const needsGraph = (v: number, locked: boolean): boolean => v > 1 || (locked && v > 0 && v < 1);

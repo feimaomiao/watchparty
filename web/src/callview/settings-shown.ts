@@ -1,34 +1,30 @@
-// What Settings' Chat, Call and Devices show, as plain data. Pure: settings-draw.ts asks for it, settings-view.tsx draws it.
-import type { DeviceList } from '../call/devices.ts';
-import type { DeviceKind } from '../call/types.ts';
 import type { Snapshot } from '../call/view.ts';
 import type { LayoutPrefs } from '../overlay/app.ts';
 import { photoStatus } from '../overlay/call.ts';
+import type { DeviceKind, DeviceList } from '../shared/devices.ts';
 import type { Choice } from '../ui/setting.tsx';
 import { deviceOptions } from './words.ts';
 
-/** Somebody in the call. key: their account, by which the volume and the camera are kept. */
+export type CamChoice = 'pin' | 'hide' | '';
 export interface Person {
   readonly key: string;
   readonly name: string;
-  readonly volume: number; // %
+  readonly volume: number;
   readonly muted: boolean;
-  readonly camera: string; // 'pin', 'hide', '' by itself
+  readonly camera: CamChoice;
 }
 export interface SettingsShown {
-  // Chat
   chatSits: string;
-  idle: string; // the floating chat's background, %
+  idle: string;
   toasts: boolean;
   stickers: boolean;
-  hideAfter: string; // s, '0' never
-  // Call
+  hideAfter: string;
   inCall: boolean;
   people: readonly Person[];
   pure: boolean;
   videoSits: string;
   onScreen: string;
-  cameras: string; // at once, '0' all
+  cameras: string;
   self: boolean;
   sendVideo: string;
   sendSound: string;
@@ -37,7 +33,6 @@ export interface SettingsShown {
   tight: string;
   photos: boolean;
   photosSay: string;
-  // Devices
   mic: Choice;
   cam: Choice;
   spk: Choice;
@@ -45,7 +40,7 @@ export interface SettingsShown {
   camMissing: boolean;
   spkMissing: boolean;
   canPickSpeaker: boolean;
-  named: boolean; // the browser says what they are called
+  named: boolean;
   testing: boolean;
   isolation: boolean;
   isolationSays: string;
@@ -54,7 +49,6 @@ export interface SettingsShown {
   agc: boolean;
 }
 
-/** What it is made from. Without a call.js (yet) it is what this browser kept: `pref`. */
 export interface SettingsFrom {
   snap: Snapshot | null;
   layout: LayoutPrefs;
@@ -76,7 +70,7 @@ export function settingsShown(from: SettingsFrom): SettingsShown {
     on = (key: string): boolean => pref(key, '1') !== '0';
   return {
     chatSits: layout.chatMode,
-    idle: String(Math.round(from.alpha * 20) * 5), // (the slider's steps)
+    idle: String(Math.round(from.alpha * 20) * 5),
     toasts: on('wp_fx_toasts'),
     stickers: on('wp_fx_stickers'),
     hideAfter: String(from.hideMs / 1000),
@@ -101,7 +95,8 @@ export function settingsShown(from: SettingsFrom): SettingsShown {
   };
 }
 
-// (volume and camera are one account's, whatever it is in the call with: a row for each)
+const camChoice = (pick: string | undefined): CamChoice => (pick === 'pin' || pick === 'hide' ? pick : '');
+
 function peopleShown(snap: Snapshot, picks: Record<string, string>): Person[] {
   const rows = new Map<string, Person>();
   for (const [id, pr] of Object.entries(snap.peers)) {
@@ -111,7 +106,7 @@ function peopleShown(snap: Snapshot, picks: Record<string, string>): Person[] {
       name: pr.name || key,
       volume: Math.round((pr.vol ?? 1) * 100),
       muted: !!pr.localMute,
-      camera: picks[key] ?? ''
+      camera: camChoice(picks[key])
     });
   }
   return [...rows.values()];
@@ -120,7 +115,6 @@ function peopleShown(snap: Snapshot, picks: Record<string, string>): Person[] {
 type Devices = 'mic' | 'cam' | 'spk' | 'micMissing' | 'camMissing' | 'spkMissing' | 'canPickSpeaker' | 'named';
 function devicesShown(from: SettingsFrom): Pick<SettingsShown, Devices | 'ns' | 'ec' | 'agc'> {
   const { snap, pref, devices } = from,
-    // (call.js says all of these together)
     local = snap?.local.dev ? snap.local : null,
     miss = local?.devMiss,
     on = (key: string): boolean => pref(key, '1') !== '0';
@@ -143,7 +137,6 @@ function devicesShown(from: SettingsFrom): Pick<SettingsShown, Devices | 'ns' | 
   };
 }
 
-/** What voice isolation, once wanted, came to. */
 function isolationSays({ state, err }: Snapshot['local']['voiceIso']): string {
   switch (state) {
     case 'off':
@@ -157,10 +150,8 @@ function isolationSays({ state, err }: Snapshot['local']['voiceIso']): string {
   }
 }
 
-/** The ticks the call may take a moment over: a microphone is opened again, or the server asked. */
 export type Ticked = 'pure' | 'isolation' | 'ns' | 'ec' | 'agc' | 'photos';
 const ASKED_MS = 3000;
-/** Shows a tick as it was left until the call says so too, or `ASKED_MS` have gone by: then it didn't. */
 export function createAsked(clock: () => number) {
   const asked = new Map<Ticked, { on: boolean; until: number }>();
   return {

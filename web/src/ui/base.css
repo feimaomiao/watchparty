@@ -1,22 +1,11 @@
-/* Tailwind for the React views, in ui-base.css: utilities for the class names in web/src/'s .tsx files, and only the
-   names below. Not its reset, nor anything else that touches an element without such a class.
-
-   The tokens are the page's own palette (--wp-*: web/room.css, web/admin.css), so light mode, .wp-dark and a room's
-   colors come along by themselves, and no color but a shadow's black is written here. Sizes are px: rem is another size on each page.
-
-   In no @layer: room.css and chat-overlay.css have rules for plain elements (button { ... }), which any layer would
-   lose to. */
 @import 'tailwindcss/theme.css' theme(inline);
 @import 'tailwindcss/utilities.css' source(none);
 @source '../**/*.tsx';
-/* (words of our code that are classes of Tailwind's too; what is `hidden` has that attribute) */
+/* (words of our code that are classes of Tailwind's too) */
 @source not inline('{container,hidden,static,table}');
 
-/* (only for what has no variable of its own) */
 @custom-variant dark (&:is(:root:not([data-wp-mode='light']) *, .wp-dark, .wp-dark *));
 
-/* The call has the right half of the room's stage (room.css); a stage taller than it is wide; a low one. (An older view's
-   class as an attribute, here and in an in-[...]: this stylesheet has no rule for it.) */
 @custom-variant incall (body[class~='wp-callslot'] &);
 @custom-variant upright (@media (max-aspect-ratio: 1 / 1));
 @custom-variant low (@media (max-height: 520px));
@@ -25,10 +14,10 @@
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentcolor;
-  --color-page: var(--wp-bg); /* a dialog, the page itself */
-  --color-elev: var(--wp-elev); /* what floats or lies on it: a menu, a card */
+  --color-page: var(--wp-bg);
+  --color-elev: var(--wp-elev);
   --color-elev-2: var(--wp-elev-2);
-  --color-raised: var(--wp-raised); /* a button */
+  --color-raised: var(--wp-raised);
   --color-raised-hi: var(--wp-raised-hi);
   --color-field: var(--wp-field);
   --color-line: var(--wp-line);
@@ -36,51 +25,49 @@
   --color-text: var(--wp-text);
   --color-dim: var(--wp-dim);
   --color-faint: var(--wp-faint);
-  --color-ink: rgb(var(--wp-ink-rgb)); /* a little of it over the background: hover:bg-ink/8 */
+  --color-ink: rgb(var(--wp-ink-rgb));
   --color-paper: rgb(var(--wp-paper-rgb));
   --color-accent: var(--wp-accent);
   --color-accent-soft: var(--wp-accent-soft);
   --color-accent-text: var(--wp-accent-text);
-  --color-fill: var(--wp-fill); /* a solid button, and on-accent the words on it */
+  --color-fill: var(--wp-fill);
   --color-on-accent: var(--wp-on-accent);
   --color-alert: var(--wp-alert);
   --color-live: var(--wp-live);
   --color-warn: var(--wp-warn);
-  --color-danger: var(--wp-danger); /* a button that takes something away for good, and on-danger the words on it */
+  --color-danger: var(--wp-danger);
   --color-on-danger: var(--wp-on-danger);
-  --color-on-face: rgb(var(--wp-dark-base-rgb)); /* an initial on a person's own color */
+  --color-on-face: rgb(var(--wp-dark-base-rgb));
 
-  --color-scrim: rgb(0 0 0 / calc(0.5 * var(--wp-scrim))); /* over the page, behind a dialog */
-  --color-scrim-form: rgb(0 0 0 / calc(0.8 * var(--wp-scrim))); /* one that is filled in */
+  --color-scrim: rgb(0 0 0 / calc(0.5 * var(--wp-scrim)));
+  --color-scrim-form: rgb(0 0 0 / calc(0.8 * var(--wp-scrim)));
 
   --font-*: initial;
   --font-sans: var(--wp-sans);
   --font-serif: var(--wp-serif);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* DESIGN.md's sizes. The names are Tailwind's own, for cn(): it takes another text-<name> for a color. */
+  /* cn() takes a text-<name> that is not one of Tailwind's own for a color. */
   --spacing: 4px;
+  --breakpoint-wide: 841px;
   --text-*: initial;
   --text-xs: 12px;
   --text-sm: 13px;
   --text-base: 14px;
   --text-lg: 18px;
   --radius-*: initial;
-  --radius-md: 6px; /* a control */
-  --radius-lg: 8px; /* a surface */
-  --radius-xl: 10px; /* a dialog */
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
   --shadow-*: initial;
   --shadow-pop: 0 12px 32px rgb(0 0 0 / calc(0.5 * var(--wp-shadow)));
 
-  /* over the stage's backdrop */
   --shadow-over: 0 4px 14px rgb(0 0 0 / calc(0.5 * var(--wp-shadow)));
   --text-shadow-title: 0 2px 24px rgb(0 0 0 / calc(0.45 * var(--wp-shadow)));
   --text-shadow-words: 0 1px 10px rgb(0 0 0 / calc(0.7 * var(--wp-shadow)));
   --drop-shadow-logo: 0 2px 16px rgb(0 0 0 / calc(0.55 * var(--wp-shadow)));
 }
 
-/* What Tailwind's reset would have done, for the components of ui/ alone. :where() is nothing a page's own rule has to
-   beat. */
 :where([data-slot]) {
   box-sizing: border-box;
 }
@@ -88,8 +75,6 @@
   margin: 0;
   font: inherit;
 }
-/* A class that says how something is laid out (flex) would win over `hidden`. In our views alone (mount() marks them)
-   and in their popups: an older view has its own rules for it. */
 :where([data-ui-view], [data-base-ui-portal]) [hidden] {
   display: none !important;
 }

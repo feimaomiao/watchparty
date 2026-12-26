@@ -1,56 +1,44 @@
-// The subtitles against the sound: the room's offset, and the server's check (subsync.py).
-// Asked once a text or ASS subtitle has been on SYNC_AFTER_MS and the room plays with this player
-// well buffered (the server then reads the whole original, beside a stream that's under way), for
-// the subtitle and sound track this player has; polled to the answer. The answer is only offered:
-// Apply sets the room's offset (a plain shift), or plays the synced file for everyone (a fix that
-// changes speed, which an offset can't make).
 import type { Player } from '../app.ts';
 import { say } from '../shown.ts';
 import { readSyncAnswer, syncView, toRoomOffset } from '../subtitles.ts';
 import type { SyncView } from '../subtitles.ts';
 import { audioPos, soundOf } from '../tracks.ts';
 import type { SubtitleKind } from '../tracks.ts';
-import { BASE, R } from '../page/core.ts';
+import { R } from '../page/core.ts';
 import { send } from '../page/wire.ts';
 
 const SYNC_AFTER_MS = 20000,
   SYNC_POLL_MS = 4000,
   NOT_YET_MS = 5000,
   RETRY_MS = 30000;
-let closed: string | null = null; // the suggestion whose chip was closed
+let closed: string | null = null;
 
-/** Seconds the room shows this item's subtitles earlier. */
 export const subOffset = (): number => (R.P && R.suboffsets[R.P.item]) || 0;
-/** What the bar says of it, and of the check. */
 export function renderOffset(): void {
   say(R.shown.bar, { offset: subOffset() });
   renderSync();
 }
-/** `by` seconds earlier, for everyone. */
 export function shiftSubs(by: number): void {
   if (R.P) send({ type: 'suboffset', item: R.P.item, s: Math.round((subOffset() + by) * 100) / 100 });
 }
-/** The room's offsets changed: said, and told to what draws the subtitle that is on (one put on later asks subOffset). */
 export function applyOffset(): void {
   renderOffset();
   for (const drawer of [R.P?.octo, R.P?.pgs]) if (drawer) drawer.timeOffset = subOffset();
 }
 
-/** The kind of file the server lines up for it, null for one it can't. */
 export const syncFmt = (kind: SubtitleKind | null): 'srt' | 'ass' | null =>
   kind === 'text' ? 'srt' : kind === 'ass' ? 'ass' : null;
 interface Want {
   sub: number;
-  pos: number; // the sound track's place in the file
+  pos: number;
   fmt: string;
 }
-/** A subtitle came on, or none (index null). */
 export function scheduleSync(p: Player, index: number | null, kind: SubtitleKind | null): void {
   const pos = audioPos(p.ms, soundOf(p)),
     fmt = syncFmt(kind),
     want = R.subsyncOn && index !== null && index >= 0 && fmt && pos >= 0 ? { sub: index, pos, fmt } : null,
-    key = want && index + ':' + pos + ':' + fmt;
-  if (p.syncFor === key) return; // (the same subtitle again: a reload of it keeps its answer)
+    key = want ? index + ':' + pos + ':' + fmt : 'none';
+  if (p.syncFor === key) return;
   clearTimeout(p.syncT);
   p.syncFor = key;
   p.sync = null;
@@ -58,7 +46,7 @@ export function scheduleSync(p: Player, index: number | null, kind: SubtitleKind
   if (want) p.syncT = setTimeout(() => checkSync(p, want, key), SYNC_AFTER_MS);
   renderSync();
 }
-function checkSync(p: Player, want: Want, key: string | null): void {
+function checkSync(p: Player, want: Want, key: string): void {
   const over = (): boolean => R.P !== p || p.syncFor !== key;
   const again = (ms: number): void => {
     p.syncT = setTimeout(() => checkSync(p, want, key), ms);
@@ -68,7 +56,7 @@ function checkSync(p: Player, want: Want, key: string | null): void {
     again(NOT_YET_MS);
     return;
   }
-  fetch(BASE + '/subsync', {
+  fetch(R.BASE + '/subsync', {
     method: 'POST',
     cache: 'no-store',
     body: JSON.stringify({ token: R.A?.token, item: p.item, msid: p.ms?.Id, ...want })
@@ -86,7 +74,6 @@ function checkSync(p: Player, want: Want, key: string | null): void {
       }
     );
 }
-/** The synced file the room plays for the subtitle that is on. */
 function fileKey(p: Player): string | null {
   const sf = R.subfiles[p.item];
   return sf && sf.sub === p.subNow ? sf.key : null;
@@ -96,7 +83,6 @@ const lookOf = (v: SyncView): string => v.text + '|' + v.act + '|' + v.hint;
 function renderSync(): void {
   const v = viewOf(R.P);
   if (!v) return say(R.shown.bar, { check: null });
-  // worth acting on: a chip in the bar too (until its ×: the same suggestion stays hidden; a new one shows)
   const chip = v.hint && v.act === 'apply' && lookOf(v) !== closed ? v.short || v.text : null;
   say(R.shown.bar, { check: { text: v.text, act: v.act, chip, dot: v.hint && chip === null } });
 }

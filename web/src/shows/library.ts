@@ -1,18 +1,13 @@
-// What a list of shows asks Jellyfin.
 import { readItems, type Item } from '../shared/jellyfin.ts';
 
 export interface Library {
-  /** Shows and movies by their name, the best ten. */
   readonly find: (term: string) => Promise<readonly Item[]>;
-  /** The episode this viewer would watch next: their Next Up, else the show's first; null: it has none. */
   readonly nextUp: (series: string) => Promise<string | null>;
   readonly seasons: (series: string) => Promise<readonly Item[]>;
   readonly episodes: (series: string, season: string) => Promise<readonly Item[]>;
-  /** The season an episode is in, when Jellyfin says. */
   readonly seasonOf: (episode: string) => Promise<string | undefined>;
 }
 
-/** What of the room's own it asks with: R, or a few of its members. */
 export interface Asks {
   readonly A: { readonly user?: string } | null;
   readonly jf: (path: string) => Promise<unknown>;

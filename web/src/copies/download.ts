@@ -1,6 +1,7 @@
 import { host } from '../room/host.ts';
-import { codeOf } from '../shared/errors.ts';
-import { netFailure, noRoom, retryWait } from './cuts.ts';
+import { CodedError, codeOf } from '../shared/errors.ts';
+import { netFailure, noRoom, outOfSpace, retryWait } from './cuts.ts';
+import { isDeleted, liftDeletion } from './index-file.ts';
 import type { CopyRecord } from './index-file.ts';
 import { goOn } from './job.ts';
 import type { Job, Writing } from './job.ts';
@@ -12,19 +13,14 @@ import { copyEvent, copyReport, storageReport } from './report.ts';
 import { budget, pref, streamOnly, usedBytes } from './settings.ts';
 import { askDone, bookSlot, freeServerCopy, releaseSlot } from './slot.ts';
 import { BASE, err, resolved, st } from './state.ts';
-import { freeSpace, holdJob, readIndex, revoke, root, saveIndex, useIndex } from './store.ts';
+import { freeSpace, holdJob, readIndexOrEmpty, revoke, root, saveIndex, useIndex } from './store.ts';
 import { freshDir, netWait, noteCut, transfer } from './transfer.ts';
 import { verify } from './verify.ts';
 import { sizeText } from '../shared/size.ts';
 import { explain } from './words.ts';
 
-/** What stopped a download: its error's code, or a word for why it didn't begin. Nothing: it's here. */
 export type Stopped = string | number | undefined;
 
-// Start (or resume) a download. Call from a click: a folder store may need permission (an auto
-// download -- the next episode -- never asks). Resolves with the failure's code, or nothing.
-// The item's job lock is held for all of it: another tab's start-up cleanup (loadIndex) leaves a
-// record alone while its lock is held, and two tabs never download one item into one folder.
 export function download(itemId: string, auto: boolean): Promise<Stopped> {
   if (streamOnly()) {
     st.note = 'Streaming only is on, so nothing downloads.';
@@ -36,7 +32,7 @@ export function download(itemId: string, auto: boolean): Promise<Stopped> {
     itemId: itemId,
     ctrl: new AbortController(),
     samples: [],
-    speed: 0,
+    bytesPerS: 0,
     state: 'planning',
     auto: auto,
     t0: Date.now(),
@@ -56,40 +52,39 @@ export function download(itemId: string, auto: boolean): Promise<Stopped> {
     }
   );
 }
-/** What a step brings, unless the download was stopped meanwhile. */
 async function step<T>(job: Job, going: Promise<T> | T): Promise<T> {
   const got = await going;
   goOn(job);
   return got;
 }
+function stoppedOr(job: Job, e: unknown): unknown {
+  return job.ctrl.signal.aborted ? new CodedError('stopped') : e;
+}
 async function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
   let plan: Plan | undefined;
-  /** All it needs before the first byte. */
   async function begin(): Promise<Writing> {
     try {
       const dir = await root(!auto);
-      if (!st.idx) await readIndex(dir, false).then(useIndex);
+      if (!st.idx) await readIndexOrEmpty(dir).then(useIndex);
       goOn(job);
       delete st.plans[itemId];
       plan = await getPlan(itemId);
       goOn(job);
       return await prepare(job, plan, dir, auto);
     } catch (e) {
-      goOn(job); // (stopped is what it is, not "the slot is taken": Download now would wait for that and begin again)
-      throw e;
+      throw stoppedOr(job, e);
     }
   }
   try {
-    // (stopped or deleted while the last part's record was saved: check() of an original wouldn't notice)
     const ready = await step(job, fetchAll(await begin())),
       { rec } = ready;
     await check(ready);
-    releaseSlot(job, 'done'); // after verify, so "ready" means it plays
+    releaseSlot(job, 'done');
     rec.complete = true;
     rec.done = Date.now();
     delete rec.stale;
     const done = st.idx?.done;
-    if (!auto && done?.[itemId] && done[itemId] > 0) done[itemId] = -Date.now(); // fetched by hand: ahead again
+    if (!auto && done && isDeleted(done, itemId)) liftDeletion(done, itemId);
     st.job = null;
     st.note = 'Saved ' + rec.name + ' (' + sizeText(rec.bytes) + ').';
     copyReport(job, plan, 'done');
@@ -97,8 +92,7 @@ async function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
     emit();
     return undefined;
   } catch (why) {
-    // (the browser's own word for a full storage is ours from here on: ahead.ts and the rows go by the code)
-    const e = noRoom(why) && codeOf(why) !== 'space' ? err('space', 'out of storage space') : why;
+    const e = noRoom(why) && codeOf(why) !== 'space' ? outOfSpace() : why;
     const rec = job.rec,
       code = codeOf(e);
     st.job = null;
@@ -106,11 +100,9 @@ async function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
     else releaseSlot(job, 'failed', explain(e));
     if (rec) {
       freeServerCopy(rec);
-      // what can resume keeps its committed parts; a conversion straight from Jellyfin can't
       const useless = !canResume(rec) || code === 'short';
       if (useless) copyEvent('deleted', rec, code === 'short' ? 'incomplete' : 'cant-resume', null, !!job.auto);
       if (useless || (code === 'stopped' && !rec.bytes)) {
-        // (the store switched meanwhile: that one's own copy of it isn't this one)
         if (st.idx?.copies[rec.itemId]?.added === rec.added) delete st.idx?.copies[rec.itemId];
         void (job.root ? job.root.removeEntry(rec.dir, { recursive: true }).catch(() => {}) : resolved()).then(
           saveIndex
@@ -129,8 +121,6 @@ async function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
     return code || 'error';
   }
 }
-// room for it, the server's slot when it takes one, its record and its folder
-// (auto: as it began. Download now may have made it one by hand since)
 async function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, auto: boolean): Promise<Writing> {
   const itemId = job.itemId;
   if (plan.how === 'refuse') throw err('refuse');
@@ -141,7 +131,6 @@ async function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, aut
   const need = (plan.expected || plan.estimate || 0) - have;
   if (free != null && need > free * 0.95)
     throw err('space', 'needs ' + sizeText(need) + ", this browser's storage has " + sizeText(free) + ' free');
-  // (episodes only once a size was picked: one set by default would stop what downloaded ahead before it existed)
   if (auto && (pref('wp_lc_budget_gb', '') !== '' || plan.item.Type === 'Movie') && usedBytes() + need > budget())
     throw err(
       'budget',
@@ -156,7 +145,6 @@ async function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, aut
   // (not waited for: Firefox asks the viewer, who may never answer)
   void navigator.storage?.persist?.().catch(() => false);
   goOn(job);
-  // (stopped here is the last before an earlier copy may go; a slot just booked is given back in run)
   if (plan.how === 'convert') await step(job, bookSlot(job, plan));
   const item = plan.item,
     idxThen = indexNow(),
@@ -170,7 +158,7 @@ async function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, aut
           name: itemName(item),
           kind: plan.how,
           cap: plan.cap ? plan.cap.bps : 0,
-          level: plan.quality === 'small' ? plan.bps : 0, // (smallBps: what it keeps)
+          level: plan.quality === 'small' ? plan.bps : 0,
           container: plan.container,
           audio: plan.audio,
           expected: plan.expected,
@@ -194,24 +182,19 @@ async function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, aut
     rec.episode = item.IndexNumber || 0;
   }
   if (job.lease) rec.lease = job.lease;
-  else delete rec.lease; // (reloadFree)
+  else delete rec.lease;
   const running = Object.assign(job, {
     rec: rec,
     root: dir,
     url: job.file ? BASE + '/copies/file?t=' + encodeURIComponent(job.file) : host().jellyfinUrl(plan.url),
-    // what only the connection holds back: a file all there on this server, or an original as it is
-    // (a conversion still being fetched or made comes at its pace: linkFrom)
-    linkOk: job.file ? job.source === 'cache' : plan.how === 'original'
+    speedMeasuresLink: job.file ? job.fileFrom === 'cache' : plan.how === 'original'
   });
-  // from the server's cache, no encoding of Jellyfin's is this copy's to stop (the server stops its own)
   if (job.file) rec.dl = null;
-  // an earlier copy of it in another folder (its name follows Jellyfin's metadata): gone too
   if (prev && prev !== rec && prev.dir && prev.dir !== rec.dir) {
     revoke(itemId);
     dir.removeEntry(prev.dir, { recursive: true }).catch(() => {});
   }
   idxThen.copies[itemId] = rec;
-  // (stopped here as the store was switched: this record is none of the other one's index)
   const ready = await step(
     job,
     rec.bytes
@@ -221,12 +204,10 @@ async function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, aut
   await saveIndex();
   return ready;
 }
-/** The index a download writes in: gone when the store was switched meanwhile. */
 function indexNow() {
   if (!st.idx) throw err('noindex', 'the copies went to another place meanwhile');
   return st.idx;
 }
-// all its bytes, over as many attempts as the network takes
 function fetchAll(job: Writing): Promise<Writing> {
   let tries = 0,
     lastBytes = job.rec.bytes;
@@ -236,18 +217,18 @@ function fetchAll(job: Writing): Promise<Writing> {
   const go = (): Promise<unknown> =>
     transfer(job).catch((e: unknown) => {
       if (job.ctrl.signal.aborted) throw err('stopped');
-      if (codeOf(e) === 'norange') return freshDir(job).then(saveIndex).then(go); // server ignored Range: from the top
+      if (codeOf(e) === 'norange') return freshDir(job).then(saveIndex).then(go);
       if (!canResume(job.rec) || !netFailure(e)) throw e;
       job.drops = (job.drops || 0) + 1;
       noteCut(job, e);
       if (job.rec.bytes > lastBytes) {
         tries = 0;
         lastBytes = job.rec.bytes;
-      } // it got somewhere: count again
+      }
       const wait = retryWait(++tries);
       if (wait < 0) throw e;
       job.state = 'retrying';
-      emit(); // resumes after what's kept
+      emit();
       const waitAt = Date.now();
       return netWait(wait, job.ctrl.signal).then(() => {
         job.waitMs = (job.waitMs || 0) + Date.now() - waitAt;
@@ -258,14 +239,10 @@ function fetchAll(job: Writing): Promise<Writing> {
     });
   return go().then(() => job);
 }
-// it's the whole movie
 function check(job: Writing): Promise<void> {
   job.state = 'verifying';
   emit();
   freeServerCopy(job.rec);
-  // a check waiting for this tab to be shown can wait for hours: Jellyfin's conversion is over,
-  // so the server's one slot goes now (as 'done': a copy that came out short is rare, and the
-  // dialog still says so) instead of keeping everyone else's conversions waiting
   const file = job.file && job.rec.ver ? job.file : null;
   return verify(job.rec, {
     signal: job.ctrl.signal,
@@ -278,11 +255,8 @@ function check(job: Writing): Promise<void> {
     onServer() {
       job.serverCheck = true;
     }
-  }).finally(() => revoke(job.rec.itemId)); // (joined() in store.ts: it can be the whole movie a second time)
+  }).finally(() => revoke(job.rec.itemId));
 }
-// why: who stopped it, for its copy row (stopBy): a stream starting (stream), the share giving way
-// (share:<why>), Streaming only turned on (stream-only), its copy deleted (delete), the store
-// switched (store). The first one counts.
 export function stop(why: string): void {
   if (!st.job) return;
   if (!st.job.stopBy) st.job.stopBy = String(why).slice(0, 24);

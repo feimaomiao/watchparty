@@ -1,24 +1,10 @@
-// The chat with a real mouse and keyboard, pictures that take their time and a window that changes, which the
-// render-*.html harnesses can't have in virtual time:
-//   1. whoever is at the end of the list stays there: pictures and an emote map that come after the history (every
-//      line with an emote grew as it loaded, and the list stood 100 px and more short of its end from then on), a box
-//      that grows, a reply, reactions, another window,
-//   2. whoever scrolled up is left there, and told of what is new,
-//   3. what is in use stays: an open reaction picker, the focus and a selection, through messages, reactions and a new
-//      map; the call's cameras are never drawn again, nor when the chat breaks,
-//   4. all of it by keyboard, no key of which reaches the room's player,
-//   5. a reaction by mouse: its message stays under the pointer, and the focus is in the box after it, but not
-//      in a floating chat, which wouldn't fade then,
-//   6. a sticker dragged out of the tray, and one whose GIF is taken away meanwhile.
-// Usage: node tests/harness/run-chat.ts [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 import type { Page } from 'playwright';
 import { parseJson } from '../../web/src/shared/json.ts';
 import type { Gif } from '../../web/src/shared/protocol.gen.ts';
 import { everyOf, number, shape, text } from '../../web/src/shared/shape.ts';
-import { Missing } from '../toolchain.ts';
+import { browserNamed, serve } from './serve.ts';
 
 declare global {
-  // what pw-chat.html and room-host-stub.js put on the page, and what is added to it here
   interface Window {
     __wpSocket: { sent: string[] };
     frame(m: object): void;
@@ -35,16 +21,11 @@ declare global {
     DOG: Gif;
   }
 }
-const harness = await import('./serve.ts').catch((e: unknown) => {
-  if (!(e instanceof Missing)) throw e;
-  console.log('SKIP chat: playwright not installed (npm install)');
-  process.exit(2);
-});
-const { serve, launch, BROWSER, TAB } = harness;
+const { launch, BROWSER, TAB } = browserNamed(process.argv[2], 'chat');
 const readSent = everyOf(shape({ type: text }, { id: text, emoji: text, text, replyTo: text, x: number, y: number }));
 
-let hold = 0; // ms, for a picture
-const srv = await serve(path => (/\.svg$/.test(path) ? hold : 0)),
+let pictureHoldMs = 0;
+const srv = await serve(path => (/\.svg$/.test(path) ? pictureHoldMs : 0)),
   browser = await launch(),
   fails: string[] = [];
 let at = '';
@@ -97,10 +78,9 @@ const sent = async (p: Page, type: string) => {
 };
 
 try {
-  // ---- 1. the end stays in sight ----
   for (const mode of ['float', 'sidebar']) {
     at = mode + ': ';
-    hold = 300;
+    pictureHoldMs = 300;
     const p = await open('mode=' + mode);
     const end = async (what: string) => {
       const px = await gap(p);
@@ -110,14 +90,14 @@ try {
     await end('the history');
     await inView(p);
     await end('its pictures have come');
-    hold = 0;
+    pictureHoldMs = 0;
     await p.evaluate(() => window.live('Em1 Em2 Em3 and then some words Em5'));
     await end('a message');
     await p.click(wp('input'));
     await p.keyboard.type('a line');
     for (let i = 0; i < 6; i++) await p.keyboard.press('Shift+Enter');
     await end('a taller box');
-    await p.keyboard.type('x'); // (measured at each key, for which it is a small one)
+    await p.keyboard.type('x');
     await end('a key in it');
     await p.evaluate(() => window.live('while a long one is typed'));
     await end('and a message then');
@@ -140,23 +120,22 @@ try {
       window.live('a message before the new size was drawn');
     });
     await end('two at once');
-    await p.evaluate(() => window.join(60)); // (a reconnect)
+    await p.evaluate(() => window.join(60));
     await end('joined again');
     await p.close();
   }
   at = 'a map after the history: ';
   let p = await open('late-map');
   await p.evaluate(() => window.join(60));
-  hold = 200;
+  pictureHoldMs = 200;
   await p.evaluate(() => window.mapIn());
   await p.waitForSelector('.wp-panel img.wp-emote');
   await inView(p);
   ok('at the end', (await gap(p)) <= 1, await gap(p));
   await p.close();
 
-  // ---- 2. scrolled up ----
   at = 'scrolled up: ';
-  hold = 400;
+  pictureHoldMs = 400;
   p = await open();
   await p.evaluate(() => window.join(60));
   await p.hover(wp('msgs'));
@@ -195,7 +174,6 @@ try {
   await drawn(p);
   ok('left there by a key in the taller box', (await top()) === near, [near, await top()]);
   await p.fill(wp('input'), '');
-  // a quote jumps up to its message, and nothing takes the viewer back
   await p.evaluate(() =>
     window.live('re', { replyTo: { id: 'h20', user: 'u2', nick: 'Dan', color: '', text: 'line 20' } })
   );
@@ -207,7 +185,6 @@ try {
   ok('a jump to a quoted message holds', (await gap(p)) > 200 && (await p.isVisible(wp('newbar'))), await gap(p));
   ok('which is lit', (await p.getAttribute('.wp-flash', 'data-wp-id')) === 'h20');
   await p.waitForFunction(() => !document.querySelector('.wp-flash'));
-  // a full list: each new row takes the oldest away, above the reader
   await p.evaluate(() => {
     for (let i = 0; i < 450; i++) window.live('row ' + i, { id: 'r' + i });
   });
@@ -236,9 +213,8 @@ try {
   ok('what is read stays as the oldest rows go', Math.abs(later - read.at) <= 1, [read, later]);
   await p.close();
 
-  // ---- 3. and 4. what is in use, by keyboard ----
   at = 'by keyboard: ';
-  hold = 0;
+  pictureHoldMs = 0;
   p = await open('late-map');
   await p.$eval('[data-wp="callgrid"]', cameras => {
     window.join(30);
@@ -246,13 +222,12 @@ try {
     cameras.append(window.camera);
   });
   await p.focus(wp('input'));
-  await p.keyboard.press('Shift+' + TAB); // back to the last message's Reply
+  await p.keyboard.press('Shift+' + TAB);
   ok('Reply', (await focus(p)) === 'h29 wp-reply-add', await focus(p));
   await p.keyboard.press('Shift+' + TAB);
   ok('React', (await focus(p)) === 'h29 wp-react-add', await focus(p));
   await p.keyboard.press('Enter');
   ok('its first emoji has the focus', (await focus(p)) === 'h29 👍', await focus(p));
-  // all that can come meanwhile
   await p.evaluate(() => {
     window.kept = document.activeElement;
     const words = window.row('h28').querySelector('.wp-text');
@@ -343,7 +318,6 @@ try {
     await p.evaluate(() => window.outside)
   );
 
-  // its X goes with it: the focus is on what opens it again
   await p.focus(wp('close'));
   await p.keyboard.press('Enter');
   ok('the chat is closed', !(await p.evaluate(() => window.__wpOverlay.view().chat)));
@@ -352,7 +326,6 @@ try {
   ok('which opens it', await p.evaluate(() => window.__wpOverlay.view().chat));
   await p.evaluate(() => (window.outside.length = 0));
 
-  // two suggestions of one name, and then others
   await p.fill(wp('input'), '>:');
   const options = () => p.$$eval('.wp-ac-item', all => all.map(e => e.id + e.textContent));
   const both = await options();
@@ -362,7 +335,6 @@ try {
   ok('and neither stays', others.length === 8 && !others.some(o => o.includes('>:(')), others);
   await p.fill(wp('input'), '');
 
-  // ---- 5. a reaction by mouse ----
   at = 'by mouse: ';
   const one = 'h20',
     react = `[data-wp-id="${one}"]`,
@@ -402,7 +374,7 @@ try {
   ok("the last message's are in sight", under >= 0, under);
   await p.evaluate(() => window.live('one more'));
   ok('and the end is still followed', (await gap(p)) <= 1, await gap(p));
-  await p.click('.wp-msg:has([data-wp="picker"]) .wp-react-add'); // (shut)
+  await p.click('.wp-msg:has([data-wp="picker"]) .wp-react-add');
 
   at = 'by mouse, floating: ';
   const over = await open('mode=float');
@@ -416,7 +388,6 @@ try {
   ok("Space is the player's", (await over.evaluate(() => window.outside.length)) === 1);
   await over.close();
 
-  // ---- 6. a sticker by mouse ----
   at = 'a sticker: ';
   await p.route('**/*.gif', r =>
     r.fulfill({
@@ -469,11 +440,10 @@ try {
   ok('the next one is', (await sent(p, 'sticker')).length === 2, await sent(p, 'sticker'));
   await p.evaluate(() => window.__wpOverlay.stickers());
 
-  // ---- 3. again: the chat breaks as it is drawn, and "Try again" makes it anew ----
   at = 'broken: ';
   await p.evaluate(() => {
-    window.addEventListener('error', e => e.preventDefault(), { once: true }); // (ours)
-    Object.assign(window.__WATCHPARTY_TEST__.state, { reactionSet: [{}] }); // what can't be drawn
+    window.addEventListener('error', e => e.preventDefault(), { once: true });
+    Object.assign(window.__WATCHPARTY_TEST__.state, { reactionSet: [{}] });
   });
   await p.locator('.wp-react-add').last().focus();
   await p.keyboard.press('Enter');

@@ -1,9 +1,3 @@
-"""A person's own GIFs (chat/gifs.py, room/mygifs.py, ProfileStore.gifs).
-
-Only theirs to see, use and change, attached to a message or a sticker by the server's word alone, and a file
-lives as long as a saved profile lists it. (What a file must be, and the adding itself, are test_gifs.py's.)
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,8 +30,6 @@ ALICE, BOB = {"X-Watchparty-User": "alice"}, {"X-Watchparty-User": "bob"}
 
 
 class Options(TypedDict, total=False):
-    """What a test here sets of create_app's arguments."""
-
     gifs_dir: str
     profile_gifs_dir: str
     profiles_path: str
@@ -46,7 +38,6 @@ class Options(TypedDict, total=False):
 
 
 def own(name: str = "cat", n: int = 1, *, id: str | None = None, size: int = 9) -> OwnGif:
-    """entry() as a person's set has it: nobody else could have added it."""
     e = entry(name, n, id=id, size=size)
     return {"name": e["name"], "id": e["id"], "ext": e["ext"], "w": e["w"], "h": e["h"], "size": e["size"]}
 
@@ -67,7 +58,6 @@ async def post(
 async def posted(
     s: aiohttp.ClientSession, base: str, name: str, data: bytes | None = None, who: dict[str, str] = ALICE
 ) -> OwnGif:
-    """A GIF the set takes -> its entry."""
     status, got = await post(s, base, name, data, who)
     assert status == 200 and not isinstance(got, str), (status, got)
     return got
@@ -114,7 +104,6 @@ def test_add_serve_use_and_remove() -> None:
             assert "private" in r.headers["Cache-Control"] and "immutable" in r.headers["Cache-Control"]
             for at in ("/gifs/%s.gif" % one["id"], "/profile-gifs/%s.webp" % one["id"], "/profile-gifs/x.gif"):
                 assert (await s.get(base + at)).status == 404
-            # only its kind and id are read: the rest is what her own set says
             await until_mark(b)
             ask = {"kind": "mine", "id": one["id"], "name": "evil", "ext": "exe", "w": 9999, "url": "http://x"}
             await say(a, ask, text="something else", item="S1E1")
@@ -123,7 +112,6 @@ def test_add_serve_use_and_remove() -> None:
             await stick(a, ask, e="🙂")
             st = await recv_type(b, StickerOut)
             assert st["gif"] == attached(one) and st["e"] == "party_cat" and st["user"] == "alice"
-            # a quote of it says it was one: its name is a word there, whatever else goes by it
             await b.send(json.dumps({"type": "msg", "text": "ha", "replyTo": m["id"]}))
             r = (await recv_type(b, MsgOut))["replyTo"]
             assert r is not None and r["text"] == "party_cat" and r["gif"] is True
@@ -133,7 +121,6 @@ def test_add_serve_use_and_remove() -> None:
                 assert "gif" not in j["history"][0]
                 assert j["stickers"][0]["gif"] == attached(one)
                 assert j["myGifs"] == [] and j["goneGifs"] == []
-            # removed: the room that shows it hears so, whoever comes later too
             assert (await drop(s, base, one["id"]))[0] == 204
             assert await recv_type(b, GifGoneOut) == {"type": "gif-gone", "id": one["id"]}
             assert os.listdir(folder) == [] and await mine(s, base) == []
@@ -160,7 +147,6 @@ def test_somebody_elses_gif_is_refused() -> None:
             await say(a, {"kind": "mine", "id": one["id"]})
             for ws in (a, b):
                 await recv_type(ws, MsgOut)
-            # he has seen its id, and still can't send, stick or remove it
             for asked in (
                 {"kind": "mine", "id": one["id"]},
                 {"kind": "room", "id": one["id"]},
@@ -194,7 +180,7 @@ def test_the_list_goes_to_its_owner_alone_in_every_room() -> None:
             aiohttp.ClientSession() as s,
         ):
             await join(a1, "room:group1", "alice")
-            await join(a2, "room:group2", "alice")  # another tab, another party
+            await join(a2, "room:group2", "alice")
             seen: list[object] = [await join(b, "room:group1", "bob")]
             one = await posted(s, base, "cat")
             for ws in (a1, a2):
@@ -206,7 +192,6 @@ def test_the_list_goes_to_its_owner_alone_in_every_room() -> None:
             assert (await drop(s, base, one["id"]))[0] == 204
             for ws in (a1, a2):
                 assert (await recv_type(ws, MyGifsOut))["gifs"] == []
-            # nobody posted it: not one word of it reached anyone else, on the socket or over HTTP
             seen += await until_mark(b)
             seen.append(await (await s.get(base + "/rooms.json", headers=BOB)).json())
             seen.append(await (await s.get(base + "/profile", headers=BOB)).json())
@@ -224,7 +209,7 @@ def test_what_a_set_holds(monkeypatch: pytest.MonkeyPatch) -> None:
             await post(s, base, "Cat")
             status, says = await post(s, base, "cat")
             assert status == 409 and says == "You have a GIF called cat already."
-            assert (await post(s, base, "cat", who=BOB))[0] == 200  # (his own set)
+            assert (await post(s, base, "cat", who=BOB))[0] == 200
             for name, data, status in (("c", None, 400), ("page", b"<svg/>", 400), ("heavy", gif(pad=g.GIF_MAX), 413)):
                 assert (await post(s, base, name, data))[0] == status
             monkeypatch.setattr(g, "MINE", dataclasses.replace(g.MINE, bytes_max=2 * len(gif())))
@@ -234,7 +219,7 @@ def test_what_a_set_holds(monkeypatch: pytest.MonkeyPatch) -> None:
             status, says = await post(s, base, "more")
             assert status == 409 and says == "You have 30 GIFs already. Remove one first."
             store.profiles["alice"]["gifs"] = [own("big%d" % n, n, size=g.GIF_MAX) for n in range(6)]
-            assert (await post(s, base, "ok"))[0] == 200  # (48 MB and a little)
+            assert (await post(s, base, "ok"))[0] == 200
             _, says = await post(s, base, "over", gif(pad=3 * 1024 * 1024))
             assert isinstance(says, str) and says.startswith("Your GIFs would be over 50 MB")
         await runner.cleanup()
@@ -250,7 +235,7 @@ def test_a_set_that_changed_while_the_file_was_written(monkeypatch: pytest.Monke
         hub = app[keys.HUB]
         keep = hub.profiles.gif_files.add
 
-        def slow(data: bytes, ext: str) -> str:  # (off the loop: the other tab's GIF by that name is in the list first)
+        def slow(data: bytes, ext: str) -> str:
             hub.profiles.profiles["alice"] = {"seen": 1, "gifs": [own("LATE")]}
             return keep(data, ext)
 
@@ -291,15 +276,13 @@ def test_a_restart_keeps_them_and_sweeps_what_no_profile_lists() -> None:
         async with websockets.connect(chat_ws(base)) as a, aiohttp.ClientSession() as s:
             await join(a, "room:group1", "alice")
             one = await posted(s, base, "cat", webp())
-            # saved already: a crash now loses nothing
             assert p.ProfileStore(kw["profiles_path"]).load().gifs("alice") == [one]
             await say(a, {"kind": "mine", "id": one["id"]})
             await recv_type(a, MsgOut)
             in_room = await app[keys.HUB].gifs.add("group1", "alice", "cat", gif())
         await runner.cleanup()
-        app[keys.HUB].profiles.gif_files.add(gif(), "gif")  # a crash between the file and the list
+        app[keys.HUB].profiles.gif_files.add(gif(), "gif")
         runner, base, app = await _start(**kw)
-        # each folder's own list goes over it: neither sweep takes the other's
         assert os.listdir(folder) == [one["id"] + ".webp"] and os.listdir(rooms) == [in_room["id"] + ".gif"]
         async with websockets.connect(chat_ws(base)) as a:
             j = await join(a, "room:group1", "alice")
@@ -328,6 +311,19 @@ def _with_a_gif(folder: str, path: str, user: str = "old") -> p.ProfileStore:
     return s
 
 
+def test_a_profile_evicted_while_loading_keeps_its_files_until_that_is_saved(monkeypatch: pytest.MonkeyPatch) -> None:
+    folder, path = scratch_path("profile-gifs"), scratch_path("profiles.json")
+    s = _with_a_gif(folder, path)
+    s.profiles["old"]["seen"] = 1
+    s.touch("b")
+    assert s.save()
+    monkeypatch.setattr(p, "LIMIT", 1)
+    s = p.ProfileStore(path, None, folder).load()
+    assert "old" not in s.profiles and len(os.listdir(folder)) == 1
+    s.touch("b")
+    assert s.save() and os.listdir(folder) == []
+
+
 def test_an_evicted_profile_takes_its_gifs_along_once_that_is_saved(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(p, "LIMIT", 2)
     folder, path = scratch_path("profile-gifs"), scratch_path("profiles.json")
@@ -337,7 +333,6 @@ def test_an_evicted_profile_takes_its_gifs_along_once_that_is_saved(monkeypatch:
     for user in ("b", "c"):
         s.touch(user)
     assert "old" not in s.profiles
-    # profiles.json still names it: a crash now must find the file
     assert len(os.listdir(folder)) == 1 and len(s.pictures._mem) == 1
     assert s.save() and os.listdir(folder) == [] and s.pictures._mem == {}
 
@@ -347,7 +342,7 @@ def test_a_removal_that_cannot_be_saved_keeps_the_file_until_one_can() -> None:
     s = _with_a_gif(folder, path)
     assert s.save()
     one = s.gifs("old")[0]
-    os.mkdir(path + ".tmp")  # the atomic write's temp file can't be made
+    os.mkdir(path + ".tmp")
     assert s.remove_gif("old", one["id"]) == one and s.remove_gif("old", one["id"]) is None
     assert not s.save() and len(os.listdir(folder)) == 1
     assert p.ProfileStore(path).load().gifs("old") == [one]
@@ -362,7 +357,6 @@ def test_a_bad_saved_entry_costs_only_itself() -> None:
     assert p._clean({"seen": 1, "gifs": "cat"}) == {"seen": 1}
     many = p._clean({"seen": 1, "gifs": [own("g%d" % n, n) for n in range(80)]})
     assert many is not None and len(many["gifs"]) == g.MINE.most
-    # `by` is the room lists' alone
     assert g.clean_gifs(g.MINE, [entry()]) == [own()] and g.clean_gifs(g.ROOM, [own()]) == [entry(by="")]
 
 

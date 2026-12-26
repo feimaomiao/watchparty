@@ -1,8 +1,5 @@
-// ---- cameras glide to their new place (column or windows <-> half screen <-> pure call) ----
-// What moves is a stand-in: a canvas over the page showing the tile's picture, frame by frame. The
-// tile itself can't: the stage and the column both clip it, and moving its <video> blanks it until it
-// is attached again. It is in its new place at once, see-through until the stand-in lands on it, so
-// clicks, sizes and the watchdog read what's true.
+// What moves is a stand-in, a canvas showing the tile's picture: moving the tile's <video> blanks it until it is
+// attached again.
 import type { Box } from '../overlay/app.ts';
 import { currentLayout } from '../overlay/page/prefs.ts';
 import { flyBox } from '../overlay/stage.ts';
@@ -23,10 +20,9 @@ const boxFrom = (r: Box): Box => ({ left: r.left, top: r.top, width: r.width, he
 function flyDraw(t: Tile, f: Flight): boolean {
   const v = t.video,
     c = f.el;
-  if (!(v.readyState >= 2 && v.videoWidth > 0)) return f.drawn; // (attaching again: the last picture stays)
+  if (!(v.readyState >= 2 && v.videoWidth > 0)) return f.drawn;
   const w = Math.min(v.videoWidth, 1280),
     h = Math.round((w * v.videoHeight) / v.videoWidth);
-  // as its tile shows it: a camera this viewer turned (data-turn), you as in a mirror
   const turn = Number(t.el.getAttribute('data-turn')) || 0,
     cw = turn % 180 ? h : w,
     ch = turn % 180 ? w : h;
@@ -57,8 +53,6 @@ function standIn(from: Box): Flight {
   el.setAttribute('aria-hidden', 'true');
   return { el, raf: 0, hide: null, drawn: false, from, box: from, w: from.width, h: from.height };
 }
-// Before the layout changes: each camera on screen, with its picture and the box it is in. One still on
-// its way sets off again from where it has got to.
 export function flyFrom(place: CamPlace): Tile[] {
   const was = V.camPlace,
     out: Tile[] = [];
@@ -76,13 +70,13 @@ export function flyFrom(place: CamPlace): Tile[] {
       flyEnd(t);
       continue;
     }
-    const r = seen.width > 1 ? seen : t.box; // its old place is gone already: where it was last seen
+    const r = seen.width > 1 ? seen : t.box;
     if (!r || !onScreen(r, innerWidth, innerHeight)) {
       flyEnd(t);
       continue;
     }
     const f = t.fly ?? standIn(boxFrom(r));
-    if (!t.fly && !flyDraw(t, f)) continue; // no picture to carry
+    if (!t.fly && !flyDraw(t, f)) continue;
     cancelAnimationFrame(f.raf);
     f.from = f.box = boxFrom(r);
     t.fly = f;
@@ -90,10 +84,7 @@ export function flyFrom(place: CamPlace): Tile[] {
   }
   return out;
 }
-// After it: each one glides to wherever its tile is now, read on every frame (a panel may still be
-// sliding in, and the stage lays out again for its new size).
 export function flyTo(list: Tile[]): void {
-  // (you last, so on top: you're the small one over the stage)
   list.sort((a, b) => Number(a.key === SELF) - Number(b.key === SELF));
   for (const t of list) {
     const f = t.fly,
@@ -104,7 +95,6 @@ export function flyTo(list: Tile[]): void {
 }
 function fly(t: Tile, f: Flight, to: Box): void {
   f.hide?.cancel();
-  // (it ends by itself, whatever happens to the rest: a camera is never left invisible)
   const hide = (f.hide = (boxOf(t.key)?.el ?? t.el).animate([{ opacity: 0 }, { opacity: 0 }], HIDE_MS));
   f.w = to.width;
   f.h = to.height;
@@ -122,7 +112,7 @@ function fly(t: Tile, f: Flight, to: Box): void {
     if (t.pip || !t.el.isConnected || !(r.width > 1)) return flyEnd(t);
     flyDraw(t, f);
     flyPut(f, flyBox(f.from, r, way.at / FLY_MS));
-    if (now.lands) hide.cancel(); // the tile shows, under it
+    if (now.lands) hide.cancel();
     if (now.fade >= 1) return flyEnd(t);
     f.el.style.opacity = String(1 - now.fade);
     f.raf = requestAnimationFrame(frame);
@@ -134,7 +124,6 @@ function flyPut(f: Flight, b: Box): void {
   f.el.style.transform =
     'translate(' + b.left + 'px,' + b.top + 'px) scale(' + b.width / f.w + ',' + b.height / f.h + ')';
 }
-// Where each camera is, for the next change (flyFrom: its place may be gone by then).
 export function noteBoxes(): void {
   for (const t of Object.values(V.callTiles)) {
     const r = t.el.getBoundingClientRect();

@@ -1,25 +1,3 @@
-// End-to-end: a room created on the homepage downloads its movies (in parts, or whole), and each room
-// keeps its own settings. REAL watchparty (its copy cache on) and the REAL throwaway Jellyfin
-// (throwaway_jellyfin.sh). Movie C is an mkv with AC3 first (a conversion, so it comes in
-// pieces: 73 MB, 4 MiB parts here), movie A an mp4 that plays as it is (no pieces: it comes whole).
-//   1. A creates a room on the homepage: C as Whole movie, A as it comes. Episodes ahead is Off in it,
-//      and both still come down; C's pieces become a whole copy, A's original is one
-//   2. nothing about Whole movie goes to the server; B, in the same room, has C in parts
-//   3. C plays from A's disk with the server's copies cut off
-//   4. a second room: its settings are the defaults, whatever the first one's are, and the other way; the
-//      storage is one for the browser, and what it can use and has used is logged (telemetry storage)
-//   4b. the whole copy the player has ready deleted by hand: it loads again by itself
-//   5. partial: C in parts stays within a small storage; Whole movie in it says it doesn't fit; more
-//      storage and all of it comes, the parts already here kept
-//   6. Download now starts a movie with no quiet wait; a movie deleted here doesn't come back by itself
-//   10. a stream whose first loads fail (Jellyfin restarting its encode) recovers with no Retry
-//   9. resumed mid-way before the conversion got there (2026-11-25): it streams, the conversion goes on for the download
-//   8. Whole movie at Smaller, a room's default quality: a re-encode, coming in as it converts
-//   7. Whole movie while it plays: nothing behind the room is dropped, and leaving it makes it a whole copy
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it. By hand, with Docker:
-//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
-//   node tests/e2e_room/room_downloads.ts;   afterwards: bash tests/e2e_jellyfin/throwaway_jellyfin.sh down
-// HEADED=1 shows the browsers; SHOTS=dir saves screenshots.
 import type { BrowserContext, Page } from 'playwright';
 import { flaky } from '../e2e_sim/flaky.ts';
 import * as L from './lib.ts';
@@ -27,7 +5,6 @@ import * as L from './lib.ts';
 const { player, playing } = L;
 const shot = L.camera(process.env.SHOTS);
 const PART = 4 * 1048576;
-// the test's own knobs (the browser's, not a room's): small parts, a short quiet wait
 const knobs = (ctx: BrowserContext, quiet: number) =>
   ctx.addInitScript(
     ({ part, q }) => {
@@ -37,7 +14,6 @@ const knobs = (ctx: BrowserContext, quiet: number) =>
     },
     { part: PART, q: quiet }
   );
-// a room made on the homepage (New room, the room editor in its dialog): movies [[title, whole]]
 async function create(page: Page, name: string, movies: [title: string, whole: boolean][], server = srv) {
   await page.goto(server.url + '/');
   await page.click('#wp-newroom', { timeout: 15000 });
@@ -57,13 +33,11 @@ async function create(page: Page, name: string, movies: [title: string, whole: b
   await joined(page);
   return L.roomId(page);
 }
-// in the room, its copies part up; the movies here are ~1 Mbps: the original quality, so C is a remux
 const joined = (page: Page) =>
   page.waitForFunction(() => window.__wpLocalCopy?.enabled() && window.__wpHost.streamOnly() !== undefined, null, {
     timeout: 20000
   });
 const set = (page: Page, k: string, v: string) => page.evaluate(x => window.__wpHost.setPref(x.k, x.v), { k, v });
-// Settings at Shows, over the page (Play in it closes it)
 const openPanel = (page: Page) => page.evaluate(() => window.__wpHost.openSettings('shows'));
 const line = (page: Page, i: number) =>
   page.evaluate(
@@ -73,7 +47,6 @@ const line = (page: Page, i: number) =>
 const seekTo = (p: Page, s: number) => L.slideTo(p, s, 600);
 const status = (page: Page, id: string) =>
   page.evaluate(m => ({ copy: window.__wpLocalCopy.status(m), roll: window.__wpLocalCopy.rollStatus(m) }), id);
-// the item's status, once all of it is here as one copy
 const whole = (page: Page, id: string, ms: number, step = 1000) =>
   L.until(
     async () => {
@@ -83,7 +56,6 @@ const whole = (page: Page, id: string, ms: number, step = 1000) =>
     ms,
     step
   );
-// what's in this browser's private storage: each folder and its files
 const disk = (p: Page) =>
   p.evaluate(async () => {
     const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('watchparty-copies'),
@@ -96,9 +68,6 @@ const disk = (p: Page) =>
     }
     return out;
   });
-// this browser's download settings: Settings at its Downloads (web/src/home/side.tsx; copies/window/ draws
-// them), opened, read or changed, and closed again (the sheet would lie over the room)
-// (or left up at Shows, if it was)
 const withDownloads = async <T>(p: Page, use: () => Promise<T>): Promise<T> => {
   const shows = await p.evaluate(() => !!document.querySelector('.wp-settings-open #wp-set-shows.wp-set-on'));
   await p.evaluate(() => window.__wpHost.openSettings('downloads'));
@@ -120,7 +89,6 @@ const controls = (p: Page) =>
       };
     })
   );
-// {name: value} for Settings' controls (a tick: true/false), one after the other
 interface Downloads {
   'wp-lc-ahead'?: string;
   'wp-lc-budget'?: string;
@@ -153,9 +121,8 @@ try {
     L.logErrors(p, n);
     return p;
   };
-  const A = await page('A', 6000); // (time to set the room's quality before it starts)
+  const A = await page('A', 6000);
 
-  // 1. create a room: C whole, A as it comes
   const posted: string[] = [];
   A.on('request', q => {
     if (q.method() === 'POST' && /\/rooms$/.test(q.url())) posted.push(q.postData() ?? '');
@@ -205,7 +172,6 @@ try {
   );
   await shot(A, 'panel-whole.png');
 
-  // 2. whole is this browser's, not the room's
   L.ck(
     '2 nothing of it was sent to the server',
     /"Movie night"/.test(posted.join()) && !/whole/i.test(posted.join()),
@@ -222,7 +188,6 @@ try {
   L.ck("2 B's settings are B's: the defaults", b2.ahead === '2' && b2.budget === '10' && b2.share === true, b2);
   await B.close();
 
-  // 3. it plays from the disk, the server's copies cut off
   await A.route(/\/copies\//, r => r.abort());
   await A.click('#wp-showlist .wp-show:nth-child(1) .wp-play');
   const p3 = await playing(A, x => x.item === movieC, 30000);
@@ -237,7 +202,6 @@ try {
   L.ck('3 a seek in it plays', !!p3b, p3b || (await player(A)));
   await A.unroute(/\/copies\//);
 
-  // 4. a second room has its own settings
   await setDownloads(A, { 'wp-lc-ahead': '5', 'wp-lc-budget': '40', 'wp-lc-stream-share': false });
   await A.$eval('#wp-quality', (e: HTMLSelectElement) => {
     e.value = '4000000';
@@ -269,7 +233,7 @@ try {
         return n > 100e6 ? n : null;
       }),
     10000
-  ); // (once the index is read)
+  );
   L.ck(
     "4 the storage is the browser's: the same limit, and the first room's copies in it",
     s4.budget === '40' && !!used4,
@@ -291,13 +255,12 @@ try {
         return n > 0 ? n : null;
       }),
     10000
-  ); // (once the index is read)
+  );
   L.ck('4 ... its copies counted in the storage', !!used1 && used1 > 100e6, used1);
   const stor = await L.until(() => {
     const l = srv.grep(/telemetry storage user=wp-alice /);
     return l.length ? l : null;
   }, 15000);
-  // 4b. 2026-11-25: the whole copy the player has ready, deleted by hand: it loads again (pieces or a stream), no failure
   const p4b = await playing(A, x => x.item === movieC && x.kind === 'file', 30000);
   L.ck("4b the room's player has the whole copy ready", !!p4b, p4b || (await player(A)));
   await A.evaluate(m => window.__WP_LC_TEST__.removeMany([m]), movieC);
@@ -321,12 +284,11 @@ try {
   );
   await A.close();
 
-  // 5. in parts, in a small storage; then whole
   const C = await page('C', 5000);
   await L.signIn(C, ta, srv.url + '/');
   await create(C, 'Small disk', [['WP Test C', false]]);
   await set(C, 'wp_lc_quality', 'full');
-  await set(C, 'wp_lc_budget_gb', '0.03'); // 32 MB
+  await set(C, 'wp_lc_budget_gb', '0.03');
   await openPanel(C);
   const p5 = await L.until(
     async () => {
@@ -376,7 +338,6 @@ try {
     fetched.slice(0, 5)
   );
 
-  // 6. deleted here: not by itself again; Download now brings it
   await C.evaluate(m => window.__WP_LC_TEST__.removeMany([m]), movieC);
   await L.sleep(12000);
   const g6 = await status(C, movieC);
@@ -392,7 +353,6 @@ try {
   L.ck('6 ... and it all comes, with no quiet wait', !!f6, f6 || [await line(C, 0), await status(C, movieC)]);
   await C.close();
 
-  // 7. whole, while it plays: parts behind stay; leaving it, it's a whole copy
   const D = await page('D', 600000);
   await L.signIn(D, tb, srv.url + '/');
   await create(D, 'Right now', [['WP Test C', true]]);
@@ -434,8 +394,7 @@ try {
   );
   const g7 = await status(D, movieC);
   L.ck('7 ... saved as one, nothing left in pieces', g7.copy.state === 'done' && !g7.roll, g7);
-  await D.close(); // (its player goes on telling Jellyfin that wp-bob is at 7:00, and step 9 has him at 8:20)
-  // and the other way out: let go of by the room moving on, with no reload
+  await D.close();
   const E = await page('E', 600000);
   await L.signIn(E, ta, srv.url + '/');
   await create(E, 'Moves on', [['WP Test C', true]]);
@@ -459,8 +418,6 @@ try {
   const h7 = await whole(E, movieC, 20000, 500);
   L.ck('7 the room on another movie: C is a whole copy', !!h7, h7 || (await status(E, movieC)));
 
-  // 8. Smaller (a room's default quality, a re-encode: ~7x real time in production), whole, the storage
-  // only just over its estimate: it comes while it converts, nothing dropped on the way
   const F = await page('F', 4000);
   await F.addInitScript(() => localStorage.setItem('wp_lc_cap', '600000'));
   await L.signIn(F, ta, srv.url + '/');
@@ -502,7 +459,6 @@ try {
     [l8, w8]
   );
   if (!f8) {
-    // the storage raised: the rest comes
     await setDownloads(F, { 'wp-lc-budget': '10' });
     L.ck(
       '8 more storage: the rest comes',
@@ -519,13 +475,7 @@ try {
     p8 || (await player(F))
   );
 
-  // 9. 2026-11-25 in production: the room resumes a movie mid-way, Smaller (a re-encode), Whole movie.
-  // The player can't play it in pieces yet (not converted that far) and streams; the conversion must go
-  // on for the download -- it was stopped, booked again with the same Jellyfin session, came back short,
-  // and the server refused the movie (logging "no room"), so the tab converted it from Jellyfin itself
   await L.setPlace(tb, movieC, 500);
-  // (the throwaway converts this 10-minute movie in seconds: a second server, its link to Jellyfin's
-  // conversions slowed to 150 kB/s, so it's behind the room as a 4K movie's was)
   const slow = await flaky(L.JF, { rate: 150000, isDl: u => /^\/videos\/[0-9a-f-]+\/stream/i.test(u) });
   stops.push(() => slow.close());
   const srv9 = await L.serve({ jellyfinServerUrl: slow.url });
@@ -542,8 +492,7 @@ try {
     p9 && !p9.roll && rows9.some(r => r.reason === 'not-converted'),
     [p9, rows9.map(r => r.reason)]
   );
-  await G.click('#wp-pp'); // paused: the download goes on
-  // (all here: a whole copy once the player lets go of it -- it holds the parts while the movie is on)
+  await G.click('#wp-pp');
   const f9 = await L.until(
     async () => {
       const s = await status(G, movieC);
@@ -568,8 +517,6 @@ try {
     l9.filter(x => /copy cache/.test(x))
   );
 
-  // 10. 2026-11-25: a stream whose loads fail for a while (Jellyfin restarting its encode): it comes
-  // back by itself -- tries spaced out, then one fresh load -- with no Retry to press
   const H = await page('H', 600000);
   await L.signIn(H, ta, srv.url + '/');
   await create(H, 'Shaky stream', [['WP Test C', false]]);
@@ -589,7 +536,6 @@ try {
   await openPanel(H);
   await H.click('#wp-showlist .wp-show:nth-child(1) .wp-play');
   const p10 = await playing(H, x => x.item === movieC, 120000);
-  // (the rows reach the server a moment after the page plays)
   const mine10 = () =>
     L.rowsOf(srv, 'play').filter(
       r => r.srcKind === 'transcode' && /Test C/.test(r.item || '') && r.user === 'wp-alice'

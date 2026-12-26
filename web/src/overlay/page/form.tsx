@@ -1,4 +1,3 @@
-// The form under the chat: the box, what is over it, and the emote picker's place.
 import { cn } from 'cn';
 import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { isIme } from '../../ui/keys.ts';
@@ -16,7 +15,6 @@ import { hideAc, moveAc, suggestFor, suggesting, takeAc } from './suggest.ts';
 import { stopTyping, typedNow } from './wire.ts';
 import { PlainButton } from '../../ui/button.tsx';
 
-/** The suggestion marked, or the one pressed, in place of the word being typed. */
 function accept(ta: HTMLTextAreaElement, at?: number): void {
   const next = takeAc(ta.value, ta.selectionStart, at);
   ta.value = next.text;
@@ -31,8 +29,6 @@ function send(ta: HTMLTextAreaElement): void {
   hideAc();
 }
 function onKey(e: KeyboardEvent<HTMLTextAreaElement>): void {
-  // Enter (and the arrows) while an IME is composing belong to the IME: that Enter accepts a
-  // Japanese/Chinese/Korean conversion, and sending there sent the half-typed text
   if (isIme(e)) return;
   const ta = e.currentTarget,
     listed = suggesting();
@@ -46,7 +42,6 @@ function onKey(e: KeyboardEvent<HTMLTextAreaElement>): void {
   e.preventDefault();
 }
 
-/** (The box keeps the focus: aria-activedescendant says which one is marked.) */
 function Suggestions({ box }: { box: RefObject<HTMLTextAreaElement | null> }) {
   const { items, at } = useStore(chat, s => s.suggested),
     marked = useRef<HTMLDivElement>(null);
@@ -64,7 +59,7 @@ function Suggestions({ box }: { box: RefObject<HTMLTextAreaElement | null> }) {
     >
       {items.map((it, i) => (
         <div
-          key={('char' in it ? 'face ' : 'emote ') + it.name} // (an emote can have a face's name)
+          key={('char' in it ? 'face ' : 'emote ') + it.name}
           ref={i === at ? marked : undefined}
           id={'wp-ac-opt-' + i}
           className={cn('wp-ac-item', i === at && 'wp-ac-item--active')}
@@ -80,7 +75,7 @@ function Suggestions({ box }: { box: RefObject<HTMLTextAreaElement | null> }) {
           ) : (
             <img className="wp-emote" srcSet={it.srcset} src={it.url} alt={it.name} />
           )}
-          <span>{it.name}</span>
+          <span className="wp-ac-name">{it.name}</span>
         </div>
       ))}
     </div>

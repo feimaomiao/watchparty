@@ -1,4 +1,3 @@
-// Tests of the call's pure modules (web/src/call/). Run: node tests/web/test-call-logic.ts
 import {
   isOfferer,
   isPolite,
@@ -35,9 +34,9 @@ import { readCandidate, readCtl, readDescription, readRtc } from '../../web/src/
 import { AV, avWatch, collectStats, flowStep, statsDelta } from '../../web/src/call/stats.ts';
 import type { AvWatch, Flow, Sample, Stat } from '../../web/src/call/stats.ts';
 import {
-  AUDIO,
+  AUDIO_TIER_BPS,
   PURE_LOG_HOLD_MS,
-  VIDEO,
+  VIDEO_TIERS,
   askLimit,
   capsIdx,
   capsJson,
@@ -71,7 +70,6 @@ function eq(name: string, got: unknown, want: unknown) {
   } else console.log(`ok  ${name}`);
 }
 
-// ---- tiers ----
 eq(
   'tierIndex video',
   ['off', 'low', 'med', 'high', 'full', 'ultra'].map(n => tierIndex('v', n)),
@@ -83,7 +81,6 @@ eq(
   [0, 1, 2, -1]
 );
 
-// ---- encodingFor: each tier's own bitrate and frame rate, scaled down from the camera, never up ----
 eq('enc video off', encodingFor('v', 0, 720), { active: false });
 const sent: [name: string, tier: number, srcHeight: number, scale: number][] = [
   ['low from 720p', 1, 720, 2],
@@ -98,24 +95,22 @@ const sent: [name: string, tier: number, srcHeight: number, scale: number][] = [
 for (const [name, i, h, scale] of sent)
   eq(`enc video ${name}`, encodingFor('v', i, h), {
     active: true,
-    maxBitrate: there(VIDEO[i]).bps,
-    maxFramerate: there(VIDEO[i]).fps,
+    maxBitrate: there(VIDEO_TIERS[i]).bps,
+    maxFramerate: there(VIDEO_TIERS[i]).fps,
     scaleResolutionDownBy: scale
   });
 eq(
   'enc audio',
   [0, 1, 2].map(i => encodingFor('a', i)),
-  AUDIO.map(b => ({ active: true, maxBitrate: b }))
+  AUDIO_TIER_BPS.map(b => ({ active: true, maxBitrate: b }))
 );
 
-// ---- effectiveCap: lowest of my upload, peer download, adaptation ----
 eq('effectiveCap min per kind', effectiveCap({ v: 3, a: 2 }, { v: 1, a: 2 }, { v: 2, a: 0 }), { v: 1, a: 0 });
 eq('effectiveCap peer download off -> video off', effectiveCap({ v: 3, a: 2 }, { v: 0, a: 1 }, { v: 3, a: 2 }), {
   v: 0,
   a: 1
 });
 
-// ---- pressureFromHealth: [name, the movie's health over a healthy one (null: none), pressure] ----
 const NOW = 1e6,
   H = (o: Partial<PlayHealth>): PlayHealth => ({
     ...{ ahead: 300, toEnd: false, ingestRate: 1.0, stalled: false, stalledAt: 0, stallKind: '', starting: false },
@@ -132,7 +127,6 @@ const healths: [name: string, health: Partial<PlayHealth> | null, want: number][
   ['dry-buffer stall (transient)', { ...NET, stallKind: 'transient' }, 3],
   ['network stall 8 s ago', { stalledAt: NOW - 8000, stallKind: 'network-starved' }, 3],
   ['network stall 12 s ago, healthy now', { stalledAt: NOW - 12000, stallKind: 'network-starved' }, 0],
-  // a room scrub/correction seeks everyone at once: that "stall" must not kill every camera
   ['stall right after a seek', { ...NET, stalledAt: NOW - 1000, stallKind: 'seek' }, 0],
   ['startup stall (no ingest history yet)', { ...NET, stallKind: 'unknown' }, 0],
   ['stall with data in hand (decode)', { ...NET, stallKind: 'not-network' }, 0],
@@ -157,7 +151,6 @@ const healths: [name: string, health: Partial<PlayHealth> | null, want: number][
   ['DirectPlay 1.5 s ahead and draining', { ...DP, ahead: 1.5, ingestRate: 0.6 }, 2],
   ['DirectPlay 1.5 s ahead but filling', { ...DP, ahead: 1.5, ingestRate: 1.4 }, 0],
   ['DirectPlay network stall still', { ...DP, ...NET }, 3],
-  // the end of an episode: a copy (or any buffer holding the rest) reads ingest 0 with ahead = time left
   ['a copy 53 s from its end', { srcKind: 'copy', ahead: 53, ingestRate: 0 }, 0],
   ['a copy anywhere, even "stalled"', { srcKind: 'copy', ahead: 900, ingestRate: 0, ...NET }, 0],
   ['a copy with hereS 0, stalled', { srcKind: 'copy', hereS: 0, ...NET }, 0],
@@ -173,8 +166,6 @@ const healths: [name: string, health: Partial<PlayHealth> | null, want: number][
   ['a network stall on pieces, however much is here', { ...PIECES, hereS: 500, ...NET }, 3],
   ['a transient stall on pieces 8 s ago', { ...PIECES, hereS: 500, stalledAt: NOW - 8000, stallKind: 'transient' }, 3],
   ['pieces, a stall that says nothing of the link', { ...PIECES, hereS: 500, ...NET, stallKind: 'not-network' }, 0],
-  // an item starting up (a new src or a load began, until it has played 8 s) is never pressure
-  // (2026-10-05: the new episode's first stall read network-starved off the OLD episode's ingest)
   ['starting + network-starved stall', { starting: true, ...NET }, 0],
   ['starting + draining thin buffer', { starting: true, srcKind: 'mse-hls', ahead: 10, ingestRate: 0.5 }, 0],
   ['not starting, same stall', { starting: false, ...NET }, 3]
@@ -191,7 +182,6 @@ eq(
   ],
   [true, false, false, false, false]
 );
-// ---- shedOrder: camera goes first, audio keeps a floor ----
 eq(
   'shed 0..3 (no pressure = the top tier: a link is still capped by what its viewer asks)',
   [0, 1, 2, 3].map(p => shedOrder(p)),
@@ -203,12 +193,8 @@ eq(
   ]
 );
 
-// ---- nextTier: down at once. A long squeeze climbs back (after 10 s of room audio returns in
-// ONE step, then video one rung per 10 s); a short one (< 30 s) comes straight back ----
 let s = initialAdapt();
 eq('adapt starts at max', s, { v: 4, a: 2, calmSince: null, downAt: null });
-// a new link knows nothing of its receiver yet: it must assume the 720p ceiling, not 1080p --
-// else every join/reconnect sends 'full' and raises the camera for 30 s before the first caps
 eq('a new link assumes the 720p ceiling until its receiver asks', initialPeerDown(), { v: 3, a: 2 });
 eq('...so a fresh link sends at most 720p', effectiveCap({ v: 4, a: 2 }, initialPeerDown(), initialAdapt()).v, 3);
 s = nextTier(s, 2, 0);
@@ -238,14 +224,12 @@ s = nextTier(s, 1, 100000);
 eq('at the ceiling: clock stops', s, { v: 2, a: 2, calmSince: null, downAt: 0 });
 s = nextTier(s, 2, 101000);
 eq('a drop resets the clock', s, { v: 1, a: 1, calmSince: null, downAt: 0 });
-// a short squeeze (one startup stall: p3 held 10 s) is back at FULL 10 s after it ends
 let b2 = nextTier(initialAdapt(), 3, 0);
 b2 = nextTier(b2, 3, 10000);
 b2 = nextTier(b2, 0, 11000);
 eq('blip: calm clock starts', b2, { v: 0, a: 0, calmSince: 11000, downAt: 0 });
 b2 = nextTier(b2, 0, 21000);
 eq('blip: 10 s calm -> straight back to full, squeeze over', b2, { v: 4, a: 2, calmSince: null, downAt: null });
-// short squeeze that eases to p1 (not to 0): back to the p1 ceiling in one step, squeeze still on
 let b3 = nextTier(initialAdapt(), 3, 0);
 b3 = nextTier(b3, 1, 5000);
 b3 = nextTier(b3, 1, 15000);
@@ -253,15 +237,12 @@ eq('blip to p1: straight to the p1 ceiling', b3, { v: 2, a: 2, calmSince: null, 
 b3 = nextTier(b3, 0, 16000);
 b3 = nextTier(b3, 0, 26000);
 eq('then from p1 to 0 within 30 s of the start: full', b3, { v: 4, a: 2, calmSince: null, downAt: null });
-// a squeeze that clears and a NEW one later counts from the new drop
 let b4 = nextTier(initialAdapt(), 2, 0);
 b4 = nextTier(b4, 0, 1000);
 b4 = nextTier(b4, 0, 11000);
 eq('first blip over', b4.downAt, null);
 b4 = nextTier(b4, 2, 500000);
 eq('new squeeze starts its own clock', b4.downAt, 500000);
-// full recovery from the floor at pressure 0 after a LONG squeeze: audio + 3 video rungs to 720p
-// = 4 x 10 s; the 1080p rung (pure call only) is one more
 let r: Adapt = { v: 0, a: 0, calmSince: null, downAt: -60000 },
   t = 0;
 while ((r.v < 3 || r.a < 2) && t < 600000) {
@@ -274,7 +255,6 @@ while (r.v < 4 && t < 600000) {
   t += 1000;
 }
 eq('and to 1080p ~10 s later', t <= 52000, true);
-// ---- ids / politeness ----
 const ids = Array.from({ length: 50 }, () => newCallId());
 eq(
   'call ids match the server regex',
@@ -285,7 +265,6 @@ eq('call ids are unique', new Set(ids).size, 50);
 eq('lower id offers', [isOfferer('c1abc', 'c2abc'), isOfferer('c2abc', 'c1abc')], [true, false]);
 eq('polite = lower id', [isPolite('c1abc', 'c2abc'), isPolite('c2abc', 'c1abc')], [true, false]);
 
-// ---- sigRoute: the data channel only while the pair is CONNECTED ----
 const routes: [dc: RTCDataChannelState, ice: RTCPeerConnectionState, want: string][] = [
   ['open', 'connected', 'ctl'],
   ['open', 'disconnected', 'ws'], // the channel can report open on a dead path
@@ -295,7 +274,6 @@ const routes: [dc: RTCDataChannelState, ice: RTCPeerConnectionState, want: strin
 for (const [dc, ice, want] of routes) eq(`route: channel ${dc}, ICE ${ice} -> ${want}`, sigRoute(dc, ice), want);
 eq('route: channel undefined, ICE connected -> ws', loosely(sigRoute, undefined, 'connected'), 'ws');
 
-// ---- parseCaps / capsIdx ----
 const DEF = { up: { v: 'full', a: 64000 }, down: { v: 'full', a: 64000 } };
 eq(
   'parseCaps garbage -> defaults',
@@ -310,7 +288,6 @@ eq('parseCaps field-wise fallback', parseCaps('{"up":{"v":"ultra","a":24000},"do
   up: { v: 'full', a: 24000 },
   down: { v: 'med', a: 64000 }
 });
-// 'High 720p' saved stays 720p (review 2026-10-10)
 eq(
   'parseCaps: a saved high stays 720p',
   parseCaps(capsJson({ up: { v: 'high', a: 32000 }, down: { v: 'low', a: 64000 } })),
@@ -323,7 +300,6 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
   down: { v: 2, a: 2 }
 });
 
-// ---- preferCodec: VP9 first (profile 0, then 2), the rest after in the browser's order ----
 {
   const caps = [
     { mimeType: 'video/VP8' },
@@ -355,7 +331,6 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
   );
 }
 
-// ---- call telemetry: stats collection + deltas ----
 {
   const list: Stat[] = [
     { id: 'T', type: 'transport', selectedCandidatePairId: 'P2' },
@@ -439,7 +414,6 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
   // WebKit: no transport.selectedCandidatePairId -> the nominated succeeded pair with most bytes
   const c2 = collectStats(list.filter(s => s.type !== 'transport'));
   eq('stats: fallback pair without a transport entry', [c2.rttMs, c2.cand], [900, 'relay']);
-  // 30 s later: +3.75 MB in, +1.5 MB out, 50 more packets of which 10 lost
   const cur: Sample = {
     ...c1,
     inV: 1000000 + 3000000,
@@ -456,7 +430,6 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
     outAudioKbps: 80,
     lossPct: 20
   });
-  // pair rebuilt: counters restart lower -> count from zero, never negative
   const reset: Sample = { ...c1, inV: 300000, inA: 75000, outV: 0, outA: 0, recv: 10, lost: 0 };
   eq('delta: rebuilt pair counts from zero', statsDelta(c1, reset, 30000), {
     inKbps: 100,
@@ -467,7 +440,6 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
   });
   eq('delta: first report without a previous sample', statsDelta(null, c1, 30000).inKbps, 320);
   eq('lip sync: no playout estimates -> no skew', [c1.avSkewMs, c1.vFrames], [null, null]);
-  // voice playing sender time ...200.4, picture ...080.1: the voice is 120 ms ahead
   const synced = list.map(s =>
     s.id === 'iv'
       ? { ...s, framesDecoded: 4500, estimatedPlayoutTimestamp: 4000862466080.1 }
@@ -485,7 +457,6 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
   eq('lip sync: one side without an estimate -> no skew', collectStats(half).avSkewMs, null);
 }
 
-// ---- call photos: the camera is held at 1080p while they're on for everyone ----
 {
   const on = [{ photos: true }, { photos: true }],
     one = [{ photos: true }, { photos: false }];
@@ -498,7 +469,6 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
     [1, 2, 3].map(p => holdForPhotos(true, on, p)),
     [false, false, false]
   );
-  // the hold is captureTarget's "any full" input: 1080p while held, 720p CAPTURE_HOLD_MS after
   eq(
     'hold: as a capture reason',
     [
@@ -510,9 +480,7 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
   );
 }
 
-// ---- call photos: which frame is taken (2026-10-12: all-black photos) ----
 {
-  // frames every 100 ms: [sized, luma] -> the index taken
   const pickAt = (frames: [sized: boolean, luma: number | null][]) => {
     let st: Looking | null = null;
     for (const [i, [sized, luma]] of frames.entries()) {
@@ -570,9 +538,7 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
   );
 }
 
-// ---- lip sync backstop ----
 {
-  // flowStep: how long a picture has stood still, from a sample a second
   const run = (list: [t: number, cam: boolean, frames: number, pkts: number][]) =>
     there(list.reduce<Flow | null>((f, [t, cam, frames, pkts]) => flowStep(f, { cam, frames, pkts }, t), null));
   let f = run([
@@ -628,28 +594,24 @@ eq('capsIdx', capsIdx({ up: { v: 'low', a: 24000 }, down: { v: 'med', a: 64000 }
   );
   eq('av: no estimate restarts the count', run([...bad(10), [null, true], ...bad(AV.n - 1)]).heals, []);
   eq('av: the threshold is strict', run(Array.from({ length: AV.n }, () => [AV.badMs, true])).heals, []);
-  // still off after the rebuild: the next heal waits out AV.gapMs
   const r1 = run(bad(AV.n * 3));
   eq('av: at most one heal per AV.gapMs', r1.heals.length, 1);
   const r2 = run(bad(AV.n), r1.s, there(r1.heals[0]) + AV.gapMs);
   eq('av: a heal again once AV.gapMs has passed', r2.heals.length, 1);
 }
 
-// ---- receive resolution from the displayed size (by what each tier really delivers) ----
-// [device px shown, the ceiling (none: 720p; 4: pure call's 1080p), the tier asked for]
 const shown: [px: number, ceil: number | undefined, want: number][] = [
-  [0, undefined, 1], // nothing shown: the smallest live tier
+  [0, undefined, 1],
   [-1, undefined, 1],
   [NaN, undefined, 1],
-  [181, undefined, 1], // a sidebar tile at 1x: ~180 lines
+  [181, undefined, 1],
   [200, undefined, 1],
-  [362, undefined, 2], // the same tile on Retina: 540
-  [486, undefined, 2], // a big floating window at 1x
+  [362, undefined, 2],
+  [486, undefined, 2],
   [600, undefined, 2],
-  [601, undefined, 3], // 720
+  [601, undefined, 3],
   [972, undefined, 3],
   [5000, undefined, 3],
-  // pure call lifts the ceiling to 1080p: only a picture taller than what 720p gives asks for it
   [601, 4, 3],
   [720, 4, 3],
   [721, 4, 4],
@@ -662,7 +624,6 @@ for (const [px, ceil, want] of shown)
   eq(`display tier: ${px} px, ceiling ${ceil} -> ${want}`, tierForDisplay(px, ceil), want);
 eq('display tier: undefined px, ceiling undefined -> 1', loosely(tierForDisplay, undefined), 1);
 eq('receive ceiling: 720p unless pure call or a free link', [receiveCeil(false), receiveCeil(true)], [3, 4]);
-// a free link (10-31): the movie plays from a party copy (or enough pieces) and nothing is downloading
 const links: [name: string, health: Partial<PlayHealth> | null, coming: boolean, want: boolean][] = [
   ['playing a copy, nothing downloading', { srcKind: 'copy' }, false, true],
   ['a paused copy counts too', { srcKind: 'copy', playing: false }, false, true],
@@ -681,25 +642,23 @@ const links: [name: string, health: Partial<PlayHealth> | null, coming: boolean,
   ['stale pieces health', { srcKind: 'pieces', hereS: 500, t: NOW - 6000 }, false, false]
 ];
 for (const [name, h, coming, want] of links) eq(`free link: ${name}`, linkFree(h && H(h), coming, NOW), want);
-// per person: [the picture's height on screen, the ceiling, the tier]
 const people: [px: number | undefined, ceil: number | undefined, want: number][] = [
-  [0, undefined, 0], // not on screen (0 / missing / junk): off
+  [0, undefined, 0],
   [undefined, undefined, 0],
   [-1, undefined, 0],
   [NaN, undefined, 0],
-  [1, undefined, 1], // tucked away: low, instant to show again
-  [110, undefined, 1], // a strip tile
-  [700, undefined, 3], // a big speaker
-  [Infinity, undefined, 3], // picture-in-picture
-  [Infinity, 3, 3], // ...outside pure call stays 720p
-  [Infinity, 4, 4], // pure call: picture-in-picture
-  [1000, 4, 4], // ...a big stage tile
-  [0, 4, 0] // ...off stays off
+  [1, undefined, 1],
+  [110, undefined, 1],
+  [700, undefined, 3],
+  [Infinity, undefined, 3],
+  [Infinity, 3, 3],
+  [Infinity, 4, 4],
+  [1000, 4, 4],
+  [0, 4, 0]
 ];
 for (const [px, ceil, want] of people)
   eq(`per-person tier: ${px}, ceiling ${ceil} -> ${want}`, displayTier(px, ceil), want);
 eq('per-person tier: null, ceiling undefined -> 0', loosely(displayTier, null), 0);
-// ---- captureTarget: the camera goes to 1080p only while a link is sent 1080p, +30 s ----
 eq('capture: nobody wants full -> 720', captureTarget(false, null, 1000), { h: 720, fullAt: null });
 eq('capture: a link at full -> 1080, remembered', captureTarget(true, null, 1000), { h: 1080, fullAt: 1000 });
 eq('capture: 29 s after the last full link -> still 1080', captureTarget(false, 1000, 30000), {
@@ -711,7 +670,6 @@ type Has = Pick<MediaTrackSettings, 'width' | 'height'>;
 type Can = Pick<MediaTrackCapabilities, 'width' | 'height'>;
 const cam = (w: number, h: number): Has => ({ width: w, height: h }),
   can = (w: number, h: number): Can => ({ width: { max: w }, height: { max: h } });
-// ---- captureShort: the camera said yes to 1080p and isn't there, though it could be ----
 {
   const shorts: [name: string, want: number, cur: Has, caps: Can, out: boolean][] = [
     ['asked 1080p, still at 720p', 1080, cam(1280, 720), can(1920, 1080), true],
@@ -726,8 +684,6 @@ const cam = (w: number, h: number): Has => ({ width: w, height: h }),
   for (const [name, want, cur, caps, out] of shorts) eq('capture short: ' + name, captureShort(want, cur, caps), out);
 }
 
-// ---- photoSize: the camera's biggest picture at the stream's aspect ratio, at most 4K ----
-// [name, the stream's settings, the camera's capabilities (w x h max), the photo's size]
 const MAX4K = { w: 3840, h: 2160 };
 const photos: [name: string, set: Has, caps: Can, want: object | null][] = [
   ['1080p webcam streaming 720p', cam(1280, 720), can(1920, 1080), { w: 1920, h: 1080 }],
@@ -739,7 +695,6 @@ const photos: [name: string, set: Has, caps: Can, want: object | null][] = [
   ['portrait phone stream keeps portrait', cam(720, 1280), can(1920, 1920), { w: 1080, h: 1920 }]
 ];
 for (const [name, set, caps, want] of photos) eq(`photo: ${name}`, photoSize(set, caps, MAX4K), want);
-// ---- photosAllOn: everyone in the call, at least two ----
 eq('photos: everyone on', photosAllOn([{ photos: true }, { photos: true }]), true);
 eq(
   'photos: one off / one old client (no flag) -> no',
@@ -752,7 +707,6 @@ eq(
   [false, false, false]
 );
 
-// ---- rejoinPlan: a reload rejoins the same room within 2 min ----
 const RJ = 5e6;
 const marks: [name: string, mark: RejoinMark | null, room: string, want: object | null][] = [
   ['same room, 10 s later, camera on', { room: 'g1', cam: true, t: RJ - 10000 }, 'g1', { cam: true }],
@@ -766,7 +720,6 @@ for (const [name, mark, room, want] of marks) eq(`rejoin: ${name}`, rejoinPlan(m
 eq('rejoin: no room', loosely(rejoinPlan, { room: 'g1', t: RJ }, null, RJ), null);
 eq('rejoin: malformed mark', loosely(rejoinPlan, { room: 'g1', t: 'x' }, 'g1', RJ), null);
 
-// ---- withDtx: Opus DTX asked for in the description this side sends ----
 const SDP = [
   'v=0',
   'm=audio 9 UDP/TLS/RTP/SAVPF 111 63 0',
@@ -799,9 +752,8 @@ eq(
 );
 eq('dtx: no sdp -> as is', [loosely(withDtx, undefined), withDtx('')], [undefined, '']);
 
-// ---- the movie's duck: the envelope, fed a level in dB each poll ----
 const D = DUCK,
-  DUCK0 = { armMs: 0, holdMs: 0, depth: 0 };
+  DUCK0 = { loudMs: 0, holdLeftMs: 0, depth: 0 };
 const feed = (st: Duck, db: number, ms: number, dt = 25) => {
   for (let t = 0; t < ms; t += dt) st = duckStep(st, db, dt, D);
   return st;
@@ -825,12 +777,12 @@ eq('duck: and is under way one poll after arming', feed(DUCK0, -20, 75).depth > 
 eq('duck: a gap shorter than hold keeps the depth', feed(talk, -127, D.holdMs - 25).depth, 1);
 const released = feed(talk, -127, D.holdMs + D.releaseMs / 2);
 eq('duck: half way down half a release after hold', near(released.depth, 0.5), true);
-eq('duck: full release to 0', feed(talk, -127, D.holdMs + D.releaseMs), { armMs: 0, holdMs: 0, depth: 0 });
+eq('duck: full release to 0', feed(talk, -127, D.holdMs + D.releaseMs), { loudMs: 0, holdLeftMs: 0, depth: 0 });
 eq('duck: a voice back during release goes down again', feed(released, -20, 25).depth > released.depth, true);
 const late = duckStep(talk, -127, 1000, D);
 eq(
   "duck: one 1000 ms step while silent spends hold and release (a throttled tab can't hold a duck)",
-  [late.holdMs, near(late.depth, 1 - 400 / D.releaseMs)],
+  [late.holdLeftMs, near(late.depth, 1 - 400 / D.releaseMs)],
   [0, true]
 );
 eq('duck: the next one lets go', duckStep(late, -127, 1000, D).depth, 0);
@@ -841,13 +793,11 @@ eq('duck: hysteresis: between keep and open does not open', feed(DUCK0, between,
 eq('duck: hysteresis: but it keeps a duck open', feed(talk, between, 5000).depth, 1);
 eq('duck: hysteresis: under keep lets go', feed(talk, D.keepDb - 1, D.holdMs + D.releaseMs).depth, 0);
 eq('duck: no time passing changes nothing', duckStep(talk, -127, 0, D).depth, 1);
-eq('duck: a clock stepping back changes nothing', duckStep(talk, -127, -5000, D).holdMs, talk.holdMs);
+eq('duck: a clock stepping back changes nothing', duckStep(talk, -127, -5000, D).holdLeftMs, talk.holdLeftMs);
 
-// ---- boostVerdict: a boosted voice that stalls or goes silent while voice arrives ----
 {
   const B = BOOST,
     z = { stallMs: 0, quietMs: 0, db: -127 };
-  // (n checks after the first, which only notes the level)
   const run = (n: number, s: BoostLook) => {
     let st = { ...z, db: s.db },
       r: BoostVerdict | null = null;
@@ -914,8 +864,10 @@ eq('duck: a clock stepping back changes nothing', duckStep(talk, -127, -5000, D)
     boostVerdict({ stallMs: 0, quietMs: 3000, db: -20 }, { dtMs: 4000, clockMs: 4000, db: -20, peak: 0 }, B),
     { st: { stallMs: 0, quietMs: 3000, db: -20 }, fail: null }
   );
-  // A voice that comes and goes on a beat (Chrome's fake microphone beeps), looked at at every moment
-  // of the beat. What comes out is 30 ms behind the level. The number of checks until it fails, 0: never.
+  const late = Array.from({ length: 1000 }, (_, i) => i * 100).filter(
+    dtMs => boostVerdict({ ...z, db: -20 }, { dtMs, clockMs: 0, db: -20, peak: 0 }, B).fail
+  );
+  eq('boost: no one tick fails a voice, however late it comes', late, []);
   const beat = (every: number, phase: number, dt: number, plays: boolean) => {
     const loud = (t: number) => ((t % every) + every) % every < 120,
       level = (t: number) => (loud(t) ? -20 : -127);
@@ -938,7 +890,6 @@ eq('duck: a clock stepping back changes nothing', duckStep(talk, -127, -5000, D)
   eq('boost: the same voice with nothing coming out is starved after 4 checks', beat(500, 10, 1000, false), 4);
 }
 
-// ---- pure-call logging: what holds each direction, and when a line is due ----
 eq('send limit: nothing holds it', sendLimit(4, 4, 4), { v: 4, why: 'none' });
 eq('send limit: my upload setting', sendLimit(2, 4, 4), { v: 2, why: 'my-setting' });
 eq('send limit: what they ask for', sendLimit(4, 2, 4), { v: 2, why: 'they-ask' });
@@ -979,7 +930,6 @@ eq(
   'up=med/64k down=full/32k'
 );
 
-// ---- ICE servers for a mesh pair ----
 {
   const turn = [{ urls: ['turn:t.example:3478'], username: 'u', credential: 'p' }];
   eq('ice: none from the server = no servers (tailnet)', rtcConfig(null, false), { iceServers: [] });
@@ -992,7 +942,6 @@ eq(
   eq('ice: relay only with no servers = not forced', rtcConfig(null, true), { iceServers: [] });
 }
 
-// ---- what another page sends, checked where it comes in (an older or a newer page may be the one sending) ----
 {
   const cand = { candidate: 'candidate:1 1 udp 1 192.0.2.1 5 typ host', sdpMid: '0', sdpMLineIndex: 0 };
   eq("candidate: a browser's own passes as it is", readCandidate({ ...cand, usernameFragment: 'x' }), {
@@ -1081,7 +1030,6 @@ eq(
   );
 }
 
-// ---- the roster and the snapshot, on a page as bare as they need ----
 {
   Object.assign(globalThis, { document: { currentScript: null }, window: dict() });
   const { S } = await import('../../web/src/call/state.ts'),
@@ -1128,12 +1076,10 @@ eq(
   });
   say([member({ id: 'c', user: 'carol', nick: 'Carol' })]);
   eq('roster: somebody new has their name at once', seen(snapshot().peers.c), ['Carol', 'carol', true, false, false]);
-  // what is on the roster and not yet on the peers is no business of a snapshot
   S.members = [member({ nick: 'Rob' })];
   const was = JSON.stringify(S.peers.b);
   snapshot();
   eq('snapshot: it only reads', JSON.stringify(S.peers.b) === was, true);
-  // left between the ask and the answer
   const ok: CallOkOut = { type: 'call-ok', id: 'me', peers: ['d'] },
     said: string[] = [];
   S.peers = dict();

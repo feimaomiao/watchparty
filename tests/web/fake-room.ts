@@ -1,9 +1,3 @@
-// A page for the built room.js to run on in Node: the elements it asks for by id, a clock and timers the test moves, a
-// socket the test speaks for, Jellyfin's answers, and storage that outlives the page (hand it to the next one: a
-// reload). React is there and draws nothing. What a test wants to know of, or to be quiet, it puts on R in place of
-// the room's own function, before the page starts. That does it for what is called through R; what the page itself does
-// (web/src/room/page/: to send, to ask Jellyfin, to keep a setting) shows where it comes out: at the socket, at fetch,
-// in the storage, in R.shown.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -33,13 +27,11 @@ function storage(kept = new Map<string, string>()) {
 }
 
 type Listener = (this: HTMLElement, e: object) => void;
-/** What an element can be given: another one, a text, an option. */
 interface Child {
   text?: string;
   isOption?: boolean;
   parentNode?: HTMLElement | null;
   parentElement?: HTMLElement | null;
-  // a script's
   src?: string;
   onload?: () => void;
   onerror?: () => void;
@@ -47,7 +39,6 @@ interface Child {
 
 class Node {}
 class Element extends Node {}
-/** An element that keeps what is done to it. fire(type, event) calls its listeners. */
 class HTMLElement extends Element implements Child {
   readonly #heard = new Map<string, Listener[]>();
   readonly #classes = new Set<string>();
@@ -117,7 +108,6 @@ const KINDS = new Map<string, typeof HTMLElement>([
 ]);
 const element = (tag = 'div'): HTMLElement => new (KINDS.get(tag) ?? HTMLElement)(tag);
 
-// what room.html has, by id: its tags; and the ids in the views, which are places for other parts of the room
 const WEB = path.join(import.meta.dirname, '../../web'),
   text = (file: string) => fs.readFileSync(path.join(WEB, file), 'utf8'),
   views = fs.readdirSync(path.join(WEB, 'src'), { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.tsx'));
@@ -130,7 +120,6 @@ const TAGS = new Map<string, string>([
   )
 ]);
 
-/** The element the page has by this id, null when it has none. */
 function roomElement(id: string): HTMLElement | null {
   const tag = TAGS.get(id);
   if (tag === undefined) return null;
@@ -140,13 +129,11 @@ function roomElement(id: string): HTMLElement | null {
   return el;
 }
 
-/** An answer that is there already: with it as /config.json, start() returns with the room's socket asked for. */
 const answered = (value: unknown): object => ({
   then: (f: (value: unknown) => unknown) => answered(f(value)),
   catch: () => answered(value)
 });
 
-/** What the page sent on a socket. */
 export interface Frame {
   readonly type: string;
   readonly [key: string]: unknown;
@@ -154,10 +141,8 @@ export interface Frame {
 const isFrame = (x: unknown): x is Frame =>
   typeof x === 'object' && x !== null && 'type' in x && typeof x.type === 'string';
 
-/** What a test puts on R in place of the room's own. A player or a timeline has no more in it than the test is about. */
 export type Stubs = Partial<Omit<RoomApp, 'P' | 'TL'>> & { P?: object | null; TL?: object | null };
 
-/** What the scripts and the tests put on the page's window. */
 interface Hooks {
   __WATCHPARTY_BASE: string;
   __wpConfigP: object;
@@ -185,11 +170,6 @@ interface Options {
   world?: object;
 }
 
-/**
- * The page at /room/<id>, signed in. o: {kept: another page's storage; now: ms; config: what of /config.json;
- * answers: (url, options) -> what fetch gets, or a promise of it; world: globals of the test's own}. It starts with
- * start(), as a page does that has been read to its end.
- */
 export function roomPage(o: Options) {
   const byId = new Map<string, HTMLElement | null>(),
     timers = new Map<number, { f: () => void; at: number; every: number }>(),
@@ -232,7 +212,6 @@ export function roomPage(o: Options) {
     close() {
       this.readyState = 3;
     }
-    // the server's side
     open() {
       this.readyState = 1;
       there(this.onopen)({});
@@ -246,7 +225,7 @@ export function roomPage(o: Options) {
     }
   }
   const scripts = element('head');
-  scripts.appendChild = () => undefined; // (none comes)
+  scripts.appendChild = () => undefined;
   const document = Object.assign(element('document'), {
     readyState: 'loading',
     hidden: false,
@@ -335,7 +314,6 @@ export function roomPage(o: Options) {
   });
   room.runInContext(context);
   const R = there(window.__wpRoomApp);
-  /** The clock goes on, and every timer that is due runs in its turn. */
   const pass = async (ms: number) => {
     for (const end = page.now + ms; ;) {
       const due = [...timers].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
@@ -376,22 +354,18 @@ export function roomPage(o: Options) {
   });
 }
 
-/** Stand-ins by their names. */
 export function standIns(names: string, make: (name: string) => (...a: unknown[]) => void): object {
   const all = dict<(...a: unknown[]) => void>();
   for (const name of names.split(' ')) all[name] = make(name);
   return all;
 }
-/** Stand-ins that do nothing. */
 export const quiet = (names: string): object => standIns(names, () => () => {});
 
-/** An element the page took for one of its own, as the one of this file that it is. */
 export function fake(el: unknown): HTMLElement {
   if (el instanceof HTMLElement) return el;
   throw new Error('not an element of fake-room.ts');
 }
 
-/** The code of a page's nth inline script, as the build put it there (web/src/inline/). */
 export const inline = (page: string, n: number): string =>
   there([...fs.readFileSync(path.join(WEB_DIST, page), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)][n]?.[1]);
 
@@ -400,11 +374,6 @@ interface HeadOptions {
   get?: (key: string) => string | null;
   device?: boolean | null;
 }
-/**
- * A page's first script, run. at: the address; get: what the browser's storage has under a key; device: set to light
- * or not (null: it can't say). -> its window, the properties it set on <html> in turn, the attributes there, the events
- * it hears.
- */
 export function head(page: string, { at = '/', get = () => null, device = false }: HeadOptions) {
   const heard = new Set<string>(),
     attr = new Map<string, string>(),

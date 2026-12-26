@@ -39,7 +39,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 .venv/bin/pytest tests/server/test_call.py -k name   # one server test
 node tests/web/test-overlay-logic.ts           # one Node helper suite
 node tests/harness/run-realtime.ts [file]      # real-time WebRTC harnesses (needs Playwright)
-node tests/toolchain.ts run tests/gen_protocol.py   # after a change to messages.py: web/src/shared/protocol.gen.ts
+node tests/toolchain.ts run tests/gen_protocol.py   # after a change to messages.py or a constant in its table: web/src/shared/*.gen.ts
 node tests/toolchain.ts run <script> [args]    # any .ts/.js/.py, scratch ones too, with Playwright and the .venv
 
 .venv/bin/python watchparty_server.py --config <dir>/config.json   # run server locally
@@ -132,9 +132,9 @@ another process is editing.
 | Maps are a `Map`, never `{}`, above all when people choose the keys (usernames, call ids, emote and show names) | `eslint` |
 | `room.css` and `chat-overlay.css` take colors from the palette's variables, never written out, so light mode works. What lies over the picture is in a `.wp-dark` area (see [docs/architecture.md](docs/architecture.md#light-and-dark)) | `test-room-logic.ts`; `render-test-layout.html` for which areas are dark |
 | Something redrawn by a timer or a poll leaves alone what is in use: an open select, focus, scroll, a button being clicked | `render-test-downloads.html`, `render-test-layout.html`, `render-test-room-home.html` and `render-test-room-info.html` for what they cover; you for the rest |
-| A helper several scripts use has one source, in `web/src/shared/`. JavaScript and Python each have `replyExcerpt`: the two change together | the Node tests |
+| A helper several scripts use has one source, in `web/src/shared/`. JavaScript and Python each have `replyExcerpt` and `mayRemove`: the two change together, with their cases in `tests/fixtures/*.json` | the Node tests and `pytest`, which read the same cases |
 | JSON from outside (a server, another browser, `localStorage`) is `unknown` until a reader of `web/src/shared/` has looked at it | `eslint` (nothing is `any`, no cast) |
-| `web/src/shared/protocol.gen.ts` is written by `tests/gen_protocol.py`, never by hand; a `switch` over a message's `type`, or any other union, has a `case` for every member | `test_protocol.py` for the file; `eslint` for the `switch` |
+| `web/src/shared/protocol.gen.ts` (the messages) and `limits.gen.ts` (the server's constants that pages use too, from the table in the generator: no copy in a page) are written by `tests/gen_protocol.py`, never by hand; a `switch` over a message's `type`, or any other union, has a `case` for every member | `test_protocol.py` for the two files; you for a new copy; `eslint` for the `switch` |
 | Every served file is listed in `WEB_ASSETS` (`watchparty/assets.py`) and has one source, `web/<name>` or `web/src/<name>.ts(x)`. `web/` holds nothing else but `*-NOTICE.txt`, `src/` and `dist/` | `test_manifest.py` |
 | `web/dist/` is made by the build and never edited or committed | `.gitignore`; the next build writes over it |
 | What the image is built from is in `ci.yml`'s two path lists | `test_workflows.py` |

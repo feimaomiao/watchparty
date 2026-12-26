@@ -5,12 +5,9 @@ description = "Party rooms for Jellyfin: a synced player with chat and a voice/v
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"
-# The server's only dependency. The Dockerfile adds ffsubsync (the subtitle sync's command, run as a
-# subprocess, never imported) on its own, with --no-deps.
 dependencies = ["aiohttp>=3.10.11,<4"]
 
 [dependency-groups]
-# `uv sync` installs these too: the tests, lint + format (ruff.toml) and the type checker
 dev = [
     "pytest",
     "websockets",
@@ -22,7 +19,6 @@ dev = [
 ]
 
 [tool.uv]
-# an app run from its checkout (watchparty_server.py), not a package to build or install
 package = false
 
 [tool.pytest.ini_options]
@@ -30,21 +26,16 @@ package = false
 pythonpath = [".", "tests"]
 testpaths = ["tests/server"]
 filterwarnings = [
-    # the shared state's keys are typed (watchparty/keys.py): app["..."] with a string is a mistake
     "error::aiohttp.web_exceptions.NotAppKeyWarning",
 ]
 
 [tool.ty.environment]
-python-version = "3.13" # the Dockerfile's python:3.13-slim
+python-version = "3.13"
 
 [tool.coverage.run]
-# ./run-tests.sh --coverage (pytest --cov). The server package only: the tests never import the
-# launcher, watchparty_server.py.
 source = ["watchparty"]
 branch = true
 
 [tool.coverage.report]
-# the total is lines and branches together (91.9 when set, from 93.4% of lines and 88.1% of
-# branches); a drop below this fails the --coverage run
 fail_under = 91.5
 precision = 1

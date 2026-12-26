@@ -1,6 +1,3 @@
-// What the dock shows and what its buttons do (web/src/callview/dock*.ts), and the photos' cards (shots.ts), without the
-// page. Run: node tests/web/test-callview-dock.ts. How it looks: tests/harness/render-test-callui.html; under a real mouse
-// and keyboard: tests/harness/run-dock-hover.ts.
 import assert from 'node:assert';
 import { mock } from 'node:test';
 import type { PeerView, Snapshot } from '../../web/src/call/view.ts';
@@ -9,9 +6,8 @@ import { there } from './typed.ts';
 
 const eq = (name: string, got: unknown, want: unknown) => assert.deepStrictEqual(got, want, name);
 
-// ---- a page, as much of it as these modules see: a dock whose controls are there or not ----
 const gone = new Set<string>();
-let keys = true; // the keyboard is in use, not the mouse
+let keys = true;
 class El {
   readonly name: string;
   constructor(name: string) {
@@ -40,9 +36,9 @@ const dock = {
   querySelector: (sel: string) => [...controls.values()].find(el => el.matches(sel)),
   getBoundingClientRect: () => ({ top })
 };
-let looks = 0; // how often it is seen to where it is, and whether it hides
+let looks = 0;
 Object.assign(dock, {
-  offsetWidth: -1, // (as wide as it was: state.dockW)
+  offsetWidth: -1,
   classList: { contains: () => false, toggle: (cls: string) => void (cls === 'wp-dock--gone' && looks++) }
 });
 const kept = new Map<string, string>();
@@ -56,7 +52,7 @@ Object.assign(globalThis, {
   HTMLMediaElement: class {},
   document: page,
   window: {
-    __wpHost: { infoUp: () => true }, // (no movie to keep out of: it stays)
+    __wpHost: { infoUp: () => true },
     innerHeight: 800,
     addEventListener() {},
     __wpCall: {
@@ -83,30 +79,27 @@ const say = (snap: Snapshot | null) => {
   D.renderDock(snap);
 };
 
-// ---- no call ----
 eq('nothing of a call before its script is there', now().call, 'hidden');
 say(snapshot({ local: { mic: false, cam: true } }));
 eq('a call can be started', [now().call, now().callText, now().inCall], ['idle', 'Call', false]);
 eq('the microphone of a call that is over is no one’s', [now().mic, now().cam], [true, false]);
 
-// ---- its menu ----
 D.toggleCallMenu();
-eq('open', [now().menu, now().menuUp], [true, false]);
+eq('open', [now().callMenuOpen, now().callMenuUp], [true, false]);
 D.toggleCallMenu(false);
 top = 700;
 D.toggleCallMenu();
-eq('upwards from the lower half', [now().menu, now().menuUp], [true, true]);
+eq('upwards from the lower half', [now().callMenuOpen, now().callMenuUp], [true, true]);
 D.join(true);
-eq('it closes, and the join is asked for in the same click', [now().menu, called], [false, ['join true']]);
+eq('it closes, and the join is asked for in the same click', [now().callMenuOpen, called], [false, ['join true']]);
 D.toggleCallMenu(true);
 const was = state.callSnap;
 say(null);
-eq('nothing to choose once there is no call to join', [now().menu, now().callOff], [false, true]);
+eq('nothing to choose once there is no call to join', [now().callMenuOpen, now().callOff], [false, true]);
 D.toggleCallMenu();
-eq('nor to open', now().menu, false);
+eq('nor to open', now().callMenuOpen, false);
 say(was);
 
-// ---- in it ----
 there(controls.get('callbtn')).focus();
 gone.add('callbtn');
 const talk = { a: person({ level: 0.4 }), b: person({ remoteMic: false }), c: person({ remoteCam: true }) };
@@ -139,7 +132,6 @@ D.toggleMic();
 D.toggleCam();
 eq('its buttons', called.splice(1), ['mic false', 'cam true']);
 
-// ---- the cameras that aren't seen ----
 looks = 0;
 V.camExtra = ['c'];
 const snap = inCall({ c: person({ remoteCam: true }) });
@@ -168,7 +160,6 @@ eq(
   [[], [], 'callbtn']
 );
 
-// ---- the photos' cards ----
 mock.timers.enable({ apis: ['setTimeout'] });
 const cards = () => shotsStore.get().shots.map(s => s.url);
 for (const url of ['1', '2', '3', '4']) addShot(url, 'Photo', '1 × 1');

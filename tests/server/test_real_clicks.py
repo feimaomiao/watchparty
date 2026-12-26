@@ -1,10 +1,3 @@
-"""The end-to-end scripts click as a person does.
-
-`element.click()` inside the page presses a button that is hidden, or under something else, as well as any other:
-with the GIFs' sticker tray button at `display: none`, room_gifs.ts still passed. Playwright's `page.click(...)`, and
-`tab.click(...)` of tests/e2e_sim/cdp.ts, wait until the thing can be clicked and fail when it can't.
-"""
-
 from __future__ import annotations
 
 import re
@@ -13,17 +6,14 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 SCRIPTED = re.compile(
     r"\.click\(\)|\bclick\(.*force(?:: *true|=True)|dispatchEvent\([^)]*['\"]click|\.dispatchEvent\(['\"]click"
-    r"|^\s*(?:\{ )?force(?:: *true|=True)"  # on a line of its own, as the formatters wrap a long click
+    r"|^\s*(?:\{ )?force(?:: *true|=True)"
 )
-# a locator's own click, over several lines too: `await p.locator('#x').nth(1).click()`, nothing but strings and plain
-# values in its parentheses (in `evaluate(() => ...)` the click is the page's)
 ARGS = r"""\((?:'[^'\n]*'|"[^"\n]*"|`[^`]*`|[^'"`()])*\)"""
 LOCATOR = re.compile(rf"await \w+\s*\.(?:locator|getBy\w+){ARGS}(?:\s*\.\w+{ARGS})*?\s*\.click\(\)")
 REASON = "// clicked by script: "
 
 
 def scripted(code: str) -> list[int]:
-    """The lines with a click made by a script, and no reason beside it."""
     code = LOCATOR.sub(lambda m: "\n" * m[0].count("\n"), code)
     return [
         n

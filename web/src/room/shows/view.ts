@@ -1,5 +1,3 @@
-// Settings, Shows as it is drawn. It is looked at again every 2 s while it is up (what is here grows), and rests while
-// it is out of sight. A row that says the same is the same object.
 import type { NowState } from '../../copies/app.ts';
 import { createEpisodePicker, type EpisodePicker } from '../../shows/episode-picker.ts';
 import { libraryOf, type Library } from '../../shows/library.ts';
@@ -17,14 +15,12 @@ import { badgeOf, holdersLine, nowSays, type Badge } from './words.ts';
 export interface MovieSays {
   readonly whole: boolean;
   readonly wholeText: string;
-  /** It plays as it is, so it has no parts: it comes whole, and there is nothing to pick. */
   readonly noParts: boolean;
   readonly line: string;
 }
 export interface Row {
   readonly id: string;
   readonly key: string;
-  /** A show's lists; a movie has none. */
   readonly picker: EpisodePicker | null;
   readonly says: {
     readonly name: string;
@@ -36,7 +32,6 @@ export interface Row {
 }
 export interface ShowsState {
   readonly rows: readonly Row[];
-  /** What a click did to the list, for a screen reader: the eye sees it. */
   readonly said: string;
   readonly holders: string;
   readonly used: string;
@@ -45,13 +40,10 @@ export interface ShowsState {
 export interface ShowsView {
   readonly store: Readable<ShowsState>;
   readonly library: Library;
-  /** What there is to add. */
   readonly search: Search;
-  /** Up, or out of sight. */
   readonly show: (up: boolean) => void;
   readonly draw: () => void;
   readonly say: (text: string) => void;
-  /** The row the keyboard is in. */
   readonly held: (id: string | null) => void;
   readonly pickWhole: (id: string, whole: boolean) => void;
   readonly downloadNow: () => void;
@@ -78,9 +70,9 @@ export function createShowsView(list: ShowList): ShowsView {
       now: { can: false, ...nowSays(NOT_READY, false) }
     });
   let up = false,
-    again = false, // it has just come up: the lists' words (watched, where it was left) may be old
+    again = false,
     held: string | null = null,
-    sureUntil = 0; // the second click on Download now goes ahead before then
+    sureUntil = 0;
 
   function pickerOf(series: string) {
     let picker = pickers.get(series);
@@ -89,7 +81,7 @@ export function createShowsView(list: ShowList): ShowsView {
         series,
         library,
         where: e => epWhere(e, R.TL, R.sNow()),
-        onPick: id => !!id && list.pickNext(series, id) // (a season with no episodes: back to the room's)
+        onPick: episode => episode !== null && list.pickNext(series, episode)
       });
       pickers.set(series, picker);
     }
@@ -163,7 +155,6 @@ export function createShowsView(list: ShowList): ShowsView {
       else R.setPref(wholeKey(id), whole ? 'on' : 'off');
       draw();
     },
-    // With Streaming only on, which it turns off, a first click says so on the button.
     downloadNow() {
       const lc = window.__wpLocalCopy;
       if (!lc) return;

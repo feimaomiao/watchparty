@@ -1,24 +1,16 @@
 services:
   watchparty:
-    # the published image (docker compose pull); `docker compose up -d --build` builds this checkout instead.
-    # latest is the newest build of main; set WATCHPARTY_VERSION=<release> (in .env) to stay on a release.
     image: ghcr.io/feimaomiao/watchparty:${WATCHPARTY_VERSION:-latest}
     build: .
     container_name: watchparty
     ports:
-      # Loopback only: reach it via your reverse-proxy / tailscale serve on the host.
-      # Use "8770:8770" only if another host must connect to the container directly.
       - "127.0.0.1:${WATCHPARTY_HOST_PORT:-8770}:8770"
     volumes:
-      # Named volume by default. Set WATCHPARTY_DATA=./data (in .env) to keep config.json,
-      # profiles.json and telemetry.jsonl in a host directory instead (writable by uid 1000).
       - ${WATCHPARTY_DATA:-watchparty-config}:/config
     extra_hosts:
       # Linux needs this for host.docker.internal; Docker Desktop / OrbStack provide it.
       - "host.docker.internal:host-gateway"
     environment:
-      # Every setting of the server's own is in config.json on the volume, edited in /admin (Jellyfin,
-      # sign-in, calls, notifications, party copies, wire numbers). Only the container's clock is set here.
       TZ: "${TZ:-UTC}"
     restart: unless-stopped
     healthcheck:

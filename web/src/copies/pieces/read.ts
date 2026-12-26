@@ -7,7 +7,6 @@ import { refreshIx } from './fetch.ts';
 import { FAKE_URL, isLive, partName, pieces, rangeUrl, rolls } from './state.ts';
 import type { Live, Session } from './state.ts';
 
-// -- reading for the player --
 function partFile(s: Live, i: number | 'init'): Promise<File> {
   const name = i === 'init' ? 'init' : partName(i);
   const have = s.files.get(i);
@@ -20,9 +19,8 @@ function partFile(s: Live, i: number | 'init'): Promise<File> {
       return f;
     });
 }
-// bytes [a, b) of the conversion: from the parts here when they hold all of it, else from the server
 function readRange(s: Live, a: number, b: number, signal: AbortSignal): Promise<ArrayBuffer> {
-  const rec = (!s.owner && rolls()[s.itemId]) || s.rec, // (another tab holds it: its record as last saved)
+  const rec = (!s.owner && rolls()[s.itemId]) || s.rec,
     P = pieces.part;
   let rd: Promise<ArrayBuffer>;
   if (a === 0 && b === s.ix.init && rec.init === b) rd = partFile(s, 'init').then(f => f.slice(0, b).arrayBuffer());
@@ -39,7 +37,6 @@ function readRange(s: Live, a: number, b: number, signal: AbortSignal): Promise<
   });
 }
 
-// what hls.js's loaders are given, and what it reads of them (its LoaderContext, LoaderStats, LoaderCallbacks)
 interface LoadContext {
   url: string;
   rangeStart?: number;
@@ -88,15 +85,13 @@ class Loader {
 interface PlayerLoader extends Loader {
   load(ctx: LoadContext, cfg: unknown, cb: LoadCallbacks): void;
 }
-/** hls.js's config.pLoader and config.fLoader. */
 export interface HlsLoaders {
   pLoader: new () => PlayerLoader;
   fLoader: new () => PlayerLoader;
 }
 const said = (e: unknown): string => thrown(e).message || 'undefined';
-// hls.js's loaders: the playlist from the index, fragments by range
 export function loaders(session: Session): HlsLoaders {
-  if (!isLive(session)) throw err('noindex'); // (open() gave it to nobody yet)
+  if (!isLive(session)) throw err('noindex');
   const s = session;
   class PLoader extends Loader {
     load(ctx: LoadContext, _cfg: unknown, cb: LoadCallbacks): void {

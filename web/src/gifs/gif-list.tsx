@@ -36,7 +36,6 @@ const GifRow = memo(function GifRow({
   );
 });
 
-/** Settings: a set's GIFs, and adding one. */
 export function GifList<G extends OwnGif>({ set, list }: { set: GifSet<G>; list: List<G> }) {
   const { rows, removing, note, form } = useStore(list.store, s => s),
     open = useRef<HTMLButtonElement>(null),
@@ -48,7 +47,7 @@ export function GifList<G extends OwnGif>({ set, list }: { set: GifSet<G>; list:
   return (
     <>
       <h4>{set.head}</h4>
-      <RowList none={open}>
+      <RowList focusWhenEmpty={open}>
         {rows.map(row => (
           <GifRow key={row.key} row={row} busy={removing.includes(row.key)} remove={list.remove} />
         ))}

@@ -1,4 +1,3 @@
-// What lies over the picture: what the page has to say, who dropped, the status line, Skip Intro and what comes next.
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { Button } from '../../ui/button.tsx';
@@ -6,7 +5,6 @@ import { useStore } from '../../ui/use-store.ts';
 import type { MsgAction } from '../app.ts';
 import { R } from '../page/core.ts';
 
-/** `className`: where it lies and how its words stand. */
 function Panel({
   id,
   hidden,
@@ -58,7 +56,6 @@ function Said() {
   );
 }
 
-/** Above the middle, clear of what the page says there. */
 function Dropped() {
   const who = useStore(R.shown.stage, s => s.dropped);
   return (
@@ -126,7 +123,6 @@ function UpNext() {
   );
 }
 
-/** The corner opposite the status, never faded: nothing here needs the mouse. */
 function SkipBox() {
   const skip = useStore(R.shown.stage, s => s.skip);
   return (

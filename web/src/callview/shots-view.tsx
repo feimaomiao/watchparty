@@ -19,8 +19,7 @@ function Shots() {
   ));
 }
 
-/** On the page from the first one on: Settings puts out of reach what is there as it opens. */
-export function hearShots(): void {
+export function mountShotsOnFirstShot(): void {
   const stop = shotsStore.subscribe(() => {
     stop();
     const box = document.createElement('div');

@@ -1,5 +1,3 @@
-// room.js as it is served, on a page of its own (fake-room.ts): what its controls do.
-// Run: node tests/web/test-room-page.ts
 import assert from 'node:assert';
 import { parseJson } from '../../web/src/shared/json.ts';
 import { number, recordOf, shape, text } from '../../web/src/shared/shape.ts';
@@ -8,7 +6,6 @@ import { there } from './typed.ts';
 
 type Page = ReturnType<typeof roomPage>;
 
-// what the page calls of its parts as it starts, and here has no use for
 const NO_PARTS = quiet(
   'tick applyVolume applyOffset wireShows sendCopyState startRoomNav resetTheme togglePlay playNext pressSkip cancelNext toggleFullscreen'
 );
@@ -24,7 +21,7 @@ async function quality() {
   const readKept = shape({ v: recordOf(text) }, {});
   const kept = (page: Page) => ({ ...there(readKept(parseJson(page.kept.get('wp_room_set:abcdefgh23')))).v });
   const shown = (page: Page) => {
-    page.R.qualityMenu(); // (asked again as it is opened)
+    page.R.qualityMenu();
     return page.R.shown.bar.get().quality.value;
   };
 
@@ -35,7 +32,7 @@ async function quality() {
   assert.deepStrictEqual(kept(page), { wp_room_bitrate: '4000000' }, 'the level picked is kept, for this room');
   assert.strictEqual(shown(page), '4000000', 'and shown');
   assert.deepStrictEqual(page.loads, [['i1', null]], 'the stream is loaded again, at the new level');
-  page.R.search.type('ab'); // (a search under way counts its requests)
+  page.R.search.type('ab');
   await page.pass(300);
   page.R.pickQuality('3000000');
   assert.strictEqual(kept(page).wp_room_bitrate, '3000000', 'a search changes nothing about that');
@@ -45,12 +42,10 @@ async function quality() {
   page.R.pickQuality('0');
   assert.deepStrictEqual([kept(page), shown(page)], [{}, '0'], 'Auto forgets it');
 
-  // what a pick left in browsers until 2026-12-24
   page.R.setPref('wp_room_bitrate', 'undefined');
   assert.strictEqual(shown(await open(page.kept)), '0', '"undefined" is Auto');
 }
 
-/** The player's keys, and the bars over the picture in full screen: what is open or held is asked of what they show. */
 async function keysAndBars() {
   const page = roomPage({}),
     did: unknown[] = [];
@@ -97,7 +92,6 @@ async function keysAndBars() {
   }
 }
 
-/** A page left open while its server was updated, or put back to an older build. */
 async function otherServer() {
   // (the page's objects are of a realm of its own)
   const same = (x: unknown, y: unknown, why?: string) => assert.deepStrictEqual(parseJson(JSON.stringify(x)), y, why);
@@ -156,7 +150,6 @@ async function otherServer() {
     same(page.R.subfiles, {}, "Jellyfin's own subtitle again, said with null or by leaving the fields out");
   }
 
-  // the socket was away: the film stays on, and somebody synced its subtitles, or put them back
   page.stub({ P: { item: 'i1', subNow: 2 } });
   const setSubs = () => called('setSub').length;
   const subfiles = { i1: { sub: 2, key: 'k1', fmt: 'srt' } };
@@ -182,7 +175,6 @@ async function otherServer() {
   assert.deepStrictEqual([overlay[0], overlay.at(-1)], ['joined', 'timeline']);
 }
 
-/** Signed out by Jellyfin while the page is up: one socket after signing in again, however soon that is. */
 async function signedOut() {
   const noop =
     'stopItem dropFrame infoState infoShown onTimeline onShows renderShows renderInfo renderGifs renderMyGifs';
@@ -214,7 +206,6 @@ async function signedOut() {
   }
 }
 
-/** Signed out before the first socket is open: it says nothing to the room, whose others would see a "guest". */
 async function signedOutConnecting() {
   const page = roomPage({});
   await page.start(NO_PARTS);
@@ -224,7 +215,6 @@ async function signedOutConnecting() {
   assert.deepStrictEqual([ws.sent, ws.readyState], [[], 3]);
 }
 
-/** A player that gave up counts for the room's start again however it is brought back. */
 async function playerBack() {
   const noop =
     'applyVolume applyOffset wireShows sendCopyState startRoomNav resetTheme toggleFullscreen duckLease renderBar ' +
@@ -237,7 +227,6 @@ async function playerBack() {
     if (!action || !('fn' in action)) throw new Error('no Retry');
     action.fn();
   };
-  // how, and what the room hears and the player does then
   const ways: [string, (p: Page) => void, string[], string[]][] = [
     ['Retry', retry, ['tl-player true'], ['load i1']],
     ["the room's next item", p => there(p.sockets[0]).say(on('i2', 4)), ['tl-player true'], ['load i2']],
@@ -270,7 +259,6 @@ async function playerBack() {
   }
 }
 
-/** The subtitles' timing, changed by the room or while this page was away, reaches what draws them. */
 async function subtitleTiming() {
   const page = roomPage({});
   const noop =
@@ -297,10 +285,9 @@ async function subtitleTiming() {
   assert.strictEqual(ass.timeOffset, 0, 'put back while the socket was gone');
 }
 
-/** Another sound, another quality: the item loaded again as it was, but for the pick. */
 async function loadedAgain() {
   const readAsk = shape({ AudioStreamIndex: number, SubtitleStreamIndex: number }, {});
-  const asked: [audio: number, sub: number][] = []; // what Jellyfin was asked, how it would play the item
+  const asked: [audio: number, sub: number][] = [];
   const source = {
     Id: 'm1',
     SupportsDirectPlay: false,
@@ -346,14 +333,14 @@ async function loadedAgain() {
     does();
     const { audioPick, subPick, startAt, h264, noDirect, noCopy, why, trigger, tries } = there(R.P);
     await page.settle();
-    fake(R.P?.v).fire('loadedmetadata'); // (its subtitle goes on)
+    fake(R.P?.v).fire('loadedmetadata');
     await page.settle();
     return {
       asked: [...asked],
       load: [audioPick, subPick, startAt, h264, noDirect, noCopy, why, trigger, tries]
     };
   };
-  const afresh = [61, true, false, false, '', 'track', 0]; // (from the room's place; what failed before may work now)
+  const afresh = [61, true, false, false, '', 'track', 0];
   assert.deepStrictEqual(
     await pick(() => R.pickSound(2)),
     { asked: [[2, 4]], load: [2, 4, ...afresh] },
@@ -377,7 +364,6 @@ async function loadedAgain() {
   );
 }
 
-/** A link nobody knew made a room: "A new room" until something was on or listed, not again once that is gone. */
 async function newRoom() {
   for (const [what, first, then] of [
     [
@@ -414,7 +400,7 @@ async function readyAtTheEnd() {
   const told = () => ws.sent.filter(m => m.type === 'tl-ready').length;
   const v = { duration: 120, currentTime: 120, readyState: 2, ended: false, buffered: { length: 0 } };
   page.stub({
-    TL: { item: 'i1', phase: 'loading', pos: 300, at: 0, rev: 4, waitingFor: [] }, // (longer, as Jellyfin has it)
+    TL: { item: 'i1', phase: 'loading', pos: 300, at: 0, rev: 4, waitingFor: [] },
     P: { item: 'i1', kind: 'file', meta: true, v }
   });
   R.checkReady();

@@ -1,16 +1,12 @@
 import { cn } from 'cn';
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { finds, type Cell, type What } from './sections.ts';
-import { CELL_IS, keepStop } from './walk-cells.ts';
+import { CELL_IS, NO_STOP, keepStop } from './walk-cells.ts';
 import { PlainButton } from '../ui/button.tsx';
 
-/** What a picker's cells do where it is. */
 export interface Hand {
-  /** One is picked: a click, or a key. */
   readonly pick: (what: What) => void;
-  /** The pointer goes down on one: with this, a cell is dragged and only the keyboard clicks it. */
   readonly drag?: (e: PointerEvent, what: What, cell: HTMLElement) => void;
-  /** The tile that adds a GIF, to the viewer's own or to the room's. */
   readonly add?: (mine: boolean) => void;
 }
 
@@ -29,7 +25,7 @@ export const CellButton = memo(function CellButton({
   cell: Cell;
   hand: Hand;
   hidden?: boolean;
-  away?: boolean; // its picture is on another server, which is told nothing of this page
+  away?: boolean;
 }) {
   const { what } = cell,
     { drag } = hand,
@@ -39,7 +35,7 @@ export const CellButton = memo(function CellButton({
       data-slot="cell"
       data-name={cell.named ? cell.title : undefined}
       title={cell.title}
-      tabIndex={-1} // (keepStop)
+      tabIndex={NO_STOP}
       hidden={hidden}
       className={cn('wp-emote-pick', CELL, gif && 'wp-gif-pick', gif && GIF, drag && 'cursor-grab touch-none')}
       onClick={e => {
@@ -52,7 +48,7 @@ export const CellButton = memo(function CellButton({
       ) : (
         <img
           className={cn('h-auto w-auto max-w-full object-contain', gif ? 'max-h-15 rounded-[4px]' : 'max-h-7.5')}
-          loading="lazy" // (hundreds of emotes, and GIFs of up to 8 MB)
+          loading="lazy"
           referrerPolicy={away ? 'no-referrer' : undefined}
           draggable={false}
           alt={cell.alt}
@@ -64,7 +60,6 @@ export const CellButton = memo(function CellButton({
   );
 });
 
-/** Cells in rows. label: what they are together. */
 export function Grid({
   label,
   gifs,
@@ -101,7 +96,6 @@ export function Grid({
   );
 }
 
-/** Each stays on the page while the search hides it: its picture isn't asked for again. */
 export const Cells = memo(function Cells({ cells, q, hand }: { cells: readonly Cell[]; q: string; hand: Hand }) {
   return cells.map(c => <CellButton key={c.key} cell={c} hand={hand} hidden={!finds(c, q)} />);
 });

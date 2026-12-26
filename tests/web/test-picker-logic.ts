@@ -1,6 +1,3 @@
-// The picker of emotes and GIFs (web/src/picker/) without a page: its sections, what a search finds, what stays the same
-// object, and where an arrow key goes. What it looks like, and the focus: tests/harness/render-test-picker.html,
-// render-test-gifs.html and render-test-gif-search.html. Run: node tests/web/test-picker-logic.ts
 import assert from 'node:assert';
 import { test, type TestContext } from 'node:test';
 import type { SearchShown } from '../../web/src/gif-search/search.ts';
@@ -47,7 +44,6 @@ const all = (more?: Partial<ToPick>): ToPick => ({
   ...more
 });
 const titles = (cells: readonly Cell[]) => cells.map(c => c.title);
-/** The name of the GIF it is. */
 const gifOf = (what: What | null | undefined) => what && 'gif' in what && what.gif.name;
 
 test('a GIF of the room is a cell, one with no real id is none', () => {
@@ -91,7 +87,6 @@ test('Enter takes the first that shows, and no GIF unless one was searched for',
   assert.strictEqual(firstFound(cells, 'zzzz'), null);
 });
 
-/** A picker over `from`, which a test changes, with a clock it moves by hand. */
 function made(t: TestContext, from: ToPick, gifs?: Partial<SearchShown>) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const search = createStore<SearchShown>({
@@ -116,11 +111,11 @@ test('typing is shown at once and searched for when it pauses', t => {
   p.type('ca');
   t.mock.timers.tick(79);
   assert.deepStrictEqual([p.store.get().typed, p.store.get().q], ['ca', '']);
-  assert.strictEqual(gifOf(p.first()), 'party_cat'); // (Enter doesn't wait for it)
+  assert.strictEqual(gifOf(p.first()), 'party_cat');
   t.mock.timers.tick(1);
   assert.strictEqual(p.store.get().q, 'ca');
   p.type('dog');
-  p.open(); // opened again: nothing typed, and what was about to be searched for isn't
+  p.open();
   t.mock.timers.tick(200);
   assert.deepStrictEqual([p.store.get().typed, p.store.get().q], ['', '']);
 });
@@ -128,7 +123,7 @@ test('typing is shown at once and searched for when it pauses', t => {
 test('a GIF added by somebody else changes its own section, and no other cell is a new one', t => {
   const from = all({ recent: ['Kappa'] }),
     { p } = made(t, from);
-  p.look(); // before it was ever opened: nothing is made
+  p.look();
   assert.deepStrictEqual(p.store.get().all, []);
   p.open();
   const was = p.store.get();
@@ -139,7 +134,7 @@ test('a GIF added by somebody else changes its own section, and no other cell is
   assert.deepStrictEqual(titles(now.room), ['party_cat', 'new', 'dog']);
   assert.ok(now.room[0] === was.room[0] && now.room[2] === was.room[1]);
   for (const k of ['mine', 'recent', 'emoticons', 'all'] as const) assert.strictEqual(now[k], was[k], k);
-  p.open(); // what is recent moves at an opening, not under the pointer
+  p.open();
   assert.deepStrictEqual(titles(p.store.get().recent), ['catKiss', 'Kappa']);
 });
 
@@ -163,7 +158,7 @@ test('the GIF search starts with what was typed, or was searched for last, and o
   p.go('search');
   assert.strictEqual(p.store.get().words, 'last');
   p.setWords('mine');
-  p.go('search'); // there already: what is in its box stays
+  p.go('search');
   assert.strictEqual(p.store.get().words, 'mine');
   p.open();
   assert.strictEqual(p.store.get().view, 'search');
@@ -171,14 +166,11 @@ test('the GIF search starts with what was typed, or was searched for last, and o
   p.type('dog');
   p.go('search');
   assert.strictEqual(p.store.get().words, 'dog');
-  search.set({ on: false }); // the host turned it off
+  search.set({ on: false });
   p.open();
   assert.strictEqual(p.store.get().view, 'list');
 });
 
-// Two GIFs over a row of five emotes and one of two:   A   B
-//                                                     c d e f g
-//                                                     h i
 const cell = (left: number, top: number, width: number) => ({ left, top, width });
 const PLACES = [
   cell(0, 0, 100),

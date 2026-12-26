@@ -1,10 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>SEEKRING_PENDING</title>
-<!-- stall-telemetry.js's ingest ring across a backward seek (review 2026-10-10 #9). A room's
-     rewind past what is buffered behind the playhead used to leave ~30 s of ring spanning the
-     old and new frontier: __wpPlayHealth.ingestRate read about -12, and call.js shed everyone's
-     call video and audio. Title: SEEKRING_OK / SEEKRING_FAIL: <reasons>. -->
 <script src="room-host-stub.js"></script>
 <script src="../../web/dist/stall-telemetry.js"></script>
 <video id="v"></video>
@@ -12,19 +8,18 @@
   (function () {
     'use strict';
     var v = document.getElementById('v'), fails = [];
-    var pos = 600, front = 660;                     // playing at 10:00 with a minute banked
+    var pos = 600, front = 660;
     Object.defineProperty(v, 'paused', { get: function () { return false; } });
     Object.defineProperty(v, 'currentTime', { get: function () { return pos; }, set: function (x) { pos = x; } });
     Object.defineProperty(v, 'buffered', { get: function () {
       return { length: 1, start: function () { return Math.max(0, pos - 5); }, end: function () { return front; } };
     } });
-    setInterval(function () { pos += 0.25; front += 0.25; }, 250);   // ingest at exactly 1x
+    setInterval(function () { pos += 0.25; front += 0.25; }, 250);
     function ck(name, cond) { if (!cond) fails.push(name); }
     function rate() { return (window.__wpPlayHealth || {}).ingestRate; }
     setTimeout(function () {
       var r = rate();
       ck('steady ingest reads ~1x before the seek (' + r + ')', typeof r === 'number' && r > 0.8 && r < 1.2);
-      // the room rewinds to 1:40: nothing buffered there, the bank is flushed
       pos = 100; front = 100;
       v.dispatchEvent(new Event('seeking'));
       v.dispatchEvent(new Event('seeked'));

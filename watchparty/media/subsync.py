@@ -1,5 +1,3 @@
-"""The party room's subtitle sync: one subtitle track aligned to the sound track picked, by ffsubsync."""
-
 from __future__ import annotations
 
 import asyncio
@@ -20,7 +18,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, NotRequired, TypedDict
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from watchparty import identity, keys
-from watchparty.identity import _TOKEN_RE
+from watchparty.identity import _TOKEN_RE, Refused
 from watchparty.jsonfile import write_json
 from watchparty.wire import _ITEM_ID_RE, BadBody, read_json_object
 
@@ -30,41 +28,19 @@ if TYPE_CHECKING:
 log = logging.getLogger("watchparty")
 
 
-# ---- /subsync: does this subtitle match this sound? ----
-# The room asks once a subtitle has played a while (web/src/room/player/sub-timing.ts). ffmpeg reads the original
-# through Jellyfin (/Items/{id}/Download with the viewer's own token) and writes
-# the picked track as 16 kHz mono WAV (in an mkv the whole file is read: 37 s for a 3.6 GB 2160p
-# episode on the test host, 14-20 s for a 1080p one); ffsubsync lines the subtitle up with the speech in
-# it (~2 s) and writes the result. Measured against the library sweep's speech-checked offsets
-# (an audit of real episodes): Show B S01E04 -46.58 s for -46.80, Show A S01E05 on its Japanese track
-# -15.64 for -15.64 -- but Show A S01E02 -9.59 x0.999 for -7.11 x0.993, so it's offered, never applied
-# by itself. Always aligned from Jellyfin's SRT of the subtitle: the same subtitle as ASS came out
-# +60 x0.96 (the cap: nonsense), and an answer at the cap is refused. An ASS subtitle's synced file
-# is Jellyfin's ASS with ffsubsync's change applied to its times (shift_ass: out = scale * in +
-# offset, which a fit of its SRT output confirms to 1 ms). One job at a time, niced: it reads the
-# file someone is watching. Results
-# (offset, speed, fit, the synced file) are kept beside config.json, keyed by item, media source,
-# subtitle, track and format, so a page that asks again -- or the next viewer -- gets the answer.
-# A subtitle of ANOTHER episode gets an offset too (mismatch; a multi-part series, 2026-12-16: the
-# downloads counted half-hours, the files stories, so S01E16's held E28's lines: -59.29 s x0.96).
 SUBSYNC_BODY_MAX = 2048
-# a subtitle file larger than this isn't one. Fansub Show A S2 ASS tracks are 17 MB (64k events, all
-# but ~260 of them frame-by-frame OP/ED karaoke), their SRT 8.4 MB: 8 MiB refused them (2026-11-10)
 SUB_MAX_BYTES = 32 * 1024 * 1024
-SRT_MIN_CUE_S = 0.2  # shorter SRT cues are karaoke/typesetting frames, not speech (trim_srt)
-SUBSYNC_KEEP = 400  # results kept (oldest dropped with their files)
-SUBSYNC_QUEUE_MAX = 6  # jobs waiting at once, server-wide
-SUBSYNC_RETRY_S = 600  # a failed job is asked again only after this
+SRT_MIN_CUE_S = 0.2
+SUBSYNC_KEEP = 400
+SUBSYNC_QUEUE_MAX = 6
+SUBSYNC_RETRY_S = 600
 DECODE_TIMEOUT_S = 600
-WAV_BYTES_S = 32000  # a second of decode_cmd's WAV (16 kHz, mono, 16-bit)
+WAV_BYTES_S = 32000
 SYNC_TIMEOUT_S = 300
 MAX_OFFSET_S = 60  # ffsubsync's default and Bazarr's guard; two-part files can need more
-# mismatch: measured 2026-12-17 (multi-part seasons, whose downloads hold other episodes' lines).
-# Those fit 0.04-0.23, right ones 0.18-0.50, but two the library audit confirmed by speech (Show A S04E01
-# -11.9 s, S04E07 +21.9 s) only 0.08-0.11, at x1.000. No cutoff parts them, so it takes a poor fit, a
-# long move AND a change of speed: that refuses 23 of the 32 wrong ones, and none of the right ones.
-FIT_MIN = 0.16
-FIT_MOVE_S = 3
+FIT_MIN_PER_FRAME = 0.16
+MISMATCH_MIN_OFFSET_S = 3
+MISMATCH_MIN_SCALE_CHANGE = 0.0005
 FMTS = ("srt", "ass")
 _KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")
 _FILE_RE = re.compile(r"^([A-Za-z0-9_-]{24})\.(srt|ass)$")
@@ -80,8 +56,6 @@ class Tools(TypedDict):
 
 
 class Synced(TypedDict):
-    """A job's answer. fit: ffsubsync's score per 10 ms of sound (parse_fit), data: the synced file."""
-
     offset: float
     scale: float
     fit: float | None
@@ -89,8 +63,6 @@ class Synced(TypedDict):
 
 
 class Kept(TypedDict):
-    """An answer as index.json keeps it. key: its file's name; fit is absent from ones kept before 2026-12-17."""
-
     key: str
     offset: float
     scale: float
@@ -99,12 +71,10 @@ class Kept(TypedDict):
     at: int
 
 
-type SubsyncIndex = dict[str, Kept]  # index.json (SubsyncStore)
+type SubsyncIndex = dict[str, Kept]
 
 
 class JobReply(TypedDict):
-    """What POST /subsync answers. The rest of a Kept: once it is done."""
-
     ok: bool
     state: NotRequired[Literal["queued", "running", "done", "failed"]]
     error: NotRequired[str | None]
@@ -115,28 +85,30 @@ class JobReply(TypedDict):
 
 
 class Job(TypedDict):
-    """A job not done yet. why and at (monotonic): a failed one's."""
-
     state: Literal["queued", "running", "failed"]
     user: str
     why: NotRequired[str]
     at: NotRequired[float]
 
 
-type SyncArgs = tuple[str, str, str, int, int, str]  # (token, item, msid, sub, pos, fmt)
+class SyncArgs(NamedTuple):
+    token: str
+    item: str
+    msid: str
+    sub: int
+    pos: int
+    fmt: str
+
+
 type Runner = Callable[[str, str, str, int, int, str], Awaitable[Synced]]
 
 
 class Sync(NamedTuple):
-    """How subtitles are synced here, and where the answers are kept."""
-
     run: Runner
     store: SubsyncStore
 
 
 class SyncState(TypedDict):
-    """app[keys.SUBSYNC]. sync: None where there is none. jobs: by the store's key."""
-
     sync: Sync | None
     jobs: dict[str, Job]
     lock: asyncio.Lock
@@ -144,8 +116,6 @@ class SyncState(TypedDict):
 
 
 class SubsyncError(Exception):
-    """A job that ended without an answer; .why is the short reason the room shows."""
-
     def __init__(self, why: str, detail: str = "") -> None:
         super().__init__(why)
         self.why, self.detail = why, detail
@@ -155,11 +125,6 @@ _SRT_TIME_RE = re.compile(r"(\d+):(\d\d):(\d\d)[,.](\d{1,3})\s*-->\s*(\d+):(\d\d
 
 
 def trim_srt(body: bytes) -> bytes:
-    """An SRT without its cues shorter than SRT_MIN_CUE_S.
-
-    Those are what a fansub's karaoke and typesetting become in SRT (one cue per frame, tens of thousands),
-    which isn't speech for ffsubsync to line up. Anything it can't read as cues is returned as it came.
-    """
     try:
         text = body.decode("utf-8-sig")
     except (UnicodeDecodeError, AttributeError):
@@ -181,10 +146,6 @@ def trim_srt(body: bytes) -> bytes:
 
 
 def find_tools(ffmpeg: str = "ffmpeg") -> Tools | None:
-    """-> {ffmpeg, ffsubsync} paths when both are installed, else None (the room offers no sync).
-
-    `ffmpeg`: config ffmpeg ("" or "none": none).
-    """
     ff = shutil.which(ffmpeg) if ffmpeg and ffmpeg != "none" else None
     fs = shutil.which("ffsubsync")
     return {"ffmpeg": ff, "ffsubsync": fs} if ff and fs else None
@@ -256,7 +217,6 @@ def _ass_t(x: float) -> str:
 
 
 def shift_ass(text: str, scale: float, offset: float) -> str:
-    """An ASS/SSA subtitle with every event's Start and End moved to scale * t + offset (not before 0)."""
     out: list[str] = []
     fields, events = None, False
     for line in text.splitlines(keepends=True):
@@ -282,7 +242,6 @@ def shift_ass(text: str, scale: float, offset: float) -> str:
 
 
 def parse_result(text: str | None) -> tuple[float, float] | None:
-    """The log of ffsubsync -> (offset seconds, speed scale), or None when it found neither."""
     o, s = _OFFSET_RE.findall(text or ""), _SCALE_RE.findall(text or "")
     if not o or not s:
         return None
@@ -290,22 +249,21 @@ def parse_result(text: str | None) -> tuple[float, float] | None:
 
 
 def parse_fit(text: str, seconds: float) -> float | None:
-    """The fit that ffsubsync's log gives, or None.
+    """The score ffsubsync gave its answer, per 10 ms frame of the sound, or None when its log has none.
 
-    ffsubsync's score for the answer it settled on, per 10 ms frame of the sound (it adds up agreement frame
-    by frame, so it grows with the length): None when it printed none.
+    The raw score adds up frame by frame, so it grows with the length.
     """
     s = _SCORE_RE.findall(text or "")
     return round(float(s[-1]) / (seconds * 100), 3) if s and seconds > 0 else None
 
 
 def mismatch(offset: float, scale: float, fit: float | None) -> bool:
-    """Whether the lines aren't this sound's (another episode's).
-
-    A poor fit, and only after a long move and a change of speed, which is what ffsubsync does to find
-    anything at all in them.
-    """
-    return fit is not None and fit < FIT_MIN and abs(offset) >= FIT_MOVE_S and abs(scale - 1) >= 0.0005
+    return (
+        fit is not None
+        and fit < FIT_MIN_PER_FRAME
+        and abs(offset) >= MISMATCH_MIN_OFFSET_S
+        and abs(scale - 1) >= MISMATCH_MIN_SCALE_CHANGE
+    )
 
 
 async def _run_proc(cmd: list[str], timeout: float, why: str) -> str:
@@ -321,7 +279,7 @@ async def _run_proc(cmd: list[str], timeout: float, why: str) -> str:
         if proc.returncode is None:
             proc.kill()
         await proc.wait()
-        if isinstance(e, asyncio.CancelledError):  # (the server stopping)
+        if isinstance(e, asyncio.CancelledError):
             raise
         raise SubsyncError("timeout", why) from e
     text = out.decode("utf-8", "replace")
@@ -331,8 +289,6 @@ async def _run_proc(cmd: list[str], timeout: float, why: str) -> str:
 
 
 def real_runner(tools: Tools) -> Runner:
-    """The job itself: (token, item, msid, sub, pos, fmt) -> {offset, scale, fit, data (the synced file)}."""
-
     async def fetch(token: str, item: str, msid: str, sub: int, fmt: str) -> bytes:
         url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, sub, fmt)
         try:
@@ -353,7 +309,7 @@ def real_runner(tools: Tools) -> Runner:
 
     async def run(token: str, item: str, msid: str, sub: int, pos: int, fmt: str) -> Synced:
         loop = asyncio.get_running_loop()
-        # (a fansub's SRT runs to tens of thousands of cues: parsed off the event loop)
+        # Always the SRT: ffsubsync gave nonsense (+60 s x0.96) for the same subtitle as ASS.
         body = await loop.run_in_executor(None, trim_srt, await fetch(token, item, msid, sub, "srt"))
         tmp = tempfile.mkdtemp(prefix="wp-subsync-")
         try:
@@ -379,13 +335,12 @@ def real_runner(tools: Tools) -> Runner:
                     data = f.read()
             return {"offset": got[0], "scale": got[1], "fit": fit, "data": data}
         finally:
-            shutil.rmtree(tmp, ignore_errors=True)  # (the WAV: ~120 MB for an hour)
+            shutil.rmtree(tmp, ignore_errors=True)
 
     return run
 
 
 def _kept(v: Json) -> Kept | None:
-    """An answer read back from index.json, or None: not one."""
     if not isinstance(v, dict):
         return None
     key, offset, scale, fmt, at = v.get("key"), v.get("offset"), v.get("scale"), v.get("fmt"), v.get("at")
@@ -401,12 +356,6 @@ def _kept(v: Json) -> Kept | None:
 
 
 class SubsyncStore:
-    """The kept results of the subtitle sync, by job key.
-
-    Results by job key -> {key (the file's name), offset, scale, fit, fmt, at}; files beside index.json. path
-    None: in memory only (tests), files in a temp dir.
-    """
-
     def __init__(self, path: str | None) -> None:
         self.path = path
         self.dir = path or tempfile.mkdtemp(prefix="wp-subsync-store-")
@@ -427,11 +376,6 @@ class SubsyncStore:
         return os.path.join(self.dir, "%s.%s" % (key, fmt))
 
     def get(self, src: str) -> Kept | None:
-        """The kept answer, or None when there is none to rely on.
-
-        The kept answer, or None: not asked yet, or a move kept before fits were (2026-12-17), which may be a
-        mismatch, so it's worked out again.
-        """
         rec = self.recs.get(src)
         if rec and "fit" not in rec and mismatch(rec["offset"], rec["scale"], 0):
             return None
@@ -459,7 +403,6 @@ class SubsyncStore:
 
 
 def setup(app: web.Application, run: Runner | None = None, path: str | None = None, ffmpeg: str = "ffmpeg") -> None:
-    """create_app's part: run None finds ffmpeg + ffsubsync (none: no sync); path None keeps it in memory."""
     if run is None:
         tools = find_tools(ffmpeg)
         run = real_runner(tools) if tools else None
@@ -467,10 +410,10 @@ def setup(app: web.Application, run: Runner | None = None, path: str | None = No
     if run is not None:
         try:
             sync = Sync(run, SubsyncStore(path).load())
-        except OSError as e:  # (an unwritable data dir must not take the chat down)
+        except OSError as e:
             log.warning("subtitle sync off: can't use %s (%s)", path, e)
     app[keys.SUBSYNC] = {"sync": sync, "jobs": {}, "lock": asyncio.Lock(), "tasks": set()}
-    app[keys.SUBS_GZ] = collections.OrderedDict()  # /subs: gzipped subtitles, by content hash
+    app[keys.SUBS_GZ] = collections.OrderedDict()
 
 
 def _json(d: JobReply, status: int = 200) -> web.Response:
@@ -494,14 +437,14 @@ async def _job(app: web.Application, sync: Sync, src: str, job: Job, args: SyncA
         job["state"], t0 = "running", time.monotonic()
         try:
             got = await sync.run(*args)
-            rec = sync.store.put(src, float(got["offset"]), float(got["scale"]), args[5], got["data"], got.get("fit"))
+            rec = sync.store.put(src, float(got["offset"]), float(got["scale"]), args.fmt, got["data"], got.get("fit"))
             ss["jobs"].pop(src, None)
             log.info(
                 "subsync user=%s item=%s sub=%d a=%d -> %+.2f s x%.4f fit=%s in %.0f s",
                 job["user"],
-                args[1],
-                args[3],
-                args[4],
+                args.item,
+                args.sub,
+                args.pos,
                 rec["offset"],
                 rec["scale"],
                 rec["fit"],
@@ -512,15 +455,15 @@ async def _job(app: web.Application, sync: Sync, src: str, job: Job, args: SyncA
             log.warning(
                 "subsync user=%s item=%s sub=%d a=%d failed (%s): %s",
                 job["user"],
-                args[1],
-                args[3],
-                args[4],
+                args.item,
+                args.sub,
+                args.pos,
                 e.why,
                 (e.detail or "").strip()[-300:],
             )
-        except Exception as e:  # (a bug must not leave the job "running" forever)
+        except Exception as e:
             job.update(state="failed", why="error", at=time.monotonic())
-            log.exception("subsync item=%s: %s", args[1], e)
+            log.exception("subsync item=%s: %s", args.item, e)
 
 
 async def subsync_post(request: web.Request) -> web.Response:
@@ -553,9 +496,9 @@ async def subsync_post(request: web.Request) -> web.Response:
         return _json({"ok": False, "error": "body"}, 400)
     if not (isinstance(token, str) and _TOKEN_RE.match(token)):
         return _json({"ok": False, "error": "auth"}, 400)
-    user, why = await app[keys.HUB].ident.user(token, data.get("user"), "someone")
-    if user is None:
-        return _json({"ok": False, "error": why}, identity.refusal_status(why))
+    user = await app[keys.HUB].ident.user(token, data.get("user"), "someone")
+    if isinstance(user, Refused):
+        return _json({"ok": False, "error": user.why}, user.status)
     src = "%s:%s:%d:%d:%s" % (item, msid, sub, pos, fmt)
     rec = sync.store.get(src)
     if rec:
@@ -567,7 +510,7 @@ async def subsync_post(request: web.Request) -> web.Response:
         if sum(1 for j in ss["jobs"].values() if j["state"] == "queued") >= SUBSYNC_QUEUE_MAX:
             return _json({"ok": False, "state": "failed", "error": "busy"}, 503)
         job = ss["jobs"][src] = Job(state="queued", user=user)
-        task = asyncio.ensure_future(_job(app, sync, src, job, (token, item, msid, sub, pos, fmt)))
+        task = asyncio.ensure_future(_job(app, sync, src, job, SyncArgs(token, item, msid, sub, pos, fmt)))
         ss["tasks"].add(task)
         task.add_done_callback(ss["tasks"].discard)
     if job["state"] == "failed":
@@ -593,7 +536,7 @@ async def subsync_file(request: web.Request) -> web.Response:
     path = sync.store.file(m.group(1), m.group(2))
     etag = '"file-%s"' % m.group(0)
     if request.headers.get("If-None-Match") == etag:
-        if not os.path.exists(path):  # (dropped since: gone, not "still yours")
+        if not os.path.exists(path):
             return web.Response(status=404)
         return web.Response(status=304, headers=_sub_headers(etag))
     try:
@@ -603,12 +546,8 @@ async def subsync_file(request: web.Request) -> web.Response:
     return await _sub_response(request, "file:" + m.group(0), body, etag=etag)
 
 
-# ---- /subs: a subtitle track the party room plays through libass, gzipped ----
-# Jellyfin serves Stream.ass whole and uncompressed, with no Cache-Control or ETag, so the room
-# fetched all of it again on every load of the item (each start, reload, Retry, track change).
-# Show A S2's 17 MB ASS (see SUB_MAX_BYTES) gzips to ~2.1 MB. Each request still goes to Jellyfin
-# with the viewer's own token (Jellyfin decides who may read it; it answers from its own extracted
-# copy in ~20 ms); only the compression is kept, by content hash, for SUBS_GZ_KEEP files.
+# Jellyfin serves Stream.ass whole and uncompressed, with no Cache-Control or ETag. Each request still goes to
+# Jellyfin with the viewer's token, which decides who may read it; only the gzip is kept.
 SUBS_FMTS = ("ass",)
 SUBS_GZ_KEEP = 6
 _SUBS_SUB_RE = re.compile(r"^\d{1,3}$")
@@ -628,11 +567,6 @@ def _sha1_etag(body: bytes) -> str:
 
 
 async def _sub_response(request: web.Request, src: str, body: bytes, etag: str | None = None) -> web.Response:
-    """The response that carries a subtitle.
-
-    The subtitle body: 304 for its ETag, gzipped when the browser takes it (the gzip kept). etag None: the
-    body's SHA-1 (worked out off the event loop: a subtitle can be 32 MB).
-    """
     loop = asyncio.get_running_loop()
     if etag is None:
         etag = await loop.run_in_executor(None, _sha1_etag, body)
@@ -655,11 +589,10 @@ async def _sub_response(request: web.Request, src: str, body: bytes, etag: str |
 
 
 async def subs_file(request: web.Request) -> web.Response:
-    """One subtitle track from Jellyfin, gzipped, for a signed-in viewer.
+    """GET /subs/<item>/<msid>/<sub>.<fmt>: one subtitle track from Jellyfin, gzipped.
 
-    GET /subs/<item>/<msid>/<sub>.<fmt>, the viewer's Jellyfin token in X-WP-Token: that track from Jellyfin,
-    gzipped. The token must be a signed-in viewer's (Hub.ident, as /subsync): Jellyfin itself serves subtitle
-    streams to any token (checked 2026-11-11). Jellyfin's 401/403/404 come back as they are.
+    The X-WP-Token header must be a signed-in viewer's: Jellyfin serves subtitle streams to any token. Its 401/403/404
+    come back as they are.
     """
     mi = request.match_info
     item, msid, sub, fmt = mi.get("item", "").lower(), mi.get("msid", "").lower(), mi.get("sub", ""), mi.get("fmt", "")
@@ -668,9 +601,9 @@ async def subs_file(request: web.Request) -> web.Response:
     token = request.headers.get("X-WP-Token", "")
     if not _TOKEN_RE.match(token):
         return web.Response(status=401)
-    user, why = await request.app[keys.HUB].ident.user(token, None, "someone")
-    if why:
-        return web.Response(status=identity.refusal_status(why))
+    user = await request.app[keys.HUB].ident.user(token, None, "someone")
+    if isinstance(user, Refused):
+        return web.Response(status=user.status)
     url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, int(sub), fmt)
     try:
         async with ClientSession(timeout=ClientTimeout(total=60)) as s:

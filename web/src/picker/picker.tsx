@@ -1,5 +1,3 @@
-// The one picker, in the chat and in the sticker tray: the room's GIFs, the viewer's own, what was used last, the
-// reactions, emoticons and every emote, with a search, and the way to more GIFs.
 import { cn } from 'cn';
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { GifSearch } from '../gif-search/search.ts';
@@ -14,13 +12,10 @@ import { howMany, type Cell } from './sections.ts';
 import { intoCells, walkCells } from './walk-cells.ts';
 import { PlainButton } from '../ui/button.tsx';
 
-/** Where it is, and what it does there. */
 export interface PickerPlace {
   readonly place: 'chat' | 'tray';
   readonly hand: Hand;
-  /** Enter in the search takes the first that shows. */
   readonly enter?: () => void;
-  /** Escape, with nothing else in it to go back from. */
   readonly close: () => void;
 }
 const NAMES = {
@@ -86,7 +81,6 @@ function FewCells({ head, cells, hand }: { head: string; cells: readonly Cell[];
   );
 }
 const Sections = memo(function Sections({ model, hand }: { model: PickerModel; hand: Hand }) {
-  // (each on its own: what is typed is in there too, and changes none of them until it pauses)
   const { store } = model,
     q = useStore(store, s => s.q),
     room = useStore(store, s => s.room),
@@ -128,7 +122,6 @@ export function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearc
     scroll = useRef<HTMLDivElement>(null),
     names = NAMES[at.place],
     chat = at.place === 'chat';
-  // (the form that adds a GIF is no part of this: it goes with its place)
   useLayoutEffect(() => {
     return () => {
       if (model.store.get().view === 'form') model.go('list');
@@ -143,7 +136,7 @@ export function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearc
     <div
       className="contents"
       onKeyDown={e => {
-        if (e.repeat && e.key === 'Enter') e.preventDefault(); // (held down, it would pick one again and again)
+        if (e.repeat && e.key === 'Enter') e.preventDefault();
         if (e.key !== 'Escape' || e.defaultPrevented || isIme(e)) return;
         e.preventDefault();
         at.close();
@@ -186,19 +179,16 @@ export function Picker({ model, gifs, at }: { model: PickerModel; gifs: GifSearc
   );
 }
 
-/** It opens, `node` being on the page: what of it is up has the focus. */
 export function openPicker(node: Element, model: PickerModel): void {
   model.open();
   drawNow();
   focusPicker(node);
 }
-/** The form that adds a GIF is done, and the rest is back. */
 export function leaveForm(node: Element, model: PickerModel): void {
   model.go('list');
   drawNow();
   focusPicker(node);
 }
-/** The field of what is up: the search, the GIF search, or the name of a GIF being added. None: all of it is closed. */
 function focusPicker(node: Element): void {
   [...node.querySelectorAll('input')].find(field => field.getClientRects().length)?.focus();
 }

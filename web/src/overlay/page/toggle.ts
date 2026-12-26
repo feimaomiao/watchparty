@@ -1,4 +1,3 @@
-// The chat, opened, closed and switched off by its button.
 import { relayout } from './asks.ts';
 import { renderBadge } from './badge.ts';
 import { wakeChat } from './chat-box.ts';
@@ -19,17 +18,15 @@ export function toggle(): void {
     focusBox();
   } else {
     clearNewbar();
-    clearDivider(); // you've seen them; the next batch away gets a fresh marker
+    clearDivider();
   }
 }
-// The chat button opens the chat; with the chat switched off (in a call) it switches it back on.
 export function chatButtonClick(): void {
   if (currentLayout().chat) toggle();
   else switchChatOn();
 }
-/** The dock's button that opens the chat. */
 export function focusChatButton(): void {
-  wakeDock(); // (away over a movie, it takes no focus)
+  wakeDock();
   state.dock?.querySelector<HTMLElement>('.wp-btn')?.focus();
 }
 function switchChatOn(): void {

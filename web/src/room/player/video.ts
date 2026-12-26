@@ -1,4 +1,3 @@
-// What the <video> says while its load is the room's player.
 import type { Player } from '../app.ts';
 import { toggleFullscreen } from './bar.ts';
 import { copyGone } from './copies.ts';
@@ -22,7 +21,7 @@ export function wireVideo(me: Player, v: HTMLVideoElement): void {
     me.meta = true;
     if (first) {
       msg('');
-      setSub(subtitlesOf(me).chosen); // (may load it again, with a subtitle burned in)
+      setSub(subtitlesOf(me).chosen);
     }
     reportPlaying(me);
     R.apply();
@@ -44,7 +43,6 @@ export function wireVideo(me: Player, v: HTMLVideoElement): void {
     if (!v.seeking) dropFrame();
   });
   v.addEventListener('progress', () => R.checkReady());
-  // a stall that lasts: the room waits for us (for however long: nobody is left behind)
   v.addEventListener('waiting', () => {
     clearTimeout(waitTimer);
     waitTimer = setTimeout(() => R.sayStalled(v), STALL_MS);
@@ -58,22 +56,17 @@ export function wireVideo(me: Player, v: HTMLVideoElement): void {
   v.addEventListener('click', e => R.togglePlay(e));
   v.addEventListener('dblclick', toggleFullscreen);
 }
-/** The file it plays by itself won't load, or won't go on. */
 function refused(me: Player, code: number | undefined): void {
-  // a whole copy that won't play: the same place, streamed (a decode error: the file itself is
-  // bad, so it's not offered again; anything else may pass, and the next load tries it)
   if (me.copy) {
     if (code === MediaError.MEDIA_ERR_DECODE) window.__wpLocalCopy?.copyBad(me.item);
     playDone('failed');
-    // (deleted here meanwhile: the movie's pieces, if it has any, before a stream)
     const noCopy = !copyGone(me);
-    R.loadAgain(me, { noCopy, why: 'copy-failed', trigger: 'fallback' });
+    R.loadAgain(me, { kind: 'fallback', noCopy, why: 'copy-failed', tries: me.tries });
     return;
   }
-  // a file played directly that won't load (refused cross-origin, a format it can't take): once more as a stream
   if (me.method === 'DirectPlay' && !me.noDirect) {
     playDone('failed');
-    R.loadAgain(me, { noDirect: true, trigger: 'fallback', tries: 0 });
+    R.loadAgain(me, { kind: 'fallback', noDirect: true });
     return;
   }
   failed('Playback failed (error ' + code + ').');

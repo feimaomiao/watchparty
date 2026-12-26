@@ -1,5 +1,3 @@
-// ---- over the movie: stickers (drag an emote onto the picture) + message pop-ups ----
-// One layer fitted to the PICTURE (contentRect of the movie <video>), under all our boxes.
 import type { Box } from '../overlay/app.ts';
 import { state } from '../overlay/page/core.ts';
 import { prefGet } from '../overlay/page/prefs.ts';
@@ -9,7 +7,6 @@ import { valuesOf } from '../shared/dict.ts';
 import { movieVideo } from '../shared/movie-video.ts';
 import { K, toasts } from './state.ts';
 
-/** Whether what is over the picture is on: 'wp_fx_stickers', 'wp_fx_toasts'. */
 export const fxPref = (key: string): boolean => prefGet(key, '1') !== '0';
 
 export function ensureFx(): HTMLElement {
@@ -22,7 +19,6 @@ export function ensureFx(): HTMLElement {
   state.fx = f;
   return f;
 }
-/** One of its two halves. */
 export function fxPart(name: 'wp-stickers' | 'wp-toasts'): HTMLElement {
   const part = ensureFx().querySelector<HTMLElement>('.' + name);
   if (!part) throw new Error('no ' + name + ' over the picture');
@@ -36,8 +32,6 @@ export function pictureRect(): Box | null {
   if (!(r.width > 0 && r.height > 0)) return null;
   return contentRect(r, v.videoWidth, v.videoHeight);
 }
-// No movie: the page's own picture, if it has one (the party room's info view: __wpHost.picture()),
-// so stickers land on the lobby too.
 function hostPicture(): Box | null {
   const r = host().picture()?.getBoundingClientRect();
   return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
@@ -45,8 +39,6 @@ function hostPicture(): Box | null {
 
 const fxBusy = (): boolean => valuesOf(state.stickers).some(st => st.el) || toasts.get().toasts.length > 0;
 
-// Re-fit the layer and everything on it; runs on resize/fullscreen, on every add, and every
-// 500 ms while anything is showing (the player moves/resizes the video on its own).
 export function placeFx(): void {
   const f = state.fx;
   if (!f) return;

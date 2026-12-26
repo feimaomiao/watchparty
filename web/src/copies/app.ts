@@ -1,54 +1,60 @@
-// What the page's other scripts ask of the copies: window.__wpLocalCopy.
 import type { HlsLoaders } from './pieces/read.ts';
 import type { ItemSource, Item } from '../shared/jellyfin.ts';
+
+type Bytes = number;
+type BytesPerS = number;
+type Seconds = number;
 
 /** An item of the room's Up next list. pos: where the room is in a movie, s. */
 export type ListItem = Item & { pos?: number };
 
-/** The download under way. */
 export interface CopyJob {
   itemId: string;
   name: string;
-  pct: number | null; // null: how big it gets isn't known
+  pct: number | null;
   text: string;
-  share: boolean; // alongside a stream
-  mode: 'tail' | 'mid' | null; // how, when it is
+  share: boolean;
+  mode: 'tail' | 'mid' | null;
 }
 
-/** What this browser has of a movie of the list, in pieces. */
 export interface RollStatus {
-  held: number; // bytes
-  aheadS: number;
+  held: Bytes;
+  aheadS: Seconds;
   open: boolean;
   fetching: boolean;
-  size: number;
-  need: number; // bytes all of it takes
-  nofit: boolean; // more than it may take, so not all of it comes
+  size: Bytes;
+  need: Bytes;
+  nofit: boolean;
   all: boolean;
 }
 
-/** How a movie in pieces is doing. */
 export interface RollInfo {
   item: string;
-  aheadS: number; // seconds on disk past the room
-  link: number; // bytes/s the connection brings
-  held: number; // bytes
-  budget: number;
-  frontS: number; // seconds the server has converted, Infinity for all
-  done: boolean; // the server has converted all of it
+  aheadS: Seconds;
+  link: BytesPerS;
+  held: Bytes;
+  budget: Bytes;
+  frontS: Seconds;
+  done: boolean;
   fetching: boolean;
-  speed: number;
-  owner: boolean; // this tab fetches it (another one may)
-  last: { i: number; bytes: number; ms: number; paced: boolean; lim: number; link: number; ahead0: number } | null;
+  speed: BytesPerS;
+  owner: boolean;
+  last: {
+    i: number;
+    bytes: Bytes;
+    ms: number;
+    paced: boolean;
+    lim: BytesPerS;
+    link: BytesPerS;
+    ahead0: Seconds;
+  } | null;
   win: { at: number; from: number; to: number; want: number[]; missing: number; bursting: boolean } | null;
 }
 
-/** A movie in pieces as the player holds it (R.P.roll). */
 export interface RollSession {
   itemId: string;
   loaders(): HlsLoaders;
   url: string;
-  /** Where the room is. */
   at(t: number, seek?: boolean): void;
   info(): RollInfo;
   /** The sound track (Jellyfin index) its conversion carries, or null (the room's piecesSound). */
@@ -62,12 +68,11 @@ export interface RollSession {
   toStream(): void;
 }
 
-/** What the room's player plays of an item. */
 export interface CopyAnswer {
-  url: string | null; // of a whole copy here
-  why: string; // the `reason` of its play row, when there's none
-  pct: number | null; // how much of a copy is here
-  sound?: number | null; // the track it sounds like, when that is known
+  url: string | null;
+  why: string;
+  pct: number | null;
+  sound?: number | null;
 }
 
 export interface CopyStatus {
@@ -78,19 +83,11 @@ export interface CopyStatus {
 /** Whether Download now can do something, and what is in its way or under way. */
 export interface NowState {
   readonly can: boolean;
-  readonly why:
-    | ''
-    | 'off'
-    | 'downloading'
-    | 'waiting' // for the server's slot
-    | 'none' // all of the list is here, or there is no list
-    | 'streamonly'; // on: Download now turns it off
+  readonly why: '' | 'off' | 'downloading' | 'waiting' | 'none' | 'streamonly';
 }
 
-/** window.__wpLocalCopy: what the room's scripts ask. */
 export interface LocalCopy {
   enabled(): boolean;
-  /** The manager. */
   open(): void;
   settingsInto(box: HTMLElement): void;
   /** Until what it returns is called. */

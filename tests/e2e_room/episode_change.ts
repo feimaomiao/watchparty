@@ -1,23 +1,7 @@
-// End-to-end: how the room changes episodes, as two people in a video call see it (2026-12-15: the call
-// jumped to half the stage and back at every slower change, over a cut to black). REAL watchparty
-// (its own origin) and the REAL throwaway Jellyfin, two headless Chromes (wp-alice, wp-bob).
-//   1. an episode plays; the room moves on to the next: on both pages the call keeps its place
-//      (body.wp-callslot never comes on, the cameras never move), the last picture is held until the title
-//      card is up, the short card names the episode and offers nothing to press, and its words stay a
-//      moment over the new picture
-//   2. the same where the next one is slow to come (its PlaybackInfo held 6 s on one page): still no
-//      jump, and the card says who the room waits for
-//   3. paused on a card, the call takes its half after a moment, and keeps it until the picture plays
-//   5. (before 4) one viewer's stream comes in slower than it plays: they're told before it stops, the other is
-//      told too, then about how long the wait is, and nothing once it's over
-//   4. "Ends at": the bar says when the episode ends, later by as long as the room stays paused
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~3 min). By hand, with the throwaway Jellyfin (see room.ts's header):
-//   node tests/e2e_room/episode_change.ts        HEADED=1 shows the browsers; WP_SHOT=dir saves screenshots.
 import path from 'node:path';
 import type { Page } from 'playwright';
 import * as L from './lib.ts';
 
-/** What's on screen for a while: t, ms since watch(). */
 interface Shown {
   slot: boolean;
   card: boolean;
@@ -31,11 +15,9 @@ interface Shown {
 type Row = Shown & { t: number };
 declare global {
   interface Window {
-    /** Each change of what's on screen since watch(). */
     __seen: { rows: Row[]; on: boolean };
   }
 }
-// What's on screen, every animation frame, from now until read() is called
 const watch = (p: Page) =>
   p.evaluate(() => {
     const w: Window['__seen'] = (window.__seen = { rows: [], on: true });
@@ -76,8 +58,6 @@ const playing = (p: Page) =>
     const v = document.querySelector<HTMLVideoElement>('#wp-video video');
     return !!v && !v.paused && v.readyState >= 3 && !!document.getElementById('wp-info')?.hidden;
   });
-// What the bar says, and what it may: it keeps its answer until that is 5 s off (endsAt, room.js), so on either
-// side of the end, and a second for the bar's own clock
 const ends = (p: Page) =>
   p.evaluate(() => {
     const R = window.__wpRoomApp,
@@ -132,7 +112,7 @@ try {
     if (slow)
       await B.route('**/PlaybackInfo*', async r => {
         await L.sleep(6000);
-        await r.continue().catch(() => {}); // (that load may be gone by then)
+        await r.continue().catch(() => {});
       });
     for (const p of [A, B]) await watch(p);
     const was = await itemOf(A);
@@ -182,13 +162,12 @@ try {
     late.A.map(r => r.words).pop()
   );
 
-  // 5. B's stream slows to a crawl: A hears of it before it stops, while it's stopped, and once it's over
   const line = (p: Page) => L.textOf(p, '#wp-status');
   const said: { A: string[]; B: string[] } = { A: [], B: [] };
   let slow = false,
     pieces = 0;
   await B.route(/\/hls1\//, async r => {
-    if (slow && ++pieces > 2) await L.sleep(7500); // (3 s of video each)
+    if (slow && ++pieces > 2) await L.sleep(7500);
     await r.continue().catch(() => {});
   });
   slow = true;
@@ -232,7 +211,6 @@ try {
   const e1 = await L.until(async () => ((await ends(A)).said ? ends(A) : null), 5000);
   L.ck('4 the bar says when it ends, and is right', !!e1 && e1.ok, e1);
   await A.evaluate(() => window.__wpRoomApp.togglePlay());
-  // (over a minute: what it says may be 5 s early now and 5 s late then)
   const e2 = e1 && (await L.until(async () => ((await ends(A)).said !== e1.said ? ends(A) : null), 80000, 500));
   L.ck('4 a minute of pause later, it ends later', !!e2 && e2.ok, e2 || (await ends(A)));
 } catch (e) {

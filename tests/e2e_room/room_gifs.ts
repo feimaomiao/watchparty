@@ -1,20 +1,3 @@
-// End-to-end: a room's GIFs and a person's own, against the REAL watchparty server and a REAL Jellyfin sign-in
-// (the harness, tests/harness/render-test-gifs.html, stubs the server; tests/server/test_gifs.py trusts the
-// name it is given). Two headless Chromes, signed in with Quick Connect as on the real page: wp-alice, who
-// makes the room, and wp-bob.
-//   1. she adds a GIF from the chat's picker: the file, a name; his page hears of it at once
-//   2. one click in his picker posts it: both see it drawn, large, and what he was typing is still there
-//   3. from his sticker tray it lands over the picture on both screens
-//   4. in Settings, This room, he may remove his own and not hers; the server says the same. An invite-only
-//      room takes none from him, nobody signed out adds one, and /emotes.json (no sign-in) names none
-//   5. on the homepage's Settings he adds one of his own, by the name of the room's. In the room he posts it
-//      and sticks it: she sees both, each message draws its own, and her picker and her profile have no trace
-//   6. a restart keeps them all. He removes his: her chat, open all along and then reloaded, shows its name,
-//      and the room's of that name is still drawn
-//   7. the room's removed is gone from the server, and its message shows its name again
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
-//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
-//   node tests/e2e_room/room_gifs.ts [screenshot-dir]
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -22,7 +5,7 @@ import { readOwnGif } from '../../web/src/home/api.ts';
 import { everyOf, shape } from '../../web/src/shared/shape.ts';
 import * as L from './lib.ts';
 
-const SHOTS = process.argv[2]; // a folder: picker.png, chat.png, settings.png… go there
+const SHOTS = process.argv[2];
 const readProfile = shape({ gifs: everyOf(readOwnGif) }, {});
 const wp = (method: string, pathq: string, token: string, body?: string | Buffer<ArrayBuffer>) =>
   fetch(srv.url + pathq, { method, headers: new Headers(token ? [['X-Jellyfin-Token', token]] : []), body });
@@ -68,7 +51,6 @@ try {
   await L.signIn(A, ta, srv.url + '/');
   await L.signIn(B, tb, srv.url + '/');
   const rid = await L.makeRoom(srv, ta, { name: 'gif check' });
-  // into the room, with its chat open (it starts closed)
   const enter = async (p: Page) => {
     await p.goto(srv.url + '/room/' + rid);
     await p.waitForSelector('.wp-dock .wp-btn', { timeout: 15000 });
@@ -77,7 +59,6 @@ try {
     await p.waitForSelector('.wp-panel [data-wp="emotebtn"]', { state: 'visible', timeout: 8000 });
   };
   for (const p of pages) await enter(p);
-  // every picture of a GIF that `sel` finds, really loaded: [{file, w, h}]
   const drawn = (p: Page, sel: string) =>
     p.evaluate(
       s =>
@@ -88,7 +69,6 @@ try {
     );
   const shot = L.camera(SHOTS);
 
-  // 1. added from the picker
   const add = async (p: Page, name: string, bytes: Buffer, fileName: string) => {
     await p.bringToFront();
     if (!(await p.isVisible('.wp-panel .wp-gif-add'))) await p.click('.wp-panel [data-wp="emotebtn"]');
@@ -111,7 +91,6 @@ try {
   L.ck('1 it is in his picker', !!cell, cell);
   await shot(B, 'picker.png');
 
-  // 2. one click posts it
   await B.fill('.wp-panel [data-wp="input"]', 'half a thought');
   if (!(await B.isVisible('.wp-panel .wp-gif-pick[data-name="xqcVibe"]')))
     await B.click('.wp-panel [data-wp="emotebtn"]');
@@ -143,7 +122,6 @@ try {
   L.ck('2 its name in a sentence: small, on the line', !!small && small.h <= 30, small);
   await shot(A, 'chat.png');
 
-  // 3. as a sticker
   await B.bringToFront();
   await B.click('[data-wp="stickbtn"]');
   await B.waitForSelector('.wp-stktray .wp-gif-pick[data-name="xqcVibe"]', { timeout: 5000 });
@@ -163,7 +141,6 @@ try {
   await shot(A, 'sticker.png');
   await B.keyboard.press('Escape');
 
-  // 4. who may remove, and who may not come near
   await add(B, 'bobs', gif(100, 100, 4, 5), 'b.gif');
   const list = (p: Page) =>
     p.evaluate(() => {
@@ -207,7 +184,6 @@ try {
     open.slice(0, 80)
   );
 
-  // 5. his own, from the homepage
   await A.click('#wp-settings-close');
   await B.goto(srv.url + '/');
   await B.click('#wp-navbtn');
@@ -251,7 +227,7 @@ try {
     [hersSee, hisSee]
   );
   await shot(A, 'chat-both.png');
-  for (const p of pages) await L.until(() => p.evaluate(() => !document.querySelector('.wp-stk')), 16000); // (the first one, faded)
+  for (const p of pages) await L.until(() => p.evaluate(() => !document.querySelector('.wp-stk')), 16000);
   await B.click('[data-wp="stickbtn"]');
   await B.waitForSelector('.wp-stktray .wp-gif-pick', { timeout: 5000 });
   await shot(B, 'tray.png');
@@ -281,8 +257,7 @@ try {
   L.ck('5 she cannot remove it', notHis === 404, notHis);
   await A.click('.wp-panel [data-wp="emotebtn"]');
 
-  // 6. a restart; then he removes his
-  await L.sleep(1200); // (history.json is written a second after the last change; a kill gives no warning)
+  await L.sleep(L.PAST_HISTORY_SAVE_MS);
   await srv.restart();
   await enter(A);
   const back = await L.until(async () => (await drawn(A, '.wp-msg--gif img.wp-gif'))[0], 20000);
@@ -318,7 +293,6 @@ try {
     left6 = fs.readdirSync(path.join(srv.dir, 'profile-gifs'));
   L.ck('6 its file is gone', gone6 === 404 && !left6.length, { gone6, left6 });
 
-  // 7. the room's removed
   await L.until(async () => (await two(A)) && true, 10000);
   await A.click('#wp-roomgifs .wp-gif-row:first-child button');
   await A.click('#wp-ask [data-wp=askyes]');

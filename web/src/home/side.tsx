@@ -1,6 +1,3 @@
-// The side panel, opened by the menu button on the homepage and in a room, as Jellyfin's is; and Settings, a sheet from
-// the same edge: a list of its parts by whose they are, and beside it the one picked. On a phone the list comes first,
-// and a part takes its place. Some parts are other scripts': their places here stay empty.
 import { cn } from 'cn';
 import { Fragment, type KeyboardEvent, type ReactNode } from 'react';
 import type { Ask } from '../ui/ask.ts';
@@ -120,7 +117,6 @@ function PartList({ sheets }: { sheets: Sheets }) {
   );
 }
 
-/** `name`, `icon` and `group` are for the list (sheets-page.ts reads them from here, as from the other scripts' parts). */
 function Part({
   id,
   name,
@@ -161,7 +157,6 @@ export interface SideProps {
   profile: Profile;
   placer: Placer;
   room: ThisRoom;
-  /** Where this server is. */
   base: string;
   signOut: () => void;
   ask: Ask;
@@ -169,8 +164,6 @@ export interface SideProps {
 function Settings({ sheets, profile, placer, room, base }: SideProps) {
   const now = useStore(sheets.store, s => s),
     list = hasList(now);
-  // What is typed in here never reaches the room's own keys (Space, m, s). Escape closes it, unless it was for a field
-  // (one that puts back what it had says so by preventDefault; a search with text in it keeps the key).
   function keys(e: KeyboardEvent) {
     if (e.key === 'Escape' && !isIme(e) && !e.defaultPrevented) {
       e.preventDefault();

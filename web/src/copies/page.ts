@@ -1,10 +1,9 @@
+import { mayBeMovie } from '../shared/movie-video.ts';
 import { st } from './state.ts';
 
-const notOurs = (v: Element): boolean => !v.closest('.wp-panel, .wp-float'); // (a call's tiles are ours)
-// the room's player: the page's <video> that plays something (not a call's tile)
 export function playerVideo(): HTMLVideoElement | null {
   for (const v of document.querySelectorAll('video'))
-    if (!v.srcObject && (v.currentSrc || v.src) && notOurs(v)) return v;
+    if (!v.srcObject && (v.currentSrc || v.src) && mayBeMovie(v)) return v;
   return null;
 }
 export function isCopyUrl(u: string | null | undefined): boolean {
@@ -12,45 +11,38 @@ export function isCopyUrl(u: string | null | undefined): boolean {
   return Object.values(st.urls).some(x => x.url === bare);
 }
 
-/** The room's player plays a stream now: the connection is that one's. */
 export function roomStreaming(): boolean {
   const v = playerVideo();
   return !!(v && !v.paused && !isCopyUrl(v.currentSrc || v.src));
 }
 
-// a movie's <video> (not one of the call's tiles), of what a media event came from
 const isVideo = (x: EventTarget | null): x is HTMLVideoElement => !!x && 'tagName' in x && x.tagName === 'VIDEO';
 export function movieOf(e: Event): HTMLVideoElement | null {
   const v = e.target;
-  return isVideo(v) && (v.currentSrc || v.src) && notOurs(v) ? v : null;
+  return isVideo(v) && (v.currentSrc || v.src) && mayBeMovie(v) ? v : null;
 }
-// the player showing this blob URL: a player may keep one <video> across episodes and the call
-// has <video> tiles of its own, so a copy is on screen exactly when some video plays its URL
 export function videoOn(url: string): HTMLVideoElement | null {
-  for (const v of document.querySelectorAll('video')) if ((v.currentSrc || v.src || '').split('#')[0] === url) return v; // (#t=: a start position)
+  for (const v of document.querySelectorAll('video')) if ((v.currentSrc || v.src || '').split('#')[0] === url) return v;
   return null;
 }
 
-// ---- UI ----
 const listeners = new Set<() => void>();
-/** Calls `heard` at every change, until what it returns is called. */
 export function onChange(heard: () => void): () => void {
-  const once = () => heard(); // (the same one twice is two)
+  const once = () => heard();
   listeners.add(once);
   return () => void listeners.delete(once);
 }
-/**
- * Something changed: a copy, a setting, or how far a download got (twice a second). A listener that throws is an error
- * of the page, and none of the download's, which would take it for its own and delete what came in.
- */
+export function throwLater(e: unknown): void {
+  setTimeout(() => {
+    throw e;
+  }, 0);
+}
 export function emit(): void {
   for (const f of [...listeners]) {
     try {
       f();
     } catch (e) {
-      setTimeout(() => {
-        throw e;
-      }, 0);
+      throwLater(e);
     }
   }
 }
@@ -66,8 +58,6 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 let toastT: number | undefined;
 export function toast(msg: string, icon?: string): void {
-  // the overlay's pop-up stack when it's there (read now: it may load after this), so the
-  // party's notices and this one stack instead of covering each other; else a box of our own
   if (window.__wpNotice) {
     window.__wpNotice.show(msg, 'lc', icon);
     return;

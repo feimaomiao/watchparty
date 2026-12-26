@@ -1,17 +1,3 @@
-"""The host's own setup stays out of this public repository.
-
-A review is no place to find out. The commit hooks run this over the staged files and over the commit
-message, and CI over every file:
-
-    python tests/private_details.py <file>...
-
-It knows the general shapes: home folders, tailnet and home-network addresses, who asked for what and when.
-Names (machines, accounts, people, rooms) can't be listed here without publishing them, so each machine
-keeps its own list, one per line, and points to it:
-
-    git config watchparty.privateWords ~/somewhere/private-words.txt
-"""
-
 from __future__ import annotations
 
 import os
@@ -50,7 +36,6 @@ def own_words() -> list[str]:
 
 
 def found(text: str, words: Iterable[str] = ()) -> list[tuple[int, str]]:
-    """[(line number, what it is)]. A listed name is not repeated: this output may be published too."""
     shapes = [(re.compile(p), what) for p, what in SHAPES]
     shapes += [
         (re.compile(r"(?i)(?<!\w)" + re.escape(w) + r"(?!\w)"), "a name on this machine's own list") for w in words

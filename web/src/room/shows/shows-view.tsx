@@ -1,5 +1,3 @@
-// Settings, Shows: a row per show or movie of the room's list, the search that adds one, who holds what of what is on,
-// and Download now.
 import { cn } from 'cn';
 import { memo, useRef, type FocusEvent } from 'react';
 import { EpisodePick, WholePick } from '../../shows/lists.tsx';
@@ -17,7 +15,7 @@ const LISTS = '[&_select]:h-8 [&_select]:text-sm max-[641px]:[&_select]:h-10',
 const ShowRow = memo(function ShowRow({ row, view, acts }: { row: Row; view: ShowsView; acts: ShowsActs }) {
   const { id, picker, says } = row,
     { name, movie, badges } = says;
-  // (where the keyboard goes as a window loses it is still this row)
+  // (a window that loses focus fires blur and leaves activeElement where it was)
   const left = (e: FocusEvent<HTMLElement>) => {
     if (!e.currentTarget.contains(document.activeElement)) view.held(null);
   };
@@ -42,7 +40,7 @@ const ShowRow = memo(function ShowRow({ row, view, acts }: { row: Row; view: Sho
           className={cn('wp-play text-accent', BUTTON)}
           onClick={() => acts.play(id)}
         />
-        {/* (not `disabled`: it stays a button with the keyboard on it as the row gets to the top) */}
+        {/* (a `disabled` button would lose the keyboard's focus) */}
         <RowButton
           icon="arrow_upward"
           title="Earlier in the list (it downloads first)"
@@ -101,7 +99,7 @@ export function Shows({ view, acts }: { view: ShowsView; acts: ShowsActs }) {
       <p id="wp-upempty" className="mx-0 my-3.5 text-sm text-dim" hidden={rows.length > 0}>
         Nothing on it yet: add what you'll watch.
       </p>
-      <RowList id="wp-showlist" none={field}>
+      <RowList id="wp-showlist" focusWhenEmpty={field}>
         {rows.map(row => (
           <ShowRow key={row.key} row={row} view={view} acts={acts} />
         ))}

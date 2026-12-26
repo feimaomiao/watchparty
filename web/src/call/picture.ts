@@ -1,14 +1,4 @@
-// The camera's size, for the links and for call photos, and which of its frames becomes a photo.
-
-// The camera's capture height: 720p, raised to 1080p while some link is being sent 'full' and
-// dropped back CAPTURE_HOLD_MS after the last one (a pure-call viewer resizing a window or
-// rotating speakers doesn't make the camera flap). fullAt = when a link last wanted 'full'.
 const CAPTURE_HOLD_MS = 30000;
-// ...and while call photos are on for everyone (2026-10-13): a photo is then a frame the camera
-// already delivers -- no restart, so no black frames to wait out and no flash when it goes back.
-// Every link still gets its own tier (encodingFor scales down from the camera's height), so only
-// this machine pays for it -- not while its movie is under pressure. A camera that goes beyond
-// 1080p is still raised for the photo itself (capturePhoto).
 export function holdForPhotos(photos: boolean, members: Shooter[], pressure: number): boolean {
   return photos && photosAllOn(members) && !(pressure > 0);
 }
@@ -21,10 +11,6 @@ export function captureTarget(
   return { h: now - (fullAt ?? -Infinity) < CAPTURE_HOLD_MS ? 1080 : 720, fullAt: fullAt ?? null };
 }
 
-// A photo's size: the biggest picture the camera offers at the stream's CURRENT aspect ratio
-// (so the call's picture doesn't flip to 4:3 for a moment), at most max (4K). null when the
-// camera can't do meaningfully better than what it's already sending (or doesn't say).
-// cur = track.getSettings(); caps = track.getCapabilities().
 export interface Size {
   w: number;
   h: number;
@@ -44,27 +30,19 @@ export function photoSize(cur: Current, caps: Offers, max: Size): Size | null {
   if (h <= height * 1.05) return null;
   return { w, h };
 }
-// Whether a camera asked for 1080p (want) isn't there, though it could be. Chrome says yes to a new
-// size and leaves the camera as it was while another page has it too, and goes on leaving it so once
-// that page lets go, until it is asked again (checked 2026-12-23). So it is: CAPTURE_AGAIN_MS after
-// each ask that changed nothing, then no more (a camera may have its reasons, and each ask can
-// restart it). cur, caps: as photoSize.
+// Chrome says yes to a new size and leaves the camera as it was while another page has it too, and until it is
+// asked again after that page lets go (checked 2026-12-23).
 export const CAPTURE_AGAIN_MS: readonly number[] = [2000, 4000, 8000, 16000, 32000];
 export function captureShort(want: number, cur: Current, caps: Offers): boolean {
   if (want < 1080 || !cur || Math.min(cur.width ?? 0, cur.height ?? 0) >= 1080) return false;
   return !!photoSize(cur, caps, { w: 1920, h: 1920 });
 }
-// Which frame becomes the photo (2026-10-12: photos came out all black). A camera restarted at
-// a bigger size first sends black frames, then dark ones while its exposure settles, and the
-// first frame of the new size used to be taken. Now: a frame of about the wanted size (sized)
-// that isn't black, once its brightness has settled (within STILL.steady of the frame before)
-// or STILL.settleMs after the size arrived; past STILL.maxMs, whatever the camera gives.
-// luma: the frame's mean brightness 0..255, null where it can't be measured (taken as fine).
+// A camera restarted at a bigger size first sends black frames, then dark ones while its exposure settles.
 export const STILL = { black: 12, steady: 0.08, settleMs: 1500, maxMs: 4000 } as const;
 export interface Looking {
-  t0: number; // when the looking began
-  sizedAt: number | null; // when a frame of the wanted size first came
-  luma: number | null; // the last frame's
+  t0: number;
+  sizedAt: number | null;
+  luma: number | null;
 }
 export function stillPick(
   was: Looking | null,
@@ -86,7 +64,6 @@ export function stillPick(
   return { st: { t0: st.t0, sizedAt, luma }, take };
 }
 
-// Everyone in the call (at least two people, grace included) has call photos on.
 interface Shooter {
   photos?: boolean;
 }
