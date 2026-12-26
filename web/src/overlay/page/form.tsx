@@ -46,7 +46,7 @@ function onKey(e: KeyboardEvent<HTMLTextAreaElement>): void {
   e.preventDefault();
 }
 
-/** (The box is a combobox over it, and keeps the focus: aria-activedescendant says which one is marked.) */
+/** (The box keeps the focus: aria-activedescendant says which one is marked.) */
 function Suggestions({ box }: { box: RefObject<HTMLTextAreaElement | null> }) {
   const { items, at } = useStore(chat, s => s.suggested),
     marked = useRef<HTMLDivElement>(null);
@@ -146,7 +146,6 @@ export function Form() {
           aria-label="Message"
           aria-autocomplete="list"
           aria-controls="wp-ac-list"
-          aria-expanded={items.length > 0}
           aria-activedescendant={items.length ? 'wp-ac-opt-' + at : undefined}
           onInput={e => {
             const ta = e.currentTarget;
