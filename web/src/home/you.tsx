@@ -136,7 +136,7 @@ function Placing({
         <div className="wp-pic-line">
           <Button
             variant="primary"
-            className="wp-set-btn wp-primary"
+            className="wp-set-btn"
             data-wp="setpicsave"
             disabled={busy}
             onClick={e => {

@@ -15,6 +15,7 @@ const list = createShowList({
   now: () => R.sNow(),
   changed(all) {
     R.SHOWS = [...all];
+    if (all.length) R.fresh = false;
     render(); // (at once: what a new one's row needs is still to be asked for)
     void refresh();
     R.renderInfo();

@@ -377,6 +377,33 @@ async function loadedAgain() {
   );
 }
 
+/** A link nobody knew made a room: "A new room" until something was on or listed, not again once that is gone. */
+async function newRoom() {
+  for (const [what, first, then] of [
+    [
+      'played, then stopped',
+      { type: 'timeline', item: 'i1', phase: 'paused', pos: 0, at: 0, rev: 1, queue: [], waitingFor: [] },
+      { type: 'timeline', item: null, phase: 'idle', pos: 0, at: 0, rev: 2, queue: [], waitingFor: [] }
+    ],
+    ['listed, then taken off', { type: 'shows', shows: [{ movie: 'f1' }] }, { type: 'shows', shows: [] }]
+  ] as const) {
+    const page = roomPage({ answers: () => ({}) });
+    await page.start({
+      ...NO_PARTS,
+      ...quiet('showTheme renderSubStyle renderInfo loadItem stopItem'),
+      keptColors: () => null,
+      infoShown: () => true
+    });
+    const ws = there(page.sockets[0]);
+    ws.open();
+    ws.say({ type: 'joined', you: 'alice', now: page.now, shows: [], timeline: null, fresh: true });
+    assert.strictEqual(page.R.fresh, true, what);
+    ws.say(first);
+    ws.say(then);
+    assert.strictEqual(page.R.fresh, false, what);
+  }
+}
+
 /** A player at the very end of its film counts for the room's start, though Firefox has nothing after it: readyState 2. */
 async function readyAtTheEnd() {
   const page = roomPage({});
@@ -405,5 +432,6 @@ await otherServer();
 await signedOut();
 await signedOutConnecting();
 await playerBack();
+await newRoom();
 await readyAtTheEnd();
 console.log('all room page tests passed');

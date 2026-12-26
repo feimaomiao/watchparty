@@ -89,6 +89,7 @@ test('why the server did not: its own words, and never the page of a proxy', asy
     await whyNot(says(500, '500 Internal Server Error')),
     'The server had a problem (500). Try again in a moment.'
   );
+  assert.strictEqual(await whyNot(says(500, 'The GIF could not be saved.')), 'The GIF could not be saved.');
   assert.strictEqual(await whyNot({ code: 'auth' }), 'You are signed out. Reload the page to sign in again.');
   assert.strictEqual(await whyNot(new TypeError('x')), "Can't reach the server. Try again in a moment.");
 });

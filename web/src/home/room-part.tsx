@@ -17,7 +17,7 @@ function WhoCanJoin({ guests, save }: { guests: Guests; save: () => void }) {
         <GuestPicker guests={guests} />
       </div>
       {/* (the one setting here with a Save: it comes with the first change, and stays in sight until it is pressed) */}
-      <div className={cn('wp-guests-save', dirty && 'wp-guests-dirty', !dirty && !saved && 'wp-guests-same')}>
+      <div className={cn('wp-guests-save', dirty && 'wp-guests-dirty')} hidden={!dirty && !saved}>
         <span id="wp-guests-note" role="status">
           {dirty ? 'Who can join is not saved yet' : saved ? 'Saved' : ''}
         </span>
@@ -65,7 +65,7 @@ export function RoomPart({ room }: { room: ThisRoom }) {
           </span>
           <Button
             id="wp-delroom"
-            className="wp-set-btn wp-danger"
+            className="wp-set-btn text-alert"
             onClick={() => void room.remove()}
             disabled={deleting}
           >

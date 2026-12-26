@@ -422,7 +422,7 @@ def test_a_link_to_no_room_says_so_and_leaves_nothing_in_the_list() -> None:
             async def listed() -> list[str]:
                 return [c["id"] for c in (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]]
 
-            async def visit(rid: str, say: str = "") -> bool:
+            async def visit(rid: str, say: str = "", drop_pause: bool = True) -> bool:
                 """Into the room and out again: whether the server called it a fresh one."""
                 async with websockets.connect(ws_url) as w:
                     await w.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
@@ -431,6 +431,9 @@ def test_a_link_to_no_room_says_so_and_leaves_nothing_in_the_list() -> None:
                     if say:
                         await w.send(json.dumps({"type": "msg", "text": say}))
                         await _recv_type(w, MsgOut)
+                    if not drop_pause:
+                        await w.send(json.dumps({"type": "room-meta", "dropPause": False}))
+                        await _recv_type(w, RoomMetaOut)
                 async with asyncio.timeout(2):
                     while app[keys.HUB].rooms["room:" + rid].clients:
                         await asyncio.sleep(0.01)
@@ -442,6 +445,8 @@ def test_a_link_to_no_room_says_so_and_leaves_nothing_in_the_list() -> None:
             assert await listed() == [made]
             assert await visit("mistyped22", say="anyone?") is False  # a reload finds it there
             assert sorted(await listed()) == sorted([made, "mistyped22"])  # now there is something to come back to
+            assert await visit("mistyped33", drop_pause=False) is True
+            assert "mistyped33" in await listed()  # a setting is something too
         await runner.cleanup()
 
     asyncio.run(scenario())

@@ -431,14 +431,15 @@ label.wp-set-item:has(input:disabled) { cursor: default; }
 label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 #wp-settings .wp-set-sel { flex: none; width: 212px; box-sizing: border-box; padding: 6px 8px; font-size: 13px; background: var(--raised);
   border: 1px solid var(--line); border-radius: 6px; text-overflow: ellipsis; }
-#wp-settings .wp-set-sel:hover, #wp-settings .wp-set-btn:hover:not([aria-disabled="true"]) { border-color: rgba(var(--wp-accent-rgb), .5); }
+#wp-settings .wp-set-sel:hover { border-color: rgba(var(--wp-accent-rgb), .5); }
 #wp-settings .wp-set-sel.wp-set-short, #wp-settings .wp-person-pick { width: 84px; }
 #wp-settings input.wp-set-sel { background: var(--wp-field); }
 /* a slider and what it's at */
 .wp-set-item.wp-lay-alpha { gap: 8px; }
 .wp-lay-alpha input { flex: 0 0 184px; height: 26px; margin: 0; }
 .wp-lay-alpha output { flex: 0 0 40px; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
-#wp-settings .wp-set-btn { flex: none; padding: 6px 11px; font-size: 13px; line-height: 1.3; background: var(--raised); border-color: var(--line); }
+/* (a Button: its colors are its variant's) */
+#wp-settings .wp-set-btn { flex: none; padding: 6px 11px; font-size: 13px; line-height: 1.3; }
 /* two controls in one row: the width of one */
 .wp-set-two { flex: none; display: flex; align-items: center; gap: 8px; width: 212px; }
 .wp-call-q .wp-set-two { width: 290px; }
@@ -475,7 +476,6 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 #wp-you .wp-set-sel { width: 264px; }
 #wp-you .wp-set-me { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #wp-you .wp-set-me b { font-weight: 650; }
-#wp-you .wp-set-btn.wp-primary { background: var(--wp-fill); border-color: var(--accent); }
 /* placing a picture: what the circle shows is what is kept */
 #wp-you .wp-pic-box { display: flex; align-items: center; gap: 18px; margin: 10px 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--wp-elev); }
 #wp-you .wp-pic-canvas { flex: none; width: 160px; height: 160px; border-radius: 50%; cursor: grab; touch-action: none;
@@ -494,14 +494,11 @@ label.wp-set-item:has(input:disabled) .wp-set-name { opacity: .5; }
 #wp-roomguests .wp-ed-addp { padding: 7px 9px; }
 #wp-roomguests .wp-ed-note { margin-top: 6px; font-size: 12.5px; }
 .wp-guests-save { display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 10px 0; }
-.wp-guests-same { display: none; }
 #wp-guests-note { color: var(--dim); font-size: 13px; }
 /* something to save: along the foot of Settings while any of Who can join is in sight */
 .wp-guests-dirty { position: sticky; z-index: 1; bottom: -40px; margin: 0 -24px; padding: 12px 24px; border-top: 1px solid var(--line); background: var(--panel); }
 .wp-guests-dirty #wp-guests-note { color: var(--text); }
-#wp-settings .wp-guests-dirty .wp-set-btn { background: var(--wp-fill); border-color: var(--accent); }
 .wp-set-del { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
-#wp-settings .wp-danger { color: var(--wp-alert); }
 
 /* the rest of This room (web/src/home/watch-settings.tsx) laid out as the rows above, each change saved at once */
 #wp-roomset .wp-ed-set { margin: 0; padding: 0; border: 0; }

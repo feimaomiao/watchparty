@@ -313,6 +313,13 @@ class PartyRoom:
         """A named room stays until someone deletes it; an unnamed one goes once empty for roomGraceMin."""
         return bool(self.meta.get("name"))
 
+    @property
+    def untouched(self) -> bool:
+        """Nobody has given it anything of its own: no name or other setting, shows, movie, GIFs or choice."""
+        return not (
+            self.meta.keys() - {"by", "created"} or self.shows or self.timeline.item or self.gifs or self.stream_only
+        )
+
     def lets_in(self, user: str) -> bool:
         """Anyone, unless it's invite-only: then its creator and the names on its list."""
         m = self.meta

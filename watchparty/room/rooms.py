@@ -264,12 +264,6 @@ class PartyRooms:
             "active": int(room.active_at),
         }
 
-    @staticmethod
-    def _untouched(room: Room) -> bool:
-        """Nobody is in it, and there is nothing to come back to: no name, shows, movie, chat or GIFs."""
-        p = room.party
-        return not (room.clients or p.kept or p.shows or p.timeline.item or room.history or p.gifs)
-
     def list_for(self, user: str) -> list[RoomCard]:
         """The homepage's room list: every party room `user` may join.
 
@@ -279,7 +273,7 @@ class PartyRooms:
         cards = [
             self.card(g[len(tlmod.ROOM_PREFIX) :], r)
             for g, r in self.hub.rooms.items()
-            if r.party.lets_in(user) and not self._untouched(r)
+            if r.party.lets_in(user) and (r.clients or r.history or not r.party.untouched)
         ]
         cards.sort(key=lambda c: (-len(c["people"]), -c["active"]))
         return cards

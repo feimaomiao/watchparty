@@ -143,7 +143,7 @@ export interface RoomState {
   who: Present[]; // the same people
   joined: boolean; // the room has answered (joined) at least once
   offline: boolean; // the socket is gone, until the next joined
-  fresh: boolean; // no room had this link: opening it made this one
+  fresh: boolean; // no room had this link: opening it made this one, and nothing has been on or listed since
   shut: { readonly name: string; readonly by: string } | null; // the invite-only room that doesn't let this viewer in
   roomMeta: Meta; // (a room with a name is kept until it is deleted)
   gifSearch: boolean; // the server has a GIF search
