@@ -13,7 +13,6 @@ import { Messages, NewBar } from './list.tsx';
 import { focusChatButton, toggle } from './toggle.ts';
 import { PlainButton } from '../../ui/button.tsx';
 
-/** (Floating, the chat is dragged by it.) */
 function Head() {
   const title = useStore(chat, s => s.title),
     status = useStore(chat, s => s.status);
@@ -32,17 +31,13 @@ function Head() {
         onClick={e => {
           const keys = e.currentTarget.matches(':focus-visible');
           toggle();
-          if (keys) focusChatButton(); // (this one goes with the panel)
+          if (keys) focusChatButton();
         }}
       />
     </div>
   );
 }
 
-/**
- * The cameras are the call's: the node is made once, and nothing here draws it, or a video would lose its picture. It is put
- * in whenever the panel is made: at first, and after a break.
- */
 function Cameras() {
   useLayoutEffect(() => {
     const { panel, callRoot } = state;
@@ -64,7 +59,6 @@ function Panel() {
   );
 }
 
-/** What the cameras are in, above the messages or in a column of its own (layout.ts). */
 function mkCallRoot(): HTMLElement {
   const call = document.createElement('div'),
     grid = document.createElement('div');
@@ -76,7 +70,6 @@ function mkCallRoot(): HTMLElement {
   return call;
 }
 
-/** The chat's panel. Its own classes, place and size are layout.ts's and chat-box.ts's; what is in it is drawn here. */
 export function buildPanel(): void {
   const p = document.createElement('div');
   p.className = 'wp-panel';
@@ -84,7 +77,6 @@ export function buildPanel(): void {
   state.panel = p;
   state.callRoot = mkCallRoot();
   mount(p, <Panel />);
-  // Floating chat goes see-through when idle; hover, focus and new messages make it solid.
   p.addEventListener('mouseenter', function () {
     state.chatHover = true;
     wakeChat();
@@ -95,8 +87,6 @@ export function buildPanel(): void {
   });
   p.addEventListener('focusin', () => wakeChat());
   p.addEventListener('focusout', () => wakeChat());
-  // The room's player shortcuts (m, f, space, the arrows) never hear a key pressed in here, and the wheel scrolls
-  // the chat's own lists, never the page behind it.
   contain(p, '[data-wp="msgs"],[data-wp="ac"],.wp-emote-scroll');
   wirePicker(p);
 }

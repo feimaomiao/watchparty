@@ -1,4 +1,3 @@
-// A color to pick, as a round of it: one that is offered, or any (the browser's own picker is under it).
 import { cn } from 'cn';
 import type { ReactNode, Ref } from 'react';
 import { PickInput } from '../ui/pick-input.tsx';
@@ -29,7 +28,6 @@ export function Swatch({
   );
 }
 
-/** `on`: the color is one picked here, and none of those offered. */
 export function AnyColor({
   title,
   label = title,
@@ -46,19 +44,15 @@ export function AnyColor({
   children
 }: {
   title: string;
-  /** What the field says it is, when that isn't the title. */
   label?: string;
   value: string;
   on: boolean;
-  /** What it is filled with. */
   hex?: string;
   className: string;
   onStep?: (hex: string) => void;
   onPick: (hex: string) => void;
-  /** The field has the keyboard, and its picker may be open; and no more. */
   onEnter?: () => void;
   onLeave?: () => void;
-  /** Its data-wp, for the tests. */
   hook?: string;
   ref?: Ref<HTMLLabelElement>;
   children?: ReactNode;

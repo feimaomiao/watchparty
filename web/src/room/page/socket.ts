@@ -1,4 +1,3 @@
-// The room's socket: opened, looked after, and opened again.
 import { parseJson } from '../../shared/json.ts';
 import { isServerMessage } from '../../shared/message.ts';
 import { channelsClose, channelsHear, channelsStart } from './channel.ts';
@@ -11,12 +10,10 @@ import { clockPing, sNow, send, wire } from './wire.ts';
 
 const RETRY_MAX_MS = 15000;
 let backoff = 1000;
-// the current socket's times; how the first socket since the last joined went (lostNote)
 let sock = { openAt: 0, heardAt: 0 },
   lost: Lost | null = null;
 const live = { asked: 0, heard: false, connecting: 0 };
 
-/** Opens one, when there is none. */
 export function connect(): void {
   if (wire.ws) return;
   const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + BASE + '/ws',
@@ -30,7 +27,7 @@ export function connect(): void {
   if (lost) lost.tries++;
   ws.onopen = () => {
     const me = R.A;
-    if (!me) return ws.close(); // (signed out while it connected: nobody to say hello as)
+    if (!me) return ws.close();
     backoff = 1000;
     mine.openAt = Date.now();
     send({
@@ -62,7 +59,7 @@ function gone(e: CloseEvent | null, gaveUp: boolean): void {
   lost ??= lostNote(sock, e, gaveUp, Date.now(), navigator.onLine, document.hidden);
   wire.ws = null;
   channelsClose();
-  R.offline = !!R.A; // (until the next joined: sync/health.ts statusText)
+  R.offline = !!R.A;
   status(R.A ? 'Reconnecting…' : '');
   backoff = Math.min(backoff * 2, RETRY_MAX_MS);
   setTimeout(() => {
@@ -70,8 +67,7 @@ function gone(e: CloseEvent | null, gaveUp: boolean): void {
   }, backoff);
 }
 
-// every LIVE_MS (liveCheck). A socket given up is let go without waiting for its close: over a dead
-// connection that handshake never ends. One that can't even open for LIVE_CONNECT_CHECKS goes too.
+// Over a dead connection the close handshake never ends.
 function liveTick(): void {
   const ws = wire.ws;
   if (!ws || !R.A) return;
@@ -88,12 +84,10 @@ function liveTick(): void {
   try {
     ws.close();
   } catch {}
-  backoff = 250; // (the first try at once; then the usual waits)
+  backoff = 250;
   gone(null, true);
 }
 
-// The network came back: don't sit out the backoff. A socket that isn't open is given up on; its
-// onclose reconnects, at the shortest wait.
 function reconnectNow(): void {
   if (!R.A || wire.ws?.readyState === 1) return;
   backoff = 500;
@@ -104,12 +98,10 @@ function reconnectNow(): void {
   } else connect();
 }
 
-/** The checks that go on for the page's life. */
 export function watchSocket(): void {
   window.addEventListener('online', reconnectNow);
-  // back to the tab: a socket a sleeping tab lost comes back now, not at its backoff (no-op while open)
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && wire.ws?.readyState !== 0) reconnectNow(); // (one still connecting: let it)
+    if (!document.hidden && wire.ws?.readyState !== 0) reconnectNow();
   });
 }
 export function keepAlive(): void {

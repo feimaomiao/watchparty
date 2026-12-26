@@ -1,4 +1,3 @@
-// Which cameras this viewer sees, and what each one's tile says of the person.
 import type { Snapshot } from '../call/view.ts';
 import type { Cam, LayoutPrefs } from '../overlay/app.ts';
 import { linkNote, rotateCams } from '../overlay/cams.ts';
@@ -11,16 +10,11 @@ import { dropTile, makeTile } from './tiles.ts';
 import { SELF } from './types.ts';
 import { isSpeaking, nameOf, whoOf } from './words.ts';
 
-/** The people whose camera is on, for the rotation. */
 export const camsOn = (snap: Snapshot): Cam[] =>
   Object.entries(snap.peers)
     .filter(([, pr]) => pr.remoteCam)
     .map(([id, pr]) => ({ id, user: whoOf(id, pr), speaking: isSpeaking(pr) }));
 
-/**
- * The tiles: the people in this viewer's rotation (see rotateCams; a paused or still-connecting camera shows a note),
- * then you. In Speaker view the large one comes first. Gives back their keys in that order.
- */
 export function renderTiles(snap: Snapshot, cams: Cam[], prefs: LayoutPrefs, now: number): string[] {
   const speaker = prefs.view === 'speaker',
     wasExtra = V.camExtra;
@@ -46,9 +40,9 @@ export function renderTiles(snap: Snapshot, cams: Cam[], prefs: LayoutPrefs, now
 }
 interface TileState {
   now: number;
-  wasOut: boolean; // of the rotation, until now
+  wasOut: boolean;
   pinned: LayoutPrefs['pick'];
-  large: boolean | null; // null: no Speaker view
+  large: boolean | null;
 }
 function renderTile(id: string, snap: Snapshot, is: TileState): void {
   const pr = snap.peers[id];
@@ -60,9 +54,8 @@ function renderTile(id: string, snap: Snapshot, is: TileState): void {
   }
   t.user = pr.user || pr.name || null;
   setText(t.label, nameOf(pr));
-  setIcon(t.label, pr.remoteMic ? '' : 'mic_off'); // muted; before the name, where a long one can't cut it off
+  setIcon(t.label, pr.remoteMic ? '' : 'mic_off');
   attachStream(t.video, pr.stream);
-  // a camera that just rotated IN (it wasn't being sent) takes a moment to start again: no alarm
   const note = linkNote(pr, is.now - t.shownAt),
     who = whoOf(id, pr);
   setText(t.note, note.text);

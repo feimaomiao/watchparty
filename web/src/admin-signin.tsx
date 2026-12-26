@@ -1,4 +1,3 @@
-// What /admin answers a browser that isn't signed in (watchparty/pages/signin.html).
 import { createSignIn } from './admin/signin.ts';
 import { SignInView } from './admin/signin-view.tsx';
 import { mount } from './ui/page.tsx';

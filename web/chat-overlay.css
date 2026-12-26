@@ -1,11 +1,3 @@
-/* Watch Party overlay (the party room's chat, call and stickers).
-   Design: "screening room" — dark layered panel, hairline rules, one accent, tabular numerals,
-   restrained motion: near-black and projector amber (see :root).
-   No text webfonts: the overlay sits over live video, so its text uses the platform faces only
-   (a serif title for character, system sans for everything else). The one font it brings is its
-   icons (below). */
-
-/* The two colours everything below derives from, as "r, g, b" */
 :root {
   --wp-w: 330px;
   --wp-dark-accent-rgb: 255, 180, 84;
@@ -13,20 +5,18 @@
   --wp-sans: ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
   --wp-serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
 }
-/* The dark page's colors, and those of what stays dark on a light one (.wp-dark: the stage, what floats over
-   it, the dock). Every shade is declared on both: a custom property is worked out where it is declared, so a
-   dark area would otherwise inherit the light page's. */
+/* A custom property is worked out where it is declared, so a dark area would otherwise inherit the light page's. */
 :root, .wp-dark {
   --wp-accent-rgb: var(--wp-dark-accent-rgb);
   --wp-base-rgb: var(--wp-dark-base-rgb);
-  --wp-ink-rgb: 255, 255, 255;      /* hairlines, hovers and raised shades: a little of it over the background */
-  --wp-tint-rgb: var(--wp-accent-rgb);   /* the wash behind a chosen row, a line that mentions you */
-  --wp-paper-rgb: 0, 0, 0;          /* its opposite: fields, and the glow behind words on a picture */
+  --wp-ink-rgb: 255, 255, 255;
+  --wp-tint-rgb: var(--wp-accent-rgb);
+  --wp-paper-rgb: 0, 0, 0;
   --wp-text-rgb: 233, 233, 239;
   --wp-live-rgb: 110, 231, 168;
   --wp-alert-rgb: 255, 77, 109;
-  --wp-shadow: 1;                   /* how much of a shadow shows */
-  --wp-scheme: dark;                /* the browser's own controls */
+  --wp-shadow: 1;
+  --wp-scheme: dark;
   --wp-bg: rgb(var(--wp-base-rgb));
   --wp-bg-2: #16161c;
   --wp-elev: #1c1c24;
@@ -43,14 +33,14 @@
   --wp-accent-soft: rgba(var(--wp-tint-rgb), .14);
   --wp-accent-hi: #ffc373;
   --wp-accent-text: #ffd7a1;
-  --wp-fill: var(--wp-accent);      /* solid buttons and badges, --wp-on-accent the words on them */
+  --wp-fill: var(--wp-accent);
   --wp-on-accent: rgb(var(--wp-base-rgb));
   --wp-alert: rgb(var(--wp-alert-rgb));
   --wp-live: rgb(var(--wp-live-rgb));
 }
-.wp-dark { color: var(--wp-text); }      /* (inherited, it would be the light page's) */
-/* Shades derived from the two base colours. Gated because a var()-bearing declaration an old
-   engine can't compute goes to `unset` rather than falling back to the plain values above. */
+.wp-dark { color: var(--wp-text); }
+/* Gated because a var()-bearing declaration an old engine can't compute goes to `unset` rather than falling back to
+   the plain values above. */
 @supports (color: color-mix(in srgb, red, blue)) {
   :root, .wp-dark {
     --wp-bg-2: color-mix(in srgb, var(--wp-bg), #fff 3%);
@@ -64,12 +54,6 @@
   }
 }
 
-/* ---- icons: Material Icons only, never an emoji or a symbol character ----
-   An element names its icon in data-wp-icon (drawn before its text) or data-wp-icon-after (after
-   it), so its text stays plain text for the code that reads and compares it. The font is our own
-   vendored copy under a name of its own, so the set is the same in a party room and in the call's
-   video tab (which loads this stylesheet and nothing else of the page's).
-   The box is 1em square and clips: until the font is in, a name never pushes the layout about. */
 @font-face {
   font-family: "WP Icons"; font-style: normal; font-weight: 400; font-display: block;
   src: url("material-icons.woff2") format("woff2");
@@ -84,11 +68,10 @@
 [data-wp-icon]::before { content: attr(data-wp-icon); content: attr(data-wp-icon) / ""; }
 [data-wp-icon-after]::after { content: attr(data-wp-icon-after); content: attr(data-wp-icon-after) / ""; margin-left: .25em; }
 [data-wp-icon]:not(:empty)::before { margin-right: .3em; }
-[data-wp-icon]:empty::before { display: block; }   /* a button that is only its icon */
+[data-wp-icon]:empty::before { display: block; }
 
 .wp-panel {
   position: fixed; top: 0; right: 0; height: 100vh; height: 100dvh; width: var(--wp-w);
-  /* closed, it is hidden too once it has slid out: Tab would go through every message of it, out of sight */
   transform: translateX(100%); visibility: hidden;
   transition: transform .22s cubic-bezier(.22, .61, .36, 1), visibility 0s .22s;
   background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%);
@@ -98,14 +81,12 @@
   font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
   box-shadow: -14px 0 34px rgba(0, 0, 0, calc(.55 * var(--wp-shadow)));
 }
-/* Docked on the left when the chat button was dragged to the left half of the screen. */
 body.wp-side-left .wp-panel {
   right: auto; left: 0; transform: translateX(-100%);
   border-left: 0; border-right: 1px solid var(--wp-line); box-shadow: 14px 0 34px rgba(0, 0, 0, calc(.55 * var(--wp-shadow)));
 }
 body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; transition-delay: 0s; }
 
-/* ---- header ---- */
 .wp-head {
   display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px;
   border-bottom: 1px solid var(--wp-line);
@@ -136,7 +117,6 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
 .wp-close:hover { color: var(--wp-text); background: rgba(var(--wp-ink-rgb), .07); }
 .wp-close::before { font-size: 18px; }
 
-/* ---- message log ---- */
 .wp-msgs {
   flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 6px;
   scrollbar-width: thin; scrollbar-color: rgba(var(--wp-ink-rgb), .16) transparent;
@@ -156,10 +136,8 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
 .wp-msg:hover { background: rgba(var(--wp-ink-rgb), .035); }
 @keyframes wp-in { from { opacity: 0; transform: translateY(3px); } }
 
-/* a person's name in their own color (--wp-name) */
 .wp-named { color: var(--wp-name); }
 .wp-user { font-weight: 650; letter-spacing: .005em; }
-/* the author's account picture, before their name: within the line's height, so a row is no taller for it */
 .wp-user-pic { width: 18px; height: 18px; margin-right: 5px; border-radius: 50%; object-fit: cover; vertical-align: -4px; }
 .wp-sep { color: var(--wp-faint); }
 .wp-text { color: var(--wp-text); }
@@ -168,15 +146,10 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   font-variant-numeric: tabular-nums; font-feature-settings: "tnum";
 }
 
-/* Grouped follow-up: same author, close in time. Drop the name, park the timestamp in the
-   left gutter and only reveal it on hover, so a burst of messages reads as one block. */
 .wp-msg--cont { padding-top: 1px; }
-/* opacity, not display/position: the hidden timestamp still reserves its width, so a
-   follow-up hangs under the author's name instead of jumping back to the margin. */
 .wp-msg--cont .wp-time { opacity: 0; transition: opacity .12s; }
 .wp-msg--cont:hover .wp-time { opacity: 1; }
 
-/* Mention: your name appeared. Warm bar + tint, loud enough to catch mid-episode. */
 .wp-msg--mention {
   background: var(--wp-accent-soft);
   box-shadow: inset 2px 0 0 var(--wp-accent);
@@ -187,12 +160,9 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   background: rgba(var(--wp-tint-rgb), .13); border-radius: 3px; padding: 0 2px;
 }
 
-/* Emote-only message: nothing but emotes, so show them big. */
 .wp-msg--jumbo .wp-emote { height: 3em; }
 .wp-msg--jumbo .wp-emoji { font-size: 2.4em; }
 .wp-msg--jumbo .wp-gif { max-width: 9em; }
-/* One of the room's GIFs and nothing else: on a line of its own, as wide as message-text.tsx says (up to 160px
-   high) or as the chat is. */
 .wp-msg--gif .wp-text { display: block; margin-top: 3px; }
 .wp-msg--gif .wp-gif { height: auto; max-width: 100%; border-radius: 6px; }
 
@@ -200,15 +170,13 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
 .wp-link:hover { border-bottom-color: var(--wp-accent); }
 
 .wp-emote { height: 1.6em; width: auto; max-width: 100%; vertical-align: middle; object-fit: contain; }
-.wp-gif { max-width: 6em; }   /* (among words: a wide one mustn't push them about) */
-/* Emoticons (:) <3 :D) render as a glyph, not an image. Pinned to the emoji font so the
-   panel's serif/UI stack can't substitute a mono-outline glyph for a color one. */
+.wp-gif { max-width: 6em; }
+/* Pinned to the emoji font so the panel's serif/UI stack can't substitute a mono-outline glyph for a color one. */
 .wp-emoji {
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   font-size: 1.25em; line-height: 1; vertical-align: middle; font-style: normal;
 }
 
-/* ---- system lines ---- */
 .wp-sys {
   display: flex; align-items: center; gap: 8px;
   padding: 5px 0; margin: 1px 0;
@@ -223,7 +191,6 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .wp-sys-reload:hover { background: rgba(var(--wp-ink-rgb), .1); }
 
-/* ---- notices: what happened in the party, popped up (chat-overlay.js notice; the copies' toasts too) ---- */
 .wp-notices {
   position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 2147483001;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -236,7 +203,6 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
 }
 .wp-notice-out { opacity: 0; }
 
-/* Unread divider: where you left off while the panel was closed. */
 .wp-divider {
   display: flex; align-items: center; gap: 8px; margin: 6px 0 2px;
   font-size: 10px; letter-spacing: .09em; text-transform: uppercase;
@@ -246,7 +212,6 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   content: ""; flex: 1 1 auto; height: 1px; background: rgba(var(--wp-alert-rgb), .4);
 }
 
-/* ---- composer ---- */
 .wp-form {
   border-top: 1px solid var(--wp-line); padding: 8px 10px 10px; position: relative;
   background: linear-gradient(180deg, transparent, rgba(var(--wp-paper-rgb), .22));
@@ -276,19 +241,16 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   color: var(--wp-faint); line-height: 15px;
 }
 
-/* ---- emote picker ---- */
 .wp-emote-picker {
   position: absolute; bottom: 100%; left: 10px; right: 10px; margin-bottom: 8px;
   background: var(--wp-elev); border: 1px solid var(--wp-line); border-radius: 10px;
   box-shadow: 0 -10px 28px rgba(0, 0, 0, calc(.6 * var(--wp-shadow))); padding: 8px; max-height: 280px;
   display: flex; flex-direction: column; z-index: 7;
 }
-/* (what scrolls in it, and in the sticker tray: the rest of both is web/src/picker/) */
 .wp-emote-scroll {
   scrollbar-width: thin; scrollbar-color: rgba(var(--wp-ink-rgb), .16) transparent;
 }
 
-/* ---- autocomplete ---- */
 .wp-ac {
   position: absolute; bottom: 100%; left: 10px; right: 10px; margin-bottom: 8px;
   background: var(--wp-elev); border: 1px solid var(--wp-line); border-radius: 10px;
@@ -306,14 +268,11 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
 }
 .wp-ac-item--active { background: rgba(var(--wp-ink-rgb), .1); }
 .wp-ac-item .wp-emote { flex: 0 0 auto; height: auto; width: auto; max-height: 24px; max-width: 68px; }
-/* Two classes, so it outranks `.wp-ac-item span` — which would otherwise stretch the glyph
-   cell with flex: 1 1 auto and shrink it to the 12.5px name size. */
 .wp-ac-item .wp-emoji { flex: 0 0 auto; font-size: 19px; width: 24px; text-align: center; }
 
-/* ---- floating button ---- */
 .wp-btn {
   position: fixed; right: 18px; top: 50%; transform: translateY(-50%);
-  z-index: 2147483002; width: 48px; height: 48px; border-radius: 50%;   /* above the chat: always clickable */
+  z-index: 2147483002; width: 48px; height: 48px; border-radius: 50%;
   border: 1px solid var(--wp-line); cursor: pointer;
   background: linear-gradient(180deg, var(--wp-raised), var(--wp-bg-2)); color: var(--wp-text);
   display: flex; align-items: center; justify-content: center;
@@ -321,14 +280,13 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   transition: transform .14s cubic-bezier(.34, 1.56, .64, 1), background .14s;
 }
 .wp-btn:hover { background: linear-gradient(180deg, var(--wp-raised-hi), var(--wp-elev)); transform: translateY(-50%) scale(1.06); }
-/* In the pill (the dock) the chat button is its first, round button; the pill moves, not it. */
 .wp-dock .wp-btn {
   position: relative; right: auto; top: auto; transform: none; width: auto; height: 30px; flex: 0 0 auto;
   box-shadow: none; z-index: auto; border-radius: 999px; padding: 0 11px 0 8px; gap: 5px;
   font: inherit; font-size: 12.5px; font-weight: 600;
 }
 .wp-dock .wp-btn:hover { transform: none; }
-.wp-dock .wp-btn .material-icons { font-size: 17px; max-width: 18px; overflow: hidden; }   /* never spill if the icon font is missing */
+.wp-dock .wp-btn .material-icons { font-size: 17px; max-width: 18px; overflow: hidden; }
 .wp-dock .wp-btn .wp-badge { top: -5px; right: -5px; }
 .wp-dock .wp-btn.wp-btn--open { border-color: rgba(var(--wp-accent-rgb), .6); background: var(--wp-accent-soft); color: var(--wp-accent); }
 .wp-badge {
@@ -337,10 +295,6 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   font-family: var(--wp-sans); font-size: 10px; font-weight: 650; font-variant-numeric: tabular-nums;
   line-height: 17px; text-align: center; box-shadow: 0 0 0 2px var(--wp-bg);
 }
-/* Unread: a ring that grows and fades -- a ::after animating only transform + opacity, which the
-   compositor runs without repainting (the old box-shadow keyframes repainted the button 60x a second
-   for as long as chat stayed hidden; review 2026-10-10 #13). isolation keeps the ring (z -1, under
-   the badge) above the button's own background, in the dock too. */
 .wp-btn--alert { border-color: rgba(var(--wp-alert-rgb), .5); isolation: isolate; }
 .wp-btn--alert::after {
   content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; pointer-events: none;
@@ -361,7 +315,6 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
 .wp-newbar:hover { filter: brightness(1.08); }
 .wp-newbar::after { font-size: 13px; vertical-align: -2px; }
 
-/* ---- reactions ---- */
 .wp-reacts { display: flex; flex-wrap: wrap; gap: 4px; }
 .wp-reacts:not(:empty) { margin-top: 3px; }
 .wp-chip {
@@ -386,12 +339,10 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
 }
 .wp-react-picker button:hover { background: var(--wp-elev-2); }
 
-/* ---- replies ---- */
 .wp-quote {
   display: block; margin: 0 0 2px; padding-left: 7px;
   border-left: 2px solid var(--wp-line); border-radius: 2px;
   font-size: 11.5px; line-height: 1.35; color: var(--wp-dim); cursor: pointer;
-  /* one line, always: the excerpt arrives pre-collapsed, this stops a long one wrapping */
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .wp-quote:hover { color: var(--wp-text); border-left-color: var(--wp-accent); }
@@ -404,14 +355,9 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   font-size: 12px; line-height: 16px; padding: 2px 4px;
 }
 .wp-reply-add:hover { color: var(--wp-text); background: var(--wp-elev-2); }
-/* React / Reply: invisible until the row is hovered, but always in the tab order (tabbing onto one,
-   or into its row, shows them) and always shown where there's no hover at all (touch). */
 .wp-msg:hover .wp-react-add, .wp-msg:hover .wp-reply-add,
 .wp-msg:focus-within .wp-react-add, .wp-msg:focus-within .wp-reply-add { opacity: 1; }
 @media (hover: none) { .wp-react-add, .wp-reply-add { opacity: 1; } }
-/* Jump target: a brief warm wash so the eye lands on the right row. Brighter than
-   --wp-accent-soft on purpose — that's the exact resting background of .wp-msg--mention,
-   so flashing a row that pinged you would otherwise read as a fade-out, not a flash. */
 .wp-flash { animation: wp-flash 1.1s ease-out; }
 @keyframes wp-flash { from { background: rgba(var(--wp-tint-rgb), .28); } to { background: transparent; } }
 .wp-replychip {
@@ -419,9 +365,6 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   border-left: 2px solid var(--wp-accent); background: rgba(var(--wp-ink-rgb), .04);
   font-size: 11.5px; color: var(--wp-dim); overflow: hidden;
 }
-/* A long nickname must not wrap and grow the chip vertically — stay on one line, shrink
-   nothing else, and give way past 45% of the chip's width; the spill past 45% must be
-   clipped, or the name's tail paints over the excerpt beside it. */
 .wp-replychip .wp-quote-user {
   white-space: nowrap; flex: 0 0 auto; max-width: 45%;
   overflow: hidden; text-overflow: ellipsis;
@@ -436,27 +379,23 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
 .wp-reply-x:hover { color: var(--wp-text); }
 .wp-reply-x::before { font-size: 15px; }
 
-/* ---- emote stacks (zero-width overlays) ---- */
 .wp-emote-stack { position: relative; display: inline-block; vertical-align: middle; line-height: 0; }
 .wp-emote-stack .wp-emote { vertical-align: middle; }
 .wp-emote-zw { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 
-/* ---- focus visibility (keyboard) ---- */
 .wp-panel :focus-visible, .wp-btn:focus-visible {
   outline: 2px solid var(--wp-accent); outline-offset: 2px; border-radius: 6px;
 }
-/* the text field already shows focus through its own border: a ring on top of that is just noise */
 .wp-input:focus-visible { outline: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .wp-panel { transition: none; }
   .wp-msg, .wp-sys, .wp-flash { animation: none; }
-  .wp-btn--alert::after { animation: none; }   /* a still ring */
+  .wp-btn--alert::after { animation: none; }
   .wp-btn:hover { transform: translateY(-50%); }
   .wp-dock .wp-btn:hover { transform: none; }
 }
 
-/* ---- voice/video call (call.js; plan 2026-09-27) ---- */
 .wp-callbtn {
   margin-left: auto; flex: 0 0 auto; cursor: pointer; font: inherit; font-size: 11px;
   letter-spacing: .02em; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
@@ -464,14 +403,12 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   transition: color .12s, background .12s, border-color .12s;
 }
 .wp-head .wp-title { flex: 0 1 auto; min-width: min(6.2em, 40%); }
-/* when the header is tight the status pill gives way first (ellipsis), not the title */
 .wp-head .wp-status {
   flex: 0 3 auto; min-width: 2.6em; display: inline-block; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap;
 }
 .wp-head .wp-status::before { display: inline-block; vertical-align: middle; margin: -2px 5px 0 0; }
 .wp-callbtn:hover:not(:disabled) { color: var(--wp-text); background: rgba(var(--wp-ink-rgb), .07); }
-/* a live call only COLORS the button — it appears silently */
 .wp-callbtn[data-state="live"] { color: var(--wp-on-accent); background: var(--wp-fill); border-color: var(--wp-accent); font-weight: 650; }
 .wp-callbtn[data-state="live"]:hover { background: var(--wp-accent-hi); color: var(--wp-on-accent); }
 .wp-callbtn[data-state="in"] { color: var(--wp-accent); border-color: rgba(var(--wp-accent-rgb), .5); background: var(--wp-accent-soft); }
@@ -480,13 +417,11 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
 }
 
 .wp-call { display: none; flex-direction: column; min-height: 0; border-bottom: 1px solid var(--wp-line); background: var(--wp-deep); }
-.wp-call.wp-has-video { display: flex; flex: 0 1 auto; max-height: 62%; }   /* above the chat, sized to the pictures */
-/* Sidebar video: each section is its 16:9 picture, stacked from the top; people full width,
-   you smaller at the side (the other person's face matters more in a two-person call). */
+.wp-call.wp-has-video { display: flex; flex: 0 1 auto; max-height: 62%; }
 .wp-call-grid {
   display: grid; gap: 4px; padding: 4px; flex: 0 1 auto; min-height: 0; box-sizing: border-box;
   overflow-y: auto; overscroll-behavior: contain; align-content: start;
-  grid-auto-rows: max-content;   /* rows are the pictures' height; too many → the section scrolls */
+  grid-auto-rows: max-content;
 }
 .wp-call-grid .wp-tile { aspect-ratio: 16 / 9; }
 .wp-call-grid .wp-tile--self { width: 60%; justify-self: end; }
@@ -509,7 +444,7 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   padding: 8px; text-align: center; font-size: 11.5px; color: var(--wp-dim); pointer-events: none;
 }
 .wp-tile-note:empty { display: none; }
-.wp-tile--weak .wp-tile-note {   /* over a picture that's still there, stopped or slow: a line, not a curtain */
+.wp-tile--weak .wp-tile-note {
   inset: auto 6px auto 6px; top: 6px; padding: 3px 8px; border-radius: 4px; color: var(--wp-text); background: rgba(0, 0, 0, .7);
 }
 .wp-tile--quiet video { opacity: .15; }
@@ -519,31 +454,24 @@ body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; t
   opacity: 0; transition: opacity .12s;
 }
 .wp-tile:hover .wp-tile-pip, .wp-tile-pip:focus-visible { opacity: 1; }
-@media (hover: none) { .wp-tile-pip { opacity: 1; } }   /* touch: nothing to hover to find it */
+@media (hover: none) { .wp-tile-pip { opacity: 1; } }
 .wp-tile-pip::before { font-size: 14px; }
-.wp-tile--self video { transform: scaleX(-1); object-fit: cover; }   /* a mirror, like every call app */
-/* a picture this viewer turned (data-turn, from setCamTurn). On its side, the video's box is the tile's
-   16:9 with the sides swapped (width 9/16 of the tile's, height 16/9 of it), so any camera's shape still
-   fits whole; every tile is 16:9, wherever it sits. The name, the note and the buttons stay upright. */
+.wp-tile--self video { transform: scaleX(-1); object-fit: cover; }
 .wp-tile[data-turn="180"] video { transform: rotate(180deg); }
 .wp-tile[data-turn="90"] video, .wp-tile[data-turn="270"] video {
   position: absolute; left: 50%; top: 50%; width: 56.25%; height: 177.78%; transform: translate(-50%, -50%) rotate(90deg);
 }
 .wp-tile[data-turn="270"] video { transform: translate(-50%, -50%) rotate(270deg); }
-.wp-tile--pip { display: none; }   /* in the browser's picture-in-picture window instead */
-/* pin + keep-large sit left of the picture-in-picture button; a pinned camera shows its pin */
+.wp-tile--pip { display: none; }
 .wp-tile-pin { right: 30px; }
 .wp-tile-spot { right: 56px; }
-/* under the picture-in-picture button: a Speaker strip tile (~105px) has no room for a fourth in the row */
 .wp-tile-turn { top: 30px; }
 .wp-tile-pin[aria-pressed="true"] { opacity: 1; background: rgba(var(--wp-accent-rgb), .35); }
-/* Speaker view: the large picture across the top, the strip under it (columns set by JS) */
 .wp-call-grid--speaker .wp-tile--large { grid-column: 1 / -1; }
 .wp-call-grid--speaker .wp-tile--self { width: auto; justify-self: stretch; }
 .wp-vbox--speaker { background: var(--wp-deep); }
 .wp-vbox--speaker .wp-call-grid { padding: 3px; gap: 3px; max-height: 80vh; }
 .wp-vbox--speaker .wp-tile { border-radius: 4px; }
-/* "+N" cameras outside the rotation, and the one-click pin chips it opens */
 button.wp-more { font: inherit; font-size: 11.5px; color: var(--wp-text); cursor: pointer; }
 button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
 .wp-more-n { padding-left: 8px; }
@@ -571,25 +499,21 @@ button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
   color: var(--wp-text); background: rgba(var(--wp-ink-rgb), .05); border: 1px solid var(--wp-line);
 }
 .wp-cb:hover { background: rgba(var(--wp-ink-rgb), .1); }
-.wp-cb:empty::before { font-size: 17px; }   /* icon-only: mic, camera, pure call, new tab, a person's mute */
+.wp-cb:empty::before { font-size: 17px; }
 .wp-cb[aria-pressed="true"], .wp-cb--on { border-color: rgba(var(--wp-accent-rgb), .55); background: var(--wp-accent-soft); }
 .wp-call-note { flex: 1 1 auto; min-width: 0; font-size: 10.5px; color: var(--wp-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wp-call-leave { color: #fff; background: rgba(var(--wp-alert-rgb), .22); border-color: rgba(var(--wp-alert-rgb), .45); font-size: 12px; }
 .wp-call-leave:hover { background: rgba(var(--wp-alert-rgb), .38); }
 .wp-q-meter { height: 4px; border-radius: 2px; background: rgba(var(--wp-ink-rgb), .08); overflow: hidden; }
-.wp-q-meter i {   /* scaled, not resized, every frame (callview/mic.ts): no layout */
+.wp-q-meter i {
   display: block; height: 100%; width: 100%; background: var(--wp-live);
   transform-origin: left; transform: scaleX(0);
 }
 @media (prefers-reduced-motion: reduce) { .wp-q-meter i, .wp-tile-pip, .wp-callbtn { transition: none; } }
 
-/* ---- per-viewer layouts: chat and video each Sidebar or Floating ---- */
 .wp-cb[hidden], .wp-dk-incall[hidden] { display: none; }
 
-/* control dock: settings + call controls, draggable, always on screen */
 .wp-dock {
-  /* always ONE row, its width set by its contents alone (not by where it sits): out of room, the
-     note and the voice chips shrink, never wrap */
   position: fixed; left: 0; top: 0; z-index: 2147483002; display: flex; align-items: center; flex-wrap: nowrap;
   width: max-content; box-sizing: border-box; white-space: nowrap;
   gap: 4px; max-width: calc(100vw - 16px); padding: 5px 6px; border-radius: 999px;
@@ -599,14 +523,12 @@ button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
 }
 .wp-dock.wp-box--drag { cursor: grabbing; }
-/* auto-hide (renderDockLook): gone = faded out, unclickable; the dock never changes size */
 .wp-dock.wp-dock--gone { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .4s ease, visibility 0s linear .4s; }
 /* Safari takes a tap for a hover when something unseen comes up with it, and the button under the finger hears no click:
    every tap with the dock gone was lost. Unseen is hidden or opacity 0, so on a touchscreen it is almost 0 */
 @media (hover: none) { .wp-dock.wp-dock--gone { opacity: .001; visibility: visible; transition: opacity .4s ease; } }
 @media (prefers-reduced-motion: reduce) { .wp-dock.wp-dock--gone { transition: none; } }
 .wp-dk-grip { color: var(--wp-faint); padding: 0 1px 0 0; }
-/* the six dots fill the middle of their square: only that middle is shown, so the pill stays as narrow as it was */
 .wp-dk-grip::before { font-size: 16px; width: 10px; text-indent: -3px; }
 .wp-dk-incall { display: inline-flex; align-items: center; gap: 4px; }
 .wp-dock .wp-callbtn { margin-left: 0; font-size: 12px; padding: 5px 10px; }
@@ -616,7 +538,6 @@ button.wp-more:hover { background: rgba(var(--wp-ink-rgb), .12); }
 .wp-dock .wp-call-note { flex: 0 1 auto; min-width: 0; max-width: 180px; }
 .wp-dock .wp-call-note:empty { display: none; }
 
-/* camera column: Sidebar video when the chat isn't the docked column */
 .wp-camcol {
   position: fixed; top: 0; right: 0; width: var(--wp-w); height: 100vh; height: 100dvh; box-sizing: border-box; display: none;
   flex-direction: column; z-index: 2147483000; border-left: 1px solid var(--wp-line);
@@ -627,7 +548,6 @@ body.wp-side-left .wp-camcol { right: auto; left: 0; border-left: 0; border-righ
 body.wp-open .wp-camcol.wp-in-call { display: flex; }
 .wp-camcol .wp-call.wp-has-video { flex: 1 1 auto; max-height: none; border-bottom: 0; justify-content: center; }
 
-/* video windows: one per camera (Floating video) */
 .wp-vbox {
   position: fixed; left: 0; top: 0; width: 320px; z-index: 2147483001; border-radius: 10px; overflow: hidden;
   border: 1px solid var(--wp-line); background: #000; box-shadow: 0 12px 34px rgba(0, 0, 0, .6);
@@ -635,7 +555,7 @@ body.wp-open .wp-camcol.wp-in-call { display: flex; }
   font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
 }
 .wp-vbox.wp-box--drag { cursor: grabbing; }
-.wp-vbox.wp-box--hidden { display: none; }   /* video hidden, or in picture-in-picture */
+.wp-vbox.wp-box--hidden { display: none; }
 .wp-vbox .wp-tile { aspect-ratio: 16 / 9; border-radius: 0; }
 .wp-box-size {
   position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; z-index: 4; cursor: nwse-resize;
@@ -650,22 +570,15 @@ body.wp-open .wp-camcol.wp-in-call { display: flex; }
 @media (hover: none) { .wp-box-size { opacity: 1; } }
 .wp-box--grip-left .wp-tile-name { left: auto; right: 5px; }
 
-/* Floating chat: a see-through box over the movie, draggable by its header and resizable from
-   its corner grip (JS sets left/top/width/height; the values below are the pre-JS fallback:
-   above the room's control bar, left of a column if there is one). At rest (wp-chat-idle, 8 s
-   after the last activity) its background is --wp-chat-alpha (the viewer's slider); solid while
-   hovered, typed in or just after a message. --wp-col = width of the column beside it. */
 body.wp-open { --wp-col: var(--wp-w); }
 body.wp-chatfloat .wp-panel {
   top: auto; bottom: 104px; right: calc(var(--wp-col, 0px) + 16px); width: 340px; height: min(52vh, 520px);
-  box-sizing: border-box;   /* JS sizes it from getBoundingClientRect: border included */
+  box-sizing: border-box;
   border: 1px solid var(--wp-line); border-radius: 12px; overflow: hidden;
   background: rgba(var(--wp-base-rgb), max(var(--wp-chat-alpha, .42), .82));
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   box-shadow: 0 12px 34px rgba(0, 0, 0, .5);
   transform: none; opacity: 0; visibility: hidden; pointer-events: none;
-  /* closing is instant: unplaceChat() drops its position as it closes, so a fade-out would
-     show it jumping back to the default spot by the chat button first */
   transition: background .5s ease, box-shadow .5s ease, border-color .5s ease;
 }
 body.wp-chat-float .wp-panel {
@@ -698,21 +611,17 @@ body.wp-chat-float.wp-chat-idle .wp-panel .wp-msgs { text-shadow: 0 1px 2px rgba
   body.wp-chatfloat .wp-panel, .wp-box-size { transition: none; }
 }
 
-/* ---- Settings' controls (the sheet lays them out: room.css) ---- */
 .wp-set-sel {
   min-width: 0; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 6px;
   color: var(--wp-text); background: var(--wp-elev); border: 1px solid var(--wp-line);
 }
-/* a person in the call: the name, the volume and its figure, mute, and whether their camera shows */
 .wp-person { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 8px 0; border-bottom: 1px solid var(--wp-line); }
 .wp-person-name { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wp-person input { flex: 0 1 150px; min-width: 80px; height: 26px; accent-color: var(--wp-accent); }
 .wp-person-pct { flex: 0 0 3.2em; font-size: 12px; color: var(--wp-dim); text-align: right; font-variant-numeric: tabular-nums; }
 .wp-person-mute[aria-pressed="true"] { border-color: rgba(var(--wp-alert-rgb), .5); background: rgba(var(--wp-alert-rgb), .15); }
-/* the sidebar changing sides jumps, it never slides across the screen */
 body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none !important; }
 
-/* Chat | Call | Settings */
 .wp-dk-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--wp-line); }
 .wp-dk-sep[hidden], .wp-dk-seg[hidden] { display: none; }
 .wp-dk-seg { display: inline-flex; align-items: center; gap: 4px; }
@@ -722,8 +631,6 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
 .wp-dk-set:empty::before { margin: 0 auto; }
 .wp-callbtn::before, .wp-callmenu [data-wp-icon]::before, .wp-call-audio::before { font-size: 16px; }
 
-/* ---- over the movie: stickers + message pop-ups (chat-overlay.js "over the movie") ----
-   One layer fitted to the picture, under every box of ours, above the player. */
 .wp-fx {
   position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147482990;
   pointer-events: none; overflow: hidden; font-family: var(--wp-sans);
@@ -739,7 +646,6 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
 .wp-stk--fade { opacity: 0; }
 .wp-stk-img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .wp-stk-glyph { font-size: inherit; line-height: 1; }
-/* a GIF whose picture is gone: what it was called, which can be a sentence */
 .wp-stk-name {
   flex: none; width: max-content; max-width: 14em; font-size: clamp(11px, .4em, 20px); font-weight: 600; line-height: 1.2;
   text-align: center; overflow-wrap: anywhere;
@@ -784,7 +690,6 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   border-radius: 7px; text-align: center;
 }
 
-/* Message pop-ups: a dark toast, bottom-left of the picture. */
 .wp-toasts {
   position: absolute; left: 16px; bottom: 16px; width: min(32%, 420px); min-width: 220px;
   display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
@@ -811,10 +716,6 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   .wp-toast--out { transform: none; }
 }
 
-/* ---- pure call: the call on the main screen (spec 2026-10-10) ----
-   One stage over the area the movie plays in (JS sizes it to that area: a docked column stays
-   beside it), above the player, under our chat, dock, settings and pop-ups. JS
-   places each picture (stageRects); you are a mirrored inset in the top-right corner. */
 .wp-stage {
   position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh; z-index: 2147482999; display: none;
   overflow: hidden; box-sizing: border-box;
@@ -822,7 +723,6 @@ body.wp-side-switch .wp-panel, body.wp-side-switch .wp-camcol { transition: none
   color: var(--wp-text); font-family: var(--wp-sans); font-size: 13.5px; line-height: 1.5;
 }
 body.wp-pure .wp-stage { display: block; }
-/* a camera on its way to its new place (callview/glide.ts): over the stage and the column, under the pop-ups and the dock */
 .wp-fly {
   position: fixed; left: 0; top: 0; z-index: 2147483000; transform-origin: 0 0; pointer-events: none;
   object-fit: contain; background: #000; border-radius: 10px; will-change: transform;
@@ -832,13 +732,11 @@ body.wp-pure .wp-stage { display: block; }
   body.wp-pure .wp-stage:not(.wp-slotstage):not(.wp-popstage) { animation: wp-stage-in .3s ease-out; }
   @keyframes wp-stage-in { from { opacity: 0; } }
 }
-/* the call's video in its own tab (popOut): the stage fills that window, and this page's stays hidden */
 html.wp-pop, html.wp-pop body { margin: 0; height: 100%; overflow: hidden; background: var(--wp-deep); }
 .wp-stage.wp-popstage { display: block; }
-.wp-popstage .wp-tile-pip[data-wp="pip"] { display: none; }   /* picture-in-picture belongs to the watch page */
-.wp-popstage .wp-tile-turn { top: 4px; }   /* ... and leaves its corner free */
+.wp-popstage .wp-tile-pip[data-wp="pip"] { display: none; }
+.wp-popstage .wp-tile-turn { top: 4px; }
 .wp-tile-size { display: none; }
-/* there every picture is dragged (moved, or resized from its corner) like a Floating window */
 .wp-popstage .wp-tile { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .wp-popstage .wp-tile.wp-box--drag { cursor: grabbing; }
 .wp-popstage .wp-tile--moved { aspect-ratio: 16 / 9; }
@@ -855,8 +753,6 @@ html.wp-pop, html.wp-pop body { margin: 0; height: 100%; overflow: hidden; backg
 .wp-pop-arrange:hover, .wp-pop-arrange:focus-visible { opacity: 1; }
 .wp-pop-arrange[hidden] { display: none; }
 body.wp-callpop .wp-stage { display: none; }
-/* the party room's info view gives the call its right half (__wpHost.callSlot()): a stage in that box,
-   on the page's own backdrop */
 .wp-stage.wp-slotstage { position: absolute; inset: 0; width: auto; height: auto; z-index: auto; display: block; background: none; }
 .wp-slotstage .wp-stage-initial { width: clamp(72px, 9vw, 128px); height: clamp(72px, 9vw, 128px); font-size: clamp(30px, 3.6vw, 52px); }
 .wp-stage .wp-tile--staged { position: absolute; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
@@ -886,16 +782,12 @@ body.wp-callpop .wp-stage { display: none; }
 }
 .wp-stage-note[hidden] { display: none; }
 
-/* ---- call photos: the shutter (top-left of a camera, apart from pin / keep large / pop out),
-   its flash, and the pop-ups (yours, and the photo someone took of you) ---- */
 .wp-tile-shot { right: auto; left: 4px; }
 .wp-tile-shot:disabled { opacity: .45; cursor: progress; }
 .wp-tile--flash::after {
   content: ''; position: absolute; inset: 0; z-index: 5; background: #fff; pointer-events: none;
   animation: wp-shutter .45s ease-out forwards;
 }
-/* (not "wp-flash": that name is the jump-to-message wash above, and a later @keyframes of the same
-   name replaces it — the jumped-to row would fade out instead of lighting up) */
 @keyframes wp-shutter { from { opacity: .85; } to { opacity: 0; } }
 .wp-shots {
   position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2147483004;

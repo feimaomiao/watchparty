@@ -1,4 +1,3 @@
-// Settings, You: the viewer's name, color and account picture.
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { AnyColor, Swatch } from '../colors/swatch.tsx';
 import { colorSwatches } from '../room/home.ts';
@@ -17,14 +16,12 @@ import { Button } from '../ui/button.tsx';
 export type Placer = PicturePlacer<HTMLCanvasElement>;
 const SWATCHES = colorSwatches();
 
-/** The name everyone sees, and its color. */
 export function useMe(profile: Profile) {
   const { user, nick, color, pic } = useStore(profile.store, s => s),
     name = displayName(nick, user);
   return { user, name, hue: color || colorForUser(user), person: { user, name: name || '?', pic } };
 }
 
-/** The picture being placed: what the circle shows is what is kept. */
 function Placing({
   placer,
   onDrop,
@@ -32,7 +29,6 @@ function Placing({
 }: {
   placer: Placer;
   onDrop: () => void;
-  /** The button that saves it, which is off until that is done. */
   onPress: (button: HTMLButtonElement) => void;
 }) {
   const { placing, busy } = useStore(placer.store, s => s),
@@ -95,7 +91,7 @@ function Placing({
       hidden={!placing}
       onKeyDown={e => {
         if (e.key !== 'Escape' || isIme(e)) return;
-        e.preventDefault(); // (Settings stays up until the next Escape)
+        e.preventDefault();
         drop();
       }}
     >
@@ -164,7 +160,6 @@ export function You({ profile, placer, base }: { profile: Profile; placer: Place
     pressed = useRef<HTMLButtonElement>(null),
     colors = useRef<HTMLDivElement>(null);
 
-  // The button pressed was off while it worked, and lost the keyboard; it may be gone now.
   useLayoutEffect(() => {
     const was = pressed.current;
     if (busy || !was) return;
@@ -277,7 +272,7 @@ export function You({ profile, placer, base }: { profile: Profile; placer: Place
           title="Back to the color picked from your account name"
           disabled={!color}
           onClick={() => {
-            ownColor()?.focus(); // (this one is off once it is done)
+            ownColor()?.focus();
             profile.recolor('');
           }}
         >

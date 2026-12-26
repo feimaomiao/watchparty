@@ -1,12 +1,3 @@
-// 2026-11-09 00:15: "Starting when everyone is ready…" and the room never started. A viewer had the
-// room open in two tabs; the one in the background had never played media, so Chrome loaded no video
-// in it and it never said ready. The start counted sockets then (fixed d8737e8: it counts viewers).
-//   1. bob opens the room in a BACKGROUND tab (its video stays at readyState 0), then in a tab in front
-//   2. alice presses play: the room starts, bob's front tab in step
-//   3. bob looks at the background tab: it loads and joins in step
-//   solo: that background tab is bob's ONLY one. The room waits for him (by design: no time cap) and
-//         says who it waits for; it starts once he looks at the tab.
-//   node tests/e2e_sim/start_hidden_tab.ts [solo]      (lib.ts has the setup)
 import * as L from './lib.ts';
 import { Browser } from './cdp.ts';
 
@@ -25,8 +16,6 @@ try {
   const room = await L.roomId(A);
   L.ck('alice opened a room on a movie', !!room, room);
   await L.until(async () => ((await L.state(A)).rs ?? 0) >= 3, 30000);
-  // bob signs in on the homepage (a tab in front that never plays anything), then opens the room
-  // link in a background tab -- a link opened behind, or a restored tab
   const B0 = await brB.newTab('about:blank');
   await L.openRoom(B0, tb, srv.url + '/room');
   const Bhid = await brB.newTab(srv.url + '/room/' + room, true);

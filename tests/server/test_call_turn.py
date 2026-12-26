@@ -1,10 +1,3 @@
-"""How two callers find each other (README "A relay for strict networks").
-
-The STUN servers from /admin (config callStun, one built in) and what the environment adds (calls.Turn:
-Cloudflare Realtime TURN, a shared-secret TURN server, more STUN). What each caller is handed in call-ok,
-the per-user cache, a failed mint never failing the join, and the client-IP header rule.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -46,7 +39,6 @@ CF_ANSWER: dict[str, Json] = {
 
 
 def _mint(answers: Sequence[Json | Exception]) -> tuple[Mint, list[tuple[str, str, int]]]:
-    """A fake Cloudflare: each call takes the next answer (an Exception is raised)."""
     calls_made: list[tuple[str, str, int]] = []
 
     async def mint(key_id: str, token: str, ttl: int) -> Json:
@@ -69,14 +61,14 @@ def test_shared_secret_credentials_are_coturn_rest() -> None:
     )
     assert ice[0] == {"urls": ["stun:t.example:3478"]}
     assert ice[1]["urls"] == ["turn:t.example:3478?transport=udp", "turns:t.example:5349"]
-    assert ice[1]["username"] == "4600:Al_ice_B"  # expiry:name, the name cleaned of ':'
+    assert ice[1]["username"] == "4600:Al_ice_B"
     want = base64.b64encode(hmac.new(b"s3cret", b"4600:Al_ice_B", hashlib.sha1).digest()).decode()
     assert ice[1]["credential"] == want
 
 
 def test_clean_ice_servers_keeps_only_what_a_browser_can_use() -> None:
     assert clean_ice_servers(CF_ANSWER["iceServers"]) == CF_ANSWER["iceServers"]
-    assert clean_ice_servers({"urls": "stun:x"}) is None  # (the old endpoint's object form)
+    assert clean_ice_servers({"urls": "stun:x"}) is None
     assert clean_ice_servers([{"urls": "stun:x:3478"}]) == [{"urls": ["stun:x:3478"]}]
     # TURN without credentials can't allocate: only its STUN survives
     assert clean_ice_servers([{"urls": ["turn:x", "stun:y"]}]) == [{"urls": ["stun:y"]}]
@@ -88,7 +80,7 @@ def test_kinds_and_nothing_set_means_none() -> None:
         assert not Turn(key_id="", key_token="", urls=[], secret="").configured
         assert await Turn(key_id="", key_token="", urls=[], secret="").ice("alice") is None
         stun = Turn(key_id="", key_token="", urls=["stun:stun.example:3478", "turn:t:3478"], secret="")
-        assert stun.kind == "stun"  # a TURN URL without the secret is useless
+        assert stun.kind == "stun"
         assert await stun.ice("alice") == [{"urls": ["stun:stun.example:3478"]}]
         assert Turn(key_id="", key_token="", urls=["turn:t:3478"], secret="s").kind == "secret"
         assert Turn(key_id="k", key_token="t", urls=[], secret="").kind == "cloudflare"
@@ -103,11 +95,11 @@ def test_cloudflare_is_asked_once_per_user_while_half_the_ttl_is_left() -> None:
         assert await t.ice("alice", now=0) == CF_ANSWER["iceServers"]
         assert made == [("kid", "tok", 3600)]
         await t.ice("alice", now=1700)
-        assert len(made) == 1  # cached
+        assert len(made) == 1
         await t.ice("bob", now=1700)
-        assert len(made) == 2  # per user
+        assert len(made) == 2
         await t.ice("alice", now=1801)
-        assert len(made) == 3  # past half its life: a fresh one
+        assert len(made) == 3
         assert "credentials last issued" in t.status(now=1801)
 
     asyncio.run(scenario())
@@ -119,8 +111,8 @@ def test_a_failed_mint_gives_no_ice_and_is_not_retried_for_a_minute() -> None:
         t = Turn(key_id="kid", key_token="tok", urls=[], secret="", mint=mint)
         assert await t.ice("alice", now=0) is None
         assert "FAILED (Cloudflare answered 401)" in t.status(now=1)
-        assert await t.ice("alice", now=30) is None and len(made) == 1  # held off
-        assert await t.ice("alice", now=61) is None and len(made) == 2  # a junk answer fails too
+        assert await t.ice("alice", now=30) is None and len(made) == 1
+        assert await t.ice("alice", now=61) is None and len(made) == 2
         assert await t.ice("alice", now=122) == CF_ANSWER["iceServers"]
         assert "FAILED" not in t.status(now=122)
 
@@ -144,11 +136,10 @@ def test_call_ok_carries_each_callers_own_credentials() -> None:
             await join(b, "room:group0", "Bob")
             ok_a = await call_join(a, A)
             ok_b = await call_join(b, B)
-            # /admin's STUN first, then the environment's (its STUN, its TURN with this caller's credentials)
             assert [s["urls"] for s in ok_a["ice"]] == [[BUILT_IN], ["stun:t.example:3478"], ["turn:t.example:3478"]]
             assert ok_a["ice"][2]["username"].endswith(":Alice")
             assert ok_b["ice"][2]["username"].endswith(":Bob")
-            again = await call_join(a, A)  # asking again (a reconnect) gets them too
+            again = await call_join(a, A)
             assert again["ice"] == ok_a["ice"]
         await runner.cleanup()
 
@@ -162,18 +153,13 @@ def test_call_ok_without_turn_or_with_a_failing_mint_still_joins() -> None:
             async with websockets.connect(chat_ws(base)) as a:
                 await join(a, "room:group0", "Alice")
                 ok = await call_join(a, A)
-                assert ok["type"] == "call-ok" and ok["ice"] == [{"urls": [BUILT_IN]}]  # a plain install
+                assert ok["type"] == "call-ok" and ok["ice"] == [{"urls": [BUILT_IN]}]
             await runner.cleanup()
 
     asyncio.run(scenario())
 
 
 def test_a_slow_mint_does_not_hold_up_another_callers_join() -> None:
-    """Two callers joining one room at once: Cloudflare is asked for both together.
-
-    Not one after the other behind the room's join lock (a mint can take TURN_MINT_TIMEOUT_S).
-    """
-
     async def scenario() -> None:
         asking, both, gate = [], asyncio.Event(), asyncio.Event()
 
@@ -191,10 +177,10 @@ def test_a_slow_mint_does_not_hold_up_another_callers_join() -> None:
             await join(b, "room:group0", "Bob")
             ja = asyncio.ensure_future(call_join(a, A))
             jb = asyncio.ensure_future(call_join(b, B))
-            await asyncio.wait_for(both.wait(), 1)  # (serially, the second waits on the first's gate)
+            await asyncio.wait_for(both.wait(), 1)
             gate.set()
             ok_a, ok_b = await ja, await jb
-            assert ok_a["type"] == ok_b["type"] == "call-ok" and len(asking) == 2  # (the joins: from the cache)
+            assert ok_a["type"] == ok_b["type"] == "call-ok" and len(asking) == 2
             assert any(s.get("username") for s in ok_a["ice"]) and any(s.get("username") for s in ok_b["ice"])
         await runner.cleanup()
 
@@ -208,9 +194,9 @@ def test_always_use_the_relay_forces_only_when_a_relay_is_handed_out() -> None:
         stun_only = Turn(key_id="", key_token="", urls=["stun:s.example:3478"], secret="")
         for turn, force, want in (
             (mine, True, True),
-            (mine, False, None),  # off (the default): direct first, the relay a fallback
-            (None, True, None),  # no relay: a forced pair could never connect
-            (failing, True, None),  # Cloudflare down: this join goes without the relay, so unforced
+            (mine, False, None),
+            (None, True, None),
+            (failing, True, None),
             (stun_only, True, None),
         ):
             runner, base = await _start(turn, default_cfg() | {"turnForce": force})
@@ -232,7 +218,6 @@ def test_has_relay_needs_a_turn_url_with_credentials() -> None:
 
 
 def test_admin_says_how_calls_connect() -> None:
-    # (the page shows this line: test_settings.test_a_save_changes_the_relay_and_the_copy_cache_at_once)
     stun_too = Turn(key_id="", key_token="", urls=["stun:s.example:3478"], secret="")
     mine = Turn(key_id="", key_token="", urls=["turn:t.example:3478"], secret="s")
     for turn, stun, wants in (
@@ -252,15 +237,13 @@ def test_admin_says_how_calls_connect() -> None:
 def test_the_stun_list_is_admins_and_an_empty_one_means_none() -> None:
     async def scenario() -> None:
         for stun, turn, want in (
-            ([], None, None),  # emptied in /admin: a tailnet or a LAN only, and no server is contacted
+            ([], None, None),
             (["stun:mine.example:3478"], None, [{"urls": ["stun:mine.example:3478"]}]),
-            # one the environment also names is handed out once
             (
                 ["stun:s.example:3478", BUILT_IN],
                 Turn(key_id="", key_token="", urls=["stun:s.example:3478"], secret=""),
                 [{"urls": [BUILT_IN]}, {"urls": ["stun:s.example:3478"]}],
             ),
-            # (a config.json edited by hand: only stun: URLs leave the server)
             (["turn:x.example", "stun:ok.example", 7, "stun:bad host"], None, [{"urls": ["stun:ok.example"]}]),
         ):
             runner, base = await _start(turn, default_cfg() | {"callStun": cast("list[str]", stun)})
@@ -280,13 +263,13 @@ def test_client_ip_takes_the_configured_headers_last_entry() -> None:
     def ip(headers: Mapping[str, str]) -> str:
         return wire.client_ip(make_mocked_request("GET", "/", headers=headers, app=app))
 
-    assert ip({"X-Forwarded-For": "100.64.0.7"}) == "100.64.0.7"  # tailscale serve
-    assert ip({"X-Forwarded-For": "6.6.6.6, 203.0.113.9"}) == "203.0.113.9"  # (the first is the client's word)
+    assert ip({"X-Forwarded-For": "100.64.0.7"}) == "100.64.0.7"
+    assert ip({"X-Forwarded-For": "6.6.6.6, 203.0.113.9"}) == "203.0.113.9"
     two = CIMultiDict([("X-Forwarded-For", "6.6.6.6"), ("X-Forwarded-For", "203.0.113.9")])
-    assert ip(two) == "203.0.113.9"  # (a proxy that adds a line of its own after the client's)
-    app[keys.CONFIG]["clientIpHeader"] = "CF-Connecting-IP"  # (/admin > Advanced)
+    assert ip(two) == "203.0.113.9"
+    app[keys.CONFIG]["clientIpHeader"] = "CF-Connecting-IP"
     assert ip({"CF-Connecting-IP": "198.51.100.4", "X-Forwarded-For": "6.6.6.6"}) == "198.51.100.4"
-    assert ip({"CF-Connecting-IP": "1.2.3.4\n[forged]"}) == "1.2.3.4[forged]"  # (no line breaks in a log)
+    assert ip({"CF-Connecting-IP": "1.2.3.4\n[forged]"}) == "1.2.3.4[forged]"
 
 
 def test_admin_says_when_turn_is_withheld() -> None:
@@ -296,7 +279,6 @@ def test_admin_says_when_turn_is_withheld() -> None:
 
 
 def test_turn_defaults_are_off_and_the_settings_make_the_relay() -> None:
-    # a plain install sets none of these: no relay, and the STUN server is /admin's
     cfg = default_cfg()
     assert calls.turn_from_config(cfg) is None and cfg["turnTtlS"] >= 600
     assert Turn().status().startswith("No relay (TURN)")
@@ -306,8 +288,7 @@ def test_turn_defaults_are_off_and_the_settings_make_the_relay() -> None:
     assert t is not None and t.kind == "secret" and t.ttl == 3600 and not t.withheld
     cfg.update(turnKeyId="kid", turnKeyToken="tok")
     t = calls.turn_from_config(cfg)
-    assert t is not None and t.kind == "cloudflare"  # (wins over a server of your own)
-    # Jellyfin sign-in off: anyone could ask, so no credentials are handed out
+    assert t is not None and t.kind == "cloudflare"
     cfg["jellyfinAuth"] = False
     t = calls.turn_from_config(cfg)
     assert t is not None and t.withheld and t.kind is None and "NOT handed out" in t.status()

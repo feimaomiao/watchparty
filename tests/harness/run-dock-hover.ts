@@ -1,24 +1,9 @@
-// The auto-hidden dock under a REAL mouse (headless Chrome never runs hover from synthetic events
-// the way a person does), with its saved spot at every edge and corner:
-//   1. it never changes size or moves: reappearing, hovered, or dragged through all four corners
-//      (it used to be a small pill that grew on hover -- left/up at the right/bottom edges, so the
-//      pill jumped out from under the mouse),
-//   2. it is one row, even with everything in it and in a narrow window (it wrapped past a 520 px cap;
-//      a fixed box measured near the right edge shrank to the room left and wrapped),
-//   3. a click in the first moments after it reappears under the mouse never reaches Leave (the
-//      click was aimed at the room page under the hidden dock),
-//   4. Leave still works when clicked on purpose.
-// And by a real keyboard and mouse: the Call menu (where it opens, what closes it, whose keys it hears, a press right
-// after the dock is back), where the focus is as the call starts, a key held down, and a photo's card. And by finger: the
-// tap that brings the dock back (not in Firefox: Playwright's is no phone).
-// Usage: node tests/harness/run-dock-hover.ts [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 import type { Page } from 'playwright';
 import type { CallForTests } from '../../web/src/call/api.ts';
 import type { Snapshot } from '../../web/src/call/view.ts';
 import { Missing } from '../toolchain.ts';
 
 declare global {
-  // what pw-dock-hover.html and room-host-stub.js put on the page, and what is added to it here
   interface Window {
     emit(patch: Partial<Snapshot>): void;
     __left?: number;
@@ -84,19 +69,18 @@ try {
     await p.waitForTimeout(200);
     const b0 = await dockBox(p);
     if (b0.h > 60) fails.push(tag + 'dock wrapped (h=' + b0.h + ', w=' + b0.w + ')');
-    // Leave's spot, then idle until the dock hides
     const lv = await middle(p, '[data-wp=callleave]');
     await p.waitForTimeout(3600);
     if (!(await p.$eval('.wp-dock', dock => dock.classList.contains('wp-dock--gone'))))
       fails.push(tag + 'did not hide when the mouse stopped');
-    await p.mouse.move(lv.x, lv.y, { steps: 4 }); // moving onto it: it reappears under the mouse
+    await p.mouse.move(lv.x, lv.y, { steps: 4 });
     await p.mouse.down();
-    await p.mouse.up(); // the click aimed at the page under it
+    await p.mouse.up();
     await p.waitForTimeout(100);
     const b1 = await dockBox(p);
     if (!same(b0, b1)) fails.push(tag + 'reappeared at another size/spot ' + JSON.stringify([b0, b1]));
     if (await left(p)) fails.push(tag + 'a click right after it reappeared left the call');
-    await p.mouse.move(b0.x + b0.w / 2, b0.y + b0.h / 2, { steps: 4 }); // hovered
+    await p.mouse.move(b0.x + b0.w / 2, b0.y + b0.h / 2, { steps: 4 });
     await p.waitForTimeout(200);
     const b2 = await dockBox(p);
     if (!same(b0, b2)) fails.push(tag + 'hover changed it ' + JSON.stringify([b0, b2]));
@@ -106,7 +90,6 @@ try {
     await p.mouse.up();
     await p.waitForTimeout(100);
     if ((await left(p)) !== 1) fails.push(tag + 'a deliberate Leave click did not leave');
-    // dragged by the grip through all four corners: never a different size
     let at = await middle(p, '.wp-dk-grip');
     await p.mouse.move(at.x, at.y);
     await p.mouse.down();
@@ -133,8 +116,6 @@ try {
       fails.push(tag + 'size changed while dragged: ' + [...sizes].join(' '));
     await p.close();
   });
-  // everything in it at once (voice chips, bandwidth note, Enable call audio), at both edges and in a
-  // narrow window: still ONE row, inside the window (it wrapped past its old 520 px cap)
   const windows: [width: number, x: number][] = [
     [1400, 0],
     [1400, 1],
@@ -176,7 +157,6 @@ try {
     if (r.l < 0 || r.r > vw) fails.push(tag + 'off screen ' + JSON.stringify(r));
     await p.close();
   });
-  // ---- the Call menu, by keyboard ----
   const ok = (what: string, is: boolean, got?: unknown) => {
     if (!is) fails.push(what + ' ' + JSON.stringify(got ?? ''));
   };
@@ -216,7 +196,6 @@ try {
   await p.waitForSelector(MENU, { state: 'detached' });
   ok('menu: Escape goes back to its button', (await at(p)) === 'callbtn', await at(p));
   ok('menu: its keys are not the player’s', !(await p.evaluate(() => window.__keys)).length);
-  // Enter held down opens it, and goes no further
   await p.keyboard.down('Enter');
   for (let i = 0; i < 4; i++) {
     await p.waitForTimeout(40);
@@ -236,13 +215,11 @@ try {
   ok('Mute, held down, is pressed once', (await p.evaluate(() => window.__mic)).length === 1);
   await p.close();
 
-  // ---- ...and by mouse ----
   p = await page('?idle&pos=1,0.7');
   await p.click('[data-wp=callbtn]');
   await p.waitForSelector(MENU);
   menu = await box(p, MENU);
   dock = await box(p, '.wp-dock');
-  // (with room for it on both sides)
   ok('menu: over a dock in the lower half', menu.bottom <= dock.top && menu.right <= W, [menu, dock]);
   await p.mouse.move(W / 2, H / 2);
   await p.waitForTimeout(3600);
@@ -257,7 +234,6 @@ try {
   await p.waitForTimeout(100);
   ok('a press right after the dock is back opens no menu', !(await p.$(MENU)));
 
-  // ---- a photo's card ----
   await p.evaluate(() => {
     Object.assign(window, { open: (url: string) => void (window.__opened = url) });
     for (const by of ['Bob', 'Carol'])
@@ -277,7 +253,6 @@ try {
   ok('photo: ...and dismisses it', (await cards()).length === 1, await cards());
   await p.close();
 
-  // ---- by finger: the tap that brings the dock back ----
   if (BROWSER !== 'firefox') {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true });
     p = await ctx.newPage();
@@ -299,7 +274,7 @@ try {
     const tapped = () => p.evaluate(() => window.__tapped.splice(0).join()),
       hidden = () => p.waitForSelector('.wp-dock--gone', { state: 'attached' });
     await hidden();
-    await p.waitForTimeout(600); // (faded out)
+    await p.waitForTimeout(600);
     const unseen = await p.$eval('.wp-dock', dock => {
       const { opacity, visibility } = getComputedStyle(dock);
       return { opacity: +opacity, visibility };

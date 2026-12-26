@@ -1,5 +1,3 @@
-// A page for the built local-copy.js to run on in Node: a disk, a server and a Jellyfin whose answers can be held back,
-// and a clock and timers the test moves. React is there and draws nothing.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -17,13 +15,11 @@ export const MB = 1048576,
 export const script = new vm.Script(fs.readFileSync(path.join(toolchain.WEB_DIST, 'local-copy.js'), 'utf8'), {
   filename: 'local-copy.js'
 });
-/** A window, with what local-copy.js puts there: the last is for the tests (local-copy.ts). */
 export interface CopiesWindow {
   [ofThePage: string]: unknown;
   __wpLocalCopy?: LocalCopy;
   __WP_LC_TEST__?: Window['__WP_LC_TEST__'];
 }
-/** Those two, once it ran; idx(): the index as the page has it. */
 export function started(win: CopiesWindow) {
   const { __wpLocalCopy: lc, __WP_LC_TEST__: T } = win;
   if (!lc || !T) throw new Error('local-copy.js did not start');
@@ -54,7 +50,6 @@ interface Slot {
   busy?: { user: string; name?: string };
   status?: number;
 }
-// what the server says to a booking: its own copy of the conversion, all there or being fetched, or none of its own
 const SLOT: Record<'cached' | 'fetching' | 'direct', Slot> = {
   cached: { ok: true, file: 'ticket', ver: 'v1', source: 'cache' },
   fetching: { ok: true, lease: 'L', file: 'ticket', ver: 'v1', source: 'jellyfin' },
@@ -71,7 +66,6 @@ export interface PageOptions {
   files?: [folder: string, name: string, bytes: string][];
   on?: boolean;
 }
-/** What the page asks a file or folder with, and fetch(). */
 interface Make {
   create?: boolean;
 }
@@ -100,7 +94,6 @@ interface Folder {
 
 const readRow = recordOf((x): unknown => x),
   readAsk = shape({ op: text }, { lease: text });
-/** A record of index.json, as any version of the page may have written it. */
 interface Rec {
   itemId: string;
   [more: string]: unknown;
@@ -110,26 +103,18 @@ function byId(recs: Rec[]): Record<string, Rec> {
   for (const r of recs) all[r.itemId] = r;
   return all;
 }
-/** An index.json with these in it. */
 export const indexOf = (copies: Rec[], rolls: Rec[] = []) => ({
   v: 1,
   copies: byId(copies),
   done: dict<number>(),
   rolls: byId(rolls)
 });
-/** index.json as it is, not as the page reads it. */
 export const readSaved = shape(
   { copies: recordOf(readRow), rolls: recordOf(readRow) },
   { v: number, done: recordOf(number) }
 );
 const json = (s: string | undefined): unknown => JSON.parse(s ?? '');
 
-/**
- * kind: 'original', or one of SLOT. index, files: what is on the disk: index.json, and [folder, name, bytes].
- * What it gives can be set at any time: slot (what a booking is told; `status` when that is no 200 or 409), ix (what the
- * server has of the conversion), planned (the HTTP status of Jellyfin's plan), streamOnly, kept (localStorage), skew (ms the
- * clock is ahead). later: the timers of over 4 s, [function, ms]: the test runs them.
- */
 export async function page({ kind = 'original', type = 'Episode', index, files = [], on = true }: PageOptions = {}) {
   const media: number[] = [],
     leases = new Set<string>(),
@@ -162,7 +147,6 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
   let letGo = (): void => {
     throw new Error('no step waits');
   };
-  // a step named in p.hold waits there until p.go()
   const step = async (name: Step) => {
     if (p.hold !== name) return;
     p.at = name;
@@ -233,7 +217,6 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
   if (index) await put(disk, 'index.json', JSON.stringify(index));
 
   const answer = (j: object, status = 200) => ({ ok: status < 300, status, json: () => Promise.resolve(j) });
-  // bytes a to b (exclusive) of the file, as a response that ends when it's told to
   const body = (n: number, signal: AbortSignal, status: number) => {
     let left = n;
     const read = () => {
@@ -256,7 +239,7 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
       if (said.op !== 'take') return answer({ ok: true });
       p.takes++;
       const { lease } = there(p.slot);
-      if (lease) p.leases.add(lease); // (booked before its answer is on its way)
+      if (lease) p.leases.add(lease);
       await step('slot');
       const slot = there(p.slot);
       return answer(slot, slot.status ?? (slot.busy ? 409 : 200));
@@ -276,7 +259,7 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
       const from = +(a ?? q.get('from') ?? 0),
         to = b ? +b + 1 : +(q.get('to') ?? 8);
       p.media.push(from);
-      p.hold = p.hold ?? p.holdAfter; // (a step that comes twice: this time)
+      p.hold = p.hold ?? p.holdAfter;
       return body(to - from, there(o.signal), a || q.has('from') ? 206 : 200);
     }
     return answer({});
@@ -314,7 +297,6 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
       }
     }
   };
-  // a <video> that says at once what it was given is a whole movie
   const video = () => ({
     canPlayType: () => '',
     removeAttribute() {},
@@ -395,17 +377,14 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
     },
     reached: (name: Step) => until(name, () => p.at === name),
     tick,
-    /** The page is quiet for long enough: what is listed downloads ahead. */
     quiet: () => {
       p.skew += 60000;
       return tick();
     },
-    /** A stream begins: downloading ahead stands aside. */
     play: () =>
       there(heard.get('playing'))({ target: { tagName: 'VIDEO', src: 'http://jf/stream', closest: () => null } }),
     file: async (d: string, name: string) => (await disk.folders.get(d)?.files.get(name)?.getFile())?.size,
     index: readIndex,
-    /** What an ended download leaves: requests for its bytes, records (here and on the disk), folders, slots booked. */
     left: async () => {
       await until('its end', () => !st.job);
       await turns();

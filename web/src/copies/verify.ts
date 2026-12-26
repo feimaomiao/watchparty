@@ -3,15 +3,6 @@ import type { CopyRecord, WholeWord } from './index-file.ts';
 import { err, resolved } from './state.ts';
 import { copyUrl } from './store.ts';
 
-// the copy really is the movie: exact size, or (a conversion, size unknown) the right length.
-// The length check gets PROBE_MS of the tab in front (visibleDeadline); onWait() runs if it has to
-// wait for the tab, and the signal (the job's Stop) ends a wait.
-// ask (a copy read from the server's cache): -> the server's /copies/index answer for that file.
-// While the tab is hidden it stands in for the <video> (cacheVouches), so a tab in the background
-// that never played media saves the copy and goes on to the next one, instead of every download
-// queued behind it waiting for the tab to be looked at (2026-11-09). onServer() runs if it did.
-// An answer that can't vouch (the server asked during a network drop, another file by now) is asked
-// for again a few times; the tab's own check stays the fallback throughout.
 const PROBE_MS = 30000,
   ASK_AGAIN_MS = 20000,
   ASK_TRIES = 10;

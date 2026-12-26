@@ -1,4 +1,3 @@
-// The window: every copy here, with its buttons.
 import { cn } from 'cn';
 import { memo, useRef, type ReactNode, type RefObject } from 'react';
 import { Button } from '../../ui/button.tsx';
@@ -11,7 +10,6 @@ import type { CopiesList } from './list.ts';
 import type { Opener } from './opener.ts';
 import type { CopyRow, GroupRow, RollRow } from './rows.ts';
 
-// (on a phone the name has a line of its own, over the rest)
 function Row({ inGroup, children, ...hooks }: RowProps) {
   return (
     <div
@@ -43,7 +41,6 @@ const About = ({ children }: { children: string }) => (
   <small className="min-w-0 truncate text-[11.67px] text-dim max-[480px]:flex-1">{children}</small>
 );
 
-// (each is drawn again when what it says has changed: list.ts keeps the others as they are)
 const Copy = memo(function Copy({ row, list }: { row: CopyRow; list: CopiesList }) {
   const { id, label, mark } = row;
   return (
@@ -135,7 +132,6 @@ const Note = ({ className, children, ...hooks }: { className?: string; children:
 const CARD = 'rounded-[9px] bg-elev px-3.5 py-3';
 interface ListProps {
   list: CopiesList;
-  /** What has the focus once there is no row for it. */
   none: RefObject<HTMLElement | null>;
 }
 
@@ -217,7 +213,7 @@ export function CopiesWindow({
           data-lc="settings"
           className="whitespace-nowrap text-accent"
           onClick={e => {
-            e.preventDefault(); // (the page's Settings, by its own way there)
+            e.preventDefault();
             onSettings();
           }}
         >
@@ -225,7 +221,6 @@ export function CopiesWindow({
         </a>
       </Note>
       {note && <Note className={cn(note.includes('failed') && 'text-warn')}>{note}</Note>}
-      {/* the browser asks again after a restart: the pop-up that says so sends people here, Streaming only or not */}
       {locked && (
         <Note className="mt-2.5 text-warn">
           The copies folder needs permission again.{' '}

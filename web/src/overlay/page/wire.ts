@@ -1,10 +1,6 @@
-// What the chat sends.
 import type { PageMessage } from '../../shared/protocol.gen.ts';
 import { state } from './core.ts';
 
-// Returns false when the socket is down. Callers that owe the user a confirmation must
-// check it: reconnect backoff climbs to 15s, and a command that silently does nothing
-// for that long reads as a broken feature.
 export function sendControl(m: PageMessage): boolean {
   if (state.ws?.readyState !== 1) return false;
   state.ws.send(JSON.stringify(m));
@@ -13,7 +9,7 @@ export function sendControl(m: PageMessage): boolean {
 function sendTyping(active: boolean): void {
   if (active) {
     const t = Date.now();
-    if (state.typingActive && t - state.lastTypingSent < 2000) return; // throttle refreshes
+    if (state.typingActive && t - state.lastTypingSent < 2000) return;
     state.typingActive = true;
     state.lastTypingSent = t;
     sendControl({ type: 'typing', state: true });
@@ -27,7 +23,6 @@ export function stopTypingTimer(): void {
   if (state.typingTimer) clearTimeout(state.typingTimer);
   state.typingTimer = null;
 }
-/** What is in the box changed: typing, for 3 s more, unless there is nothing in it. */
 export function typedNow(text: string): void {
   if (!text.trim()) return stopTyping();
   sendTyping(true);

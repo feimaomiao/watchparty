@@ -2,9 +2,6 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <!-- Downloads in a call (the real local-copy.js) over a link whose speed changes:
-     how much of the link they take, second by second, and so what is left for the call. The network and the
-     disk are fakes; everything between them is the real thing. -->
     <meta name="virtual-time-budget" content="1500000" />
     <title>running</title>
   </head>
@@ -15,7 +12,7 @@
         // the link: what it carries (bytes/s), what it has carried, and what the browser takes in of a response
         // that the page isn't reading (Chrome: ~60 MB, measured 2026-12-23)
         link = { bps: 4 * MB, sent: 0, room: 60 * MB, flows: [], downloads: 0 },
-        ASK_MS = 60, // from a request to its answer
+        ASK_MS = 60,
         CHUNK = 131072,
         TICK = 20;
       setInterval(function () {
@@ -31,7 +28,6 @@
         });
       }, TICK);
       function flow(bytes, signal) {
-        // (the first of it comes with the answer, in no time at all)
         var first = Math.min(bytes, 16384),
           f = { waiting: first, left: bytes - first, want: null },
           some = new Uint8Array(CHUNK);
@@ -75,7 +71,6 @@
         };
       }
 
-      // the disk: remembers names and sizes only
       function dir() {
         var kids = {};
         function get(make) {
@@ -137,7 +132,6 @@
         return new Promise(function () {});
       };
 
-      // the server: an episode that comes as it is, and a movie the server has all of, in 5 s pieces of 5 MB
       var EPISODE = 'e'.repeat(32),
         MOVIE = 'f'.repeat(32),
         SIZE = 1e11,
@@ -199,7 +193,7 @@
       };
 
       var rs = window.__wpHost,
-        prefs = { wp_lc_quality: 'full', wp_lc_budget_gb: '1000', wp_lc_partsize: '4194304' }; // (small parts: the pace goes on from one to the next)
+        prefs = { wp_lc_quality: 'full', wp_lc_budget_gb: '1000', wp_lc_partsize: '4194304' };
       rs.roomSetting = function () {
         return true;
       };
@@ -244,7 +238,6 @@
           setTimeout(r, s * 1000);
         });
       }
-      // the share of the link the downloads take over the next s seconds
       async function share(s) {
         var a = link.sent,
           t = Date.now();
@@ -256,7 +249,6 @@
         said.push(name + ': ' + pct);
         if (!(got >= lo && got <= hi)) fails.push(name + ' (' + pct + ')');
       }
-      // The same story for each kind of download. By 12 s after the link slows down, half of it is the call's.
       async function story(kind) {
         link.bps = 4 * MB;
         inCall = false;
@@ -274,7 +266,7 @@
         await wait(60);
         inCall = true;
         await wait(12);
-        link.bps = 2.4 * MB; // (just over what the downloads were let have, then just under it)
+        link.bps = 2.4 * MB;
         await wait(12);
         check(kind + ', the link falls to 2.4 MB/s: half of that', await share(20), 0.4, 0.6);
         link.bps = 1.8 * MB;
@@ -284,7 +276,7 @@
         link.bps = 0.2 * MB;
         await wait(20);
         check(kind + ', the link falls to 0.2 MB/s: half of that', await share(20), 0.3, 0.7);
-        link.bps = 4 * MB; // (a bad spell over: not held down for the rest of the call)
+        link.bps = 4 * MB;
         await wait(60);
         check(kind + ', the link is back for a minute: takes half again', await share(20), 0.4, 0.6);
       }
@@ -300,13 +292,11 @@
         await story('an episode ahead');
         // each /Download is a row in Jellyfin's activity log: not one for every small request
         if (link.downloads > 5) fails.push('asked Jellyfin for /Download ' + link.downloads + ' times');
-        // a small request that breaks off (it went past the end of a conversion just finished): no "Connection lost"
         for (n = 0; n < 500 && !link.flows.length; n++) await wait(0.01);
         link.flows[0].cut(new TypeError('network error'));
         await wait(0.2);
         var line = (copies.job() || { text: 'stopped' }).text;
         if (!/^\d/.test(line)) fails.push('a request that broke off: ' + line);
-        // a proxy's 503 to one of them: it goes on from what is here, not from the top
         var had = LC.st.job.rec.bytes;
         link.bad = true;
         await wait(20);
@@ -319,7 +309,6 @@
         var roll = await copies.roll(MOVIE, { pos: 0 });
         if (!roll) throw new Error('the movie did not open: ' + copies.rollWhy());
         await story('a movie in pieces');
-        // a seek far away while a part is coming: that part is stopped, and no file of it stays
         for (n = 0; n < 500 && !link.flows.length; n++) await wait(0.01);
         inCall = false;
         link.bps = 0.2 * MB;
@@ -332,7 +321,6 @@
           under = Object.keys(stored.kids).filter(function (f) {
             return /^p\d/.test(f) && !known[f.slice(1)];
           });
-        // (the one coming now, where the room went, is the only one not finished)
         if (under.length !== 1 || under[0].slice(1) < 3000) fails.push('files of stopped parts: ' + under.join(' '));
 
         if (uncaught.length) fails.push(uncaught.join('; '));

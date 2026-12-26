@@ -1,4 +1,3 @@
-// /admin whole: the drawer (a dialog over a narrow page), the bar, the Dashboard and the pages of settings.
 import { cn } from 'cn';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Button } from '../ui/button.tsx';
@@ -33,12 +32,11 @@ function useWindowValue<T>(event: string, on: EventTarget, read: () => T): T {
   });
   return useSyncExternalStore(hear, read);
 }
-/** The page the address names (#chat). */
 function pageNow(): Page {
   const named = location.hash.slice(1);
   return isPage(named) ? named : 'dashboard';
 }
-const wide = matchMedia('(min-width: 841px)'); // (and min-[841px]: below)
+const wide = matchMedia('(min-width: 841px)');
 
 const NAV_ITEM =
   'nav flex min-h-11.5 items-center gap-3 px-4 py-2.75 text-ink no-underline hover:bg-ink/8 aria-[current=page]:bg-accent/20';
@@ -101,7 +99,6 @@ function Nav({ shown, name, className }: { shown: Page; name: string; className?
   );
 }
 
-/** The drawer over a narrow page, from the bar's menu button. */
 function Drawer({
   open,
   close,
@@ -213,10 +210,10 @@ function Shell({ calls }: { calls: Readable<CallsState> }) {
     name = useAdminState(s => s.saved.instanceName),
     refused = useAdminState(s => s.refused),
     changed = useAdminState(s => unsaved(s).size > 0);
-  const [menuFor, setMenuFor] = useState<Page | null>(null); // the page the drawer was opened on: another one shuts it
+  const [menuFor, setMenuFor] = useState<Page | null>(null);
   const menu = useRef<HTMLButtonElement>(null);
   const open = !isWide && menuFor === shown;
-  if (menuFor && !open) setMenuFor(null); // shut is shut: back on that page, or narrow again, it isn't open by itself
+  if (menuFor && !open) setMenuFor(null);
 
   useEffect(() => {
     document.title = `${NAV[shown].title} · ${name} server`;

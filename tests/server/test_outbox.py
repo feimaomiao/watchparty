@@ -1,9 +1,3 @@
-"""Per-connection send queues (review 2026-10-10 #4).
-
-A socket that reads slowly, or not at all, must delay only its own frames: never the sender's read loop, never the
-rest of the room.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -31,8 +25,6 @@ if TYPE_CHECKING:
 
 
 class Count(TypedDict):
-    """The chat messages a socket got, and when the last one came."""
-
     n: int
     last: NotRequired[float]
 
@@ -51,7 +43,6 @@ def _mask_frame(payload: bytes, opcode: int = 0x1) -> bytes:
 
 
 def _stuck_client(port: int, group: str, user: str) -> socket.socket:
-    """A raw WebSocket that says hello and then never reads again (a frozen tab, a wedged proxy)."""
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
     s.connect(("127.0.0.1", port))
@@ -93,7 +84,7 @@ def test_a_socket_that_stops_reading_does_not_stall_the_room() -> None:
                 await _join(a, "room:group1", "Alice")
                 await _join(b, "room:group1", "Bob")
                 await asyncio.sleep(0.2)
-                n = 1500  # ~3 MB to the frozen socket: far past its buffers
+                n = 1500
                 got_a, got_b = Count(n=0), Count(n=0)
                 ta = asyncio.create_task(_count_msgs(a, n, got_a))
                 tb = asyncio.create_task(_count_msgs(b, n, got_b))
@@ -111,7 +102,6 @@ def test_a_socket_that_stops_reading_does_not_stall_the_room() -> None:
 
 
 def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch: pytest.MonkeyPatch) -> None:
-    # a cap well above what a reading socket ever holds mid-burst (one read stretch, ~64 KB)
     monkeypatch.setattr(hub, "OUTBOX_MAX_BYTES", 1_000_000)
 
     async def scenario() -> None:
@@ -146,5 +136,4 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch: pytes
 
 
 def test_the_send_cap_holds_every_photo_a_viewer_may_have_open() -> None:
-    # A slow viewer with PHOTO_OPEN_MAX whole photos in flight must not be cut off for it.
     assert hub.OUTBOX_MAX_BYTES > calls.PHOTO_OPEN_MAX * calls.PHOTO_TOTAL_MAX + 2 * calls.PHOTO_PART_MAX

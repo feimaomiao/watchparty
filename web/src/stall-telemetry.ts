@@ -1,10 +1,3 @@
-/* Stall telemetry — answers WHY a playback stall happened. Captures buffer depth + ingest rate
- * at each stall and posts one JSONL-bound record per stall to the watchparty server's /telemetry
- * endpoint. Also posts a continuous "sample" record every 20s (buffer depth, frontier delta-rate,
- * dropped frames) so delivery is visible BETWEEN stalls — the 08-26 party forensics had to infer
- * whole phases from stall snapshots alone. Loaded by room.js on the party room page; what the
- * <video> can't tell it comes from window.__wpHost and 'wp-tel' events (see onTel).
- * What it makes of what it sees is in telemetry/, which the Node tests read. */
 import { connKind } from './shared/connection.ts';
 import type { RequestEntry } from './shared/connection.ts';
 import { bufferAhead } from './shared/buffer.ts';
@@ -33,12 +26,12 @@ import { addMark, isFrom, itemLabel, normPath, resMark, resString, traceDone } f
 import type { MarkName, Trace, TraceEnd } from './telemetry/trace.ts';
 
 const SAMPLE_MS = 1000;
-const RING_MAX = 30; // ~30 s of pre-stall context
-const MAX_EVENTS = 40; // stall/error records per page load
+const RING_MAX = 30;
+const MAX_EVENTS = 40;
 const MIN_GAP_MS = 1500;
-const SEEK_WINDOW_MS = 5000; // a stall this soon after seeking gets sinceSeekMs stamped
-const SAMPLE_EVERY_MS = 20000; // continuous delivery samples; own budget below
-const MAX_SAMPLES = 720; // ~4h of samples per page load
+const SEEK_WINDOW_MS = 5000;
+const SAMPLE_EVERY_MS = 20000;
+const MAX_SAMPLES = 720;
 
 const BASE = serverUrl();
 const URL_ = BASE + '/telemetry';
@@ -50,11 +43,10 @@ function send(rec: Row) {
   const body = JSON.stringify(rec);
   try {
     if (navigator.sendBeacon(URL_, body)) return;
-  } catch {} // (none in this browser, or the row is too big for it)
-  fetch(URL_, { method: 'POST', body, keepalive: true }).catch(() => {}); // (a row the network lost)
+  } catch {}
+  fetch(URL_, { method: 'POST', body, keepalive: true }).catch(() => {});
 }
 function post(rec: StallRow | ErrorRow) {
-  // stall/error events: capped + spaced
   const now = Date.now();
   if (sent >= MAX_EVENTS || now - lastSentAt < MIN_GAP_MS) return;
   sent++;
@@ -62,31 +54,21 @@ function post(rec: StallRow | ErrorRow) {
   send(rec);
 }
 function postSample(rec: SampleRow) {
-  // periodic samples: own budget, self-paced
   if (samplesSent >= MAX_SAMPLES) return;
   samplesSent++;
   send(rec);
 }
 
-// Jellyfin as this browser reaches it: everything a room plays comes from there, or from this server.
 function jellyfinUrl() {
   return host().jellyfinUrl('');
 }
 
-// Item name: what the page says is on (its nowItem), as "Series S01E02 Title". (The room's media
-// session carries the bare Name.)
 const itemCache = { name: '' };
 function refreshItem() {
   const it = host().nowItem();
   if (it) itemCache.name = itemLabel(it);
 }
 
-// Latency probe: a tiny no-cors GET to this server's /healthz, timed in-page. It rides
-// the same path the media does, so it is the viewer's real round trip rather than
-// navigator.connection's coarse guess. The sample reports the min of the last three
-// probes (the first one pays for connection setup).
-// The probe's Resource Timing entry also says which connection it rode (connKind): probeConn,
-// '' when unknown.
 const probeRing: number[] = [];
 let probeConn: ReturnType<typeof connKind> = '';
 function probeLatency(cb: () => void) {
@@ -145,8 +127,6 @@ function isCopy(src: string): boolean {
     return false;
   }
 }
-// What the page says this <video> is when its src can't ({kind, hereS, end}, for a movie in pieces:
-// hls.js on a blob, whose buffer and duration say nothing of the disk behind them), else null.
 function hostSource(v: HTMLVideoElement | null): Source | null {
   return v ? host().source(v) : null;
 }
@@ -154,9 +134,8 @@ function kindOf(v: HTMLVideoElement | null): SrcKind {
   return hostSource(v)?.kind ?? srcKind(v?.currentSrc, isCopy);
 }
 
-/** What every row says. In a row it comes right after `type`, the rest as row.ts has it. */
 function common(v: HTMLVideoElement | null): Common {
-  refreshItem(); // (a copy can start inside the 1 s tick that names the item)
+  refreshItem();
   const c = navigator.connection;
   return {
     ts: new Date().toISOString(),
@@ -174,9 +153,6 @@ function common(v: HTMLVideoElement | null): Common {
   };
 }
 
-// ---- per-video tracking ----
-// The page keeps at most one movie <video>; when the element is swapped (next episode,
-// quality change) the old one's listeners die with it and cur rebinds on the next tick.
 interface Stall {
   at: number;
   start: StallStart;
@@ -221,10 +197,6 @@ function framesOf(v: HTMLVideoElement): { dropped: number; total: number } | nul
     return null;
   }
 }
-// A new src on the same element (next episode, quality change, a reload): its ingest
-// history, stall verdict, last sample, seek and item name belong to the old stream -- as on an
-// element swap (tick). The first sample after an episode change used to compute its rate
-// across the two streams (-134x), and the old item's name rode the new one's first minute.
 function newLoad() {
   cur.samples = [];
   cur.lastStallAt = 0;
@@ -237,37 +209,27 @@ function newLoad() {
   itemCache.name = '';
 }
 
-// Movie health for call.js, which sheds call quality before the movie has to (plan
-// 2026-09-27 Task 4). A plain snapshot, rewritten every tick and on stall edges; nothing in
-// this file ever reads it back, so a consumer can't disturb the telemetry.
 function publishHealth(v: HTMLVideoElement | null) {
   try {
     const ahead = v ? bufferAhead(v.buffered, v.currentTime) : 0,
       hs = hostSource(v);
     const health: PlayHealth = {
       ahead: Math.round(ahead * 100) / 100,
-      // call.js: nothing left to fetch (a movie still converting: its duration ends where that has got to)
       toEnd: !!v && reachesEnd(v.currentTime, ahead, hs && hs.end > 0 ? hs.end : v.duration),
       ingestRate: ingestRate(cur.samples),
       stalled: !!cur.stall,
       stalledAt: cur.lastStallAt,
-      // 'seek' for a stall that began within SEEK_WINDOW_MS of a seek (the room's scrubs and
-      // corrections seek everyone at once), else classifyStall's verdict.
       stallKind: cur.lastStallKind,
-      starting: starting(Date.now()), // call.js: an item starting up is not a network verdict
+      starting: starting(Date.now()),
       playing: !!(v && !v.paused),
-      srcKind: kindOf(v), // call.js reads DirectPlay's buffer differently
+      srcKind: kindOf(v),
       t: Date.now()
     };
-    if (hs) health.hereS = hs.hereS; // call.js: what's on disk, past the 60 s buffer
+    if (hs) health.hereS = hs.hereS;
     window.__wpPlayHealth = health;
   } catch {}
 }
 
-// endedBy: 'playing' (recovered), 'loadstart' (a new src), 'swap' (the element went away),
-// 'hidden' / 'pagehide'. The rest says whether the stall was a freeze at all: the time spent
-// paused inside it (it stays open until 'playing'), how far the playhead and the frames moved,
-// and what had arrived by the end (the 10-23 / 10-26 stalls: 95-230 s with 4-10 s in hand).
 function finishStall(recovered: boolean, endedBy: StallEnd) {
   const st = cur.stall;
   if (!st) return;
@@ -309,7 +271,7 @@ function hook(v: HTMLVideoElement) {
         ingestRate: rate,
         sinceSeekMs,
         hint,
-        sinceLoadMs: now - cur.loadAt, // (set since cur.v is v)
+        sinceLoadMs: now - cur.loadAt,
         phase,
         ranges,
         gapAhead: gapAhead ?? undefined,
@@ -353,9 +315,6 @@ function hook(v: HTMLVideoElement) {
     if (cur.v !== v) return;
     cur.lastSeekAt = Date.now();
     cur.seekSinceSample = true;
-    // the ring's frontier is pos+ahead: across a backward seek past what's buffered behind the
-    // playhead it read about -12x for the next 30 s, and call.js shed every member's call
-    // video and audio for a group rewind (review 2026-10-10). Ingest restarts from here.
     cur.samples = [];
   });
   v.addEventListener('error', () => {
@@ -364,10 +323,6 @@ function hook(v: HTMLVideoElement) {
   });
 }
 
-// Continuous delivery sample: one "sample" record every SAMPLE_EVERY_MS while a media
-// element exists — including paused (group waits) and mid-stall, where frontier growth
-// is exactly the recovery signal the stall records can't see. Fully idle screens
-// (paused, frontier parked, no seek) refresh the baseline but emit nothing.
 function maybeSample(v: HTMLVideoElement | null) {
   if (!v) return;
   const now = Date.now();
@@ -394,7 +349,6 @@ function maybeSample(v: HTMLVideoElement | null) {
     droppedFrames: frames?.dropped,
     totalFrames: frames?.total
   };
-  // The numbers above are already frozen; the probe just delays the POST ≤5 s.
   probeLatency(() => {
     postSample({ ...seen, probeMs: probeMs(), probeConn: probeConn || undefined });
   });
@@ -403,7 +357,7 @@ function maybeSample(v: HTMLVideoElement | null) {
 function tick() {
   const v = movieVideo();
   if (v !== cur.v) {
-    finishStall(false, 'swap'); // old element died mid-stall
+    finishStall(false, 'swap');
     cur.v = v;
     cur.samples = [];
     cur.lastSeekAt = 0;
@@ -421,13 +375,11 @@ function tick() {
   if (v) refreshItem();
   maybeSample(v);
   publishHealth(v);
-  if (!v || v.paused || cur.stall) return; // ring samples only while playing normally —
-  // a stall must not pollute its own context
+  if (!v || v.paused || cur.stall) return;
   cur.samples.push({ t: Date.now(), pos: v.currentTime, ahead: bufferAhead(v.buffered, v.currentTime) });
   if (cur.samples.length > RING_MAX) cur.samples.shift();
 }
 
-// ---- startup trace (see telemetry/trace.ts) ----
 const TRACE_MAX = 30,
   RES_LIST_MAX = 40;
 let trace: Trace | null = null,
@@ -466,20 +418,17 @@ function finishTrace(reason: TraceEnd) {
   });
 }
 function onResource(e: RequestEntry) {
-  // Another site's request is left out whole: its path can hold a secret (a GIF search has the host's
-  // KLIPY key in it), and this row is kept on the server.
+  // Another site's request is left out whole: KLIPY has the host's key in its path, and this row is kept on the server.
   if (!isFrom(e.name, [BASE, jellyfinUrl()])) return;
   const path = normPath(e.name),
     m = resMark(path);
-  // No request starts a trace (the room says when: 'trace'), and one seen during a trace is a
-  // mark like any other.
   if (m === null || e.initiatorType === 'img') return;
   if (!trace || e.startTime < trace.t0 - 50) return;
   if (m) {
     mark(`${m}_s`, e.startTime);
     mark(`${m}_e`, e.responseEnd || e.startTime);
   }
-  if (m === 'seg' && ++trace.segs > 3) return; // the first few segments tell the story
+  if (m === 'seg' && ++trace.segs > 3) return;
   if (trace.res.length < RES_LIST_MAX) {
     trace.res.push({
       p: m || path,
@@ -520,12 +469,6 @@ function traceTick() {
   }
 }
 setInterval(traceTick, 250);
-// What only the party room knows (room.js tel(): a 'wp-tel' event on window, {op, trigger, t}):
-//   bind   its <video> was added or removed: hooked now (a tick can be 1 s off, past its loadstart)
-//   trace  a load began (trigger room-item | room-reload): done on 'playing'
-//   ready  it sent tl-ready (a mark)
-//   held   the timeline is paused: this load won't play yet (traceDone)
-//   needclick  ready for a start but for a click: the browser won't start sound here yet (a mark)
 const readTel = shape({ op: text }, { trigger: text, t: number });
 function onTel(e: Event) {
   const d = 'detail' in e ? readTel(e.detail) : undefined;
@@ -550,7 +493,7 @@ window.addEventListener('pagehide', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flush('hidden');
-  else mark('shown', perfNow()); // a trace that began in a background tab: when it came to the front
+  else mark('shown', perfNow());
 });
 
 setInterval(tick, SAMPLE_MS);

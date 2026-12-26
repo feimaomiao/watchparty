@@ -1,5 +1,3 @@
-// Settings' parts of the overlay as they are drawn: their store, and what brings it up to date. What their controls do
-// is settings.ts's; this imports nothing that does, so whatever changes a setting can ask for it.
 import { state } from '../overlay/page/core.ts';
 import { chatAlpha, dockIdleMs, layoutPrefs, prefGet } from '../overlay/page/prefs.ts';
 import { draw } from '../ui/draw.ts';
@@ -22,7 +20,6 @@ const from = (): SettingsFrom => ({
 });
 export const settingsStore = createStore<SettingsShown>(settingsShown(from()));
 
-/** Runs at each thing the call says, and at each change of a setting. Nothing is made for parts no one sees. */
 export function renderSettings(): void {
   hearMic();
   if (!dockStore.get().settings) return;
@@ -37,8 +34,6 @@ export function renderSettings(): void {
   });
 }
 
-// ---- the microphone is measured, and held for a test, only while its part is seen ----
-/** (A page that doesn't say which part is up shows all of them.) */
 export const devicesSeen = (): boolean =>
   dockStore.get().settings && (V.setPart === undefined || V.setPart === 'devices');
 function hearMic(): void {

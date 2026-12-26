@@ -31,7 +31,6 @@ type Unchecked[T] = Json  # a T from an honest page
 type Sent[T] = Json  # the same, and an honest page always sends it
 
 
-# ---- what a page sends ----
 class HelloIn(TypedDict, total=False):
     """The first message, and only that.
 
@@ -309,7 +308,6 @@ type PageMessage = (
 
 
 def message_types(shapes: object) -> Iterator[str]:
-    """The `type` of each message in a union of them."""
     if isinstance(shapes, TypeAliasType):
         yield from message_types(shapes.__value__)
     elif isinstance(shapes, type):
@@ -331,7 +329,6 @@ def _read(raw: str) -> dict[str, Json] | None:
 
 
 def read_message(raw: str) -> PageMessage | None:
-    """A message from a page past its hello; None: nothing this server knows."""
     m = _read(raw)
     kind = m.get("type") if m is not None else None
     return cast(PageMessage, m) if isinstance(kind, str) and kind in PAGE_TYPES else None
@@ -342,7 +339,6 @@ def read_hello(raw: str) -> HelloIn | None:
     return cast(HelloIn, m) if m is not None and m.get("type") == "hello" else None
 
 
-# ---- what the server sends ----
 class Waiting(TypedDict):
     """Someone, by the name shown."""
 
@@ -636,7 +632,7 @@ class CallErrorOut(TypedDict):
     reason: Literal["bad-id", "id-taken"]
 
 
-# `from` is a keyword, so these can't be classes. It is the call id of the page it comes from.
+# `from` is a keyword, so these can't be classes.
 RtcOut = TypedDict("RtcOut", {"type": Literal["rtc"], "from": str, "kind": str, "data": Json})
 PhotoReqOut = TypedDict(
     "PhotoReqOut",

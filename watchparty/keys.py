@@ -1,9 +1,3 @@
-"""The shared state: what create_app (app.py) puts on the application, and the type of each part.
-
-`app[keys.HUB]` is a Hub to the type checker, where `app["hub"]` would be unknown to it. aiohttp freezes
-the application once it starts, so a part that changes later is a dict or an object changed in place.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypedDict
@@ -27,8 +21,6 @@ if TYPE_CHECKING:
 
 
 class ConfigState(TypedDict):
-    """on_disk_ok: config.json may be written (False: it was invalid, and is left for the operator to fix)."""
-
     on_disk_ok: bool
     warned_unpersisted: bool
 
@@ -43,7 +35,6 @@ EMOTES: web.AppKey[EmoteCache] = web.AppKey("emotes")
 EMOTE_FETCH: web.AppKey[Fetcher | None] = web.AppKey("emote_fetch")
 EMOTE_POLL: web.AppKey[bool] = web.AppKey("emote_poll")
 
-# /admin: how it is entered, and who has (admin.py)
 AUTH: web.AppKey[Auth] = web.AppKey("auth")
 ADMIN_CACHE: web.AppKey[AdminVerdicts] = web.AppKey("admin_cache")
 ADMIN_CHECK: web.AppKey[AdminCheck] = web.AppKey("admin_check")
@@ -55,7 +46,6 @@ ADMIN_SIGNED_OUT: web.AppKey[dict[str, float]] = web.AppKey("admin_signed_out")
 JELLYFIN_FINDER: web.AppKey[JellyfinFinder | None] = web.AppKey("jellyfin_finder")
 JELLYFIN_INFO: web.AppKey[AskInfo | None] = web.AppKey("jellyfin_info")
 
-# party copies and subtitles (media/)
 COPY_ACCESS: web.AppKey[CanSee] = web.AppKey("copy_access")
 COPY_CACHE: web.AppKey[CopyCache | None] = web.AppKey("copy_cache")
 COPY_CLEANUP: web.AppKey[StopEncoding] = web.AppKey("copy_cleanup")
@@ -66,7 +56,6 @@ COPY_TASKS: web.AppKey[set[asyncio.Future[object]]] = web.AppKey("copy_tasks")
 SUBSYNC: web.AppKey[SyncState] = web.AppKey("subsync")
 SUBS_GZ: web.AppKey[OrderedDict[tuple[str, str], bytes]] = web.AppKey("subs_gz")
 
-# measurements (telemetry.py, call/relayprobe.py)
 PROBE: web.AppKey[RelayProbe] = web.AppKey("probe")
 PROBE_SOCKS: web.AppKey[set[web.WebSocketResponse]] = web.AppKey("probe_socks")
 TELEMETRY_PATH: web.AppKey[str | None] = web.AppKey("telemetry_path")

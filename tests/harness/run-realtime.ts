@@ -1,8 +1,4 @@
-// Runs the real-time browser harnesses (tests/harness/realtime-*.html) — the ones that drive real
-// RTCPeerConnections, which never settle under --virtual-time-budget and can't use --dump-dom
-// (it dumps at the load event). Uses the system Chrome or Firefox, fake camera/mic.
-// Usage: node tests/harness/run-realtime.ts [moz-firefox] [files...]   (default: every tests/harness/realtime-*.html)
-// Exit 0 = all *_OK, 1 = a failure, 2 = playwright missing (npm install in the repo root).
+// RTCPeerConnections never settle under --virtual-time-budget, and --dump-dom dumps at the load event.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Missing } from '../toolchain.ts';
@@ -27,7 +23,7 @@ const browser = await launch([
   '--use-fake-ui-for-media-stream',
   '--autoplay-policy=no-user-gesture-required',
   '--mute-audio'
-]); // the fake mic beeps; keep call audio off the real speakers
+]);
 let failed = 0;
 for (const f of files) {
   const page = await browser.newPage();

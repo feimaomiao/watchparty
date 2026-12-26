@@ -1,5 +1,3 @@
-// What draws the subtitles that aren't text: libass (web/subtitles-octopus.js) and libpgs (web/libpgs.js), as much of
-// them as the room uses. Loaded with the first subtitle that needs one.
 import { BASE } from '../page/core.ts';
 import { loadScriptOnce } from '../page/scripts.ts';
 
@@ -16,7 +14,7 @@ export interface PgsRenderer extends Renderer {
 
 export interface AssOptions {
   video: HTMLVideoElement;
-  subContent?: string; // the subtitle itself, or where it is
+  subContent?: string;
   subUrl?: string;
   fonts: string[];
   fallbackFont: string;

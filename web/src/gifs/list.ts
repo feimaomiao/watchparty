@@ -1,4 +1,3 @@
-// A set's GIFs, as Settings lists them.
 import type { OwnGif } from '../shared/protocol.gen.ts';
 import type { Ask } from '../ui/ask.ts';
 import { createStore, keepRows, type Readable } from '../ui/store.ts';
@@ -7,21 +6,20 @@ import { whyNot } from '../home/api.ts';
 import type { GifSet } from './sets.ts';
 
 export interface GifRow {
-  readonly key: string; // its id
+  readonly key: string;
   readonly name: string;
   readonly src: string;
   readonly under: string;
-  readonly may: boolean; // this viewer may remove it
+  readonly may: boolean;
 }
 export interface ListShown {
   readonly rows: readonly GifRow[];
-  readonly removing: readonly string[]; // asked of the server
-  readonly note: string; // why it didn't
-  readonly form: Form | null; // the one that adds a GIF, while it is there
+  readonly removing: readonly string[];
+  readonly note: string;
+  readonly form: Form | null;
 }
 export interface GifList<G extends OwnGif> {
   readonly store: Readable<ListShown>;
-  /** The list as it is now; with none, as it was: who may remove one can change on its own. */
   draw: (now?: readonly G[]) => void;
   remove: (id: string) => Promise<void>;
   add: () => void;
@@ -45,9 +43,8 @@ export function createList<G extends OwnGif>(set: GifSet<G>, sure: Ask['sure']):
     async remove(id) {
       const g = gifs.find(x => x.id === id);
       if (!g || store.get().removing.includes(id) || !(await sure(set.sure(g)))) return;
-      if (!gifs.some(x => x.id === id)) return; // (somebody else did, while it was asked)
+      if (!gifs.some(x => x.id === id)) return;
       store.set({ removing: [...store.get().removing, id], note: '' });
-      // (an answer is drawn at once: the socket, where there is one, says the same)
       try {
         await set.remove(g);
         settled(id, store.get().note);

@@ -1,9 +1,7 @@
-// What the homepage and Settings ask of this server over HTTP, with the page's Jellyfin sign-in, and what it answers.
 import { CodedError, codeOf } from '../shared/errors.ts';
 import { flag, listOf, number, shape, text, type Shaped } from '../shared/shape.ts';
 import type { SignIn } from '../shared/sign-in.ts';
 
-/** `res`: some answers say why (whyNot). */
 export class HttpError extends CodedError {
   readonly res: Response;
   constructor(path: string, res: Response) {
@@ -11,7 +9,6 @@ export class HttpError extends CodedError {
     this.res = res;
   }
 }
-/** `body`: a picture goes as it is, anything else as JSON. A sign-in that ran out is a CodedError 'auth'. */
 export type Api = (method: string, path: string, body?: object) => Promise<unknown>;
 
 export function apiOf(R: { readonly BASE: string; readonly A: SignIn | null }): Api {
@@ -30,10 +27,8 @@ export function apiOf(R: { readonly BASE: string; readonly A: SignIn | null }): 
   };
 }
 
-/** Why the server didn't do it, as a sentence: its own, if it said one. */
 export async function whyNot(e: unknown): Promise<string> {
   if (codeOf(e) === 'auth') return 'You are signed out. Reload the page to sign in again.';
-  // (by what it holds: another script has an HttpError of its own)
   const res = typeof e === 'object' && e !== null && 'res' in e ? e.res : null;
   if (!(res instanceof Response)) return "Can't reach the server. Try again in a moment.";
   const { status, headers } = res;
@@ -46,7 +41,6 @@ export async function whyNot(e: unknown): Promise<string> {
 }
 
 const readShow = shape({}, { series: text, next: text, movie: text });
-/** A room of the homepage's list (rooms.py RoomCard). */
 export const readCard = shape(
   { id: text, people: listOf(text), active: number },
   {
@@ -65,7 +59,6 @@ export type Card = Shaped<typeof readCard>;
 export const readRooms = shape({}, { rooms: listOf(readCard), admin: flag });
 
 const readMade = shape({ id: text }, {});
-/** -> the new room's id */
 export async function makeRoom(api: Api, room: object): Promise<string> {
   const made = readMade(await api('POST', '/rooms', room));
   if (!made) throw new Error('no room came back');
@@ -73,14 +66,12 @@ export async function makeRoom(api: Api, room: object): Promise<string> {
 }
 
 const gif = { name: text, id: text, ext: text, w: number, h: number, size: number };
-/** A GIF of the viewer's own, and one of a room (by: who added it). */
 export const readOwnGif = shape(gif, {}),
   readRoomGif = shape({ ...gif, by: text }, {});
 const readProfile = shape({}, { user: text, nick: text, color: text, pic: text, gifs: listOf(readOwnGif) });
 export type ProfileAnswer = Shaped<typeof readProfile>;
 export const profileOf = (x: unknown): ProfileAnswer => readProfile(x) ?? {};
 
-/** Whether this viewer is a Jellyfin administrator, as the server says: asked once, and again only after a failure. */
 export function adminOf(api: Api): () => Promise<boolean> {
   let asked: Promise<boolean> | null = null;
   return () =>

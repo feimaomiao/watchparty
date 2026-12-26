@@ -1,14 +1,3 @@
-"""/admin's Jellyfin-administrator sign-in against a REAL Jellyfin.
-
-identity.jellyfin_admin_login, identity.jellyfin_is_admin and the /admin routes on top of them: HTTP Basic,
-and the browser's session from /admin/session. The pytest suite injects a fake Jellyfin; this is the check that the real one
-answers as that code expects, and that the sign-in leaves no session behind.
-Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin (throwaway_jellyfin.sh: wp-alice, an
-administrator, and wp-bob) or any Jellyfin with those two accounts.
-Usage (repo root): .venv/bin/python tests/e2e_jellyfin/admin_login.py
-  WP_SPTEST_URL (default: this checkout's own throwaway), WP_E2E_JF_PW (default: the throwaway's).
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -35,7 +24,7 @@ _found = subprocess.run(
     ["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "instance.ts")], stdout=subprocess.PIPE, text=True
 )
 if _found.returncode:
-    sys.exit(_found.returncode)  # it has said why
+    sys.exit(_found.returncode)
 URL = _found.stdout.strip()
 PW = os.environ.get("WP_E2E_JF_PW", "wp-e2e-test")
 SETUP = 'MediaBrowser Client="wp-e2e", Device="admin-login-check", DeviceId="wp-e2e-admin-login", Version="1.0"'
@@ -80,7 +69,6 @@ def jf(path: Literal["/Sessions"], token: str | None = None, body: Body = None) 
 @overload
 def jf(path: str, token: str | None = None, body: Body = None) -> tuple[int, object]: ...
 def jf(path: str, token: str | None = None, body: Body = None) -> tuple[int, object]:
-    """The test's own Jellyfin client (never the code under test) -> (status, parsed JSON or None)."""
     hdr = {"Authorization": SETUP + (', Token="%s"' % token if token else ""), "Content-Type": "application/json"}
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(URL + path, data=data, headers=hdr, method="POST" if body is not None else "GET")
@@ -93,7 +81,6 @@ def jf(path: str, token: str | None = None, body: Body = None) -> tuple[int, obj
 
 
 def session(base: str, token: str | None = None, body: Body = None) -> tuple[int, str]:
-    """POST /admin/session as the pages do -> (status, the cookie it set as a browser sends it back)."""
     hdr = {"Content-Type": "application/json"}
     if token:
         hdr["X-Jellyfin-Token"] = token
@@ -134,7 +121,6 @@ async def main() -> int:
     ck("a name Jellyfin doesn't know: no", await login("wp-nobody", PW) is False)
     ck("an empty password: no", await login("wp-alice", "") is False)
 
-    # the check signs its own session out again: Jellyfin keeps no device or session of it
     _, devices = jf("/Devices", token)
     ours = [d.get("Name") for d in (devices or {}).get("Items", []) if d.get("Id") == "watchparty-admin"]
     ck("no device entry (access token) is left in Jellyfin", ours == [], ours)
@@ -144,12 +130,10 @@ async def main() -> int:
     st, _ = jf("/Users/Me", token)
     ck("the administrator's own other sessions are untouched", st == 200, st)
 
-    # a Jellyfin that can't be asked is None (a 503 at /admin, never a wrong sign-in)
     identity.JELLYFIN_URL = "http://127.0.0.1:9"
     ck("an unreachable Jellyfin: can't say", await login("wp-alice", PW) is None)
     identity.JELLYFIN_URL = URL
 
-    # the /admin route itself, on a real server wired the way make_app wires it
     with tempfile.TemporaryDirectory() as d:
         cfg, why = cfgmod.validate_config({})
         assert cfg is not None, why
@@ -175,7 +159,6 @@ async def main() -> int:
         ck("...while the one in use still opens it", await ask("wp-alice", PW) == 200)
         identity.JELLYFIN_URL = URL
 
-        # the browser's way in: a session for the Jellyfin sign-in it already has, or one typed into the page
         def ses(token: str | None = None, body: Body = None) -> asyncio.Future[tuple[int, str]]:
             return loop.run_in_executor(None, lambda: session(base, token, body))
 
@@ -195,7 +178,7 @@ async def main() -> int:
         st, none = await ses(body={"name": "wp-bob", "password": PW})
         ck("...a viewer's don't", st == 401 and not none, st)
         identity.JELLYFIN_URL = "http://127.0.0.1:9"
-        app[keys.ADMIN_CACHE].clear()  # (a verdict is kept for a minute)
+        app[keys.ADMIN_CACHE].clear()
         st, none = await ses(token=token)
         ck("Jellyfin down: a 503 for the token, and no session", st == 503 and not none, st)
         ck("...while the session already open still works", await page(cookie) == 200)

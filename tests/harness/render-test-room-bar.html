@@ -2,8 +2,6 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <!-- What the room page draws of its player (room/bar/; the real room.js, not started): the header's search, what lies over
-     the picture, and the bar. What a hand or a keyboard is on stays, and which keys are the player's. -->
     <meta name="virtual-time-budget" content="20000" />
     <title>running</title>
     <link rel="stylesheet" href="../../web/dist/room.css" />
@@ -63,7 +61,6 @@
           Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
           field.dispatchEvent(new Event('input', { bubbles: true }));
         });
-      // the keys that reach the page, where the player's are heard
       const heard = [];
       document.addEventListener('keydown', e => heard.push(e.key));
       const key = async (k, more) => {
@@ -160,7 +157,6 @@
         $('wp-keepwatching').click();
         check('Keep watching is a press on the player', since() === '[["togglePlay","button"]]');
 
-        // redrawn twice a second, under a click
         const next = n => ({ text: `Up next in ${n}`, title: 'Low Tide', go: 'Play now', cancel: true });
         await say({ dropped: null, skip: 'Skip Intro', next: next(5) });
         const go = $('wp-upnext-go');
@@ -200,7 +196,6 @@
           $(id).value = value;
           $(id).dispatchEvent(new Event('change', { bubbles: true }));
         });
-      /** A slider under a hand: `types` of 'input' and 'change', at `value`. */
       const slide = (id, value, ...types) =>
         drawn(() => {
           $(id).value = value;
@@ -233,7 +228,6 @@
         for (const id of ['wp-next', 'wp-dl', 'wp-cc']) $(id).click();
         check('what is new in it', since() === '[["playNext"],["openSettings","shows"],["toggleCc"]]');
 
-        // 4 times a second
         await tick(100);
         const touched = new Set(),
           watch = new MutationObserver(all => {
@@ -253,7 +247,6 @@
           $('wp-time').textContent
         );
 
-        // a hand on the seek bar
         const seek = $('wp-seek');
         await pointer('wp-seek', 'pointerdown');
         await slide('wp-seek', '500', 'input');
@@ -285,7 +278,6 @@
         await tick(603);
         check('the browser took the finger away: the same', seek.value === '603' && since() === '[]');
 
-        // volume
         await slide('wp-vol', '80', 'input');
         check('the volume follows the hand', since() === '[["setVolume",0.8]]');
         const notch = new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true });
@@ -382,7 +374,6 @@
             '[["trySubStyle",{"size":150}],["trySubStyle",{"size":160}],["setSubStyle",{"size":160}],' +
               '["trySubStyle",{"bg":"#102030"}],["setSubStyle",{"bg":"#102030"}],["setSubStyle",{"font":"bold"}],["resetSubStyle"]]'
         );
-        // redrawn under somebody using it
         const list = $('wp-sub'),
           first = list.options[1];
         list.focus();
@@ -395,7 +386,6 @@
           document.activeElement === list && list.options[1] === first && $('wp-substyle').open
         );
 
-        // over the picture, on a light page
         const look = () => getComputedStyle(panel).backgroundColor;
         document.documentElement.setAttribute('data-wp-mode', 'light');
         const light = look();
@@ -405,7 +395,6 @@
         check('dark in full screen, on a light page too', light !== dark && dark === look(), [light, dark, look()]);
         await say({ full: false, open: false });
 
-        // a narrow page, where the button is at the left
         $('wp-room').style.width = '300px';
         await open();
         check(

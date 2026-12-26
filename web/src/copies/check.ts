@@ -1,11 +1,6 @@
 import type { CopyRecord, WholeWord } from './index-file.ts';
 
-// A deadline that counts only time the tab is in front: onLate() once `ms` run out while it is.
-// Chrome doesn't load media in a hidden tab that hasn't played any, so the copy check's <video>
-// never answered in a background tab and every check failed as 'probe' though the copy was whole
-// (2026-11-08, a viewer's room tab). A tab that has played answers hidden too, so the check
-// starts at once either way; run out while hidden -> onWait() (once), then a fresh `ms` from the
-// moment the tab is shown. -> cancel(). tm: { set, clear } (tests).
+// Chrome doesn't load media in a hidden tab that hasn't played any, so the deadline counts only time in front.
 interface Timer {
   set(f: () => void, ms: number): number;
   clear(t: number): void;
@@ -55,12 +50,6 @@ export function visibleDeadline(
     onVis = null;
   };
 }
-// The server's word for a copy read from its cache, for a tab that can't check the copy itself yet
-// (/copies/index: the server indexed that very file as it fetched it from Jellyfin). j: its answer;
-// rec: the copy here; want: the item's length in seconds (0: not known). True only when it is that
-// file, whole (its closing mfra is in), every byte of it is here and it is the item's length, with
-// the tolerance the tab's own check has. Anything else is "can't say", never "bad": the tab's own
-// check decides then, once it can.
 export function cacheVouches(
   j: WholeWord | null | undefined,
   rec: Pick<CopyRecord, 'ver' | 'bytes'> | null | undefined,

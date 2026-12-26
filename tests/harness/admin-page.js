@@ -1,10 +1,6 @@
-// /admin's page for a harness, without a server: the settings the server puts in it, and answers to what it asks. The
-// harness loads its stylesheets, this, ui-base.js and admin.js, in that order. As globals: posts (what Save sent),
-// answers.save(body) (what it is told, or a promise of it), ok(name, fine, info), wait(ms), until(what),
-// put(id, value) (types into a field) and done(TITLE). Not a harness itself (run-tests.sh runs render-*.html).
 var posts = [],
   bad = [],
-  thrown = [], // what nobody caught, taken off Chrome's log: a harness looks whether it was to be expected
+  thrown = [],
   answers = {
     save: function () {
       return { status: 200, body: { ok: true, secrets: {} } };
@@ -21,7 +17,6 @@ window.requestAnimationFrame = function (f) {
   }, 16);
 };
 window.cancelAnimationFrame = clearTimeout;
-// its window is narrow, and the drawer there only while it is open
 window.matchMedia = function () {
   return Object.assign(new EventTarget(), { matches: true });
 };

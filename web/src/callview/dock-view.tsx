@@ -1,5 +1,3 @@
-// The dock's buttons: chat, call, stickers, settings, and who is in the call without a camera. Its look is
-// chat-overlay.css's (.wp-dock), and its box is chat-overlay.js's: that places, drags and hides it.
 import { cn } from 'cn';
 import { memo } from 'react';
 import { layoutPrefs } from '../overlay/page/prefs.ts';
@@ -41,7 +39,6 @@ function Chat() {
   );
 }
 
-/** Call, or Join: with a voice or with a camera. */
 function Call() {
   const call = useShown('call'),
     inCall = useShown('inCall'),
@@ -137,7 +134,6 @@ function InCall() {
         aria-pressed={tab}
         onClick={() => popOut()} // window.open: in the click
       />
-      {/* (pressed: dock.ts hearLeave) */}
       <PlainButton className="wp-cb wp-call-leave" data-wp="callleave">
         Leave
       </PlainButton>
@@ -156,7 +152,6 @@ const VoiceChip = memo(function VoiceChip({ voice: v }: { voice: Voice }) {
     </span>
   );
 });
-/** (Its icon is after the text: a chip's own ::before is its talking dot.) */
 const CameraChip = memo(function CameraChip({ chip: c, open }: { chip: MoreChip; open: boolean }) {
   const all = c.who === undefined;
   return (
@@ -187,7 +182,6 @@ function Chips() {
   );
 }
 
-/** (cool: dropped too many. The seconds until the next one are on it.) */
 function Stickers() {
   const open = useShown('tray'),
     cool = useShown('cool');
@@ -220,7 +214,7 @@ function Settings() {
 
 export function Dock() {
   const inCall = useShown('inCall'),
-    call = useShown('call') !== 'hidden' || inCall; // (there is none until call.js is there)
+    call = useShown('call') !== 'hidden' || inCall;
   return (
     <>
       <span className="wp-dk-grip" aria-hidden="true" title="Drag to move" data-wp-icon="drag_indicator" />

@@ -1,4 +1,3 @@
-// The seven pages of settings, in the order Jellyfin's dashboard has them: the server, what it plays, then the parts.
 import type { ReactNode } from 'react';
 import { FormRow } from '../ui/field.tsx';
 import { Icon } from '../ui/icon.tsx';

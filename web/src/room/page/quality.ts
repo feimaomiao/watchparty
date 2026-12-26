@@ -1,5 +1,3 @@
-// The room bar's Quality (the stream's, this room's): the connection as measured first (a line that
-// can't be picked), Auto with what it measured, and the level the connection usually carries marked.
 import { R } from './core.ts';
 import { fmtRate } from '../../shared/connection.ts';
 import { LEVELS } from '../link.ts';

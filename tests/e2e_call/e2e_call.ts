@@ -1,22 +1,4 @@
-// Local end-to-end for the voice/video call — the one check that runs the REAL server, overlay,
-// call.js and UI together (every harness stubs one side). 2x Chrome + 1x WebKit (Safari stand-in),
-// fake camera/mic; clicks the real Call + camera buttons, then kills and restarts the server
-// mid-call. Not in run-tests.sh (about 4 min; e2e.yml runs it in parts).
-// Usage (repo root): node tests/e2e_call/e2e_call.ts [screenshot-dir] [--part=<name>]
-//   --part: a call of its own for one part of the checks, as CI runs them side by side (e2e.yml):
-//     join     the call comes up; its telemetry, lip sync, the camera watchdog, the Floating layout
-//     restart  the server restarted mid-call, a pair rebuilt, a page reloaded, a page without https
-//     big      one camera big, at 1080p: pure call, the call in a tab of its own, a free link
-//     photos   call photos
-//   --firefox: the third person is in the Firefox that is installed, not in WebKit (its fake camera keeps the size it
-//     was opened at: the other two are Chromes as ever, whose cameras the checks of 1080p look at)
-//   WP_E2E_TURN=1: the server hands out STUN/TURN (servers.py); checks each pair got it. With
-//   WP_E2E_TURN_URLS + WP_E2E_TURN_SECRET for a real coturn (use-auth-secret, listening on a LAN
-//   address: Chrome's host sockets can't reach one on 127.0.0.1), every page drops the remote
-//   candidates that aren't relayed, so each pair can only connect through it, and checks it did.
-//   + WP_E2E_TURN_FORCE=1: the server's "Always use the relay" (config turnForce) instead of that
-//   filter, so the setting alone must send each pair through the relay.
-//   needs: npm install; npx playwright install webkit (else WebKit is skipped, loudly).
+// WP_E2E_TURN_URLS: Chrome's host sockets can't reach a coturn on 127.0.0.1, so it has to listen on a LAN address.
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,10 +11,8 @@ import { calls } from './calls.ts';
 
 declare global {
   interface Window {
-    // the fake party copy: what is played, and what is downloaded
     __e2eSrc: string;
     __e2eJob: object | null;
-    /** A camera kept open. */
     __e2eHeld: MediaStream;
   }
 }
@@ -49,10 +29,8 @@ const THIRD = process.argv.includes('--firefox') ? 'Firefox' : 'WebKit';
 const PARTS = ['join', 'restart', 'big', 'photos'];
 if (ONLY && !PARTS.includes(ONLY)) throw new Error('--part is one of ' + PARTS.join(', '));
 const part = (name: string) => !ONLY || ONLY === name;
-// call telemetry lands here and survives the mid-call server restart (servers.py reads it)
 process.env.WP_E2E_TEL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-e2e-')), 'telemetry.jsonl');
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-/** Runs until it is killed, or this script exits. */
 function start(...args: string[]): ChildProcess {
   const server = spawn(PY, [SERVERS, ...args], { stdio: 'ignore' });
   process.on('exit', () => server.kill());
@@ -70,8 +48,6 @@ async function open(browser: Browser, user: string) {
       this.muted = true;
       return play.call(this);
     };
-    // the dock auto-hides 3 s after the mouse stops (6c01c4e) and a headless mouse never moves:
-    // "never hide" keeps the Call/camera buttons clickable
     try {
       localStorage.setItem('wp_dock_hide', '0');
     } catch {}
@@ -101,7 +77,7 @@ async function open(browser: Browser, user: string) {
     null,
     { timeout: 15000 }
   );
-  await p.click('.wp-btn'); // open the chat panel
+  await p.click('.wp-btn');
   await p.waitForFunction(
     () => {
       const b = document.querySelector<HTMLElement>('[data-wp="callbtn"]');
@@ -131,7 +107,6 @@ let srv = start();
 await sleep(1500);
 start('shells');
 await sleep(1200);
-// --mute-audio: the fake mic beeps, and the call plays it out loud otherwise (output only; stats still flow)
 const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'];
 const cr = await chromium.launch({ executablePath: CHROME, args: flags });
 // Bob gets his own Chrome: like real people, his own camera. Two pages of ONE browser share its
@@ -158,7 +133,7 @@ const all = C ? [A, B, C] : [A, B],
   n = all.length;
 ck('idle button', (await btnState(B)).startsWith('idle'), await btnState(B));
 await A.click('[data-wp="callbtn"]');
-await A.click('[data-wp="callbtnvoice"]'); // Call -> Voice only
+await A.click('[data-wp="callbtnvoice"]');
 await B.waitForFunction(
   () => document.querySelector<HTMLElement>('[data-wp="callbtn"]')?.dataset.state === 'live',
   null,
@@ -211,7 +186,6 @@ const msids = (p: Page) =>
 type CallEvent = Awaited<ReturnType<typeof calls>>['events'][number];
 const grouped = (ms: Awaited<ReturnType<typeof msids>>[]) =>
   ms.every(x => x.length === want && x.every(b => b.audio && b.audio !== '-' && b.audio === b.video));
-/** The first event of the call's telemetry that `is` it, once it is there: `tries` looks, half a second apart. */
 const event = async (is: (e: CallEvent) => boolean, tries: number) => {
   let found: CallEvent | undefined;
   for (let i = 0; i < tries && !found; i++) {
@@ -223,7 +197,6 @@ const event = async (is: (e: CallEvent) => boolean, tries: number) => {
 const told = (e: CallEvent) => e.user + ': ' + (e.detail ?? '');
 const users = C ? ['Alice', 'Bob', 'Cara'] : ['Alice', 'Bob'];
 if (process.env.WP_E2E_TURN === '1') {
-  // the server's STUN/TURN reached each mesh pair, with this caller's own credentials
   const turnUrl = (process.env.WP_E2E_TURN_URLS || 'turn:127.0.0.1:3479').split(',').find(u => u.startsWith('turn'));
   if (!turnUrl) throw new Error('no turn: address in WP_E2E_TURN_URLS');
   const conf = await A.evaluate(() =>
@@ -240,7 +213,6 @@ if (process.env.WP_E2E_TURN === '1') {
     !JSON.stringify(await A.evaluate(() => window.__wpCall.snapshot())).includes(':Alice')
   );
   if (RELAY_ONLY) {
-    // the path each of Alice's pairs took: the selected pair's candidate types
     const paths = await A.evaluate(async () => {
       const out: string[] = [];
       for (const pr of Object.values(window.__wpCall._debug.peers())) {
@@ -286,7 +258,6 @@ if (part('join')) {
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === s;
   });
   ck('self-view inset visible on top of the tiles', selfTop);
-  // the camera's codec (2026-10-31): VP9 is preferred on both ends, so Chrome to Chrome sends VP9
   const codecs = (p: Page) =>
     p.evaluate(async () => {
       const out: (string | undefined)[] = [];
@@ -307,7 +278,6 @@ if (part('join')) {
     cdA.concat(cdB).length >= 2 && cdA.concat(cdB).every(m => m === 'video/VP9'),
     [cdA, cdB]
   );
-  // who joins (12-10): a pop-up for the others, never one about yourself
   const saidA = await said(A),
     saidB = await said(B);
   ck('call pop-ups: Bob is told Alice started the call', saidB.includes('Alice started a call'), saidB);
@@ -317,8 +287,6 @@ if (part('join')) {
     !saidA.some(t => /^Alice /.test(t)) && !saidB.some(t => /^Bob /.test(t)),
     [saidA, saidB]
   );
-  // an ordinary call never raises a camera past 720p: not even for a moment while new links start
-  // up (before the receiver's first caps arrive, a link must assume the 720p movie ceiling)
   const camState = (p: Page) =>
     p.evaluate(() => {
       const t = window.__wpCall._debug.S.local?.getVideoTracks()[0];
@@ -335,7 +303,6 @@ if (part('join')) {
     cs0
   );
   ck('button says In call', (await btnState(A)).startsWith('in '), await btnState(A));
-  // call telemetry: the first per-pair reports come 30 s after each pair's first stats sample
   let cj = await calls(),
     pairs: (typeof cj.live)[number]['pairs'] = [];
   for (let i = 0; i < 25; i++) {
@@ -344,9 +311,7 @@ if (part('join')) {
     pairs = cj.live[0]?.pairs ?? [];
     if (users.every(u => users.every(v => u === v || pairs.some(p => p.user === u && p.peer === v)))) break;
   }
-  const brief = pairs.map(
-    p => [p.user + '>' + p.peer, p.rttMs, p.chatRttMs, p.inKbps, p.cand] // rtt, the chat's, Kbps in, the path
-  );
+  const brief = pairs.map(p => [p.user + '>' + p.peer, p.rttMs, p.chatRttMs, p.inKbps, p.cand]);
   ck(
     'telemetry: every person reports on every other person',
     users.every(u => users.every(v => u === v || pairs.some(p => p.user === u && p.peer === v))),
@@ -387,8 +352,6 @@ if (part('join')) {
     !cj.events.some(e => e.ev === 'tile-heal'),
     cj.events.filter(e => e.ev === 'tile-heal')
   );
-  // ---- lip sync (2026-10-12): each person's audio and video arrive in ONE stream, in both
-  // directions of every pair (the answerer's used to arrive in none, "a=msid:-": unsynced) ----
   const ms1 = await Promise.all(all.map(msids));
   ck('lip sync: every pair receives voice + camera in one stream, both directions', grouped(ms1), ms1);
   ck(
@@ -396,7 +359,6 @@ if (part('join')) {
     pairs.every(p => typeof p.avSkewMs === 'number'),
     pairs.map(p => [p.user + '>' + p.peer, p.avSkewMs])
   );
-  // ...and right now they're under the backstop's threshold everywhere
   const skewNow = (p: Page) =>
     p.evaluate(() =>
       Promise.all(
@@ -421,7 +383,6 @@ if (part('join')) {
     !cj.events.some(e => e.ev === 'av-heal'),
     cj.events.filter(e => e.ev === 'av-heal')
   );
-  // camera watchdog: a remote tile whose <video> stops playing is put right (and reported)
   await A.$eval('.wp-tile:not(.wp-tile--self) video', (v: HTMLVideoElement) => v.pause());
   let healed = false;
   for (let i = 0; i < 30 && !healed; i++) {
@@ -461,8 +422,6 @@ if (part('join')) {
   );
   const healEv = await event(e => e.ev === 'tile-heal' && e.user === 'Alice', 10);
   ck('camera watchdog: the heal is in the call telemetry', !!healEv && /paused/.test(healEv.detail || ''), healEv);
-  // ...and in the Floating layout (what both real viewers use): a healthy call heals nothing,
-  // a paused tile is healed. Then back to the sidebar for the rest of the run.
   const healsBefore = (await calls()).events.filter(e => e.ev === 'tile-heal').length;
   const layout = async (mode: string) => {
     await A.click('[data-wp="settings"]');
@@ -501,7 +460,6 @@ if (part('join')) {
     });
   }
   ck('float: a paused tile plays again by itself', fhealed);
-  // a pop-out (picture-in-picture) whose "leave" never arrived: the window must come back
   await A.$eval('.wp-vbox .wp-tile video', v => v.dispatchEvent(new Event('enterpictureinpicture')));
   await sleep(300);
   const pipHidden = await A.evaluate(() => document.querySelectorAll('.wp-vbox.wp-box--hidden').length);
@@ -515,7 +473,6 @@ if (part('join')) {
   ck('float: the stale pop-out is in the call telemetry', !!pipEv, pipEv);
   await layout('sidebar');
   await sleep(1500);
-  // priority: Cameras first is per viewer, persisted, and reaches the snapshot
   ck(
     'priority: Cameras first',
     await A.evaluate(() => {
@@ -527,13 +484,12 @@ if (part('join')) {
   );
 }
 if (part('restart')) {
-  // server restart mid-call
   const saidBefore = await Promise.all(all.map(p => said(p)));
   srv.kill('SIGKILL');
   await sleep(3000);
   srv = start();
-  await sleep(1500); // same port, all state gone
-  await sleep(12000); // overlay backoff reconnect + call-join resume
+  await sleep(1500);
+  await sleep(12000);
   const t2 = await Promise.all(all.map(tiles));
   ck(
     'tiles still live after a server restart',
@@ -563,8 +519,6 @@ if (part('restart')) {
     cj2.live.length === 1 && cj2.live[0]?.afterRestart === true,
     cj2.live.map(s => s.afterRestart)
   );
-  // lip sync backstop: a pair that stays out of sync is rebuilt by itself (forced: with these
-  // settings every sample counts as off), reported, and the cameras come back in one stream
   const usual = await A.evaluate(() => {
     const { AV } = window.__WP_CALL_TEST__,
       { badMs, n } = AV;
@@ -594,7 +548,6 @@ if (part('restart')) {
     avHeals.length >= 1 && avHeals.length <= want,
     avHeals.map(told)
   );
-  // a reload mid-call rejoins by itself (no click: the page has no user activation), camera kept
   const saidReload = (await said(A)).length;
   await B.reload();
   await B.waitForFunction(() => window.__wpCall?.snapshot().inCall, null, { timeout: 20000 }).catch(() => {});
@@ -613,7 +566,7 @@ if (part('restart')) {
     rj = t.every(x => x.length === want && x.every(v => v.w > 0));
   }
   ck('reload: every page shows live camera tiles again', rj, await Promise.all(all.map(tiles)));
-  await sleep(11000); // past the wait a leave gets
+  await sleep(11000);
   ck(
     'call pop-ups: a reload (out and back in) says nothing',
     (await said(A)).length === saidReload,
@@ -624,7 +577,6 @@ if (part('restart')) {
     (await calls()).events.some(e => e.user === 'Bob' && e.ev === 'rejoin'),
     (await calls()).events.map(e => e.user + ':' + e.ev).slice(-6)
   );
-  // a deliberate Leave spends the mark: the next reload stays out
   await B.click('.wp-btn').catch(() => {});
   await B.evaluate(() => window.__wpCall.leave('e2e'));
   await B.reload();
@@ -657,7 +609,6 @@ if (part('restart')) {
     const t = await Promise.all(all.map(tiles));
     if (t.every(x => x.length === want && x.every(v => v.w > 0))) break;
   }
-  // an insecure (http://) page has no navigator.mediaDevices: Join must say so, not do nothing
   {
     const ctx = await cr.newContext({ viewport: { width: 1100, height: 760 } });
     await ctx.addInitScript(() => {
@@ -694,8 +645,6 @@ if (part('restart')) {
     await ctx.close();
   }
 }
-// camera rotation over real WebRTC: A shows 1 camera -> the hidden person's sender stops
-// sending video to A (tier 0 on THAT pair only); back to All -> both send again
 if (C && part('big')) {
   const aId = await A.evaluate(() => window.__wpCall.snapshot().id);
   const sendTo = (p: Page) =>
@@ -745,8 +694,6 @@ if (C && part('big')) {
     await tiles(A)
   ]);
 }
-// ---- pure call (spec 2026-10-10): A puts Bob alone on a 1080p stage -> Bob's camera goes to
-// 1080p and sends A 1080 lines; off again -> back under 720p, the camera back to 720p ----
 if (part('big')) {
   const aId = await A.evaluate(() => window.__wpCall.snapshot().id);
   const toA = () =>
@@ -793,7 +740,6 @@ if (part('big')) {
     'pure: no movie playing -> no pause request',
     !(await calls()).events.some(e => e.user === 'Alice' && e.ev === 'pure' && /paused/.test(e.detail || ''))
   );
-  // it's the whole call's mode: Bob (Chrome) and Cara (WebKit) switch with Alice, and are told
   const purePages = () =>
     Promise.all(
       all
@@ -813,7 +759,7 @@ if (part('big')) {
     if (others.every(Boolean)) break;
   }
   ck('pure: everyone in the call switches with Alice', others.every(Boolean), others);
-  const pops = await B.evaluate(() => (window.__WATCHPARTY_TEST__?.notices ?? []).map(n => n.text).join(' | ')); // (pop-ups since 10-31)
+  const pops = await B.evaluate(() => (window.__WATCHPARTY_TEST__?.notices ?? []).map(n => n.text).join(' | '));
   ck('pure: the others are told who switched', /Alice switched the call to pure call/.test(pops), pops.slice(-160));
   let s1 = await toA(),
     inH = 0;
@@ -858,11 +804,7 @@ if (part('big')) {
   await A.click('#wp-settings-close');
   await A.setViewportSize({ width: 1100, height: 760 });
 }
-// ---- video in a new tab (the dock's ↗): A's pictures move into a tab of their own and keep
-// playing there (real streams across documents), none left on A's page; the call stays up;
-// closing that tab brings them home, live; and it is drawn in the room's colors, following a change ----
 if (part('big')) {
-  // (this page has no room.js: what room/parts/colors.tsx does with the room's colors)
   const colors = (accent: string, base: string) =>
     A.evaluate(
       c => {
@@ -938,9 +880,6 @@ if (part('big')) {
   const popHeals = (await calls()).events.filter(e => e.ev === 'tile-heal');
   ck('pop-out: the camera watchdog heals nothing', popHeals.length === healsPop, popHeals.map(told));
 }
-// ---- a free link (2026-10-31): A plays a party copy and nothing downloads -> A's ceiling is
-// 1080p outside pure call: Bob big in A's video tab (1920x1080) is sent 1080p; a copy download
-// starting brings him back under 720p. The copy is faked: a getter stall-telemetry can't overwrite ----
 if (part('big')) {
   await A.evaluate(() => {
     window.__e2eSrc = 'copy';
@@ -960,7 +899,6 @@ if (part('big')) {
         };
       }
     });
-    // (party copies off: the overlay's Settings asks enabled())
     const copies = window.__wpLocalCopy ?? { enabled: () => false };
     Object.assign(window, { __wpLocalCopy: Object.assign(copies, { job: () => window.__e2eJob }) });
   });
@@ -1025,15 +963,12 @@ if (part('big')) {
   await A.selectOption('.wp-person[data-user="Bob"] .wp-person-pick', '');
   await A.selectOption('[data-wp="setcammax"]', '0');
   await A.click('#wp-settings-close');
-  // the photos step below expects 720p cameras: wait out the 30 s capture hold
   for (let i = 0; i < 45 && part('photos'); i++) {
     await sleep(1000);
     const s = await toA();
     if (s.capH === 720 && s.camH === 720) break;
   }
 }
-// ---- call photos: off by default; everyone on -> A photographs Bob (Chrome) and Cara (WebKit)
-// at their cameras' best, saved as a file; the subject sees it; one person off -> no shutter ----
 if (part('photos')) {
   const jpegSize = (buf: Buffer) => {
     for (let i = 2; i < buf.length - 9;) {
@@ -1077,8 +1012,6 @@ if (part('photos')) {
     if (sh.length === want && sh.every(s => s.shown)) break;
   }
   ck('photos: everyone on -> a shutter on every camera', sh.length === want && sh.every(s => s.shown), sh);
-  // ...and every camera is held at 1080p (a photo of a 1080p camera is then a frame already there)
-  // while every link still gets its own tier
   const camH = (p: Page) =>
     p.evaluate(() => {
       const t = window.__wpCall._debug.S.local?.getVideoTracks()[0];
@@ -1095,7 +1028,7 @@ if (part('photos')) {
     held[1]?.capH === 1080 && held[1].camH === 720,
     held
   );
-  await holder.context().close(); // (asked again, it goes up now)
+  await holder.context().close();
   for (let i = 0; i < 40; i++) {
     await sleep(500);
     held = await Promise.all([A, B].map(camH));
@@ -1106,7 +1039,6 @@ if (part('photos')) {
     held.every(h => h.capH === 1080 && h.camH === 1080),
     held
   );
-  // what goes out on each link: its tier re-applied for the bigger camera, at most 720 lines
   const sent = (p: Page) =>
     p.evaluate(() =>
       Promise.all(
@@ -1163,7 +1095,7 @@ if (part('photos')) {
   const bVideo = (await camH(B)).camH;
   ck("photos: Bob's camera back at the call size afterwards", bVideo === camB.cur, [bVideo, camB.cur]);
   if (C) {
-    await sleep(2200); // one request per photographer every 2 s
+    await sleep(2200);
     const pc = await shoot('Cara');
     ck('photos: a subject without ImageCapture (WebKit, Firefox) answers with a JPEG', !!pc.size && pc.size.w > 0, pc);
   }
@@ -1180,7 +1112,6 @@ if (part('photos')) {
       pev.every(e => (e.detail || '').length < 60),
     pev.map(told)
   );
-  // both on current code, mesh: the JPEG went on the pair's photo channel, not through the chat socket
   ck(
     'photos: Chrome to Chrome, the bytes go peer to peer',
     pev.some(e => e.user === 'Bob' && / p2p$/.test(e.detail ?? '')),
@@ -1191,8 +1122,6 @@ if (part('photos')) {
     !pev.some(e => / dark$/.test(e.detail || '')),
     pev.map(told)
   );
-  // a pair without its photo channel: the photo comes over the server, in base64 parts, and is whole. (The fake
-  // camera's flat picture is one part, 80 KB; with a real one's grain it is several.)
   await A.evaluate(
     id => {
       const pr = window.__wpCall._debug.peers()[id];

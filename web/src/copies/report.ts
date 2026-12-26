@@ -11,7 +11,6 @@ import { budgetSet, canEstimate, link, storeKind, usedBytes } from './settings.t
 import { BASE, resolved, st } from './state.ts';
 import { explain, kbps } from './words.ts';
 
-/** A row's own fields: one that is null isn't sent. */
 type Fields = Record<string, string | number | boolean | null | undefined>;
 type RowType = 'copyshare' | 'copy' | 'copyevent' | 'copies' | 'storage';
 export function shareReport(action: string, fields: Fields, type: RowType = 'copyshare'): void {
@@ -21,13 +20,10 @@ export function shareReport(action: string, fields: Fields, type: RowType = 'cop
     if (navigator.sendBeacon?.(BASE + '/telemetry', body)) return;
   } catch {}
   try {
-    fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true }).catch(() => {}); // (a row the network lost)
+    fetch(BASE + '/telemetry', { method: 'POST', body: body, keepalive: true }).catch(() => {});
   } catch {}
 }
-/** Bytes as a row's MB, to one place. */
 const mb1 = (b: number | null | undefined): number | null => (b == null ? null : Math.round(b / 1e5) / 10);
-// One row per download run (/telemetry, type copy), so a failure in a viewer's browser reaches the
-// server with its reason (2026-11-09: a viewer's left no trace; Jellyfin logs only that one began).
 type RunEnd = 'done' | 'stopped' | 'failed';
 export function copyReport(job: Job, plan: Plan | undefined, outcome: RunEnd, e?: unknown): void {
   const rec = job.rec,
@@ -55,7 +51,6 @@ export function copyReport(job: Job, plan: Plan | undefined, outcome: RunEnd, e?
         proto: job.proto || null,
         waitMs: job.waitMs || null,
         paced: !!job.paced,
-        // the level it came at (0: the original's), whether Auto picked it, and the connection then
         levelKbps: plan ? (plan.quality === 'small' ? kbps(plan.bps) : 0) : null,
         level: plan ? (plan.auto ? 'auto' : 'set') : null,
         linkKbps: usual ? kbps(usual) : null,
@@ -70,13 +65,8 @@ export function copyReport(job: Job, plan: Plan | undefined, outcome: RunEnd, e?
   } catch {}
   heldSoon();
 }
-// -- what changes the copies held, and what's held (2026-11-11: the 11-10 night's deletes left no
-// trace, and a second browser profile looked like the same browser) --
-// copyEvent: action deleted | not-deleted | watched | unwatched | cleaned (start-up: a partial that
-// can't resume, an orphaned folder), reason (watched, stale, hand, season, series, played, ...),
-// auto: done by itself, not a click.
 const EVENTS_MAX = 60;
-let eventsSent = 0; // a page's copyevent rows (a start-up sweep of many orphans)
+let eventsSent = 0;
 type CopyAction = 'deleted' | 'not-deleted' | 'watched' | 'unwatched' | 'cleaned' | 'saved';
 export function copyEvent(
   action: CopyAction,
@@ -101,7 +91,6 @@ export function copyEvent(
     shareReport(action, row, 'copyevent');
   } catch {}
 }
-// copies: at start (once the index is read) and a few minutes after a change, at most every HELD_MS
 const HELD_MS = 5 * 60000,
   HELD_AFTER_MS = 60000,
   held: { t?: number; at: number; started: boolean } = { at: 0, started: false };
@@ -155,15 +144,9 @@ function heldReport(reason: 'start' | 'change'): void {
     }
   );
 }
-/** The browser won't throw this site's storage away by itself. */
 function persisted(): Promise<boolean> {
   return navigator.storage?.persisted ? navigator.storage.persisted().then(null, () => false) : resolved(false);
 }
-// What the browser lets this site keep, and what's in use (navigator.storage.estimate: the whole site's,
-// every room and tab of it, not one page's): a `storage` row. freeMb: what's left of that; copiesMb: what
-// the party copies hold; budgetMb: what the viewer lets them take (Storage for copies); leftMb: what
-// they may still take, the smaller of the two. reason: start | used (it moved by STORAGE_STEP_MB, or an
-// hour went by: looked at every STORAGE_EVERY_MS) | full (a download had no room).
 export const STORAGE_EVERY_MS = 10 * 60000,
   STORAGE_STEP_MB = 50,
   STORAGE_MAX_MS = 3600000,

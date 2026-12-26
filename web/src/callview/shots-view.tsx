@@ -19,7 +19,6 @@ function Shots() {
   ));
 }
 
-/** On the page from the first one on: Settings puts out of reach what is there as it opens. */
 export function hearShots(): void {
   const stop = shotsStore.subscribe(() => {
     stop();

@@ -1,15 +1,11 @@
 import type { CopyRecord } from './index-file.ts';
 import { partName } from './record.ts';
 
-// bytes per committed part: a stopped or cut-off download keeps every committed part and resumes
-// after the last, so this is what a stop can cost (256 MiB until 2026-10-28: most of an episode)
 export const PART = 32 * 1024 * 1024;
-const FLUSH = 4 * 1024 * 1024; // write to disk in chunks of this size
+const FLUSH = 4 * 1024 * 1024;
 
 type Chunk = Uint8Array<ArrayBuffer>;
 
-// Writes a byte stream into committed parts: each full part is closed (committed) and recorded
-// in rec.parts / rec.bytes before onCommit runs. dir is a FileSystemDirectoryHandle (or a fake).
 export class PartSink {
   private readonly dir: Pick<FileSystemDirectoryHandle, 'getFileHandle'>;
   private readonly rec: Pick<CopyRecord, 'parts' | 'bytes'>;
@@ -81,8 +77,6 @@ export class PartSink {
     return this.partLen || this.bufLen ? this.commit() : Promise.resolve();
   }
 
-  // a cut-off download that can resume: what came down is kept as a (short) last part, so the resume
-  // starts after it instead of losing up to a whole part (2026-11-09: ~a minute of a 4 Mbps link)
   keep(): Promise<unknown> {
     return (this.partLen || this.bufLen ? this.commit() : Promise.resolve()).then(null, () => this.abort());
   }

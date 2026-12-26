@@ -1,5 +1,3 @@
-// The overlay's parts of the page's Settings: Chat, Call and Devices. Each is a section the sheet lists by its data-jump,
-// shows one of at a time, and lays out (room.css).
 import { memo, type ReactNode } from 'react';
 import type { DeviceKind } from '../call/types.ts';
 import { CAM_MAX } from '../overlay/cams.ts';
@@ -41,7 +39,6 @@ function Tick({
   ...props
 }: {
   is: Key<boolean>;
-  /** Its data-wp, and the row's. */
   hook: string;
   row?: string;
   label: string;
@@ -52,7 +49,6 @@ function Tick({
   return <SettingTick on={useShown(is)} data-wp={hook} {...props} />;
 }
 
-/** One of a few, side by side. */
 function OneOf({
   is,
   hook,
@@ -86,7 +82,6 @@ const SITS = [
   ['float', 'Floating']
 ] as const;
 
-/** One of a list that never changes. */
 function OneOfList({
   is,
   options,
@@ -101,14 +96,12 @@ function OneOfList({
   return <Choose choice={{ value: useShown(is), options }} {...props} />;
 }
 
-/** What a setting says of itself right now, under its row. */
 const Note = ({ hook, warn, text }: { hook: string; warn?: boolean; text: string }) => (
   <div className={warn ? 'wp-set-note wp-set-warn' : 'wp-set-note'} data-wp={hook} hidden={!text}>
     {text}
   </div>
 );
 
-// ---- Chat ----
 function IdleBackground() {
   const idle = useShown('idle');
   return (
@@ -163,13 +156,11 @@ const ChatPart = () => (
   </Part>
 );
 
-// ---- Call: in one, its people first; then how its video sits, its quality and its photos ----
 const CAMERA = [
   ['', 'Auto'],
   ['pin', 'Pin'],
   ['hide', 'Hide']
 ] as const;
-/** The wheel over a volume moves it as well: mount.tsx. */
 const InCall = memo(function InCall({ person: p }: { person: Person }) {
   const loud = p.volume + '%';
   return (
@@ -205,7 +196,6 @@ const InCall = memo(function InCall({ person: p }: { person: Person }) {
     </div>
   );
 });
-/** (Alone in the call there is nobody to list: no heading over nothing.) */
 function People() {
   const people = useShown('people');
   return (
@@ -329,7 +319,6 @@ const CallPart = () => (
   </Part>
 );
 
-// ---- Devices: what the call hears and sees you with, and plays through ----
 const Device = ({ kind, hook, label }: { kind: DeviceKind; hook: string; label: string }) => (
   <Choose data-wp={hook} aria-label={label} choice={useShown(kind)} onPick={id => devices.pick(kind, id)} />
 );
@@ -357,7 +346,6 @@ const DevicesPart = () => (
     <Missing is="micMissing" hook="micnote" text="Chosen microphone not found — using the system default." />
     <Setting label="Microphone level">
       <span className="wp-set-two">
-        {/* (mic.ts moves it, at every frame) */}
         <span className="wp-q-meter" title="Your microphone level">
           <i data-wp="callmeter" />
         </span>

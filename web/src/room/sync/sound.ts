@@ -1,22 +1,16 @@
-// May this page start sound?
-// A browser won't start sound in a page nobody has clicked in (one just reloaded, or opened from a
-// link) unless it already trusts the site. Such a player says it is ready for a START only once it
-// has been clicked, so the room waits for that viewer by name instead of starting without them
-// (2026-11-09: after a reload the room played on while the viewer sat on "Click anywhere"). Asked
-// once, with a silent sound of its own: the movie's player isn't touched. No answer, or anything
-// but a refusal, counts as yes (player.ts playSafe still catches a start that is refused after all).
+// A browser won't start sound in a page nobody has clicked in unless it already trusts the site.
 import { R } from '../page/core.ts';
 import { msg } from '../page/stage.ts';
 import { askTaps, tapped, tapsCount } from '../player/elements.ts';
 import { gated } from '../timeline.ts';
 
 const SOUND_ASK_MS = 3000;
-type Answer = 'ok' | 'need'; // (a click first)
+type Answer = 'ok' | 'need';
 const sound: { state: Answer | null; asked: boolean; since: number; held: boolean } = {
-  state: null, // not known yet
+  state: null,
   asked: false,
   since: 0,
-  held: false // the room waits for this page's click
+  held: false
 };
 
 export const isRefusal = (e: unknown): boolean =>
@@ -47,19 +41,16 @@ function answer(a: Answer): void {
   sound.state = a;
   if (a === 'ok') release();
 }
-// the room isn't waiting on this page's click any more (clicked, or the start was called off)
 function release(): void {
   if (!sound.held) return;
   sound.held = false;
   if (R.P) R.P.needGesture = false;
   msg('');
 }
-/** A start that was called off, or another item's player: nobody waits for the click. */
 export function soundCheck(): void {
   if (sound.held && (!R.TL || !gated(R.TL) || !R.P?.needGesture)) release();
 }
 
-/** Asks, once; `answered`: the answer is in, or it changed. */
 export function askSound(answered: () => void): void {
   if (sound.asked) return;
   sound.asked = true;
@@ -67,7 +58,6 @@ export function askSound(answered: () => void): void {
   askTaps();
   const onGesture = (e: Event): void => {
     const waited = sound.held || sound.state !== 'ok';
-    // (the press that lets this page in is never also a room command: ▶ would pause everyone)
     if (sound.held) e.stopPropagation();
     tapped(sound.state === 'need');
     if (!tapsCount()) {
@@ -109,7 +99,6 @@ export function askSound(answered: () => void): void {
     answer('ok');
   }
 }
-// for a start: true once this page may play with sound; else it says what it needs and the room waits
 export function soundReady(answered: () => void): boolean {
   askSound(answered);
   if (!sound.state && !document.hidden && Date.now() - sound.since > SOUND_ASK_MS) answer('ok');
@@ -117,7 +106,6 @@ export function soundReady(answered: () => void): boolean {
   if (sound.state === 'need') needClick();
   return false;
 }
-/** The room waits for this page's click, and says so. */
 export function needClick(): void {
   if (sound.held || !R.P) return;
   sound.held = true;

@@ -1,4 +1,3 @@
-// Pure-helper tests for web/src/stall-telemetry.ts. Run: node tests/web/test-telemetry-logic.ts
 import { bufferAhead } from '../../web/src/shared/buffer.ts';
 import { connKind } from '../../web/src/shared/connection.ts';
 import { movieVideo } from '../../web/src/shared/movie-video.ts';
@@ -29,7 +28,6 @@ function ranges(pairs: [start: number, end: number][]): TimeRanges {
   return { length: pairs.length, start: i => there(pairs[i])[0], end: i => there(pairs[i])[1] };
 }
 
-// buffered ranges written '0-10 20-40'
 const R = (s: string) =>
   ranges(
     (s ? s.split(' ') : []).map(p => {
@@ -38,7 +36,6 @@ const R = (s: string) =>
     })
   );
 
-// bufferAhead
 const aheads: [name: string, ranges: string, at: number, want: number][] = [
   ['inside range', '0-30', 10, 20],
   ['at range end', '0-30', 30, 0],
@@ -57,7 +54,6 @@ const unreadable: TimeRanges = {
 };
 eq('ahead: throwing buffered -> 0', bufferAhead(unreadable, 5), 0);
 
-// ingestRate — pos+ahead is the buffered frontier, so playback advancing alone is rate 1.0
 const rates: [name: string, looks: string[], want: number | null][] = [
   ['keeping up exactly', ['0 0 20', '10000 10 20'], 1],
   ['draining (half speed)', ['0 0 20', '10000 10 15'], 0.5],
@@ -78,27 +74,23 @@ for (const [name, ss, want] of rates)
     want
   );
 
-// classifyStall
 eq('classify: dry buffer + starved link', classifyStall(0.1, 0.4), 'network-starved');
 eq('classify: data in hand -> not the network', classifyStall(5, 0.4), 'not-network');
 eq('classify: dry but link was keeping up', classifyStall(0.1, 1.1), 'transient');
 eq('classify: no rate context', classifyStall(0.1, null), 'unknown');
 eq('classify: boundary ahead=2 is not-network', classifyStall(2, 0.1), 'not-network');
 
-// stripQuery — stream URLs carry api_key; the query must never leave the page
 eq('strip: removes query', stripQuery('http://x/v/stream.mp4?api_key=SECRET'), 'http://x/v/stream.mp4');
 eq('strip: no query unchanged', stripQuery('blob:http://x/abc'), 'blob:http://x/abc');
 eq('strip: null -> empty', stripQuery(null), '');
 eq('strip: caps length', stripQuery('a'.repeat(300)).length, 200);
 
-// deltaRate — frontier gain between two emitted samples; measures through pauses/stalls
 eq('drate: keeping up exactly', deltaRate(0, 20, 20000, 40), 1);
 eq('drate: banking hard', deltaRate(0, 0, 10000, 300), 30);
 eq('drate: frontier regressed (seek flush)', deltaRate(0, 100, 20000, 90), -0.5);
 eq('drate: no prev sample -> null', loosely(deltaRate, null, null, 10000, 5), null);
 eq('drate: zero wall time -> null', deltaRate(5000, 1, 5000, 2), null);
 
-// srcKind
 eq('kind: blob is MSE/hls.js', srcKind('blob:http://x/abc'), 'mse-hls');
 eq('kind: plain url is progressive', srcKind('http://x/v/stream.mp4'), 'progressive');
 eq('kind: empty is none', srcKind(''), 'none');
@@ -124,12 +116,10 @@ eq(
   'progressive'
 );
 
-// stallWorthPosting: blips nobody saw stay home
 eq('stall: an item change (0 ms) is not posted', stallWorthPosting(0), false);
 eq('stall: the last frames of an episode (253 ms) are not', stallWorthPosting(253), false);
 eq('stall: a stall someone saw (462 ms) is', stallWorthPosting(462), true);
 
-// reachesEnd: the buffer already holds the rest of the item
 eq('end: a copy 53 s from the end, all buffered', reachesEnd(1393.6, 53.49, 1447.1), true);
 eq('end: half a second short still counts', reachesEnd(1393.6, 53.1, 1447.1), true);
 eq('end: 40 s buffered with 10 min left does not', reachesEnd(800, 40, 1447.1), false);
@@ -139,7 +129,6 @@ eq(
   [false, false, false]
 );
 
-// startup trace: request paths -> id-free, query-free; marks named from the path
 const ID = 'a04c1a6c35cb7f639241123b542991ab';
 eq(
   'normPath: origin, query and id stripped',
@@ -149,7 +138,6 @@ eq(
 eq('normPath: dashed uuid', normPath('/Sessions/0a35041b-7f09-286e-a6d0-f899d7c1c713/x'), '/Sessions/:id/x');
 eq('normPath: never carries a query', normPath('/a?b=c').indexOf('?'), -1);
 
-// isFrom: only this server's and Jellyfin's requests are listed (a GIF search has a key in its path)
 const FROM = ['https://wp.example/party', 'https://JF.example:443/jellyfin/'];
 const listed: [url: string, want: boolean][] = [
   ['https://wp.example/party/rooms/a/gif-search', true],
@@ -189,7 +177,6 @@ eq('addMark: negative/NaN ignored', addMark(addMark({}, 'vload', -1), 'vmeta', N
 eq('traceDone: waits for playing', traceDone({ t0: 0, marks: { pbinfo_s: 1 } }, 5000), '');
 eq('traceDone: done on vplay', traceDone({ t0: 0, marks: { vplay: 900 } }, 5000), 'done');
 eq('traceDone: wedge posts at the cap', traceDone({ t0: 1000, marks: { tlready: 1 } }, 61001), 'timeout');
-// a party room's load into a paused room: over once it could play, as nobody has pressed play
 eq(
   'traceDone: held and able to play -> paused',
   traceDone({ t0: 0, held: true, marks: { vcan: 900 } }, 5000),
@@ -217,7 +204,6 @@ eq(
   true
 );
 
-// inStartup(now, loadAt, playedAt, traceAt): a new item / stream is still starting
 eq('startup: new src loading, not played yet', inStartup(10000, 5000, 0, 0), true);
 eq('startup: played 3 s ago (< 8 s settle)', inStartup(10000, 5000, 7000, 0), true);
 eq('startup: played 8 s ago -> settled', inStartup(15000, 5000, 7000, 0), false);
@@ -228,12 +214,10 @@ eq('startup: trace, then the new item played 8 s', inStartup(30000, 12000, 20000
 eq('startup: trace 60 s old (wedged) -> not startup any more', inStartup(70000, 0, 0, 9000), false);
 eq('startup: mid-episode, played long ago, old trace', inStartup(900000, 5000, 7000, 3000), false);
 
-// stallPhase(sinceSeekMs, starting): what the viewer was doing when the stall began
 eq('phase: just seeked', stallPhase(1200, true), 'seek');
 eq('phase: item starting', stallPhase(null, true), 'startup');
 eq('phase: mid-play', stallPhase(null, false), 'play');
 
-// bufferShape(buffered, t): range count + the hole before the range bufferAhead counted
 eq('shape: inside a range -> no gap', JSON.stringify(bufferShape(ranges([[0, 30]]), 12)), '{"ranges":1,"gapAhead":0}');
 eq(
   'shape: parked 0.2 s before the next range',
@@ -271,23 +255,17 @@ eq(
   true
 );
 
-// connKind: which connection the probe rode
 eq('conn: a new connection', connKind({ connectStart: 3, connectEnd: 44 }), 'n');
 eq('conn: reused', connKind({ connectStart: 3, connectEnd: 3 }), 'r');
 eq('conn: no timing (another origin without Timing-Allow-Origin)', connKind({ connectStart: 0, connectEnd: 0 }), '');
 eq('conn: no entry', connKind(undefined), '');
 
-// itemLabel: "Series S01E02 Title" for an episode, the Name otherwise
 const ep = { Name: 'Pilot', SeriesName: 'The Mentalist', ParentIndexNumber: 5, IndexNumber: 1 };
 eq('item: episode', itemLabel(ep), 'The Mentalist S05E01 Pilot');
 eq('item: movie', itemLabel({ Name: 'Red Listed' }), 'Red Listed');
 eq('item: null', itemLabel(null), '');
 
-// (A script still in web/ has a copy of bufferAhead, which must agree: local-copy.js's test.)
-// movieVideo: our panel's videos are skipped
 {
-  // `where` is the overlay container the video sits in ('.wp-panel', '.wp-float') or null for the movie;
-  // the mock matches it against the selector list the way Element.closest would.
   const V = (where: string | null, id: string) => ({
     id,
     closest: (sel: string) => (where && sel.split(/\s*,\s*/).indexOf(where) !== -1 ? where : null)

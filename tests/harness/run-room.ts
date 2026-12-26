@@ -1,15 +1,3 @@
-// The real room.html and help.html with a stand-in for the server, by a real mouse and keyboard:
-//   1. what a page has before its first paint, with nothing else loaded: light or dark, the room's colors, and what is
-//      asked for early; and that nothing is painted before both stylesheets are in,
-//   2. light or dark as it is picked in Settings, on this device and in another tab,
-//   3. who has the keyboard after a click on a slider of the player's bar, and that the bar still goes in full screen,
-//   4. on a phone's window: the room's header fits, a long name and title in it,
-//   5. the header's search shuts at a press beside it, and the press does what it is for,
-//   6. on a phone, by finger: nothing runs out of the window, a field is large enough for Safari not to zoom in on it, and
-//      a button that can do nothing there isn't shown (not in Firefox: Playwright's is no phone),
-//   7. New room: made once, however long its page takes to come,
-//   8. a tab that is closed while it plays tells Jellyfin Stopped.
-// Usage: node tests/harness/run-room.ts [webkit|firefox]   Exit 0 = ok, 1 = failure, 2 = playwright missing.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Route } from 'playwright';
@@ -21,7 +9,6 @@ import toolchain, { Missing } from '../toolchain.ts';
 
 declare global {
   interface Window {
-    /** What the page was asked to do, by the functions put in place of the room's. */
     did: [name: string, ...args: unknown[]][];
   }
 }
@@ -33,7 +20,6 @@ const harness = await import('./serve.ts').catch((e: unknown) => {
 const { WEB_DIST } = toolchain,
   { serve, launch, BROWSER } = harness;
 
-/** A browser's storage. */
 type Kept = [key: string, value: string][];
 interface Opened {
   kept?: Kept;
@@ -50,20 +36,14 @@ const ROOM = 'k3x9q2m7pa',
   THEME = { accent: '#93b5ff', bg: '#102040' },
   WITH_COLORS: Kept = [[`wp_room_set:${ROOM}`, JSON.stringify({ at: 1, v: { wp_room_theme: keptColors(THEME) } })]];
 
-const heard: string[] = [], // what the server itself is asked for
-  pages = dict<string>(); // and has besides, for a page without open()'s routes
+const heard: string[] = [],
+  pages = dict<string>();
 const srv = await serve(at => (heard.push(at), 0), { pages }),
   browser = await launch(),
   fails: string[] = [];
 const ok = (what: string, good: boolean, got?: unknown) => {
   if (!good) fails.push(what + (got === undefined ? '' : ' ' + JSON.stringify(got)));
 };
-/**
- * The page at `at`. kept: this browser's storage; device: its color scheme; slow: how many ms a file takes, or
- * null for one that never comes; joined: what of the room's hello answer; size: the window's; phone: it is one, and an
- * iPhone's Safari in that it has no full screen; items: what the library has.
- * -> {p, asked: the paths, in turn, sent: the room's messages}
- */
 async function open(
   at: string,
   { kept = [], device = 'dark', slow, joined = {}, size = [1280, 800], phone = false, items = [] }: Opened = {}
@@ -81,7 +61,7 @@ async function open(
       name = path.basename(pathname);
     asked.push(pathname + search);
     const ms = slow?.get(name);
-    if (ms === null) return; // (never)
+    if (ms === null) return;
     if (ms) await new Promise(r => setTimeout(r, ms));
     if (/\/room\/\w+$/.test(pathname) || pathname.endsWith('/'))
       return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(WEB_DIST, 'room.html')) });
@@ -126,7 +106,6 @@ async function open(
   return { p, asked, sent, close: () => ctx.close() };
 }
 
-/** What the page looks like once it is painted, with none of its scripts loaded. */
 async function first(at: string, o: Opened = {}) {
   const slow = new Map<string, number | null>([
     ['ui-base.js', null],
@@ -161,7 +140,6 @@ async function first(at: string, o: Opened = {}) {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 try {
-  // -- before the first paint --
   const dark = '16, 16, 20',
     light = '243, 243, 243',
     home = '/wp/',
@@ -195,12 +173,10 @@ try {
   const broken: Kept = [...SIGNED_IN, [`wp_room_set:${ROOM}`, '{"v":{"wp_room_theme":"{\\"--wp-w\\":5}"}}']];
   ok('something else kept there: the default ones', same((await first(room, { kept: broken })).colors, []));
 
-  // -- picked in Settings, in the room --
   const { p, sent, close } = await open('/room/' + ROOM, { kept: SIGNED_IN, device: 'light' });
   await p.waitForFunction(() => window.__wpRoomApp?.joined);
   const ink = () => p.$eval('#wp-mename', e => getComputedStyle(e).color),
       bright = () => p.evaluate(() => (getComputedStyle(document.body).color.match(/[\d.]+/g) ?? ['NaN']).slice(0, 3).reduce((a, b) => a + +b, 0)); // prettier-ignore
-  // [what the page is, what is marked, what is kept]
   const mode = () =>
     p.evaluate(() =>
       [
@@ -247,7 +223,7 @@ try {
   await is('...and light again', 'light,auto,auto');
   await p.emulateMedia({ colorScheme: 'dark' });
   await is('(dark)', 'dark,auto,auto');
-  const other = await p.context().newPage(); // (another tab of the same browser)
+  const other = await p.context().newPage();
   await other.goto(srv.url + '/help.html');
   await other.evaluate(() => localStorage.setItem('wp_mode', 'light'));
   await is('picked in another tab: here too', 'light,light,light');
@@ -257,7 +233,6 @@ try {
   ok('mode: ...the name in its color', (await ink()) === was.ink, await ink());
   await p.keyboard.press('Escape');
 
-  // -- a slider of the bar gives the keyboard back to the player once the mouse lets go --
   const focused = () => p.evaluate(() => document.activeElement?.id || '');
   for (const id of ['wp-vol', 'wp-seek']) {
     const box = await p.locator('#' + id).boundingBox();
@@ -286,7 +261,6 @@ try {
     await page.p.waitForFunction(() => window.__wpRoomApp?.joined);
     return page;
   };
-  // -- a phone's window --
   for (const name of ['Test room', 'The very long name of a room that somebody made for the holidays'])
     for (const width of [320, 390, 430, 640, 700]) {
       const room = await inRoom({ size: [width, 800], joined: { meta: { name, by: 'alice', created: 1 } } });
@@ -306,7 +280,6 @@ try {
       await room.close();
     }
 
-  // -- the search, and the bar in full screen --
   const at = await inRoom();
   await at.p.evaluate(() => {
     const R = window.__wpRoomApp;
@@ -337,7 +310,6 @@ try {
   ok('full screen: the bar goes after a click on the volume, as after any other', !!gone);
   await at.close();
 
-  // -- a phone, by finger --
   if (BROWSER !== 'firefox') {
     const phone: Opened = { size: [390, 700], phone: true },
       mob = await inRoom(phone);
@@ -374,7 +346,6 @@ try {
     await many.close();
   }
 
-  // -- New room --
   const start = await open('/', { kept: SIGNED_IN }),
     made = () => start.asked.filter(a => a === '/rooms').length;
   // (an address that answers with nothing leaves the page as it is on its way there)
@@ -391,7 +362,6 @@ try {
   await create.click({ force: true });
   await start.p.waitForTimeout(50);
   ok('New room: ...and makes no second one', made() === 1, made());
-  // (Back: the browser may still have this page as it was)
   await start.p.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await start.p.waitForSelector('#wp-edit', { state: 'detached', timeout: 3000 }).catch(() => {});
   ok('New room: back on this page, the form is done with', (await start.p.locator('#wp-edit').count()) === 0);

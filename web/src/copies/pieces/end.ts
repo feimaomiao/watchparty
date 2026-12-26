@@ -11,9 +11,6 @@ import { sizeText } from '../../shared/size.ts';
 import { openNow, partName, pieces, rollLock, rolls } from './state.ts';
 import type { Session } from './state.ts';
 
-// keep: the movie goes on as a stream here (the room went past what's converted), so the booking
-// that holds the server's fetch from Jellyfin stays until the server has it all -- the others
-// watching it in pieces need the rest. Otherwise it's freed now (a closed tab lets it lapse).
 export function close(s: Session | null, why?: string | number, keep?: boolean): void {
   if (!s || s.closed) return;
   s.closed = true;
@@ -42,15 +39,10 @@ export function close(s: Session | null, why?: string | number, keep?: boolean):
   if (s.rec && s.owner) {
     s.rec.used = Date.now();
     void saveIndex();
-    setTimeout(() => settle(s.itemId), 1000); // (its lock is let go a moment later)
+    setTimeout(() => settle(s.itemId), 1000);
   }
   emit();
 }
-// All of a movie this viewer wants whole is here: it's a whole copy from now on (idx.copies), played
-// from disk with no server, and no longer one that rolls. The server's word that these bytes are that
-// file, whole, stands (cacheVouches: the index as it was when the server had all of it). Every part is
-// looked at once more; one that isn't what the record says is fetched again. -> whether it's under way
-// (settling: its promise)
 export const settling = new Map<string, Promise<void>>();
 export function settle(itemId: string): boolean {
   const id = String(itemId || '').toLowerCase(),
@@ -85,7 +77,7 @@ export function settle(itemId: string): boolean {
                 delete r.full;
                 return saveIndex();
               }
-              const prev = st.idx.copies[id]; // (part of a whole copy, from before: not needed)
+              const prev = st.idx.copies[id];
               if (prev?.dir && prev.dir !== c.dir) dir.removeEntry(prev.dir, { recursive: true }).catch(() => {});
               st.idx.copies[id] = c;
               delete rolls()[id];
@@ -107,17 +99,12 @@ export function settle(itemId: string): boolean {
   );
   return true;
 }
-/** Every part of it is here, and what it takes to make a copy's record of it. */
 const isWhole = (r: RollRecord): r is RollRecord & { size: number } => !!r.copy && !!r.ix && allHere(r, pieces.part);
 
-/** As much of it as is here, a whole copy if that is all of it: once this is through. */
 export function settled(id: string): Promise<void> {
   settle(id);
   return settling.get(id) ?? Promise.resolve();
 }
-// An episode is due (roomTick): a movie's fill ahead stops, what's here stays, and it picks up after.
-// Only once the server holds the whole conversion: until then the slot is taken anyway, and freeing
-// the booking would stop the server's fetch and cost the parts. -> whether it stopped.
 export function standAside(): boolean {
   const cur = openNow();
   if (!cur || cur.play || cur.now || !cur.ix?.done) return false;
@@ -125,9 +112,6 @@ export function standAside(): boolean {
   return true;
 }
 
-// A booking kept for a conversion going on with nobody fetching (close's keep): the next open of that
-// movie here books it again and the server hands the fetch over (taken over). This one lets go of it
-// without a word, so the two don't each book it back from the other every renewal.
 const lingering = new Map<string, Session>();
 export function handOver(id: string): void {
   const o = lingering.get(id);

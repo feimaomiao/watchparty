@@ -1,4 +1,3 @@
-// The microphones, cameras and speakers there are, for Settings.
 import type { DeviceList } from '../call/devices.ts';
 import type { DeviceKind } from '../call/types.ts';
 import { renderSettings } from './settings-draw.ts';
@@ -9,7 +8,6 @@ const KINDS: Readonly<Record<MediaDeviceKind, DeviceKind>> = {
   videoinput: 'cam',
   audiooutput: 'spk'
 };
-// (as call/devices.ts listDevices, for while call.js isn't there)
 async function listHere(): Promise<DeviceList> {
   const o: DeviceList = { mic: [], cam: [], spk: [], labeled: false };
   if (!navigator.mediaDevices?.enumerateDevices) return o;

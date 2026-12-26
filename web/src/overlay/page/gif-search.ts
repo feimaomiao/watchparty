@@ -1,4 +1,3 @@
-// The search on KLIPY (gif-search/): one, for the chat's emote picker and the sticker tray.
 import { createSearch } from '../../gif-search/search.ts';
 import { BASE, accessToken, state } from './core.ts';
 

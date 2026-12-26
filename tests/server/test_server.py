@@ -63,7 +63,6 @@ async def _start_app(app: web.Application) -> tuple[web.AppRunner, str, str]:
 
 
 async def _start(cfg: Config | None = None, profiles: ProfileStore | None = None) -> tuple[web.AppRunner, str]:
-    """Full app (create_app), no emote polling; `profiles` swaps in a caller-built store."""
     app = create_app(cfg if cfg is not None else default_cfg(), scratch_path(), "")
     if profiles is not None:
         app[keys.PROFILES] = app[keys.HUB].profiles = profiles
@@ -92,7 +91,7 @@ def test_rooms_are_isolated() -> None:
             await _join(a, "room:group1", "Alice")
             await _join(c, "room:group2", "Carol")
             await a.send(json.dumps({"type": "msg", "text": "secret"}))
-            await _recv_type(a, MsgOut)  # (sent to the whole room by now)
+            await _recv_type(a, MsgOut)
             assert "secret" not in json.dumps(await until_mark(c))
         await runner.cleanup()
 
@@ -146,7 +145,7 @@ def test_toggle_reaction_add_remove_cleanup() -> None:
     toggle_reaction(r, "👍", "Alice")
     assert r["👍"] == {"Bob"}
     toggle_reaction(r, "👍", "Bob")
-    assert "👍" not in r  # empty set is cleaned up
+    assert "👍" not in r
 
 
 async def _msg_id(ws: ClientConnection) -> tuple[str, MsgOut]:
@@ -155,7 +154,6 @@ async def _msg_id(ws: ClientConnection) -> tuple[str, MsgOut]:
 
 
 def test_reaction_broadcasts_and_toggles() -> None:
-    # (a late joiner gets the reactions with the history: test_history.test_history_survives_a_restart)
     async def scenario() -> None:
         runner, url = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
@@ -170,7 +168,7 @@ def test_reaction_broadcasts_and_toggles() -> None:
             assert r["id"] == mid and r["emoji"] == "👍" and r["users"] == ["Bob"]
             await b.send(json.dumps({"type": "react", "id": mid, "emoji": "👍"}))
             r2 = await _recv_type(a, ReactOut)
-            assert r2["users"] == []  # toggled off
+            assert r2["users"] == []
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -200,13 +198,12 @@ def test_config_json_public_subset() -> None:
         loop = asyncio.get_running_loop()
         resp = await loop.run_in_executor(None, lambda: urllib.request.urlopen(base + "/config.json"))
         body = json.loads(resp.read())
-        # same-origin only now (no Jellyfin page fetches it), and never a stale copy
         assert "Access-Control-Allow-Origin" not in resp.headers
         assert resp.headers.get("Cache-Control") == "private, no-cache"
         assert body["instanceName"] == "Movie Night"
         assert "reactionSet" not in body
         assert body["build"] == assets.web_build() and len(body["build"]) == 12
-        assert body["jellyfinMin"] == identity.JELLYFIN_MIN  # the sign-in says a Jellyfin is too old
+        assert body["jellyfinMin"] == identity.JELLYFIN_MIN
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -215,14 +212,12 @@ def test_config_json_public_subset() -> None:
 def test_web_build_follows_the_served_bytes(tmp_path: Path) -> None:
     (tmp_path / "a.js").write_text("one")
     b1 = assets.web_build(("a.js", "missing.js"), str(tmp_path))
-    assert b1 == assets.web_build(("missing.js", "a.js"), str(tmp_path))  # order doesn't matter
+    assert b1 == assets.web_build(("missing.js", "a.js"), str(tmp_path))
     (tmp_path / "a.js").write_text("two")
     assert assets.web_build(("a.js", "missing.js"), str(tmp_path)) != b1
 
 
 def test_every_web_file_is_served_as_it_is_on_disk_private_no_cache_same_origin() -> None:
-    # The server serves web/ from an allowlist (assets.WEB_ASSETS; test_manifest pins it to web/) and
-    # every browser harness loads the files from file://, so only this notices a file the server won't serve.
     from watchparty.room.rooms import PAGE_HEADERS
 
     async def scenario() -> None:
@@ -234,12 +229,12 @@ def test_every_web_file_is_served_as_it_is_on_disk_private_no_cache_same_origin(
                 assert r.status == 200, name
                 # private too: without it Cloudflare lets browsers keep the file for hours (assets.py)
                 assert r.headers.get("Cache-Control") == "private, no-cache", name
-                assert "Access-Control-Allow-Origin" not in r.headers, name  # same-origin only
-                if name.endswith(".html"):  # a page: no framing by other sites
+                assert "Access-Control-Allow-Origin" not in r.headers, name
+                if name.endswith(".html"):
                     assert all(r.headers.get(k) == v for k, v in PAGE_HEADERS.items()), name
                 with open(os.path.join(settings.WEB_DIR, name), "rb") as f:
                     assert await r.read() == f.read(), name
-            r = await s.get(base + "/")  # the homepage is the room page
+            r = await s.get(base + "/")
             assert r.status == 200 and "<title>Watch Party</title>" in await r.text()
         await runner.cleanup()
 
@@ -247,8 +242,6 @@ def test_every_web_file_is_served_as_it_is_on_disk_private_no_cache_same_origin(
 
 
 def test_a_message_carries_its_episode_and_its_name_from_the_server() -> None:
-    # Spoof guard: identity is pinned, so a client cannot dress one message up as someone else's
-    # user, name or color; the server's profile says both.
     async def scenario() -> None:
         from watchparty import profiles as profmod
 
@@ -264,7 +257,7 @@ def test_a_message_carries_its_episode_and_its_name_from_the_server() -> None:
             got = await _recv_type(b, MsgOut)
             assert (got["user"], got["nick"], got["color"]) == ("Alice", "Ali", "#7fd1c0")
             assert got["item"] == "S01E02"
-            await b.send(json.dumps({"type": "msg", "text": "x"}))  # no profile, no episode
+            await b.send(json.dumps({"type": "msg", "text": "x"}))
             got = await _recv_type(b, MsgOut)
             assert (got["nick"], got["color"], got["item"]) == ("", "", "")
         await runner.cleanup()
@@ -280,8 +273,8 @@ def test_present_uses_display_names() -> None:
             await a.send(json.dumps({"type": "nick", "nick": "Ally"}))
             await _recv_type(a, PresentOut)
             async with websockets.connect(url) as b:
-                joined = await _join(b, "room:group1", "Bob")  # Bob has no nick
-                assert set(joined["present"]) == {"Ally", "Bob"}  # nick shown, username fallback
+                joined = await _join(b, "room:group1", "Bob")
+                assert set(joined["present"]) == {"Ally", "Bob"}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -294,27 +287,25 @@ def test_nick_control_cannot_change_other_users() -> None:
             await _join(a, "room:group1", "alice")
             await _join(b, "room:group1", "Bob")
             await _recv_type(a, PresentOut)
-            # a tries to forge identity in the nick frame; it only renames itself
             await a.send(json.dumps({"type": "nick", "nick": "Ally", "user": "Bob"}))
             p = await _recv_type(b, PresentOut)
-            assert set(p["users"]) == {"Ally", "Bob"}  # Bob unchanged, alice -> Ally
+            assert set(p["users"]) == {"Ally", "Bob"}
         await runner.cleanup()
 
     asyncio.run(scenario())
 
 
 def test_normalize_color() -> None:
-    assert _normalize_color("#ff4d4d") == "#ff4d4d"  # bright -> unchanged
-    assert _normalize_color("#222222") == "#737373"  # dark gray -> lifted to floor
-    assert _normalize_color("#000000") == "#737373"  # black -> lifted to floor
-    assert _normalize_color("red") == ""  # names are client-side only
-    assert _normalize_color("#abc") == ""  # only #rrggbb accepted
+    assert _normalize_color("#ff4d4d") == "#ff4d4d"
+    assert _normalize_color("#222222") == "#737373"
+    assert _normalize_color("#000000") == "#737373"
+    assert _normalize_color("red") == ""
+    assert _normalize_color("#abc") == ""
     assert _normalize_color("") == ""
     assert _normalize_color(None) == ""
 
 
 def test_a_color_frame_is_lifted_to_the_floor_stored_echoed_and_on_the_next_message() -> None:
-    # #222222 is below the legibility floor: the client must learn the lightened value, not the one it typed
     async def scenario() -> None:
         from watchparty import profiles as profmod
 
@@ -338,13 +329,12 @@ def test_color_absent_or_invalid_is_blank() -> None:
         runner, url = await _start()
         async with websockets.connect(url) as a:
             await _join(a, "room:group1", "Alice")
-            await a.send(json.dumps({"type": "msg", "text": "x"}))  # never set
+            await a.send(json.dumps({"type": "msg", "text": "x"}))
             assert (await _recv_type(a, MsgOut))["color"] == ""
-            await a.send(json.dumps({"type": "color", "color": "potato"}))  # invalid -> cleared
+            await a.send(json.dumps({"type": "color", "color": "potato"}))
             await _recv_type(a, ProfileOut)
             await a.send(json.dumps({"type": "msg", "text": "y"}))
             assert (await _recv_type(a, MsgOut))["color"] == ""
-            # and a per-message color is now ignored outright
             await a.send(json.dumps({"type": "msg", "text": "z", "color": "#ff4d4d"}))
             assert (await _recv_type(a, MsgOut))["color"] == ""
         await runner.cleanup()
@@ -359,8 +349,7 @@ def test_typing_names_the_sender_and_clears_on_stop_and_on_disconnect() -> None:
             await _join(b, "room:group1", "Bob")
             a = await websockets.connect(url)
             await _join(a, "room:group1", "Alice")
-            await _recv_type(b, PresentOut)  # Alice joined
-            # the name is the server's: a forged user/name in the frame is ignored
+            await _recv_type(b, PresentOut)
             await a.send(json.dumps({"type": "typing", "state": True, "user": "Eve", "name": "Eve"}))
             assert (await _recv_type(b, TypingOut))["users"] == [{"user": "Alice", "name": "Alice"}]
             await a.send(json.dumps({"type": "typing", "state": False}))
@@ -368,7 +357,6 @@ def test_typing_names_the_sender_and_clears_on_stop_and_on_disconnect() -> None:
             await a.send(json.dumps({"type": "typing", "state": True}))
             assert (await _recv_type(b, TypingOut))["users"] == [{"user": "Alice", "name": "Alice"}]
             await a.close()
-            # disconnect re-broadcasts presence AND clears typing
             assert (await _recv_type(b, TypingOut))["users"] == []
         await runner.cleanup()
 
@@ -381,10 +369,9 @@ def test_typing_goes_out_only_on_a_change_and_a_newcomer_learns_who_is_typing() 
         async with websockets.connect(url) as b, websockets.connect(url) as a:
             await _join(b, "room:group1", "Bob")
             await _join(a, "room:group1", "Alice")
-            await _recv_type(b, PresentOut)  # Alice joined
+            await _recv_type(b, PresentOut)
             await a.send(json.dumps({"type": "typing", "state": True}))
             assert (await _recv_type(b, TypingOut))["users"] == [{"user": "Alice", "name": "Alice"}]
-            # the same state again, and a stop from someone who wasn't typing: nothing to tell
             await a.send(json.dumps({"type": "typing", "state": True}))
             await b.send(json.dumps({"type": "typing", "state": False}))
             await a.send(json.dumps({"type": "msg", "text": "hi"}))
@@ -393,7 +380,6 @@ def test_typing_goes_out_only_on_a_change_and_a_newcomer_learns_who_is_typing() 
                 assert m["type"] != "typing", m
                 if m["type"] == "msg":
                     break
-            # someone joining now hears who is typing straight after `joined`
             async with websockets.connect(url) as c:
                 await c.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "Cara"}))
                 frames = []
@@ -401,7 +387,6 @@ def test_typing_goes_out_only_on_a_change_and_a_newcomer_learns_who_is_typing() 
                     frames.append(json.loads(await asyncio.wait_for(c.recv(), timeout=2)))
                 assert frames[0]["type"] == "joined"
                 assert frames[-1]["users"] == [{"user": "Alice", "name": "Alice"}]
-                # Bob leaving wasn't typing: Cara hears presence, but no typing frame
                 await b.close()
                 await _recv_type(c, PresentOut)
                 await a.send(json.dumps({"type": "msg", "text": "still here"}))
@@ -422,7 +407,6 @@ def test_emotes_json_serves_map_and_rev() -> None:
         runner, http, _ = await _start_app(app)
         await refresh_emotes(app)
         loop = asyncio.get_running_loop()
-        # urlopen() blocks; run off-loop so this same-thread aiohttp server can service it
         status, headers, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
         payload = json.loads(body)
         assert status == 200
@@ -473,8 +457,6 @@ def test_unchanged_refresh_broadcasts_nothing() -> None:
 
 
 def test_joined_rev_matches_emotes_json_rev_within_same_app() -> None:
-    # joined.emoteRev and /emotes.json's rev must agree WITHIN one app: the hinge of the
-    # live-update path.
     async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             cfg = default_cfg()
@@ -498,9 +480,6 @@ def test_joined_rev_matches_emotes_json_rev_within_same_app() -> None:
 
 
 def test_emotes_json_cold_cache_returns_seeded_rev_and_empty_map() -> None:
-    # Before any refresh has run, /emotes.json must reflect the config-seeded rev (see
-    # create_app: EmoteCache(rev=cfg.get("emoteRev", 0))), not a bare 0 -- a client that
-    # already has an older-but-nonzero rev needs the real seeded value to compare against.
     async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             cfg = checked_cfg({"emoteRev": 7})
@@ -524,47 +503,38 @@ def test_emotes_json_cold_cache_returns_seeded_rev_and_empty_map() -> None:
 
 
 def test_invalid_disk_config_not_overwritten_by_refresh() -> None:
-    # make_app leaves a rejected config.json on disk ON PURPOSE so the operator can repair
-    # it (see the "config.json rejected" log in make_app). The poll loop's first refresh
-    # always looks like a change ({} -> populated), so refresh_emotes must not silently
-    # overwrite that file with defaults -- while still advancing the in-memory rev and
-    # serving/broadcasting the new map normally.
     async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
-            invalid_raw = '{"historySize": 9999}'  # what make_app would have rejected
+            invalid_raw = '{"historySize": 9999}'
             with open(p, "w", encoding="utf-8") as f:
                 f.write(invalid_raw)
-            cfg = default_cfg()  # server is running with in-memory defaults
+            cfg = default_cfg()
             app = create_app(
                 cfg, p, "", emote_fetcher=stub_fetcher({"global": [emote_entry("KEKW", "k")]}), config_on_disk_ok=False
             )
             runner, http, _ = await _start_app(app)
             changed = await refresh_emotes(app)
             assert changed is True
-            assert app[keys.CONFIG]["emoteRev"] == app[keys.EMOTES].rev == 1  # in-memory rev advances
+            assert app[keys.CONFIG]["emoteRev"] == app[keys.EMOTES].rev == 1
             with open(p, encoding="utf-8") as f:
-                assert f.read() == invalid_raw  # NOT overwritten
+                assert f.read() == invalid_raw
             loop = asyncio.get_running_loop()
             status, _, body = await loop.run_in_executor(None, lambda: _http(http + "/emotes.json"))
             payload = json.loads(body)
-            assert status == 200 and payload["rev"] == 1 and "KEKW" in payload["emotes"]  # still served
+            assert status == 200 and payload["rev"] == 1 and "KEKW" in payload["emotes"]
             await runner.cleanup()
 
     asyncio.run(scenario())
 
 
 def test_make_app_flags_invalid_disk_config_as_not_ok() -> None:
-    # Wiring check: make_app must actually set config_on_disk_ok=False when it rejects the
-    # on-disk file, or the guard exercised above is dead code in production. Building the
-    # app (without starting a runner) never runs cleanup_ctx, so this can't open a real
-    # aiohttp.ClientSession or start the poll loop against the network.
     from watchparty import app as wp
 
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "config.json")
         with open(p, "w", encoding="utf-8") as f:
-            f.write('{"historySize": 9999}')  # fails validate_config
+            f.write('{"historySize": 9999}')
         orig_path = settings.CONFIG_PATH
         settings.CONFIG_PATH = p
         try:
@@ -575,10 +545,6 @@ def test_make_app_flags_invalid_disk_config_as_not_ok() -> None:
 
 
 def test_the_emote_poll_backs_off_after_failures_and_waits_long_when_clean_or_off() -> None:
-    # A PERMANENTLY bad set id (a typo pasted into /admin, or a set deleted upstream) keeps
-    # last_error set forever. Without backoff that pinned the loop at EMOTE_RETRY_SEC
-    # indefinitely -- ~1440 requests/day to 7tv.io instead of 72 -- while emotes still
-    # worked, so nothing looked wrong. Repeated failures must decay to the normal cadence.
     from watchparty.chat.emotepoll import EMOTE_POLL_SEC, EMOTE_RETRY_SEC, _next_poll_delay
 
     down = {"on": True}
@@ -597,14 +563,12 @@ def test_the_emote_poll_backs_off_after_failures_and_waits_long_when_clean_or_of
         for times in (1, 2, 4):
             await refresh_emotes(app)
             assert _next_poll_delay(app) == EMOTE_RETRY_SEC * times
-        app[keys.EMOTES].fail_streak = 500  # a set broken for a long time
-        assert _next_poll_delay(app) == EMOTE_POLL_SEC  # capped, not astronomically large
-        down["on"] = False  # not sticky: a clean cycle is back on the long delay
+        app[keys.EMOTES].fail_streak = 500
+        assert _next_poll_delay(app) == EMOTE_POLL_SEC
+        down["on"] = False
         await refresh_emotes(app)
         assert app[keys.EMOTES].last_error is None and _next_poll_delay(app) == EMOTE_POLL_SEC
 
-        # 7TV turned off: the disabled branch clears last_error but never sets last_ok, so the
-        # delay keys on last_error, or turning 7TV off would poll every EMOTE_RETRY_SEC forever
         off = checked_cfg({"sevenTv": {"enabled": False, "setIds": ["global"]}})
         app = create_app(off, scratch_path(), "", emote_fetcher=fail)
         await refresh_emotes(app)
@@ -615,7 +579,6 @@ def test_the_emote_poll_backs_off_after_failures_and_waits_long_when_clean_or_of
 
 
 def test_a_hello_never_names_or_colors_its_user() -> None:
-    # the name and color are the server's (profiles.json), set by nick / color frames and /profile
     async def scenario() -> None:
         from watchparty import profiles as profmod
 
@@ -642,11 +605,11 @@ def test_profile_frame_reaches_every_tab_of_the_same_user() -> None:
         runner, url = await _start(profiles=profmod.ProfileStore(None).load())
         async with websockets.connect(url) as a, websockets.connect(url) as b, websockets.connect(url) as c:
             await _join(a, "room:group1", "Alice")
-            await _join(b, "room:group1", "Alice")  # Alice's second tab
+            await _join(b, "room:group1", "Alice")
             await _join(c, "room:group1", "Bob")
             await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
             assert (await _recv_type(b, ProfileOut))["nick"] == "Ali"
-            assert not [m for m in await until_mark(c, a) if m["type"] == "profile"]  # Bob gets `present`
+            assert not [m for m in await until_mark(c, a) if m["type"] == "profile"]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -683,9 +646,6 @@ def test_reply_excerpt_collapses_caps_and_keeps_emoji_whole() -> None:
     emoji = reply_excerpt("😀" * 130)
     assert len(emoji) == REPLY_EXCERPT_MAX and emoji.endswith("…")
     assert reply_excerpt(None) == "" and reply_excerpt(12) == "12"
-    # Truncation boundary landing on whitespace: the pre-ellipsis rstrip() can eat a space,
-    # so the result comes out SHORTER than REPLY_EXCERPT_MAX once truncated (identical
-    # vector in tests/web/test-overlay-logic.ts — the two implementations must agree).
     ws_boundary = reply_excerpt("a" * 118 + " " + "b" * 10)
     assert ws_boundary == "a" * 118 + "…"
     assert len(ws_boundary) == 119
@@ -703,7 +663,7 @@ def test_reply_denormalizes_the_parent_quote() -> None:
             await _join(a, "room:group1", "Alice")
             await _join(b, "room:group1", "Bob")
             await a.send(json.dumps({"type": "msg", "text": "the twist is coming"}))
-            await _recv_type(a, MsgOut)  # drain Alice's own echo: msg broadcasts include the sender
+            await _recv_type(a, MsgOut)
             parent = await _recv_type(b, MsgOut)
             await b.send(json.dumps({"type": "msg", "text": "called it", "replyTo": parent["id"]}))
             child = await _recv_type(a, MsgOut)
@@ -720,7 +680,6 @@ def test_reply_denormalizes_the_parent_quote() -> None:
 
 
 def test_unknown_reply_id_still_delivers_the_message() -> None:
-    # Matches how `react` no-ops against a missing entry: never drop a person's words.
     async def scenario() -> None:
         from watchparty import profiles as profmod
 
@@ -738,8 +697,6 @@ def test_unknown_reply_id_still_delivers_the_message() -> None:
 
 
 def test_quote_survives_eviction_of_its_parent() -> None:
-    # The whole reason the quote is denormalized: history is a 2-entry deque here, so the
-    # parent is gone by the time the late joiner replays.
     async def scenario() -> None:
         from watchparty import profiles as profmod
 
@@ -757,25 +714,22 @@ def test_quote_survives_eviction_of_its_parent() -> None:
             async with websockets.connect(url) as c:
                 j = await _join(c, "room:group1", "Carol")
                 ids = [h["id"] for h in j["history"]]
-                assert parent["id"] not in ids  # parent evicted
+                assert parent["id"] not in ids
                 quoted = [h for h in j["history"] if h["replyTo"]]
                 quote = quoted[0]["replyTo"]
-                assert quote is not None and quote["text"] == "parent line"  # quote still intact
+                assert quote is not None and quote["text"] == "parent line"
         await runner.cleanup()
 
     asyncio.run(scenario())
 
 
 def test_profile_save_failure_warns_once_per_transition(caplog: pytest.LogCaptureFixture) -> None:
-    # A broken profiles.json path must not go silent (nick/color still "work" -- each
-    # browser reseeds them from localStorage on every hello -- so cross-device sync is the
-    # only symptom) NOR flood the log on every keystroke-driven /nickname or /color.
     async def scenario() -> None:
         from watchparty import profiles as profmod
 
         with tempfile.TemporaryDirectory() as d:
             bad = os.path.join(d, "nope")
-            open(bad, "w", encoding="utf-8").close()  # a FILE where profiles.json needs a DIRECTORY
+            open(bad, "w", encoding="utf-8").close()
             store = profmod.ProfileStore(os.path.join(bad, "profiles.json")).load()
             runner, url = await _start(profiles=store)
             with caplog.at_level(logging.WARNING, logger="watchparty"):
@@ -783,11 +737,10 @@ def test_profile_save_failure_warns_once_per_transition(caplog: pytest.LogCaptur
                     await _join(a, "room:group1", "Alice")
                     await a.send(json.dumps({"type": "nick", "nick": "Ali"}))
                     await _recv_type(a, ProfileOut)
-                    # Second failing write -- must not add a second warning.
                     await a.send(json.dumps({"type": "nick", "nick": "Alice2"}))
                     await _recv_type(a, ProfileOut)
             await runner.cleanup()
-        assert store.last_error  # the save really did fail both times, not a test no-op
+        assert store.last_error
         warnings = [
             r
             for r in caplog.records
@@ -798,14 +751,11 @@ def test_profile_save_failure_warns_once_per_transition(caplog: pytest.LogCaptur
     asyncio.run(scenario())
 
 
-# ---- review 2026-10-10 ----
-LONE = chr(0xD83D)  # half an emoji: what a UTF-16 .slice() leaves behind
+LONE = chr(0xD83D)
 
 
 def test_a_lone_surrogate_never_wedges_profile_or_history_writes() -> None:
-    # JSON can carry an unpaired surrogate ("\ud83d"); written with ensure_ascii=False into a UTF-8
-    # file it raised UnicodeEncodeError (not OSError), dropped the socket, and every later profile
-    # save by ANYONE raised too. Client strings are cleaned of them on the way in.
+    # JSON can carry an unpaired surrogate; writing one as UTF-8 raises UnicodeEncodeError, which is no OSError.
     async def scenario() -> None:
         from watchparty import profiles as profmod
 
@@ -822,7 +772,6 @@ def test_a_lone_surrogate_never_wedges_profile_or_history_writes() -> None:
                 assert (await _recv_type(a, ProfileOut))["nick"] == "Ali"
                 await a.send(json.dumps({"type": "msg", "text": "hi " + LONE + "there"}))
                 assert (await _recv_type(a, MsgOut))["text"] == "hi there"
-                # someone else's profile write still works (it used to raise for everyone)
                 await b.send(json.dumps({"type": "hello", "groupId": "room:group1", "user": "Bob"}))
                 await _recv_type(b, JoinedOut)
                 await b.send(json.dumps({"type": "nick", "nick": "Bobby"}))
@@ -839,7 +788,6 @@ def test_a_lone_surrogate_never_wedges_profile_or_history_writes() -> None:
 
 
 def test_a_group_id_that_is_not_a_room_id_is_refused_whole() -> None:
-    # cleaning used to let "G1\n2026-10-10 ... join group=ADMIN" in as "G12026...", capped at 128 chars
     async def scenario() -> None:
         app = create_app(default_cfg(), scratch_path(), "")
         runner, _, url = await _start_app(app)
@@ -882,15 +830,14 @@ def test_absurd_numbers_never_close_the_senders_socket() -> None:
 
 
 def test_shutdown_closes_chat_sockets_instead_of_waiting_them_out() -> None:
-    # SIGTERM used to wait ~30 s for the heartbeat to end each open socket; Docker SIGKILLs after
-    # 10 s, so the history/profile flushes on cleanup never ran.
+    # Docker SIGKILLs 10 s after SIGTERM: waiting out the heartbeat of open sockets would lose the flushes on cleanup.
     async def scenario() -> None:
         runner, url = await _start()
         a = await websockets.connect(url)
         await _join(a, "room:group1", "Alice")
         await asyncio.wait_for(runner.cleanup(), timeout=5)
         try:
-            while True:  # (the room's own frames, sent before the close, come first)
+            while True:
                 await asyncio.wait_for(a.recv(), timeout=2)
         except asyncio.TimeoutError:
             raise AssertionError("socket still open") from None
@@ -901,7 +848,6 @@ def test_shutdown_closes_chat_sockets_instead_of_waiting_them_out() -> None:
 
 
 def test_a_burst_of_nick_and_color_frames_is_one_profiles_write(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Each frame used to rewrite all of profiles.json synchronously on the event loop.
     monkeypatch.setattr(hub, "PROFILE_SAVE_DELAY_S", 0.3)
 
     async def scenario() -> None:
@@ -937,8 +883,6 @@ def test_a_burst_of_nick_and_color_frames_is_one_profiles_write(monkeypatch: pyt
 
 
 def test_emotes_etag_follows_the_rev_a_restart_bumps() -> None:
-    # After a restart the rev goes up while the map (and its hash) stays the same; an ETag of the
-    # hash alone answered 304, the browser kept the old rev, and every reconnect refetched.
     async def scenario() -> None:
         fetch = stub_fetcher({"global": [emote_entry("Kappa", "1")]})
         loop = asyncio.get_running_loop()
@@ -970,7 +914,7 @@ def test_a_socket_must_say_a_small_hello_soon(monkeypatch: pytest.MonkeyPatch) -
         monkeypatch.setattr(hub, "HELLO_WAIT_S", 0.2)
         runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
         async with websockets.connect(chat_ws(base)) as ws:
-            await asyncio.wait_for(ws.wait_closed(), 3)  # never said hello
+            await asyncio.wait_for(ws.wait_closed(), 3)
         async with websockets.connect(chat_ws(base)) as ws:
             await ws.send(json.dumps({"type": "hello", "groupId": "room:abc123", "pad": "x" * hub.HELLO_MAX}))
             assert (await _recv_type(ws, ErrorOut))["reason"] == "bad-hello"
@@ -999,7 +943,7 @@ def test_without_sign_in_another_sites_page_gets_no_chat_socket() -> None:
                     return False
 
             assert await opens(Origin=base)
-            assert await opens()  # (a script)
+            assert await opens()
             assert await opens(**{"Origin": "https://wp.example", "X-Forwarded-Host": "wp.example"})
             assert not await opens(Origin="https://evil.example")
             assert not await opens(Origin="null")

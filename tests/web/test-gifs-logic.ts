@@ -1,5 +1,3 @@
-// The room's GIFs and the viewer's own (web/src/gifs/) without a page: the form that adds one, and the list in Settings.
-// What they look like: tests/harness/render-test-gifs.html. Run: node tests/web/test-gifs-logic.ts
 import assert from 'node:assert';
 import { test } from 'node:test';
 import { canSave, createForm } from '../../web/src/gifs/form.ts';
@@ -14,7 +12,6 @@ const says = (status: number, text: string, type = 'text/plain; charset=utf-8') 
   new HttpError('/gifs', new Response(text, { status, headers: { 'Content-Type': type } }));
 const file = (name: string, size = 9) => new File([new Uint8Array(size)], name);
 
-/** A form whose server answers when the test says so. */
 function form() {
   const asked: { name: string; of: File; yes: (gif: OwnGif) => void; no: (e: object) => void }[] = [],
     ended: (OwnGif | null)[] = [],
@@ -36,7 +33,7 @@ test('a file gives its name, unless the viewer typed one', () => {
   f.pick(file('party cat.gif'));
   assert.deepStrictEqual([now().name, now().url, canSave(now())], ['party_cat', 'blob:1', true]);
   f.pick(file('dog.gif'));
-  assert.deepStrictEqual([now().name, [...pictures]], ['dog', ['blob:2']]); // the first one's preview is let go
+  assert.deepStrictEqual([now().name, [...pictures]], ['dog', ['blob:2']]);
   f.rename('mine');
   f.pick(file('cat.gif'));
   assert.strictEqual(now().name, 'mine');
@@ -54,7 +51,7 @@ test('a file too large, and one that is no picture, are not to be saved', () => 
   assert.strictEqual(now().note, 'That file is over 8 MB.');
   f.pick(bad);
   assert.strictEqual(now().note, '');
-  f.broken(big); // the news of one that is gone
+  f.broken(big);
   assert.strictEqual(now().file, bad);
   f.broken(bad);
   assert.deepStrictEqual([now().file, now().note], [null, 'That file is not a GIF or a WebP picture.']);
@@ -68,7 +65,7 @@ test('saving: asked once, and it can be sent again when the server says no', asy
   f.rename(' cat ');
   f.send();
   f.send();
-  f.giveUp(); // not while it is on its way
+  f.giveUp();
   assert.deepStrictEqual([asked.length, asked[0]?.name, ended, canSave(now())], [1, 'cat', [], false]);
   there(asked[0]).no(says(409, 'This room has that one.'));
   await settle();
@@ -83,7 +80,6 @@ test('saving: asked once, and it can be sent again when the server says no', asy
 test('why the server did not: its own words, and never the page of a proxy', async () => {
   assert.strictEqual(await whyNot(says(413, 'Too big.')), 'Too big.');
   assert.strictEqual(await whyNot(says(413, '<html>', 'text/html')), "The server couldn't do that (413).");
-  // (what aiohttp says by itself is for a log)
   assert.strictEqual(await whyNot(says(404, '404: Not Found')), "The server couldn't do that (404).");
   assert.strictEqual(
     await whyNot(says(500, '500 Internal Server Error')),
@@ -95,7 +91,6 @@ test('why the server did not: its own words, and never the page of a proxy', asy
 });
 
 const gif = (id: string, by = ''): Gif => ({ id, name: 'n' + id, ext: 'gif', by, w: 1, h: 1, size: 1 });
-/** The room's page, as much as the sets ask. */
 function room(answer: () => Promise<unknown>) {
   const asked: unknown[][] = [],
     roomMeta: RoomMeta = { by: 'bob' };
@@ -136,7 +131,7 @@ test('the list: a row that says the same is the same, whoever adds another', () 
   assert.deepStrictEqual([a?.may, b?.may], [true, false]);
   list.draw([gif('a', 'alice'), gif('c', 'bob'), gif('b', 'carol')]);
   assert.ok(rows()[0] === a && rows()[2] === b);
-  R.roomMeta = { by: 'alice' }; // the room is this viewer's now
+  R.roomMeta = { by: 'alice' };
   list.draw();
   assert.deepStrictEqual([rows()[0] === a, rows()[2]?.may], [true, true]);
 });
@@ -165,7 +160,7 @@ test('removing: asked first, once, and back with a word when the server says no'
   assert.deepStrictEqual([now().rows.map(r => r.key), now().removing, now().note], [['b'], [], '']);
   await list.remove('gone');
   void list.remove('b');
-  list.draw([]); // (gone by somebody else's hand while it is asked)
+  list.draw([]);
   await settle();
   assert.strictEqual(asked.length, 2);
 });
@@ -180,7 +175,7 @@ test('one that was added is in the list at once, and once', async () => {
   const form = there(list.store.get().form);
   form.pick(new File(['x'], 'cat.gif'));
   form.send();
-  list.draw([gif('a', 'alice'), gif('b', 'alice')]); // (the socket was quicker)
+  list.draw([gif('a', 'alice'), gif('b', 'alice')]);
   await settle();
   assert.strictEqual(list.store.get().form, null);
   assert.deepStrictEqual(

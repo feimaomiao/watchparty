@@ -1,15 +1,3 @@
-"""What is served, what goes into the image and what is deployed must agree.
-
-Or a deploy crash-loops (a module left out of the image) or serves a 404 (a web file left off a list).
-Review S12, 2026-10-31.
-- every served file (assets.WEB_ASSETS) has one source: web/<name>, or web/src/<name>.ts(x) that is built into
-  it. web/ holds nothing else but src/, dist/ and NOTICE files, so the build can copy it whole
-- web/dist/ is built, whole, and carries what isn't compiled byte for byte, but for the inline scripts of a page
-- the Dockerfile copies the whole server package and its launcher
-- when a deploy file list is named (git config watchparty.deployConf, or WP_DEPLOY_CONF): it carries
-  every server module and all the image is built from, and what it verifies is on it.
-"""
-
 from __future__ import annotations
 
 import glob
@@ -27,7 +15,6 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 
 
 def _deploy_conf() -> str:
-    """The host's own deploy file list, if this clone names one (it is never in the repo)."""
     path = os.environ.get("WP_DEPLOY_CONF", "")
     if not path:
         got = subprocess.run(
@@ -38,11 +25,10 @@ def _deploy_conf() -> str:
 
 
 DEPLOY_CONF = _deploy_conf()
-COMPRESSED = (".js", ".css", ".html", ".wasm")  # what the Dockerfile's gzip line takes from web/dist/
+COMPRESSED = (".js", ".css", ".html", ".wasm")
 
 
 def server_files() -> set[str]:
-    """The launcher, and every module and page of the watchparty package, as paths from the repo root."""
     out = {"watchparty_server.py"}
     for d, dirs, names in os.walk(os.path.join(ROOT, "watchparty")):
         dirs[:] = [x for x in dirs if x != "__pycache__"]
@@ -51,19 +37,17 @@ def server_files() -> set[str]:
 
 
 def files_in(folder: str) -> set[str]:
-    """The files directly in this folder of the repo."""
     d = os.path.join(ROOT, folder)
     return {n for n in os.listdir(d) if os.path.isfile(os.path.join(d, n)) and not n.startswith(".")}
 
 
 def stamp() -> assets.Built:
     got = assets.built()
-    assert got is not None  # (conftest.py)
+    assert got is not None
     return got
 
 
 def compiled() -> set[str]:
-    """What web/src/ was built into: a script for each entry, and a stylesheet if it imports one (build-web.ts)."""
     return set(stamp()["compiled"])
 
 
@@ -72,13 +56,11 @@ def dockerfile() -> str:
 
 
 def image_inputs() -> list[str]:
-    """What the Dockerfile copies out of the checkout, as it names it (web/*.wasm, watchparty, uv.lock)."""
     lines = [ln.split()[1:-1] for ln in dockerfile().splitlines() if ln.startswith("COPY ") and "--from" not in ln]
     return sorted({src for srcs in lines for src in srcs})
 
 
 def image_files() -> set[str]:
-    """Every file those are, from the repo's root. The checkout's own web/dist/ stays out (.dockerignore)."""
     out: set[str] = set()
     for src in image_inputs():
         for path in glob.glob(os.path.join(ROOT, src)):
@@ -113,7 +95,7 @@ def test_every_served_file_has_one_source_and_web_holds_nothing_else() -> None:
 
 def test_web_dist_is_built_and_what_is_not_compiled_is_copied_byte_for_byte() -> None:
     assert files_in("web/dist") == files_in("web") | compiled()
-    inline = re.compile(rb'<script data-inline="[^"]+"></script>')  # (a script of web/src/inline/ takes its place)
+    inline = re.compile(rb'<script data-inline="[^"]+"></script>')
     for name in files_in("web"):
         with open(os.path.join(ROOT, "web", name), "rb") as a, open(os.path.join(ROOT, "web/dist", name), "rb") as b:
             around, built = inline.split(a.read()), b.read()
@@ -129,13 +111,11 @@ def test_the_image_has_all_the_build_uses() -> None:
 
 
 def test_a_check_over_our_scripts_misses_none_that_is_served() -> None:
-    """As the check for Jellyfin's old headers does, which asks own_scripts()."""
     served = {n.removesuffix(".js") for n in assets.WEB_ASSETS if n.endswith(".js") and n not in vendored_scripts()}
     assert served <= {p.stem for p in own_scripts()}
 
 
 def test_a_script_in_web_is_somebody_elses() -> None:
-    """Ours are web/src/'s, where tsc and eslint look. .prettierignore has the others' names."""
     ours = {n for n in files_in("web") if n.endswith(".js")} - vendored_scripts()
     assert not ours, "scripts in web/ that no package's NOTICE is for: write them in web/src/: %s" % sorted(ours)
 

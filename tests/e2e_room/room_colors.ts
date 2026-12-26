@@ -1,41 +1,19 @@
-// End-to-end: a room's colors, against the REAL watchparty server and a REAL Jellyfin sign-in (the
-// harness, tests/harness/render-test-room-home.html, has no room page and no server). Two headless Chromes,
-// signed in with Quick Connect as on the real page: wp-alice and wp-bob.
-//   1. the homepage is drawn in its one room's colors (none: amber). New room there takes a color no room has,
-//      the page shows it, and Cancel puts it back
-//   2. she makes the room: it opens in that color, amber never drawn on the way; so it does for him
-//   3. in Settings, This room, she picks another: his page changes at once, without a reload, his chat too,
-//      and one pop-up says who did it, on his page only
-//   4. he drags a background: on his page only. She picks an accent meanwhile: his drag stays, and once he
-//      closes the picker both pages have both
-//   5. a reload keeps the colors, amber never drawn on the way
-//   6. light mode, his own: Settings, Appearance; the page is light, the picture, the dock and her page stay dark, in
-//      the room's colors; a reload is light from its first frame on, so are the homepage and the guide; and it
-//      follows the device when told to
-//   7. signed out, the same address asks to sign in, in amber
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
-//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
-//   node tests/e2e_room/room_colors.ts [screenshot-dir]
 import type { Page } from 'playwright';
 import { listOf, shape, text } from '../../web/src/shared/shape.ts';
 import * as L from './lib.ts';
 
 declare global {
   interface Window {
-    /** watchColors: the page's accents and its modes, in the order they came. */
     __accents: string[];
     __modes: string[];
-    /** Until the next load: a mark, and what the pop-ups said of colors. */
     __same?: boolean;
     __said: string[];
   }
 }
 
-const shot = L.camera(process.argv[2]); // a folder: home.png, newroom.png, settings.png… go there
+const shot = L.camera(process.argv[2]);
 const readRooms = shape({ rooms: listOf(shape({ name: text }, { theme: (x: unknown) => x })) }, {});
 
-// What a page is drawn in, from its first line on: every accent <html> is given, and every one a frame was
-// painted with once the body has something to see
 function watchColors() {
   const seen: string[] = (window.__accents = []),
     modes: string[] = (window.__modes = []);
@@ -72,7 +50,6 @@ try {
     p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--wp-accent-rgb').trim());
   const back = (p: Page) => p.evaluate(() => getComputedStyle(document.body).getPropertyValue('--wp-base-rgb').trim());
   const turns = (p: Page, c: string) => L.until(async () => (await accent(p)) === c, 5000);
-  // (what a page is drawn in, once it has drawn a frame: right after a load it may not have)
   const drawn = (p: Page) => p.waitForFunction(() => window.__accents.length && window.__modes.length);
   const accents = (p: Page) => drawn(p).then(() => p.evaluate(() => window.__accents));
   const cards = () =>
@@ -80,7 +57,6 @@ try {
       .then(r => r.json())
       .then(r => readRooms(r)?.rooms ?? []);
 
-  // 1. the homepage, and New room's own pick
   await L.signIn(A, ta, srv.url + '/');
   L.ck('1 the sign-in and an empty homepage: amber', (await accents(A)).join('; ') === AMBER, await accents(A));
   await L.makeRoom(srv, ta, { name: 'Plain room' });
@@ -94,7 +70,6 @@ try {
   await A.click('#wp-editor .wp-ed-foot button:not(.wp-primary)');
   L.ck('1 Cancel puts it back', await turns(A, AMBER), await accent(A));
 
-  // 2. the room opens in it
   await A.click('#wp-newroom');
   await A.fill('#wp-editor .wp-ed-name', 'Color check');
   await A.click('#wp-editor .wp-ed-foot .wp-primary');
@@ -111,14 +86,13 @@ try {
   await inRoom(B);
   L.ck('2 he comes in: amber to sign in, then the room’s', await turns(B, BLUE), await accents(B));
 
-  // 3. a pick in Settings, live
   for (const p of [A, B]) {
     await p.waitForSelector('.wp-dock .wp-btn', { timeout: 15000 });
     if (!(await p.evaluate(() => document.body.classList.contains('wp-chat-docked'))))
       await p.click('.wp-dock .wp-btn');
     await p.waitForSelector('.wp-panel [data-wp="input"]', { state: 'visible', timeout: 8000 });
     await p.evaluate(() => {
-      window.__same = true; // (gone after a reload)
+      window.__same = true;
       window.__said = [];
       new MutationObserver(() => {
         const t = document.body.innerText.match(/\S+ changed the room's colors/g);
@@ -139,7 +113,6 @@ try {
   await shot(A, 'settings.png');
   await shot(B, 'room.png');
 
-  // 4. his drag, her pick meanwhile
   await settings(B);
   const PICKER = '#wp-roomcolors .wp-swatch-bg input';
   const drag = (hex: string) =>
@@ -168,7 +141,6 @@ try {
   L.ck('4 the picker closed: both have both', both && (await accent(B)) === LEMON && (await back(B)) === his1);
   await shot(B, 'background.png');
 
-  // 5. a reload
   await B.reload();
   await inRoom(B);
   await L.sleep(500);
@@ -182,8 +154,6 @@ try {
   L.ck('5 the homepage: the featured room’s', (await turns(B, LEMON)) && (await back(B)) === his1, await accent(B));
   await shot(B, 'home.png');
 
-  // 6. light mode
-  // what an area is drawn on, light or dark, by the text color it gives what is in it
   const area = (p: Page, sel: string) =>
     p.$eval(sel, e => {
       const [r = NaN, g = NaN, b = NaN] =
@@ -229,7 +199,7 @@ try {
     (await modes(B)) === 'light' && (await accents(B)).join('; ') === wants.accent && (await back(B)) === wants.base,
     [await modes(B), await accents(B), wants]
   );
-  await B.click('#wp-settings-close'); // (a reload keeps Settings open, and closes the chat)
+  await B.click('#wp-settings-close');
   await B.click('.wp-dock .wp-btn');
   await A.click('#wp-settings-close');
   const say = async (p: Page, words: string) => {
@@ -261,7 +231,6 @@ try {
   L.ck('6 ...and when it turns dark', !!(await L.until(async () => (await shows(B)) === DARK, 5000)), await areas(B));
   await B.click('#wp-mode [data-mode="light"]');
 
-  // 7. signed out
   await B.evaluate(() => localStorage.removeItem('wp_room_auth'));
   await B.goto(url);
   await B.waitForFunction(() => !document.getElementById('wp-signin')?.hidden);

@@ -1,8 +1,3 @@
-"""Account pictures (filestore.FileStore; POST / DELETE /profile/picture, GET /pictures/<id>.jpg).
-
-What is taken, how it is served, who hears of it, and that no file outlives the profile that had it.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -28,7 +23,6 @@ GOOD = "g00dtoken0123456789"
 
 
 def jpeg(w: int = 256, h: int = 256, sof: int = 0xC0, pad: int = 0) -> bytes:
-    """The start of a JPEG, as far as the server reads one: an APP0, a frame header, then picture data."""
     app0 = b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
     frame = b"\xff" + bytes([sof]) + b"\x00\x11\x08" + h.to_bytes(2) + w.to_bytes(2) + b"\x03" + bytes(9)
     return b"\xff\xd8" + app0 + frame + b"\xff\xda\x00\x02" + bytes(pad) + b"\xff\xd9"
@@ -53,12 +47,12 @@ async def _start(
     "data, ok",
     [
         (jpeg(), True),
-        (jpeg(sof=0xC2), True),  # progressive
+        (jpeg(sof=0xC2), True),
         (jpeg(p.PICTURE_SIDE_MAX, 8), True),
-        (jpeg(p.PICTURE_SIDE_MAX + 1, 8), False),  # a small file that unpacks huge
+        (jpeg(p.PICTURE_SIDE_MAX + 1, 8), False),
         (jpeg(0, 8), False),
         (jpeg(pad=p.PICTURE_MAX), False),
-        (jpeg()[:24], False),  # cut off before its size
+        (jpeg()[:24], False),
         (b"\xff\xd8\xff" + b"\xff" * 64, False),
         (b"\xff\xd8\xff\xda\x00\x02", False),
         (b"\x89PNG\r\n\x1a\n" + bytes(64), False),
@@ -81,20 +75,16 @@ def test_upload_serve_replace_remove() -> None:
             assert r.status == 200 and os.listdir(folder) == [first + ".jpg"]
             assert (await (await s.get(base + "/profile", headers=ALICE)).json())["pic"] == first
             assert (await (await s.get(base + "/profile", headers=BOB)).json())["pic"] == ""
-            # an <img> asks with no sign-in; whatever the file is, it can only be a picture
             r = await s.get(base + "/pictures/" + first + ".jpg")
             assert r.status == 200 and await r.read() == jpeg()
             assert r.headers["Content-Type"] == "image/jpeg" and r.headers["X-Content-Type-Options"] == "nosniff"
             assert "default-src 'none'" in r.headers["Content-Security-Policy"]
             assert "immutable" in r.headers["Cache-Control"] and "private" in r.headers["Cache-Control"]
-            # saved already: a crash now loses nothing
             assert p.ProfileStore(path, folder).load().get("alice")["pic"] == first
-            # another takes its place, under another address
             r = await s.post(base + "/profile/picture", data=jpeg(200, 200), headers=ALICE)
             second = (await r.json())["pic"]
             assert second != first and os.listdir(folder) == [second + ".jpg"]
             assert (await s.get(base + "/pictures/" + first + ".jpg")).status == 404
-            # a name or color change keeps it
             r = await s.post(base + "/profile", json={"nick": "Ally"}, headers=ALICE)
             assert (await r.json())["pic"] == second
             r = await s.delete(base + "/profile/picture", headers=ALICE)
@@ -157,7 +147,6 @@ def test_the_room_hears_it_and_a_joiner_gets_everyones() -> None:
             m = await recv_type(b, PresentOut)
             while not m["who"][0]["pic"]:
                 m = await recv_type(b, PresentOut)
-            # (the names as before, for a tab from before pictures)
             assert m["users"] == ["alice", "bob"]
             assert m["who"] == [
                 {"user": "alice", "name": "alice", "pic": pic},
@@ -165,7 +154,6 @@ def test_the_room_hears_it_and_a_joiner_gets_everyones() -> None:
             ]
             card = (await (await s.get(base + "/rooms.json", headers=BOB)).json())["rooms"][0]
             assert card["people"] == ["alice", "bob"] and card["who"] == m["who"]
-            # one who wrote in the chat and left is still drawn with theirs
             await a.send('{"type": "msg", "text": "hi"}')
             await recv_type(b, MsgOut)
             await a.close()
@@ -181,7 +169,7 @@ def test_the_room_hears_it_and_a_joiner_gets_everyones() -> None:
 
 def test_a_folder_that_cannot_be_written_keeps_the_old_profile() -> None:
     blocked = scratch_path("pictures")
-    with open(blocked, "w", encoding="utf-8") as f:  # a file where the folder should be
+    with open(blocked, "w", encoding="utf-8") as f:
         f.write("x")
 
     async def scenario() -> None:
@@ -195,14 +183,13 @@ def test_a_folder_that_cannot_be_written_keeps_the_old_profile() -> None:
 
 
 def test_a_profile_that_cannot_be_saved_keeps_both_pictures() -> None:
-    # the old one is what profiles.json still names: after a restart it must be there
     folder, path = scratch_path("pictures"), scratch_path("profiles.json")
 
     async def scenario() -> None:
         runner, base, _ = await _start(pictures_dir=folder, profiles_path=path)
         async with aiohttp.ClientSession() as s:
             old = (await (await s.post(base + "/profile/picture", data=jpeg(), headers=ALICE)).json())["pic"]
-            os.mkdir(path + ".tmp")  # the atomic write's temp file can't be made
+            os.mkdir(path + ".tmp")
             new = (await (await s.post(base + "/profile/picture", data=jpeg(), headers=ALICE)).json())["pic"]
             assert sorted(os.listdir(folder)) == sorted([old + ".jpg", new + ".jpg"])
             assert p.ProfileStore(path).load().get("alice")["pic"] == old
@@ -223,8 +210,7 @@ def test_files_no_profile_has_are_swept_at_start() -> None:
             f.write(b"x")
     assert orphan in os.listdir(folder)
     p.ProfileStore(path, folder).load()
-    assert sorted(os.listdir(folder)) == sorted([kept, "notes.txt"])  # (only what this store named)
-    # a profiles.json that can't be read is set aside, to be mended by hand: its pictures are not touched
+    assert sorted(os.listdir(folder)) == sorted([kept, "notes.txt"])
     with open(path, "w", encoding="utf-8") as f:
         f.write("{")
     assert p.ProfileStore(path, folder).load().recovered

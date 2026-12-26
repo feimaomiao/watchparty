@@ -1,5 +1,3 @@
-// The Colors block, what the page is drawn in, and light or dark (web/src/colors/): what is shown, sent and kept. How the
-// colors are made readable is in test-room-logic.ts. Run: node tests/web/test-colors-logic.ts
 import assert from 'node:assert';
 import { mock } from 'node:test';
 import { createBlock, shownTheme } from '../../web/src/colors/block.ts';
@@ -14,7 +12,6 @@ const AMBER = '#ffb454',
   BLUE = '#93b5ff',
   ROSE = '#f7a1cf',
   NAVY = '#101c30';
-/** A block on a room: what it previewed, and what it sent. `down`: the room can't be reached. */
 function on(theme: Theme | null) {
   const previews: (Theme | null | undefined)[] = [],
     sent: (Theme | null)[] = [],
@@ -30,7 +27,6 @@ function on(theme: Theme | null) {
   return Object.assign(t, { block, now: () => shownTheme(block.store.get()), given: () => block.store.get().given });
 }
 
-// ---- a suggestion ----
 {
   const t = on(null);
   eq('nothing picked: what the two pickers start from', t.given(), { accent: AMBER, bg: '#101014' });
@@ -45,7 +41,6 @@ function on(theme: Theme | null) {
   eq('one that can’t be sent: as it was', [t.sent.length, t.now(), t.given().accent], [2, null, AMBER]);
 }
 
-// ---- a drag in a browser's picker ----
 {
   const t = on({ accent: ROSE });
   t.block.enter('bg');
@@ -71,7 +66,6 @@ function on(theme: Theme | null) {
   );
 }
 
-// ---- the field is left ----
 {
   const t = on(null);
   const drag = () => {
@@ -104,7 +98,6 @@ function on(theme: Theme | null) {
   eq('...until it is left', [t.given().accent, t.previews], [BLUE, []]);
 }
 
-// ---- what the page is drawn in ----
 {
   const vars = new Map<string, string>();
   let said = 0;
@@ -118,15 +111,14 @@ function on(theme: Theme | null) {
   paint.preview({ accent: BLUE });
   drawn({ accent: BLUE });
   paint.show({ bg: NAVY });
-  drawn({ accent: BLUE }); // (a color being picked wins)
+  drawn({ accent: BLUE });
   paint.preview(null);
-  drawn(null); // (the default is a color too)
+  drawn(null);
   paint.preview(undefined);
   drawn({ bg: NAVY });
   eq('each time it is said', said, 5);
 }
 
-// ---- light or dark ----
 {
   const kept = new Map<string, string>();
   let said = 0;

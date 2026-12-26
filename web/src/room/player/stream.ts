@@ -1,4 +1,3 @@
-// A load played from Jellyfin: the file itself, or what it converts it to, through hls.js.
 import { CodedError } from '../../shared/errors.ts';
 import { directSound } from '../../shared/jellyfin.ts';
 import type { Player } from '../app.ts';
@@ -16,14 +15,14 @@ import type { HlsPlayer } from './hls.ts';
 import { clearSrc, setSrc } from './media-src.ts';
 import { failed, playDone } from './play-row.ts';
 
-const RELOAD_WAIT_MS = 5000, // a stream given up on loads again from scratch after this
-  TP_KEEP = 400, // fragments kept, of what the page measures with
+const RELOAD_WAIT_MS = 5000,
+  TP_KEEP = 400,
   FRAGS_KEEP = 60;
 
 export function stream(me: Player, v: HTMLVideoElement, play: PlayAnswer): void {
   const { ms } = play;
   me.stage = 'media';
-  me.jf = true; // Jellyfin's own stream (not a copy): sync/player.ts may load it again (reloadAt)
+  me.jf = true;
   if (ms.SupportsDirectPlay && !play.noDirect && me.burn == null) {
     me.kind = 'file';
     me.method = 'DirectPlay';
@@ -50,21 +49,19 @@ async function converted(me: Player, v: HTMLVideoElement, url: string): Promise<
     return;
   }
   if (!Hls.isSupported()) {
-    me.failWhy = 'no MediaSource'; // (no second try: it would go the same way)
+    me.failWhy = 'no MediaSource';
     failed("This browser can't play a video the server has to convert.");
     return;
   }
-  // a deep buffer (600 s; the byte cap above Chrome's MSE quota): a stall-proof bank, and
-  // what downloads alongside the stream judge by
+  // (maxBufferSize is above Chrome's MSE quota)
   const hls = (me.hls = new Hls({
-    startPosition: loadFrom(me.startAt), // (the room's own jump to startAt follows: sync/player.ts apply)
-    fLoader: trueTimeLoader(Hls.DefaultConfig.loader), // each piece at its real time
+    startPosition: loadFrom(me.startAt),
+    fLoader: trueTimeLoader(Hls.DefaultConfig.loader),
     maxBufferLength: 600,
     maxMaxBufferLength: 600,
     maxBufferSize: 200e6,
     backBufferLength: 90
   }));
-  // how late hls.js puts the picture, the last time it timed it: 0 with the loader above
   hls.on(Hls.Events.INIT_PTS_FOUND, (_, { initPTS, timescale }) => {
     if (R.P !== me || typeof initPTS !== 'number' || !timescale || !(timescale > 0)) return;
     me.ptsShift = Math.round((-initPTS / timescale) * 1000) / 1000;
@@ -73,16 +70,15 @@ async function converted(me: Player, v: HTMLVideoElement, url: string): Promise<
   const recovered = { net: 0, media: 0, pos: null };
   hls.on(Hls.Events.ERROR, (_, d) => {
     if (!d.fatal || R.P !== me) return;
-    // the browser refused this stream's video (HEVC in fMP4): the same item again as H.264
+    // bufferAppendError: the browser refused this stream's video (HEVC in fMP4)
     if (d.details === 'bufferAppendError' && !me.h264) {
       playDone('failed');
       R.loadAgain(me, { h264: true, trigger: 'fallback', tries: 0 });
       return;
     }
-    // (the playlist itself didn't come: loading on can't fetch it again, only a fresh load can)
+    // (hls.js can't fetch a playlist again by loading on: only a fresh load can)
     const act = d.details?.startsWith('manifest') ? 'fail' : hlsRecovery(recovered, errorKind(d, Hls), v.currentTime);
-    // (a moment first, longer each time: 2026-11-25 Jellyfin was restarting its encode at the seek,
-    // and five loads at once all failed inside it)
+    // (Jellyfin can still be restarting its encode after a seek)
     if (act === 'net')
       setTimeout(() => {
         if (R.P === me) hls.startLoad();
@@ -93,7 +89,6 @@ async function converted(me: Player, v: HTMLVideoElement, url: string): Promise<
   hls.loadSource(url);
   hls.attachMedia(v);
 }
-/** What came in and how fast, for the link's measure and the telemetry. */
 function measure(me: Player, hls: HlsPlayer, on: NonNullable<Window['Hls']>['Events']): void {
   const abr: NonNullable<Player['abr']> = (me.abr = { tp: [], frags: [] });
   hls.on(on.FRAG_LOADED, (_, { frag: { stats } }) => {
@@ -108,8 +103,6 @@ function measure(me: Player, hls: HlsPlayer, on: NonNullable<Window['Hls']>['Eve
     if (abr.frags.length > FRAGS_KEEP) abr.frags.shift();
   });
 }
-// A stream that won't recover: loaded once more from scratch, as Retry would (a fallback from a copy
-// asks for the copy or its pieces again: one gone is no longer offered), then the Retry message.
 function giveUp(me: Player, text: string, why: string): void {
   me.failWhy = why;
   if (lateLoad(me.tries) === 'fail') {
@@ -117,13 +110,11 @@ function giveUp(me: Player, text: string, why: string): void {
     return;
   }
   playDone('failed');
-  // (after a moment: what broke it -- Jellyfin restarting an encode -- may still be going on)
   if (me.retryT) return;
   msg('Reconnecting to the stream…');
   me.retryT = setTimeout(() => {
     if (R.P !== me || R.failed) return;
     R.loadAgain(me, {
-      // (a copy that failed and is still here stays out of it: it would fail again)
       noCopy: me.noCopy && !(me.why === 'copy-failed' && !copyHere(me.item)),
       trigger: 'retry',
       tries: me.tries + 1

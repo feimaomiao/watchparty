@@ -4,13 +4,6 @@ import { V } from './state.ts';
 import { SELF } from './types.ts';
 import type { Tile } from './types.ts';
 
-// Tell call.js how big the other people's pictures really are on screen, so they send no more
-// than that (see tierForDisplay): the tallest visible remote picture in device pixels, any
-// picture-in-picture window counts as full size, hidden video as nothing.
-// Per person when call.js supports it: a camera outside this viewer's rotation (no tile) isn't
-// sent at all; a tile tucked away (PiP / hidden) keeps the smallest live tier (1 px).
-// A tile in the video tab (popOut) is measured in that window; while that tab is out of sight
-// it counts as hidden.
 function tileHeight(t: Tile): number {
   const d = t.el.ownerDocument,
     w = d.defaultView;

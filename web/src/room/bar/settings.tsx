@@ -1,4 +1,3 @@
-// Sound, subtitles and quality: what the tune button opens.
 import type { ReactNode } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Icon } from '../../ui/icon.tsx';
@@ -68,7 +67,6 @@ function TrackRow({
   );
 }
 
-/** For everyone in the room, only with a subtitle on. */
 function Timing() {
   const offset = useStore(bar, b => b.offset),
     on = useStore(bar, b => kindOn(b.tracks) !== null);
@@ -183,7 +181,6 @@ function ColorRow({
     </>
   );
 }
-/** How text subtitles look, for everyone: only with one of those on (ASS brings its own look, and PGS is pictures). */
 function Style() {
   const text = useStore(bar, b => kindOn(b.tracks) === 'text'),
     font = useStore(bar, b => b.look.font);
@@ -252,7 +249,7 @@ function Quality() {
         aria-label="Quality"
         className="max-w-65 flex-1"
         value={value}
-        onFocus={() => R.qualityMenu()} // (what's measured may have changed since)
+        onFocus={() => R.qualityMenu()}
         onChange={e => R.pickQuality(e.target.value)}
       >
         {choices.map(c => (

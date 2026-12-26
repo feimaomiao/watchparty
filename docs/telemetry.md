@@ -146,7 +146,7 @@ In a call, each page reports on every other caller about every 30 s (`callstats`
 trip, loss, rates and picture sizes each way, the quality limits in force and that viewer's own
 quality settings, the layout, and who the other caller is. `callevent` rows are joins, camera
 fallbacks and errors; `call` rows are the calls themselves, with who was in them. The fields are
-listed at the top of `watchparty/call/calltel.py`.
+`StatsReport`, `EventReport` and `CallDetails` in `watchparty/call/calltel.py`.
 
 ## The relay probe
 

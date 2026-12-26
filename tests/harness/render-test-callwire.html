@@ -4,9 +4,6 @@
 <link rel="stylesheet" href="../../web/dist/chat-overlay.css">
 <link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
-<!-- The overlay <-> call.js seam: call frames on the chat socket reach call.js, and call.js's sends
-     go out on the chat socket. Real chat-overlay.js + real call.js; the socket is a scriptable stub.
-     Title: CALLWIRE_OK / CALLWIRE_FAIL: <reasons>. -->
 <script src="room-host-stub.js"></script>
 <script>
   fakeSocket();
@@ -19,8 +16,6 @@
     function ck(n, c) { if (!c) fails.push(n); }
     function deliver(obj) { window.__wpSocket.onmessage({ data: JSON.stringify(obj) }); }
     var MEM = { id: 'cbbbb-2222', user: 'Bob', nick: 'Bobby', cam: true, mic: true, grace: false };
-    // 1 s: first tick has connected the socket; deliver joined with a live call BEFORE checking
-    // that call.js is loaded, so an early frame exercises the overlay's buffer.
     setTimeout(function () {
       ck('socket opened', !!window.__wpSocket && window.__wpSocket.readyState === 1);
       deliver({ type: 'joined', room: 'room:harness1', you: 'Alice', nick: '', color: '', history: [], present: ['Alice', 'Bobby'],
@@ -34,12 +29,10 @@
         ck('joined.room reached call.js', C._debug.S.lastRoom === 'room:harness1');
         deliver({ type: 'call-state', members: [MEM, { id: 'ccccc-3333', user: 'Cara', nick: '', cam: false, mic: true, grace: false }] });
         ck('call-state reached call.js', C.snapshot().members.length === 2);
-        // call.js -> chat socket
         var n0 = window.__wpSocket.sent.length;
         C._debug.S.send({ type: 'call-leave' });
         var last = window.__wpSocket.sent[window.__wpSocket.sent.length - 1];
         ck('call.js sends ride the chat socket', window.__wpSocket.sent.length === n0 + 1 && JSON.parse(last).type === 'call-leave');
-        // a member's resume after a server restart: its joined knows no pure mode, the resume brings it
         var S = C._debug.S, room0 = S.room;
         S.inCall = true; S.room = 'room:harness1'; S.admitted = true; S.roomPure = { on: true, by: 'Bobby', paused: false, live: true };
         deliver({ type: 'joined', room: 'room:harness1', you: 'Alice', nick: '', color: '', history: [], present: ['Alice'],
@@ -48,7 +41,6 @@
         ck('a resume after a restart carries the call\'s pure mode', res.type === 'call-join' && res.resume === true && res.pure === true);
         ck('... and pure mode holds meanwhile', S.roomPure.on === true);
         S.inCall = false; S.room = room0; S.admitted = false; S.roomPure = { on: false, by: '', paused: false, live: false }; S.members = [MEM];
-        // chat frames still go to the chat, not only to call.js
         deliver({ type: 'msg', id: '1', user: 'Bob', nick: 'Bobby', text: 'hi', ts: 1, reactions: {} });
         ck('chat msg still rendered', /hi/.test((document.querySelector('[data-wp="msgs"]') || {}).textContent || ''));
         done();

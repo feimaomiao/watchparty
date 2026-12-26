@@ -1,4 +1,3 @@
-// The pairs of the mesh: one connection to each person, from the first offer to its end.
 import type { IceServer } from '../shared/protocol.gen.ts';
 import { ctlSend, sendDownCaps } from './ctl.ts';
 import { dtxDesc, isOfferer, isPolite, newCallId, preferCodec, rtcConfig, sigRoute } from './pairing.ts';
@@ -12,18 +11,13 @@ import { MOVIE_V } from './tiers.ts';
 import type { Peer } from './types.ts';
 import { emit } from './view.ts';
 
-const RESTART_QUIET_MS = 5000; // an offerer's fresh, still-connecting pc ignores restart requests
+const RESTART_QUIET_MS = 5000;
 
-// the server's STUN/TURN for mesh pairs (call-ok ice). Kept off S: snapshot() and callstats must
-// never carry TURN credentials.
 let serverIce: IceServer[] | null = null,
   serverRelay = false;
 
 const iOffer = (id: string): boolean => S.id !== null && isOfferer(S.id, id);
 
-// ---- signaling: the peer's own data channel once open, the chat socket before that ----
-// Every signaling message carries the sending pc's generation `g`, so a message from a pc the
-// receiver has already replaced (or that replaced the receiver's view) is recognized.
 function sig(peer: Peer, kind: 'offer' | 'answer' | 'ice' | 'restart', data: unknown): void {
   if (sigRoute(peer.ctl.readyState, peer.pc.connectionState) === 'ctl') {
     try {
@@ -34,22 +28,18 @@ function sig(peer: Peer, kind: 'offer' | 'answer' | 'ice' | 'restart', data: unk
   wsSend({ type: 'rtc', to: peer.id, kind, data: { g: peer.gen, d: data } });
 }
 
-/** A signal of somebody's: from the server's `rtc`, or their `ctl`. `kind`, `g` and `data` are as they sent them. */
 export function incoming(id: string, kind: unknown, g: unknown, data: unknown): void {
   if (!S.inCall || id === S.id) return;
-  // Peer signaling that arrives before the server has answered our join waits (the call's
-  // members offer as soon as we're on the roster).
   if (!S.admitted) {
     if (S.pendingRtc.length < 200) S.pendingRtc.push([id, kind, g, data]);
     return;
   }
   let peer = S.peers[id];
   if (kind === 'restart') {
-    // The answerer rebuilt its pc and needs a fresh offer (only offerers make them).
     if (!iOffer(id)) return;
     if (peer) {
-      if (peer.remoteGen === g) return; // already talking to it
-      if (!peer.everConnected && Date.now() - peer.createdAt < RESTART_QUIET_MS) return; // offer in flight
+      if (peer.remoteGen === g) return;
+      if (!peer.everConnected && Date.now() - peer.createdAt < RESTART_QUIET_MS) return;
       closePeer(id, 'restart requested');
     }
     ensurePeer(id, false);
@@ -93,7 +83,7 @@ function handleSig(peer: Peer, kind: unknown, data: unknown): void {
         peer.negotiated = true;
         return;
       }
-      attachLocal(peer); // answerer: send on the offered transceivers
+      attachLocal(peer);
       return pc.setLocalDescription().then(function () {
         peer.negotiated = true;
         sig(peer, 'answer', ours(pc));
@@ -104,19 +94,12 @@ function handleSig(peer: Peer, kind: unknown, data: unknown): void {
     });
 }
 
-/** The description just set here, as it is sent. */
 function ours(pc: RTCPeerConnection): RTCSessionDescriptionInit {
   if (!pc.localDescription) throw new Error('no local description');
   return dtxDesc(pc.localDescription.toJSON());
 }
 
-// Put our tracks on the (audio, video) transceivers. Offerer: at creation. Answerer: once the
-// offer created them. The video transceiver exists even with the camera off, so a camera
-// toggle is replaceTrack — never a renegotiation.
-// Both senders go in ONE stream (S.local, the same object all call long), before the answer is
-// made: a browser lip-syncs a person's audio and video only when they share a stream. The
-// answerer's used to go out in none ("a=msid:-"), so whoever joined first got the later
-// joiner's voice and picture drifting apart until a reload (2026-10-12).
+// A browser lip-syncs a person's audio and video only when they share a stream, so both senders go in S.local.
 function attachLocal(peer: Peer): void {
   for (const tr of peer.pc.getTransceivers()) {
     const kind = tr.receiver?.track?.kind;
@@ -144,8 +127,7 @@ function attachLocal(peer: Peer): void {
   }
 }
 
-// preferCodec on a video transceiver, where the browser can (both ends do it: the offer lists
-// codecs in the offerer's order, the answer picks in the answerer's).
+// Both ends need it: the offer lists codecs in the offerer's order, the answer picks in the answerer's.
 function preferVp9(tr: RTCRtpTransceiver): void {
   try {
     if (!tr.setCodecPreferences || !window.RTCRtpReceiver || !RTCRtpReceiver.getCapabilities) return;
@@ -156,19 +138,13 @@ function preferVp9(tr: RTCRtpTransceiver): void {
   }
 }
 
-// announce: a non-offerer that builds its pc on its own (roster, reconcile) asks the offerer
-// for a fresh offer; one built because an offer just arrived doesn't.
 export function ensurePeer(id: string, announce: boolean): Peer {
   const there = S.peers[id];
   if (there) return there;
   const pc = new RTCPeerConnection(rtcConfig(serverIce, serverRelay));
   const remote = new MediaStream();
-  // negotiated, fixed id: both sides have it with no glare and no extra round trip
   const ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
-  // call photos' bytes, peer to peer (a 4K still is MBs: over the chat socket it queued every
-  // chat line and signaling frame behind it). Its own channel so ctl is never stuck behind one.
-  // A negotiated channel opens whatever the other side runs, so it's used only when the request
-  // says the requester has it (takePhoto's p2p); an older peer never gets a byte on it.
+  // A negotiated channel opens whatever the other side runs, so it is used only when the requester says p2p.
   const photoCh = pc.createDataChannel('photo', { negotiated: true, id: 1 });
   photoCh.binaryType = 'arraybuffer';
   const peer: Peer = {
@@ -189,13 +165,13 @@ export function ensurePeer(id: string, announce: boolean): Peer {
     adapt: initialAdapt(),
     avFrames: null,
     avAPkts: null,
-    flow: null, // flowStep
+    flow: null,
     avLast: null,
     applied: { v: -1, a: -1 },
     badSince: null,
     inTier: null,
     level: 0,
-    displayV: MOVIE_V, // (until the overlay reports how big their picture is: setDisplayHeights)
+    displayV: MOVIE_V,
     sentDown: null,
     gen: newCallId(),
     remoteGen: null,
@@ -262,7 +238,6 @@ export function ensurePeer(id: string, announce: boolean): Peer {
     emit();
   };
   if (iOffer(id)) {
-    // offerer: fixed transceiver order (audio, video) so both ends agree without inspection
     peer.tx.audio = pc.addTransceiver(sendTrack('audio') || 'audio', {
       direction: 'sendrecv',
       streams: S.local ? [S.local] : []
@@ -280,7 +255,6 @@ export function ensurePeer(id: string, announce: boolean): Peer {
   return peer;
 }
 
-/** What the roster says of them. Somebody who isn't on it (a server that has just started) is as they last were. */
 export function noteMember(peer: Peer): void {
   const m = memberOf(peer.id);
   if (!m) return;
@@ -290,7 +264,7 @@ export function noteMember(peer: Peer): void {
   peer.remoteMic = !!m.mic;
   peer.grace = !!m.grace;
   peer.photos = m.photos === true;
-  applyVol(peer); // (the name, by which their volume is kept, may be new)
+  applyVol(peer);
 }
 
 export function closePeer(id: string, why: string): void {
@@ -327,8 +301,6 @@ function onCtl(peer: Peer, raw: unknown): void {
   else if (m?.t === 'bye') closePeer(peer.id, 'bye');
 }
 
-// New credentials (a later call-ok: a rejoin, a reconnect): the pairs already up take them for
-// their next ICE restart, the relay-only switch too. A browser that refuses the change keeps the ones it has.
 export function noteIce(ice: IceServer[] | null, relay: boolean): void {
   serverIce = ice;
   serverRelay = relay;

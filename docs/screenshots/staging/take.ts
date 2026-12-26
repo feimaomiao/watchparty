@@ -1,8 +1,3 @@
-// Stages a Friday-evening watch party in the real app and takes the README's five screenshots.
-// run.sh starts Jellyfin and watchparty first and converts the PNGs; run it rather than this.
-// Three people, each in their own Chrome with a still photo as the camera: Sam ("You", whose screen
-// is shot), June and Theo. The page is 1440x810 drawn at 1.5x, the clock reads about 21:00, and
-// times are shown 24-hour (en-GB).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BrowserContext, Page } from 'playwright';
@@ -43,21 +38,18 @@ async function until<T>(what: string, fn: () => Promise<T>, ms: number): Promise
     await sleep(250);
   }
 }
-// a zone where it is about 21:00 now, so the clocks read evening whenever this runs
 function eveningZone(): string {
   if (process.env.WP_SHOTS_TZ) return process.env.WP_SHOTS_TZ;
   const off = ((21 - new Date().getUTCHours() + 36) % 24) - 12;
   return off === 0 ? 'Etc/GMT' : 'Etc/GMT' + (off > 0 ? '-' : '+') + Math.abs(off);
 }
 
-/** What Jellyfin or watchparty answered, as `read` has it. */
 async function answer<T>(url: string, r: Response, read: Reader<T>): Promise<T> {
   if (!r.ok) throw new Error(url + ' ' + r.status + ' ' + (await r.text()));
   const got = read(await r.json());
   if (got === undefined) throw new Error(url + ' answered something else');
   return got;
 }
-/** For a request whose answer says nothing more than that it went well. */
 async function done(url: string, r: Response): Promise<void> {
   if (!r.ok) throw new Error(url + ' ' + r.status + ' ' + (await r.text()));
 }
@@ -95,7 +87,6 @@ async function launch(who: Person['who'], zone: string): Promise<Person> {
   const page = ctx.pages()[0] || (await ctx.newPage());
   return { who, ctx, page, token: '' };
 }
-// Quick Connect, the way a person signs in: the page shows a code and Jellyfin approves it
 async function signIn(x: Person): Promise<void> {
   await x.page.goto(WP + '/');
   const code = await until(
@@ -154,10 +145,8 @@ const react = (x: Person, match: string, emoji: string) =>
     },
     [match, emoji] as const
   );
-// a click in the page (some of these buttons sit under the call's panel)
 const clickIn = (x: Person, sel: string) => x.page.$eval(sel, (el: HTMLElement) => el.click());
 const joinCall = (x: Person) => x.page.evaluate(() => window.__wpCall.join({ cam: true }));
-// the room's word: a player that is held for somebody is not paused
 const paused = (x: Person) => x.page.evaluate(() => window.__wpRoomApp.TL?.phase === 'paused');
 const copyState = (x: Person, id: string) => x.page.evaluate(i => window.__wpLocalCopy.status(i).state, id);
 
@@ -168,18 +157,15 @@ const sam = await launch('sam', zone),
   theo = await launch('theo', zone);
 const all = [sam, june, theo];
 
-// everyone signs in and sets a name, colour and picture
 for (const x of all) {
   await signIn(x);
   const { name: nick, color } = PEOPLE[x.who];
   await done('/profile', await wpPost('/profile', x.token, JSON.stringify({ nick, color })));
   const picture = fs.readFileSync(path.join(W, 'people', x.who + '-avatar.jpg'));
   await done('/profile/picture', await wpPost('/profile/picture', x.token, picture, 'image/jpeg'));
-  // keep the dock up until the film plays
   await x.page.evaluate(() => localStorage.setItem('wp_dock_hide', '0'));
 }
 
-// the library and three rooms
 const library = '/Items?Recursive=true&IncludeItemTypes=Movie,Series,Episode';
 const readItems = shape({ Items: everyOf(shape({ Id: text, Name: text }, {})) }, {});
 const { Items: items } = await answer(library, await jf(library, sam.token), readItems);
@@ -203,7 +189,6 @@ const sunday = await room(theo, 'Sunday cartoons', [{ series: cam, next: eps[2] 
 const llama = await room(june, 'Llama nights', [{ series: cam, next: eps[1] }]);
 const friday = await room(sam, 'Friday film club', [{ movie: sintel }, { series: cam, next: eps[0] }]);
 
-// lobby: Theo looked in on Sunday cartoons earlier; Sam and June wait in Friday film club
 await go(theo, '/room/' + sunday);
 await sleep(4000);
 await go(theo, '/');
@@ -212,11 +197,8 @@ await sleep(1500);
 await go(june, '/room/' + friday);
 await sleep(8000);
 await shot(sam, 'lobby');
-// from here a copy starts a second after the room goes quiet, not 15 s (and its "Downloading
-// ahead" pop-up stays out of the lobby picture above)
 for (const x of all) await x.page.evaluate(() => localStorage.setItem('wp_lc_room_quiet_ms', '1000'));
 
-// Theo stops by Llama nights, then joins; some chat before it starts
 await go(theo, '/room/' + llama);
 await sleep(4000);
 await go(theo, '/room/' + friday);
@@ -232,7 +214,6 @@ for (const [x, line] of [
   await sleep(1800);
 }
 
-// play, English subtitles, everyone on camera
 await sam.page.click('#wp-info-body [data-k="play"]');
 await sleep(3000);
 for (const x of all) await x.page.evaluate(() => window.__wpRoomApp.pickSub(0));
@@ -241,7 +222,6 @@ for (const x of all) {
   await sleep(2500);
 }
 
-// each browser downloads its own copy (Sam also the next two episodes), then picks it up on reload
 console.log('waiting for the copies to download');
 await until(
   'the copies',
@@ -264,7 +244,6 @@ for (const x of all) {
 }
 if (await paused(sam)) await sam.page.evaluate(() => window.__wpRoomApp.togglePlay());
 
-// watching: chat and reactions over the film
 for (const x of all) await openChat(x);
 await sleep(1500);
 const lines = [
@@ -284,8 +263,6 @@ for (const line of lines) {
   await line();
   await sleep(1800);
 }
-// the dock hides 3 s after the mouse last moved; then the subtitle line, and the chat panel
-// starting on a whole message
 await moveMouse(sam, 300, 300);
 await sleep(3600);
 await sam.page.evaluate(() => window.__wpRoomApp.seekRoom(456));
@@ -308,14 +285,12 @@ await sam.page.$eval('.wp-panel [data-wp="msgs"]', (box: HTMLElement) => {
 await sleep(400);
 await shot(sam, 'watching');
 
-// downloads: Settings at Shows
-await sam.page.click('#wp-showsbtn'); // (as a mouse does: no focus ring)
+await sam.page.click('#wp-showsbtn');
 await sleep(4500);
 await shot(sam, 'downloads');
 await clickIn(sam, '#wp-settings-close');
 await sleep(500);
 
-// the call: pure call fills the screen; the mouse rests where no tile shows its controls
 await clickIn(sam, '[data-wp="callpure"]');
 await sleep(5000);
 await moveMouse(sam, 60, 400);

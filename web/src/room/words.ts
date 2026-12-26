@@ -1,4 +1,3 @@
-// How the room says a time, a length and an item's name.
 import type { Item } from '../shared/jellyfin.ts';
 
 const two = (n: number): string => (n < 10 ? '0' : '') + n;
@@ -9,7 +8,6 @@ export function fmtTime(sec: number | null | undefined): string {
     m = Math.floor((s % 3600) / 60);
   return (h ? h + ':' + two(m) : m) + ':' + two(s % 60);
 }
-// 'about 6 s', 'about 40 s', 'about 2 min'
 export function aboutS(s: number): string {
   if (s >= 90) return 'about ' + Math.round(s / 60) + ' min';
   return 'about ' + (s > 10 ? Math.round(s / 5) * 5 : Math.max(1, Math.round(s))) + ' s';

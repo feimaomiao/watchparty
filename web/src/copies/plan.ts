@@ -24,7 +24,6 @@ export function query(url: string | null | undefined): Record<string, string> {
   });
   return out;
 }
-// set (or add) query parameters, case-insensitively on the name
 export function setParams(url: string | null | undefined, params: Record<string, string>): string {
   let u = url || '';
   for (const [k, value] of Object.entries(params)) {
@@ -43,9 +42,8 @@ export function normContainer(container: string | null | undefined): string {
 }
 type Source = Partial<ItemSource> | null | undefined;
 const streamsOf = (ms: Source, type: string): ItemStream[] => (ms?.MediaStreams || []).filter(s => s.Type === type);
-// What an original copy sounds like, for one made before 2026-11-10 (recorded with the default-
-// flagged track): directSound(), else by its container as measured (MKV/WebM: the first; MP4: the
-// default-flagged one).
+// What a browser plays of an original: directSound(), else by its container as measured (MKV/WebM: the first; MP4:
+// the default-flagged one).
 export function originalSound(ms: ItemSource | null | undefined, container: string | undefined): ItemStream | null {
   const t = directSound(ms);
   if (t) return t;
@@ -59,8 +57,6 @@ const soundOf = (t: ItemStream): Sound => ({
   channels: t.Channels || 2,
   lang: t.Language || ''
 });
-// An original copy's record says the track it sounds like (ms: the item's source, from Jellyfin).
-// True if it was put right (it said another).
 type Sounding = Pick<CopyRecord, 'kind' | 'msId' | 'container' | 'audio'>;
 export function fixOwnSound(rec: Sounding | null | undefined, ms: ItemSource | null | undefined): boolean {
   if (!rec || rec.kind !== 'original' || !ms || String(ms.Id).toLowerCase() !== String(rec.msId).toLowerCase())
@@ -70,7 +66,6 @@ export function fixOwnSound(rec: Sounding | null | undefined, ms: ItemSource | n
   rec.audio = soundOf(t);
   return true;
 }
-// a media source's audio tracks: Jellyfin's index, language, label
 export function audioTracks(ms: Source) {
   return streamsOf(ms, 'Audio').map(s => ({
     index: s.Index,
@@ -83,23 +78,16 @@ export function audioTracks(ms: Source) {
   }));
 }
 export type AudioTrack = ReturnType<typeof audioTracks>[number];
-// the track a remembered language picks (the first in it), or null
 export function pickAudio(tracks: AudioTrack[], lang: string | null | undefined): number | null {
   return lang ? (tracks.find(t => !t.external && t.lang === lang)?.index ?? null) : null;
 }
 export function byIndex<T extends { index: number }>(tracks: T[] | null | undefined, index: number): T | null {
   return tracks?.find(t => t.index === index) ?? null;
 }
-// a language a show's sound can be set to: a code, not "undetermined"
 export function realLang(l: string | null | undefined): l is string {
   return !!l && l !== 'und';
 }
 
-// What to download, from the server's answer to a downloadProfile() PlaybackInfo.
-// {how:'original'|'convert'|'refuse', url (server path), expected (exact bytes or null),
-//  estimate (bytes or null), container, audio {index, codec, channels} (the one track the copy
-//  plays), reencode (picture re-encoded), cap (the Smaller cap it is re-encoded to, else null),
-//  msId, sourceSize}. opt.cap: capFor()'s.
 interface Refusal {
   how: 'refuse';
   msId?: string;
@@ -139,8 +127,6 @@ export function planDownload(itemId: string, ms: ItemSource | null | undefined, 
     video = streamsOf(ms, 'Video')[0] ?? null;
   const secs = (opt.runTicks || ms.RunTimeTicks || 0) / 1e7;
   if (ms.SupportsDirectPlay) {
-    // a file sounds like directSound()'s track, whatever the account prefers; mixed: which one isn't
-    // known (its first and default-flagged tracks differ), so getPlan converts it instead
     const a = directSound(ms);
     return {
       how: 'original',
@@ -193,7 +179,7 @@ export function planDownload(itemId: string, ms: ItemSource | null | undefined, 
   const rest = (ms.Bitrate || 0) - audios.reduce((n, s) => n + (s.BitRate || 0), 0);
   let vbps = Math.min(video?.BitRate || Infinity, rest > 0 ? rest : Infinity);
   if (!isFinite(vbps)) vbps = 0;
-  if (cap) vbps = Math.min(+(q.VideoBitrate || 0) || cap.bps, cap.bps); // the encoder's target
+  if (cap) vbps = Math.min(+(q.VideoBitrate || 0) || cap.bps, cap.bps);
   const estimate = (reencode && !cap) || !vbps || !secs ? null : Math.round(((vbps + abps) / 8) * secs);
   const dl = { device: (opt.deviceId || 'wp') + '-wpcopy', session: opt.playSessionId || 'wpcopy' };
   const url = setParams(ms.TranscodingUrl, { DeviceId: dl.device, PlaySessionId: dl.session });
@@ -217,13 +203,8 @@ export function planDownload(itemId: string, ms: ItemSource | null | undefined, 
 export function slotSrc(url: string | null | undefined): string {
   return (url || '').replace(/([?&])(api_key|ApiKey)=[^&]*&?/gi, '$1').replace(/[?&]$/, '');
 }
-// With the server's copy cache (watchparty /copies/file), the answer may carry a file ticket: the
-// server fetches this conversion from Jellyfin itself (source jellyfin, with a booking), another
-// viewer's fetch of the very same one is under way (shared), or it's all there (cache) -- the
-// last two need no booking at all. Without a ticket: from Jellyfin, as before.
-// Each booking asks Jellyfin with a play session of its own: one with the session of a conversion just
-// stopped got that dying encode's file, which ended short (2026-11-25: a second fetch came back at
-// 2:56 of 1:55:28, so the server refused the movie for 10 min). The cache key leaves the session out.
+// Each booking asks Jellyfin with a play session of its own: one with the session of a conversion just stopped got
+// that dying encode's file, which ended short.
 export function freshSession(plan: Pick<Conversion, 'how' | 'url' | 'dl'> | HowTo | null | undefined): void {
   if (plan?.how !== 'convert') return;
   plan.dl = {

@@ -1,4 +1,3 @@
-// What a room does while its people watch: in Settings, This room, each change saved at once, and in New room.
 import { useId, useState } from 'react';
 import { GIF_FILTERS, parseEmoteSets } from '../room/settings.ts';
 import { Checkbox } from '../ui/checkbox.tsx';
@@ -14,7 +13,6 @@ export function WatchSettings({
   onChange
 }: {
   now: Watching;
-  /** The server has a GIF search. */
   gifSearch: boolean;
   onChange: (what: Partial<Watching>) => void;
 }) {

@@ -1,10 +1,7 @@
-// What the chat's text says, and the words around it: commands, colors, names called, links.
-
 export function newMsgLabel(n: number): string {
   return n + ' new message' + (n === 1 ? '' : 's');
 }
 
-/** arg: what follows it, '' for nothing (which resets it). */
 export interface Command {
   cmd: 'nick' | 'color' | 'help';
   arg: string;
@@ -20,8 +17,6 @@ export function parseCommand(text: string | null | undefined): Command | null {
   return null;
 }
 
-// Curated CSS color names -> readable-on-dark hex. Lives only on the client; only hex
-// crosses the wire, and the server checks it. room/home.ts offers these too: test-room-logic.ts compares them.
 const COLOR_NAMES: ReadonlyMap<string, string> = new Map(
   Object.entries({
     red: '#ff4d4d',
@@ -54,7 +49,6 @@ export function parseColor(input: string | null | undefined): string | null {
   if (/^[0-9a-f]{6}$/.test(hex)) return '#' + hex;
   return null;
 }
-/** What's playing, for the episode a message is sent at. */
 export interface NowPlaying {
   season?: number | null;
   episode?: number | null;
@@ -85,13 +79,9 @@ export function typingLabel(names: string[] | null | undefined): string {
   return 'Several people are typing…';
 }
 
-// ASCII word characters, plus any letter that has case (é, ß, ж, ω): "Jos" must not match
-// "José", and "José!" must still tint. Scripts without case (CJK) match as substrings, as before.
 function isWordChar(ch: string): boolean {
   return ch !== '' && (/[0-9A-Za-z_]/.test(ch) || ch.toLowerCase() !== ch.toUpperCase());
 }
-// Does this message address me? Substring scan with word-boundary checks rather than a
-// built regex, so a username containing regex metacharacters can't blow up or over-match.
 export function mentionsMe(text: string | null | undefined, names: string[] | null | undefined): boolean {
   const s = (text ?? '').toLowerCase();
   for (const name of names ?? []) {
@@ -108,30 +98,15 @@ export function mentionsMe(text: string | null | undefined, names: string[] | nu
   }
   return false;
 }
-// One whitespace-delimited token that names me — "@Alice", "Alice:", "alice". Used to tint
-// the word itself; multi-word nicknames still light the row up via mentionsMe.
 export function mentionToken(word: string | null | undefined, names: string[] | null | undefined): boolean {
   let core = (word ?? '').replace(/^[@]+/, '');
-  while (core && !isWordChar(core.charAt(core.length - 1))) core = core.slice(0, -1); // "Alice:" "José!"
+  while (core && !isWordChar(core.charAt(core.length - 1))) core = core.slice(0, -1);
   core = core.toLowerCase();
   if (!core) return false;
   return (names ?? []).some(name => name.trim().toLowerCase() === core);
 }
 
-const REPLY_EXCERPT_MAX = 120; // code points, ellipsis included — mirrors the server
-// Mirror of the server's reply_excerpt(). The match() splits the string into code
-// POINTS (a surrogate pair counts as one), so the cap lands exactly where Python's
-// len()/slice puts it and an emoji is never cut into a replacement glyph.
-//
-// Known, accepted divergence: Python's \s matches U+0085 (NEL) but not U+FEFF (BOM);
-// JS's \s is the reverse, and .trim() strips BOM where Python's .strip() does not — so
-// the two disagree on strings containing NEL or BOM. Left open on purpose: this copy only
-// previews text in the compose chip before you send; the server's copy is what stamps the
-// quote everyone else actually sees. Two steps diverge — the \s collapse above and the
-// trim after it (the control-char class does NOT: /[\u0000-\u001f\u007f]/ and Python's
-// r"[\x00-\x1f\x7f]" are the same range, and neither covers NEL or BOM). Closing it means
-// hand-rolling both, for a mismatch that's cosmetic and needs BOM or NEL in a chat message
-// to even surface.
+const REPLY_EXCERPT_MAX = 120;
 export function replyExcerpt(text: string | number | null | undefined): string {
   const s = String(text ?? '')
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
@@ -147,9 +122,6 @@ export function replyExcerpt(text: string | number | null | undefined): string {
   );
 }
 
-// Split a token into leading text, an http(s) URL, and trailing punctuation; null when
-// there is no link. Only ever http/https — the caller assigns the result to an <a>.href,
-// so a javascript:/data: token must never survive this function.
 export function splitLink(word: string | null | undefined): { pre: string; url: string; post: string } | null {
   const w = word ?? '';
   const m = /https?:\/\/[^\s]+/i.exec(w);
@@ -163,16 +135,12 @@ export function splitLink(word: string | null | undefined): { pre: string; url: 
     url = url.slice(0, url.length - trail[0].length);
   }
   while (url.charAt(url.length - 1) === ')' && url.split(')').length > url.split('(').length) {
-    // unbalanced ")" → punctuation
     post = ')' + post;
     url = url.slice(0, -1);
   }
   if (!/^https?:\/\/[^\s]+$/i.test(url)) return null;
   return { pre, url, post };
 }
-// The panel now draws its own hairline rules on either side of a system line, so the
-// literal em-dashes the line builders wrap their text in would double up. Strip them at
-// render time and leave the (heavily tested) pure builders alone.
 export function sysDisplayText(text: string | null | undefined): string {
   return (text ?? '').replace(/^—\s*/, '').replace(/\s*—$/, '');
 }

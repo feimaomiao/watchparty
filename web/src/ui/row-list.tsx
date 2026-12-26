@@ -1,11 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
-/**
- * A list, whose rows are the children that have a button. A row can go with the focus in it, or the button alone that
- * had it: then the row that comes to be in its place has it, the row itself and none of its buttons, which an Enter
- * still on its way would press. With no row left it is `none`'s. The list stays on the page while it is empty: one that
- * goes with its last row passes nothing on.
- */
 export function RowList({
   id,
   none,

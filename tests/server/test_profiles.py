@@ -17,7 +17,7 @@ def test_round_trip_nick_and_color() -> None:
         assert s.get("alice") == {"nick": "", "color": "", "pic": ""}
         s.set_nick("alice", "Ali")
         s.set_color("alice", "#7fd1c0")
-        assert not os.path.exists(_path(d))  # (the next save writes it: the server debounces them)
+        assert not os.path.exists(_path(d))
         assert s.save()
         again = p.ProfileStore(_path(d)).load()
         assert again.get("alice") == {"nick": "Ali", "color": "#7fd1c0", "pic": ""}
@@ -30,8 +30,6 @@ def test_missing_file_is_not_an_error() -> None:
 
 
 def test_unparseable_file_is_quarantined_and_store_starts_empty() -> None:
-    # profiles.json is machine-owned: refusing to write would disable persistence forever,
-    # so a corrupt file is moved aside (forensics kept) rather than left in place.
     with tempfile.TemporaryDirectory() as d:
         with open(_path(d), "w", encoding="utf-8") as f:
             f.write("{not json")
@@ -39,7 +37,7 @@ def test_unparseable_file_is_quarantined_and_store_starts_empty() -> None:
         assert s.profiles == {}
         assert s.recovered.endswith("profiles.json.bad")
         assert os.path.exists(_path(d) + ".bad")
-        s.set_nick("alice", "Ali")  # persistence still works afterwards
+        s.set_nick("alice", "Ali")
         s.save()
         assert p.ProfileStore(_path(d)).load().get("alice")["nick"] == "Ali"
 
@@ -52,10 +50,10 @@ def test_malformed_entries_are_dropped_and_good_ones_survive() -> None:
                     "version": 1,
                     "profiles": {
                         "alice": {"nick": "Ali", "color": "#7fd1c0", "seen": 10},
-                        "bob": {"nick": 5, "color": "", "seen": 10},  # nick not a string
-                        "carol": {"nick": "C", "color": "red", "seen": 10},  # color not #rrggbb
-                        "dave": "nope",  # not a dict
-                        "": {"nick": "X", "color": "", "seen": 10},  # empty username
+                        "bob": {"nick": 5, "color": "", "seen": 10},
+                        "carol": {"nick": "C", "color": "red", "seen": 10},
+                        "dave": "nope",
+                        "": {"nick": "X", "color": "", "seen": 10},
                     },
                 },
                 f,
@@ -70,14 +68,13 @@ def test_eviction_drops_the_least_recently_seen() -> None:
         s = p.ProfileStore(_path(d)).load()
         for i in range(p.LIMIT):
             s.set_nick("u%d" % i, "n%d" % i)
-            s.profiles["u%d" % i]["seen"] = i  # u0 is the oldest
+            s.profiles["u%d" % i]["seen"] = i
         s.set_nick("newcomer", "New")
         assert len(s.profiles) == p.LIMIT
         assert "u0" not in s.profiles and "newcomer" in s.profiles
 
 
 def test_touch_does_not_write_but_save_does() -> None:
-    # A reconnect storm calls touch() repeatedly; none of those may become a disk write.
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         s.touch("alice")
@@ -98,7 +95,7 @@ def test_save_leaves_no_tmp_file_behind() -> None:
 def test_memory_only_store_never_writes() -> None:
     s = p.ProfileStore(None).load()
     s.set_nick("alice", "Ali")
-    assert s.get("alice")["nick"] == "Ali"  # works in RAM, writes nowhere
+    assert s.get("alice")["nick"] == "Ali"
 
 
 def test_a_reset_to_empty_survives_a_reload() -> None:
@@ -112,16 +109,13 @@ def test_a_reset_to_empty_survives_a_reload() -> None:
 
 
 def test_a_field_never_written_stays_absent_across_a_reload() -> None:
-    # A record whose stored nick is present but whose color was never set round-trips
-    # with color still absent -- not manufactured into an empty string that a naive
-    # emptiness check would mistake for "this user's color was reset".
     with tempfile.TemporaryDirectory() as d:
         with open(_path(d), "w", encoding="utf-8") as f:
             json.dump(
                 {
                     "version": 1,
                     "profiles": {
-                        "alice": {"nick": "Ali", "seen": 10},  # no "color" key at all
+                        "alice": {"nick": "Ali", "seen": 10},
                     },
                 },
                 f,
@@ -134,10 +128,10 @@ def test_a_field_never_written_stays_absent_across_a_reload() -> None:
 def test_unwritable_path_records_an_error_instead_of_raising() -> None:
     with tempfile.TemporaryDirectory() as d:
         bad = os.path.join(d, "nope")
-        open(bad, "w", encoding="utf-8").close()  # a FILE where a DIRECTORY is needed
+        open(bad, "w", encoding="utf-8").close()
         s = p.ProfileStore(os.path.join(bad, "profiles.json")).load()
         s.set_nick("alice", "Ali")
-        assert s.save() is False  # must not raise
+        assert s.save() is False
         assert s.last_error and s.get("alice")["nick"] == "Ali"
 
 
@@ -154,8 +148,6 @@ def test_setting_the_same_value_again_does_not_write() -> None:
 
 
 def test_a_lone_surrogate_is_saved_as_its_escape_and_loads_back() -> None:
-    # Defence in depth behind the server's input cleaning: a lone surrogate can't be written as
-    # UTF-8, and that used to escape save() as UnicodeEncodeError -- on every save after it.
     with tempfile.TemporaryDirectory() as d:
         s = p.ProfileStore(_path(d)).load()
         s.set_nick("alice", "Ali")

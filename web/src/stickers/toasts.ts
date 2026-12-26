@@ -1,6 +1,3 @@
-// Message pop-ups: bottom-LEFT of the picture (the room's subtitles are bottom-centre), only while the
-// chat isn't on screen: there the message is already (12-15). What happens in the party
-// (overlay/page/notices.ts) is never in the chat, so it pops up either way.
 import { tokenizeEmotes } from '../overlay/emotes.ts';
 import { state } from '../overlay/page/core.ts';
 import { myNames, picUrl } from '../overlay/page/draw.ts';
@@ -12,8 +9,8 @@ import type { MsgOut } from '../shared/protocol.gen.ts';
 import { fxLoop, fxPref, pictureRect, placeFx } from './layer.ts';
 import { toasts, type Toast } from './state.ts';
 
-const MOST = 3, // at once
-  OUT_MS = 320; // (chat-overlay.css: how long one takes to go)
+const MOST = 3,
+  OUT_MS = 320;
 
 let count = 0;
 
@@ -27,7 +24,6 @@ function toastOf(m: Omit<MsgOut, 'type'>): Toast {
     pic: picUrl(m.user),
     replyTo: m.replyTo ? displayName(m.replyTo.nick, m.replyTo.user) : '',
     mention: (!!state.user && m.replyTo?.user === state.user) || (!m.gif && mentionsMe(m.text, names)),
-    // (an attached GIF: its name, only a word)
     tokens: m.gif ? [{ type: 'text', value: m.text }] : tokenizeEmotes(m.text, state.emoteMap),
     names
   };

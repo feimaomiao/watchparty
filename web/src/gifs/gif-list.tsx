@@ -36,7 +36,6 @@ const GifRow = memo(function GifRow({
   );
 });
 
-/** Settings: a set's GIFs, and adding one. */
 export function GifList<G extends OwnGif>({ set, list }: { set: GifSet<G>; list: List<G> }) {
   const { rows, removing, note, form } = useStore(list.store, s => s),
     open = useRef<HTMLButtonElement>(null),

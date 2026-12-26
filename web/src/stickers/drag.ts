@@ -1,6 +1,5 @@
-// A sticker under the pointer: from a cell of the tray onto the picture. All of it follows the pointer's own events, and
-// nothing here waits for a view. They are heard at the document: a cell taken away in the middle of its drag hears no
-// more of them, and the document is told that its capture is lost.
+// Heard at the document: a cell taken away in the middle of its drag hears no more pointer events, and the document
+// is told that its capture is lost.
 import type { StickerDrag } from '../overlay/app.ts';
 import { state } from '../overlay/page/core.ts';
 import { STICKER_BASE, STICKER_S_STEP, snapScale, stickerCost, stickerFrac } from '../overlay/stickers.ts';
@@ -11,11 +10,10 @@ import { dropSticker } from './drop.ts';
 import { pictureRect } from './layer.ts';
 import { K } from './state.ts';
 
-/** `e`: the pointer going down on `cell`, of the sticker `what`. */
 export function startStickDrag(e: PointerEvent, what: What, cell: HTMLElement): void {
   if (e.button !== 0 && e.pointerType === 'mouse') return;
   e.stopPropagation();
-  state.stkDrag?.cancel(); // (another finger's)
+  state.stkDrag?.cancel();
   const x0 = e.clientX,
     y0 = e.clientY;
   let ghost: { el: HTMLElement; cost: HTMLElement } | null = null,
@@ -92,7 +90,7 @@ export function startStickDrag(e: PointerEvent, what: What, cell: HTMLElement): 
   function up(ev: PointerEvent): void {
     if (ev.pointerId !== e.pointerId) return;
     end();
-    if (!ghost) return dropSticker(what, 0.5, 0.5, 1, null); // a plain click: centre, 1x
+    if (!ghost) return dropSticker(what, 0.5, 0.5, 1, null);
     const at = stickerFrac(pictureRect(), ev.clientX, ev.clientY);
     if (at) dropSticker(what, at.x, at.y, drag.scale, { x: ev.clientX, y: ev.clientY });
   }

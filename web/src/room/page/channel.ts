@@ -1,12 +1,8 @@
-// One socket per room tab (review S6): the overlay's chat, call and stickers ride this one, through
-// a WebSocket-shaped channel (__wpHost.socket()). It opens once the room has joined; the overlay's
-// own hello isn't sent -- the room's joined answers it -- and it hears every frame after that. It
-// closes when the room's socket does, and the overlay reconnects the way it always has.
 import type { Channel } from '../host.ts';
 import { sendText } from './wire.ts';
 
 const open = new Set<Channel>(),
-  room: { joined: string | null } = { joined: null }; // the room's answer to the hello, as it came
+  room: { joined: string | null } = { joined: null };
 
 export function openChannel(): Channel {
   const ch: Channel = {
@@ -21,7 +17,6 @@ export function openChannel(): Channel {
         sendText(data);
         return;
       }
-      // the room's hello stands for it
       setTimeout(() => {
         if (ch.readyState === 1) ch.onmessage?.({ data: room.joined });
       }, 0);
@@ -48,7 +43,6 @@ export function channelsStart(joined: string): void {
   room.joined = joined;
   open.forEach(start);
 }
-/** Every frame but the room's joined, one this page doesn't know too: the overlay may. */
 export function channelsHear(data: string): void {
   for (const ch of [...open]) if (ch.readyState === 1) ch.onmessage?.({ data });
 }

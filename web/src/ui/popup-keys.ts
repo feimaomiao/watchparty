@@ -1,9 +1,7 @@
-// The page has keys of its own (the room's player: Space, k, Escape to leave), and one pressed in a popup is none of
-// them. Escape too: Base UI hears it on the same element and closes the popup.
+// Escape is stopped too: Base UI hears it on the same element and still closes the popup.
 import type { KeyboardEvent } from 'react';
 
 const keep = (e: KeyboardEvent) => e.stopPropagation();
-/** For a popup that takes the focus: the keys pressed in it stay in it. */
 export const KEEP_KEYS: Readonly<Record<'onKeyDown' | 'onKeyPress' | 'onKeyUp', typeof keep>> = {
   onKeyDown: keep,
   onKeyPress: keep,
@@ -11,10 +9,7 @@ export const KEEP_KEYS: Readonly<Record<'onKeyDown' | 'onKeyPress' | 'onKeyUp', 
 };
 
 const OPEN = '[data-slot=dialog], [data-slot=menu], [data-slot=popover]:not([hidden])';
-/**
- * For as long as it is up. With the focus nowhere (what had it is gone from the popup, or Safari took it off a text field as the
- * popup shuts) a key is the body's. It is pressed in there instead, in the last one of several.
- */
+// With the focus nowhere (Safari takes it off a text field as the popup shuts) a key is the body's.
 export function keepLost(popup: HTMLElement | null) {
   if (!popup) return;
   const { body, documentElement: root } = popup.ownerDocument;

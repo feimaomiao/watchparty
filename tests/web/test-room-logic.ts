@@ -1,6 +1,3 @@
-// Tests of the party room's logic (web/src/room/), and of its parts, in the built room.js on a page of the tests' own
-// (fake-room.ts).
-// Run: node tests/web/test-room-logic.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import * as colors from '../../web/src/colors/math.ts';
@@ -44,7 +41,6 @@ import type { CopyUser, ShowWire } from '../../web/src/shared/protocol.gen.ts';
 import { fake, head, inline, quiet, roomPage, type Stubs } from './fake-room.ts';
 import { loosely, there } from './typed.ts';
 
-// the room's pure modules
 const r = {
   ...buffer,
   ...clipCurve,
@@ -89,7 +85,6 @@ process.on('exit', () => {
   console.error(`ended before the last test (${failures} failure(s) so far)`);
   process.exitCode = 1;
 });
-// two blocks run async (room-sync's up next, room-player's loads): the last one out reports
 let finishing = 2;
 function finish() {
   if (--finishing) return;
@@ -102,18 +97,14 @@ function finish() {
 }
 const REPO = path.join(import.meta.dirname, '../..');
 const read = (file: string) => fs.readFileSync(path.join(REPO, file), 'utf8');
-/** An object with nothing in it. */
 const bare: object = {};
-/** An object from outside, by its fields. */
 type Fields = Readonly<Record<string, unknown>>;
 const isFields = (x: unknown): x is Fields => typeof x === 'object' && x !== null;
 function fields(x: unknown): Fields {
   if (isFields(x)) return x;
   throw new Error('no object: ' + String(x));
 }
-/** What the brackets of a pattern hold where it is in a text. */
 const found = (re: RegExp, text: string) => there(re.exec(text)?.[1]);
-/** A browser's storage, with these in it. */
 const mk = (init: [key: string, value: string][] = []) => {
   const m = new Map(init);
   return {
@@ -127,7 +118,6 @@ const mk = (init: [key: string, value: string][] = []) => {
     m
   };
 };
-/** What the room's timeline says, the rest of it as a room that has done nothing yet. */
 const timeline = (o: Partial<Timeline>): Timeline => ({
   item: null,
   pos: 0,
@@ -146,7 +136,6 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
   waitingFor: [],
   ...o
 });
-// ---- the room's GIFs (gifs/names.ts) ----
 {
   eq(
     'gifName: what a name can have, out of the file name',
@@ -182,11 +171,9 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     gifNames.GIF_MAX
   );
 }
-// ---- the room's colors ----
 {
   const nums = (c: string) => c.split(', ').map(Number);
   const hex = (rgb: number[]) => '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
-  // WCAG's contrast, of [r, g, b]
   const light = (rgb: number[]) =>
     rgb
       .map(v => v / 255)
@@ -223,13 +210,11 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     ],
     [true, true]
   );
-  // 216 colors over the whole cube: each as the accent alone, and with each as the background
   const grid: string[] = [];
   for (const R of [0, 51, 102, 153, 204, 255])
     for (const G of [0, 51, 102, 153, 204, 255]) for (const B of [0, 51, 102, 153, 204, 255]) grid.push(hex([R, G, B]));
-  // [what, on what, at least]: --wp-raised is the background with 8% white, --wp-dim is --wp-text at 55%
   const TEXT = [233, 233, 239];
-  const atLeast = (min: number) => ({ min, got: 99 }); // (the lowest seen)
+  const atLeast = (min: number) => ({ min, got: 99 });
   const least = { accent: atLeast(7), accentRaised: atLeast(5), text: atLeast(9), dim: atLeast(4.5) };
   const see = (k: keyof typeof least, c: number) => (least[k].got = Math.min(least[k].got, c));
   for (const accent of grid)
@@ -246,10 +231,6 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
   for (const [k, { min, got }] of Object.entries(least))
     eq(`themeColors: any picks stay readable: ${k} at least ${min}:1 (${got.toFixed(2)})`, got >= min, true);
 
-  // ...and in light mode. The page as room.css mixes it: raised shades are 5% black, popovers 60% white; dim and
-  // faint text --wp-text at 72% and 66%; a chosen row, and a line that
-  // mentions you, 18% of the bright accent (your name there: 13% more). A person's name as the browser draws it:
-  // their color at a lightness of .44 at most (room.css .wp-named), a channel no screen has cut off.
   const DARK_TEXT = [28, 28, 34],
     [LIVE, ALERT] = [
       [8, 107, 60],
@@ -313,7 +294,7 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     "others' names on that line": atLeast(4.5)
   };
   const saw = (k: keyof typeof lit, a: number[], b: number[]) => (lit[k].got = Math.min(lit[k].got, contrast(a, b)));
-  const pages = new Map<string, [page: number[], raised: number[], soft: number[]]>(); // (a name is checked on each different page once: many pairs share one)
+  const pages = new Map<string, [page: number[], raised: number[], soft: number[]]>();
   for (const accent of grid)
     for (const bg of [undefined, ...grid]) {
       const c = colors.themeColors({ accent, bg }).light,
@@ -356,7 +337,6 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     ],
     [{ accent: '#93b5ff' }, { accent: '#93b5ff', bg: '#101820' }, { bg: '#101820' }, { accent: '#93b5ff' }, null, null]
   );
-  // room.html's first script, before the first paint, in the room at `path`: [property, value]s it sets
   const early = (at: string, store: Map<string, string>) =>
     head('room.html', { at, get: k => store.get(k) ?? null }).set;
   const ls = mk(),
@@ -406,12 +386,10 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     ['Blue', 'Rose', 'Rose', 'Amber', 'Amber', 'Blue', 'Amber', 'Amber']
   );
 
-  // The page (room.css) and the chat (chat-overlay.css) are one palette, each with its own copy of it
   const roomCss = read('web/room.css'),
     chatCss = read('web/chat-overlay.css');
   const tokens = (text: string) =>
     new Map([...text.matchAll(/^\s*(--wp-[\w-]+):\s*([^;]+);/gm)].map(([, k = '', v = '']) => [k, v]));
-  // (the room's two colors, and what is made of them: the latter on whatever stays dark on a light page too)
   const rootOf = (text: string) =>
     tokens([...text.matchAll(/^:root(?:, \.wp-dark)? \{([^}]*)\}/gm)].map(m => m[1]).join(''));
   const onPage = rootOf(roomCss),
@@ -442,8 +420,6 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
       [amber.accent, amber.base]
     ]
   );
-  // Light mode changes the colors of <html>. An area that stays dark has its own (.wp-dark), so each one light mode
-  // changes must be there too; and a color written out in numbers there would stay as it is on a light page.
   const block = (head: string) => tokens(found(new RegExp('^' + head + ' \\{([^}]*)\\}', 'm'), roomCss));
   const inDark = block(':root, \\.wp-dark');
   const inLight = block(':root\\[data-wp-mode="light"\\]');
@@ -457,16 +433,13 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     [...inDark].filter(([k, v]) => /^(#|rgba?\(\d|\d+, \d+, \d+$)/.test(v) && !inLight.has(k)).map(([k]) => k),
     []
   );
-  // Every other rule takes its colors from those: one written out would be the same on a light page and a dark one.
-  // Fine where the page is always dark (what lies over the picture), in a mask, and in a shadow or the shade
-  // behind a dialog that light mode makes fainter.
   const ALWAYS_DARK =
     /^(?:body[.\w-]* )?(?:#wp-(?:stage|video|mini|subbox|status)\b|\.wp-(?:info|btn|tile|call-leave|dock|camcol|vbox|callmenu|stk|stktray|toast|fly|pop|stage|shot|lc-toast)(?![a-z]))|^body\.wp-chat-?float\b/;
   const FIXED = new Map([
-    ['.wp-badge', 'color: #fff'], // on red
+    ['.wp-badge', 'color: #fff'],
     ['.wp-newbar', 'color: #fff'],
-    ['.wp-swatch', 'box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25)'], // the edge of a color to pick
-    ['.wp-swatch-own', 'background: conic-gradient('] // any color
+    ['.wp-swatch', 'box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25)'],
+    ['.wp-swatch-own', 'background: conic-gradient(']
   ]);
   const written = (css: string) => {
     const out: string[] = [],
@@ -506,11 +479,9 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     ['.wp-panel { color: #fff }', '.x { background: rgba(0, 0, 0, .5) }', '.y { box-shadow: 0 0 9px black }']
   );
 
-  // Who chooses it: the first script of room.html, and the same in the guide
   const PAGES = ['room.html', 'help.html'],
     modeScripts = PAGES.map(p => found(/(\tfunction followMode\(\) \{[\s\S]*?\n\t\})/, inline(p, 0)));
   eq('light or dark: one script, the same in every page', new Set(modeScripts).size, 1);
-  // a page opened with `kept` in the browser's storage, on a device set to light or not (null: it can't say)
   const opened = (kept: string | null | Error, device: boolean | null) => {
     const get = (k: string) => {
       if (kept instanceof Error) throw kept;
@@ -552,7 +523,6 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     colors.ACCENTS[0]?.[1]
   );
 }
-// ---- the room page's base address: never another host's ----
 {
   const base = (address: string) => {
     const { pathname } = new URL(address);
@@ -576,7 +546,6 @@ const ranges = (rs: [start: number, end: number][]): TimeRanges => ({
   end: i => there(rs[i])[1]
 });
 
-// ---- a viewer's settings for a room are that room's only (2026-11-24) ----
 {
   eq(
     "room settings: the room's, the browser's own, a longer key",
@@ -607,7 +576,6 @@ const ranges = (rs: [start: number, end: number][]): TimeRanges => ({
   eq('room settings: no room, nothing written', ls.m.size, 1);
   ls.setItem('wp_room_set:bad', '{');
   eq('room settings: unreadable ones are the defaults', r.roomSettingGet(ls, 'bad', 'wp_lc_ahead', 'd'), 'd');
-  // before: one value for every room. A room from then keeps it, a room made since doesn't get it
   const old = mk([
     ['wp_lc_quality', 'full'],
     ['wp_lc_ahead', '0'],
@@ -648,7 +616,6 @@ const ranges = (rs: [start: number, end: number][]): TimeRanges => ({
   );
 }
 
-// ---- a listed movie's line in Settings, Shows ----
 {
   const L = r.movieLine,
     GB = 1073741824;
@@ -697,7 +664,6 @@ const ranges = (rs: [start: number, end: number][]): TimeRanges => ({
   for (const [name, o, want] of lines) eq('movie: ' + name, L(o), want);
 }
 
-// ---- the shared clock: the shortest round trip wins ----
 eq(
   'clock: best sample',
   r.clockOffset([
@@ -710,7 +676,6 @@ eq(
 eq('clock: none usable', r.clockOffset([{ c: 10, s: 0, r: 5 }]), null);
 eq('clock: empty', r.clockOffset([]), null);
 
-// ---- the page's own check of its socket (2026-11-09: one dead in both directions went unnoticed) ----
 {
   const run = (heards: boolean[]) => {
     const live = { asked: 0 };
@@ -743,7 +708,6 @@ eq('clock: empty', r.clockOffset([]), null);
   ]);
 }
 
-// ---- how the page lost its socket, for the server's join line (2026-11-10) ----
 {
   const open = { openAt: 1000, heardAt: 61000 };
   eq(
@@ -781,7 +745,7 @@ eq('clock: empty', r.clockOffset([]), null);
     ['connect', 'connect']
   );
   const closed = { code: 1001, wasClean: true };
-  const lost = loosely(r.lostNote, open, closed, false, 63000, undefined, false); // (a browser that doesn't say)
+  const lost = loosely(r.lostNote, open, closed, false, 63000, undefined, false);
   eq('back: what the next hello carries', loosely(r.backNote, Object.assign({}, lost, { tries: 3 }), 65600), {
     how: 'close',
     code: 1001,
@@ -798,7 +762,6 @@ eq('clock: empty', r.clockOffset([]), null);
     r.backNote(r.lostNote(open, closed, false, 63000, true, false), 100).awayMs,
     0
   );
-  // where the player is, for a drop's reconcile (timeline.py back)
   const P = (v?: object, o?: object) =>
     Object.assign(
       { item: 'a'.repeat(32), meta: {}, v: Object.assign({ currentTime: 61.23456, paused: false, readyState: 4 }, v) },
@@ -827,14 +790,12 @@ eq('clock: empty', r.clockOffset([]), null);
   );
 }
 
-// ---- where the room is ----
 const playing: Pick<Timeline, 'phase' | 'pos' | 'at'> = { phase: 'playing', pos: 100, at: 50000 };
 eq('target: before the start instant', r.targetPos(playing, 49000), 100);
 eq('target: moving after it', r.targetPos(playing, 52500), 102.5);
 eq('target: paused stays put', r.targetPos({ phase: 'paused', pos: 7, at: 0 }, 99999), 7);
 eq('target: no timeline', r.targetPos(null, 1), 0);
 
-// ---- drift: nudge the rate, seek when far ----
 eq('drift: close enough', r.driftAction(0.03, 'hls'), { seek: false, rate: 1 });
 eq('drift: ahead -> slower', r.driftAction(0.1, 'file'), { seek: false, rate: 0.95 });
 eq('drift: behind -> faster', r.driftAction(-0.1, 'file'), { seek: false, rate: 1.05 });
@@ -843,7 +804,6 @@ eq('drift: a file seeks past 1 s', r.driftAction(1.2, 'file'), { seek: true, rat
 eq('drift: HLS tolerates 2.5 s (a seek costs a segment)', r.driftAction(-2.0, 'hls'), { seek: false, rate: 1.08 });
 eq('drift: HLS seeks past 2.5 s', r.driftAction(-2.6, 'hls'), { seek: true, rate: 1 });
 
-// ---- ready for the start gate ----
 eq('ready: a file is always', r.readyEnough(0, true, 0), true);
 eq('ready: a stream needs 2 s ahead', [r.readyEnough(1.9, false, 0), r.readyEnough(2, false, 0)], [false, true]);
 eq(
@@ -881,7 +841,6 @@ eq(
   ],
   [41000, 41000, 61000, 11000, 1000, 0]
 );
-// ---- how each player is doing, and what the others are told ----
 {
   const rate = (...ends: number[]) => r.fillRate(ends.map((end, i) => ({ t: i * 5000, end })));
   eq(
@@ -1043,7 +1002,6 @@ eq(
   );
   eq('usualLoad: a running average', [r.usualLoad(0, 2000), r.usualLoad(2000, 4000)], [2000, 2600]);
 }
-// ---- the call's half of the info view: never for an item coming on or changing (2026-12-15: over and back) ----
 const slots: Parameters<typeof r.slotTakes>[0][] = [
   { mode: 'lobby', was: false, phase: '', heldMs: 0 },
   { mode: null, was: true, phase: '', heldMs: 0 },
@@ -1117,7 +1075,7 @@ eq(
   [25, 0, 5, 0]
 );
 
-// ---- ready at a start whose buffer begins a little late (2026-11-10: Chrome plays across the gap; the room never called it ready) ----
+// Chrome plays across a small gap before the first buffered range.
 eq('startAhead: as bufferAhead when the place is buffered', r.startAhead(ranges([[0, 30]]), 10, true), 20);
 eq(
   'startAhead: a player that can play counts it, from where it begins',
@@ -1133,7 +1091,6 @@ eq(
   true
 );
 
-// ---- a player the browser paused while the room plays ----
 {
   const tl = timeline({ phase: 'playing', pos: 0, at: 1000 }),
     s = (o?: Partial<Parameters<typeof r.resumeDue>[2]>) => ({
@@ -1165,13 +1122,11 @@ eq(
   eq('resume: no timeline', r.resumeDue(null, 5000, s()), false);
 }
 
-// ---- a seek flag whose 'seeked' never came ----
 eq('seekStuck: the player is not seeking and a second has gone', r.seekStuck(true, false, 1000), true);
 eq('seekStuck: a seek still under way is left alone, however long', r.seekStuck(true, true, 600000), false);
 eq('seekStuck: not at once (seeked is on its way)', r.seekStuck(true, false, 200), false);
 eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
 
-// ---- a load's time: only while the page is looked at ----
 {
   const w = { ms: 0, at: 0 };
   eq('visibleMs: the first look counts nothing', r.visibleMs(w, 10000, false), 0);
@@ -1185,7 +1140,6 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('lateLoad: once more, then it gives up', [r.lateLoad(0), r.lateLoad(1), r.lateLoad(2)], ['again', 'fail', 'fail']);
 }
 
-// ---- a jump out of what a Jellyfin stream has loaded: a fresh load, not a second encode's pieces ----
 {
   const b = ranges([[260.6, 370]]);
   eq('farSeek: 4:24 back to 0:00 (2026-12-09)', r.farSeek(b, 264.3, 0, true, true), true);
@@ -1193,7 +1147,6 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('farSeek: inside what is loaded stays a seek', r.farSeek(b, 264.3, 330, true, true), false);
   eq('farSeek: just past its end stays a seek', r.farSeek(b, 300, 370.8, true, true), false);
   eq('farSeek: a little ahead is the same encode', r.farSeek(b, 366, 374, true, true), false);
-  // 2026-12-15: "back 10 s" twice; the second was a hair under 10 s off
   const second = ranges([[2906.9, 2936.94]]);
   eq('farSeek: back out of what is loaded, by under 10 s', r.farSeek(second, 2910.8, 2900.9, true, true), true);
   eq('farSeek: the same from the drift loop stays a seek', r.farSeek(second, 2910.8, 2900.9, true), false);
@@ -1215,7 +1168,6 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('farSeek: a load just begun (nothing loaded) stays a seek', r.farSeek(ranges([]), 0, 264.3, true, true), false);
 }
 
-// ---- a player standing at a hole ----
 {
   const b = ranges([
     [2899.68, 2936.94],
@@ -1230,7 +1182,6 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('atHole: nothing loaded', r.atHole(ranges([]), 0), false);
 }
 
-// ---- a Jellyfin stream's pieces at their real time ----
 {
   const u32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
   const box = (t: string, ...b: number[][]): number[] => {
@@ -1281,7 +1232,6 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('pieceStart: a clock of its own: left to hls.js', r.pieceStart(95443, 0, 12), null);
   eq('pieceStart: no time', r.pieceStart(null, 0, 12), null);
 
-  // the loader: the init, then each piece placed before hls.js hears of it
   interface Part {
     sn: number | 'initSegment';
     playlistOffset: number;
@@ -1321,7 +1271,6 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('trueTimeLoader: errors pass', run([I], true), ['error']);
 }
 
-// ---- a Jellyfin stream that never gets ready: loaded again, once (2026-12-09) ----
 {
   const s = (o: Partial<Parameters<typeof r.readyStuck>[0]>) =>
     r.readyStuck({
@@ -1348,7 +1297,6 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   );
 }
 
-// ---- hls.js fatal errors: a recovery that held is forgotten ----
 {
   const run = (errs: [kind: string, pos: number][]) => {
     const st = { net: 0, media: 0, pos: null };
@@ -1405,7 +1353,6 @@ eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
   eq('hls: another kind of fatal error fails', run([['', 0]]), ['fail']);
 }
 
-// ---- a movie in pieces: seconds on disk, for call.js ----
 const here = (aheadS: number, done: boolean): RollInfo => ({
   item: 'i',
   aheadS,
@@ -1428,7 +1375,6 @@ eq('pieces: still converting, the end of what is here is no end', r.piecesHere(h
 eq('pieces: unknown end', r.piecesHere(here(30, true), 7170, 0), 30);
 eq('pieces: no info yet', r.piecesHere(null, 0, 7200), 0);
 
-// ---- subtitles: who draws what ----
 eq(
   'subs: kinds',
   ['ass', 'SSA', 'PGSSUB', 'hdmv_pgs_subtitle', 'dvdsub', 'subrip', 'mov_text', 'vtt', 'eia_608'].map(r.subtitleKind),
@@ -1453,7 +1399,6 @@ eq(
 );
 eq('vtt: hours', r.parseVtt('WEBVTT\n\n01:00:00.000 --> 01:00:01.000\nH\n')[0]?.start, 3600);
 
-// ---- the device profile ----
 const can = { hevc: true, vp9: true, av1: false, mkv: true };
 const p = r.roomProfile(can, false, 8e6);
 eq('profile: bitrate cap', [p.MaxStreamingBitrate, p.MaxStaticBitrate], [8e6, 8e6]);
@@ -1464,10 +1409,9 @@ eq(
   'h264'
 );
 
-// ---- the volume boost's soft clipper: linear below 0.6, bounded by ±1, odd ----
 {
   const c = r.clipCurve(1.5, 4097),
-    at = (x: number) => there(c[Math.round(((x / 1.5 + 1) / 2) * 4096)]); // the curve at sound level x
+    at = (x: number) => there(c[Math.round(((x / 1.5 + 1) / 2) * 4096)]);
   eq(
     'clip: linear below 0.6',
     [at(0), at(0.3), at(-0.5)].map(x => +x.toFixed(3)),
@@ -1481,9 +1425,7 @@ eq(
   eq('clip: symmetric', +(at(1.2) + at(-1.2)).toFixed(6), 0);
 }
 
-// ---- subtitle sync (subsync.py's answers) ----
 {
-  // Show A's file: an external subtitle numbered first, then eng + jpn sound (production numbering)
   const showB = {
     Id: 'm1',
     MediaStreams: [
@@ -1517,7 +1459,6 @@ eq(
     );
   }
   eq('sync: no -0', Object.is(r.toRoomOffset(0), 0), true);
-  // what the timing row says
   const done = (offset: number, scale: number) => ({ state: 'done', offset, scale, key: 'k'.repeat(24), fmt: 'srt' });
   eq('sync view: nothing asked', r.syncView(null, 0, null, null), null);
   eq('sync view: checking', r.syncView({ state: 'running' }, 0, null, null)?.act, null);
@@ -1565,7 +1506,6 @@ eq(
   });
 }
 
-// ---- will Jellyfin's offer sound here (production 2026-10-31: an E-AC3 MKV offered for direct play) ----
 const eac3 = {
   Id: 'm1',
   MediaStreams: [
@@ -1605,7 +1545,6 @@ const converted: [name: string, ms: ItemSource, want: boolean][] = [
   ['no AudioCodec in the URL: Jellyfin decides', withUrl(eac3, '/m.m3u8?x=1'), true]
 ];
 for (const [name, ms, want] of converted) eq('sound: ' + name, r.streamSoundOk(ms, p), want);
-// ---- which track a direct-played file sounds like (production 2026-11-10: Show A S2 played Japanese under "English - Default") ----
 {
   const v = { Index: 0, Type: 'Video', Codec: 'hevc' };
   const mixed = {
@@ -1672,7 +1611,6 @@ for (const [name, ms, want] of converted) eq('sound: ' + name, r.streamSoundOk(m
     ),
     [['IsSecondaryAudio Equals false']]
   );
-  // a show's sound, saved by language: Show A numbers its tracks differently by season
   const s1 = {
     Id: 'm1',
     MediaStreams: [
@@ -1717,7 +1655,6 @@ for (const [name, ms, want] of converted) eq('sound: ' + name, r.streamSoundOk(m
     ],
     ['jpn', 'eng', '4', '5']
   );
-  // a show's subtitles, saved as what the track is (a multi-part series: downloads first, own tracks after)
   const sub = (Index: number, Language: string, o?: Partial<ItemStream>): ItemStream => ({
     Index,
     Type: 'Subtitle',
@@ -1778,7 +1715,6 @@ for (const [name, ms, want] of converted) eq('sound: ' + name, r.streamSoundOk(m
     [0, 0, 0, 0, 0]
   );
 }
-// ---- the Subtitles list ----
 {
   const ms: ItemSource = {
     Id: 'm1',
@@ -1806,7 +1742,7 @@ for (const [name, ms, want] of converted) eq('sound: ' + name, r.streamSoundOk(m
     [5, 0, null, undefined, 2, 9].map(pick => r.subtitleChoices(ms, pick).chosen),
     [5, 0, 4, 4, 4, 4]
   );
-  const closed = { Index: 6, Type: 'Subtitle', Codec: 'eia_608' }; // (captions in the picture: this page draws none)
+  const closed = { Index: 6, Type: 'Subtitle', Codec: 'eia_608' };
   const withClosed = { Id: 'm1', MediaStreams: [...there(ms.MediaStreams), closed], DefaultSubtitleStreamIndex: 6 };
   eq(
     "subtitle choices: a track that can't be shown is never chosen: the default's place is Off, a pick's the default",
@@ -1823,7 +1759,6 @@ for (const [name, ms, want] of converted) eq('sound: ' + name, r.streamSoundOk(m
     [-1, { offered: [{ index: -1, name: 'Off' }], chosen: -1 }]
   );
 }
-// ---- the lists in the bar ----
 {
   const ms: ItemSource = {
     Id: 'm1',
@@ -1882,7 +1817,6 @@ for (const [name, ms, want] of converted) eq('sound: ' + name, r.streamSoundOk(m
     ['i2', 0, null, [], -1, null]
   );
 }
-// ---- what the page says to what it shows ----
 {
   const { bar } = createShown();
   let heard = 0;
@@ -1910,7 +1844,6 @@ eq('probe: canPlayType', r.probeCan(fakeVideo(['hvc1', 'matroska'])), {
   mkv: true
 });
 
-// ---- rooms and the page ----
 const id = r.newRoomId(() => 0.5);
 eq('room id: 10 unambiguous chars', [id.length, /^[a-km-np-z2-9]+$/.test(id)], [10, true]);
 eq(
@@ -1951,8 +1884,6 @@ const statuses: [name: string, o: Partial<Timeline>, want: string, me?: string][
 ];
 for (const [name, o, want, me = 'alice'] of statuses) eq('status: ' + name, r.statusLine(tl(o), me), want);
 
-// ---- chat lines for the room's timeline ----
-// (a note is plain text and the name of the Material icon its pop-up shows: never an emoji)
 type Note = [o: Partial<Timeline>, me?: string, title?: string];
 const n = (...[o, me = 'alice', title]: Note) => r.timelineNote(tl(o), me, title);
 const ni = (...[o, me, title]: Note) => [n(o, me, title).icon, n(o, me, title).text];
@@ -1996,7 +1927,6 @@ eq(
   ['Show A — S2E1 Pilot', 'Airplane!', '']
 );
 
-// ---- the room's shows: what downloads ----
 const ep = (id: string, s?: number, e?: number) => ({ Id: id, ParentIndexNumber: s, IndexNumber: e, Name: 'N' + id });
 eq(
   "plan: every show's next episode first, then the seconds",
@@ -2021,7 +1951,6 @@ const copies: Parameters<typeof r.copyBadge>[0][] = [
 ];
 eq('badges', copies.map(r.copyBadge), ['✓', '40%↓', '↓', '12%', '!', '·', '']);
 
-// ---- the stream's speed and the bar's download line ----
 const smp = [
   { t: 5, bps: 9e6, shared: false },
   { t: 10, bps: 1e6, shared: true },
@@ -2053,14 +1982,12 @@ eq(
   ['', '↓ S1E4 37%', '↓ S1E5 (alongside)', '↓ Airplane! 3%']
 );
 
-// ---- the homepage ----
 eq(
   'ago',
   [r.ago(30), r.ago(600), r.ago(3 * 3600), r.ago(5 * 86400)],
   ['just now', '10 min ago', '3 h ago', '5 days ago']
 );
 
-// ---- the room info view: pictures, facts, who's here (shapes from a real Jellyfin 10.11 item) ----
 const sampleEp = {
   Id: 'e1',
   Type: 'Episode',
@@ -2173,22 +2100,18 @@ eq(
   ]
 );
 
-// ---- the timeline followed (parts/sync.ts): what the viewer's socket really carried ----
-// what the page calls as it starts, or a timeline does, that has no part in it
 const APART = quiet(
   'wireShows applyVolume startRoomNav renderBar duckLease infoState aheadTick dropAhead askItem renderInfo tel ' +
     'dropFrame feedCopies sendCopyState'
 );
 {
-  /** What R has besides, and what is asked of the page. */
   type Over = Omit<Stubs, 'jf'> & {
-    jf?: (url: string) => unknown; // Jellyfin's answers
-    msg?: (text: string) => void; // hears what the stage says
+    jf?: (url: string) => unknown;
+    msg?: (text: string) => void;
     world?: object;
     hidden?: boolean;
-    up?: boolean; // the socket takes what is sent
+    up?: boolean;
   };
-  /** later(ms): the next look at the player, that much on. */
   const load = ({ jf = () => ({}), msg, world, hidden = false, up = true, ...over }: Over) => {
     const page = roomPage({ now: 100000, world, answers: url => (url.endsWith('/Users/Me') ? {} : jf(url)) }),
       { R, document, stub } = page;
@@ -2196,7 +2119,7 @@ const APART = quiet(
     document.hidden = hidden;
     const ws = there(page.sockets[0]);
     ws.open();
-    ws.sent.length = 0; // (the hello)
+    ws.sent.length = 0;
     const setUp = (on: boolean) => void (ws.readyState = on ? 1 : 3);
     let was: ReturnType<typeof R.shown.stage.get>['said'] = null;
     R.shown.stage.subscribe(() => {
@@ -2229,7 +2152,6 @@ const APART = quiet(
   const stalled = () => ({ currentTime: 50, duration: 100, readyState: 2, paused: false, buffered: ranges([]) });
   const TL = { item: 'i', phase: 'playing', pos: 0, at: 1000, rev: 7 };
 
-  // Played: the room moving on counts as watched only for a player that was watching
   {
     const moved = timeline({ item: 'j', phase: 'starting', pos: 0, at: 0, rev: 8, why: 'next', queue: [] });
     const live = load({ TL, P: { item: 'i', v: stalled(), meta: true }, loadItem() {}, stopItem() {} });
@@ -2246,7 +2168,6 @@ const APART = quiet(
     eq('Played: nor one that was away (a joined frame)', !!old.done, false);
   }
 
-  // the status line, redrawn twice a second as the waits count: what it must not wipe, and who it names
   {
     const v = { currentTime: 50, duration: 900, readyState: 4, paused: false, buffered: ranges([[0, 200]]) };
     const told: string[] = [];
@@ -2287,7 +2208,6 @@ const APART = quiet(
     }
   }
 
-  // a stream that keeps running dry loads more before it goes on, but the room doesn't wait for that for good
   {
     {
       const v = {
@@ -2324,9 +2244,7 @@ const APART = quiet(
     }
   }
 
-  // 2026-11-10 review: what could hold the room for good
   {
-    // a start whose buffer begins 0.4 s in: Chrome is ready to play it, and now the room hears so
     const v = {
       currentTime: 0,
       duration: 100,
@@ -2344,7 +2262,6 @@ const APART = quiet(
     eq('start gap: tl-ready goes', sent, [{ type: 'tl-ready', rev: 3 }]);
   }
   {
-    // 2026-12-15: a stall with 0.55 s of the episode left never cleared (it wanted 1 s ahead)
     const v = {
       currentTime: 1350.9,
       duration: 1351.45,
@@ -2361,7 +2278,6 @@ const APART = quiet(
     eq('a stall at the very end clears', sent, [{ type: 'tl-wait', rev: 5, on: false }]);
   }
   {
-    // the browser paused the player while the room plays: tick plays it again (apply() only runs on a frame)
     let plays = 0;
     const v = {
       currentTime: 99,
@@ -2398,7 +2314,6 @@ const APART = quiet(
     eq('waiting for a click: left alone', asked, 0);
   }
   {
-    // a seek whose 'seeked' never came no longer holds tl-ready
     const v = {
       currentTime: 10,
       duration: 100,
@@ -2412,7 +2327,7 @@ const APART = quiet(
       TL: { item: 'i', phase: 'starting', pos: 50, at: 0, rev: 4 },
       P: { v: { ...v }, meta: true, duration: 100, kind: 'file' }
     });
-    R.apply(); // seeks to 50
+    R.apply();
     later(5000);
     eq(
       'stuck seek flag: let go, and the start hears ready',
@@ -2428,10 +2343,7 @@ const APART = quiet(
     busy.later(5000);
     eq('a seek the player is still in: the flag stays', [busy.R.seeking, busy.sent.length], [true, 0]);
   }
-  // 2026-12-09: a paused jump from 4:24 back to 0:00 on a Jellyfin stream loads it again at 0:00, and
-  // so does a short one back out of what's loaded (2026-12-15); one inside it, or a copy, stays a seek
   {
-    // at: a load that hasn't jumped to its place yet, else one that stands in the film
     const mk = (P: object, target: number, at?: object) => {
       const reloads: [t: number, why: string][] = [];
       const v = {
@@ -2464,7 +2376,6 @@ const APART = quiet(
     ]);
     eq('a jump inside what is loaded: a seek', mk({ kind: 'hls', jf: true, ptsShift: 0 }, 400), [[], 400, true]);
     eq('a movie in pieces: a seek', mk({ kind: 'hls', ptsShift: 0 }, 0), [[], 0, true]);
-    // (Jellyfin's first piece may end short of the place: it was loaded again and again, 2026-12-24)
     const fresh = { currentTime: 0, buffered: ranges([[290, 297.2]]) };
     eq(
       "a load's first jump, to its own place: a seek, whatever is in",
@@ -2476,7 +2387,6 @@ const APART = quiet(
       0,
       false
     ]);
-    // (0 is a place too, not only where a load's <video> begins)
     const v = { currentTime: 0, duration: 6000, readyState: 4, paused: true, buffered: ranges([[0, 8]]), pause() {} };
     const reloads: number[] = [];
     const { R, TL } = load({
@@ -2490,8 +2400,6 @@ const APART = quiet(
     }
     eq('loaded for 5 s, back to 0, on to 14.5: loaded again there', [reloads, v.currentTime], [[14.5], 0]);
   }
-  // 2026-12-09: a Jellyfin stream paused in a hole short of the start, 25 s looked at: loaded again where
-  // the room is; a copy never
   {
     const mk = (P: object, ms: number) => {
       const reloads: [t: number, why: string][] = [];
@@ -2515,7 +2423,6 @@ const APART = quiet(
     eq('stuck 10 s: not yet', mk({ kind: 'hls', jf: true }, 10000), []);
     eq('a movie in pieces: never', mk({ kind: 'hls' }, 99000), []);
   }
-  // 2026-12-15: the room waiting for this player, which stands in a hole: loaded again there, once
   {
     const mk = (P: object, ms: number, o?: object) => {
       const reloads: string[] = [];
@@ -2549,7 +2456,6 @@ const APART = quiet(
     eq('paused where it can play: left', mk(jf, 9000, { currentTime: 2920, readyState: 4 }), []);
     eq('a movie in pieces: never', mk({ kind: 'hls' }, 9000), []);
   }
-  // #26: a frame the socket never carried latches nothing
   {
     const { R, sent, setUp } = load({ TL, P: { v: stalled(), meta: true, duration: 100 }, up: false });
     R.sendEnded();
@@ -2573,7 +2479,6 @@ const APART = quiet(
       [true, [{ type: 'tl-wait', rev: 7, on: true }]]
     );
   }
-  // #26: a new socket starts clean, and a viewer still stalled says so again
   {
     const v = stalled(),
       { R, sent, later } = load({
@@ -2604,8 +2509,6 @@ const APART = quiet(
     later(1000);
     eq('#26: no player at the reconnect, nothing to check later', sent, []);
   }
-  // a start waits for a page the browser won't let start sound yet (2026-11-09: a reloaded page said
-  // ready, the room played on, and the viewer sat on "Click anywhere")
   {
     const ready = () => ({
       currentTime: 0,
@@ -2617,7 +2520,6 @@ const APART = quiet(
       play() {}
     });
     const START = { item: 'i', phase: 'starting', pos: 0, at: 0, rev: 9 };
-    // (the browser's answer as a thenable that answers at once: the test stays in one turn)
     const answer =
         (ok: boolean, name = '') =>
         () => ({
@@ -2627,7 +2529,6 @@ const APART = quiet(
           }
         }),
       silent = () => ({ then() {} });
-    // a page: who has clicked in it, and what its browser says to a sound started by itself
     interface Asks {
       clicked?: boolean;
       play: () => object;
@@ -2755,7 +2656,6 @@ const APART = quiet(
       eq('sound: any failure but a refusal: ready', [types(t), t.said], [['tl-ready'], []]);
 
       // Safari on an iPhone loads no more of a file than its metadata before a tap: the room waited for it, and that
-      // viewer wasn't told
       const held = { readyState: 1, networkState: 1 };
       for (const phase of ['starting', 'loading']) {
         t = page({ clicked: true, play: silent, v: held, tl: { ...START, phase } });
@@ -2781,7 +2681,6 @@ const APART = quiet(
       eq('held: not one that is loading', [t.said, t.press('click'), t.marks], [[], false, []]);
     }
   }
-  // up next: what the socket really carried
   {
     const v = () => ({
       currentTime: 90,
@@ -2967,7 +2866,6 @@ const APART = quiet(
       process.exit(1);
     });
   }
-  // Keep watching: ▶ / the button release a drop's hold; a buffering wait still pauses
   {
     const held = { item: 'i', phase: 'waiting', why: 'dropped', pos: 5, rev: 3, by: 'bob', byNick: 'Bob' };
     const { R, sent } = load({ TL: held, P: null });
@@ -2977,7 +2875,6 @@ const APART = quiet(
     b.R.togglePlay();
     eq('togglePlay: buffering still pauses', b.sent, [{ type: 'tl-cmd', op: 'pause', via: 'button' }]);
   }
-  // ▶ on a finished item: the next one when something is queued (2026-11-26), else from the top
   {
     const done = { item: 'i', phase: 'paused', why: 'ended', pos: 100, rev: 9, queue: ['n'] };
     const q = load({ TL: done, P: null });
@@ -3000,7 +2897,6 @@ const APART = quiet(
     const m = load({ TL: Object.assign({}, done, { why: 'pause', pos: 40 }), P: null });
     m.R.togglePlay();
     eq('togglePlay: paused mid-way just plays', m.sent, [{ type: 'tl-cmd', op: 'play', via: 'button' }]);
-    // a media key says which: play never pauses (2026-12-15: both were the toggle)
     const media = (phase: string, op: string, why?: string) => {
       const x = load({ TL: Object.assign({}, TL, { phase, why }), P: { item: 'i', v: stalled(), meta: true } });
       x.R.mediaKey(op);
@@ -3046,7 +2942,6 @@ const APART = quiet(
   );
 }
 
-// ---- room settings (party.py's defaults, on the page) ----
 {
   eq(
     'dropPauseOn: absent means on, stored only as false',
@@ -3067,7 +2962,6 @@ const APART = quiet(
     ['junk db, on', { duck: { on: true, db: 'x' } }, D]
   ];
   for (const [name, m, want] of ducks) eq('duckSetting: ' + name, loosely(r.duckSetting, m), want);
-  // a page left open while its server changes hears settings it doesn't know, or of another kind
   eq(
     'readRoomMeta: what is not of its kind is as if nobody had set it',
     r.readRoomMeta({
@@ -3089,7 +2983,6 @@ const APART = quiet(
     { access: 'friends', gifFilter: 'pg-13', lights: { on: true }, duck: { db: 9, curve: 'log' } }
   );
   eq('readRoomMeta: no settings at all', [null, undefined, 'x', []].map(r.readRoomMeta), [bare, bare, bare, bare]);
-  // the subtitles' look: party.py stores only what differs, so the two sides' defaults have to agree
   const py = read('watchparty/room/party.py');
   const num = (k: string) => Number(found(new RegExp('"' + k + '": \\((\\d+), '), py)),
     hex = (k: string) => found(new RegExp('"' + k + '": "(#[0-9a-f]{6})"'), py);
@@ -3153,7 +3046,6 @@ const APART = quiet(
   );
 }
 
-// ---- the Jellyfin key on a URL: Jellyfin's only ----
 {
   const JF = 'https://jf.example';
   const urls: [name: string, url: string, want: string][] = [
@@ -3181,7 +3073,6 @@ const APART = quiet(
   );
 }
 
-// ---- a Jellyfin below the oldest that works ----
 const versions: [version: string | undefined, want: boolean][] = [
   ['10.8.13', true],
   ['9.99.0', true],
@@ -3194,7 +3085,6 @@ const versions: [version: string | undefined, want: boolean][] = [
 for (const [v, want] of versions) eq('tooOld: ' + v, r.tooOld(v, '10.10'), want);
 eq('tooOld: no minimum known', r.tooOld('10.8.13', undefined), false);
 
-// ---- a viewer who dropped ----
 {
   const held = timeline({ item: 'i', phase: 'waiting', why: 'dropped', by: 'bob', byNick: 'Bob', pos: 61 });
   eq(
@@ -3211,7 +3101,6 @@ eq('tooOld: no minimum known', r.tooOld('10.8.13', undefined), false);
   eq('statusLine: no nick', r.statusLine({ ...held, byNick: '' }, 'alice'), 'Waiting for bob to come back…');
 }
 
-// ---- the duck: how far down, and the room's setting ----
 const rnd4 = (x: number) => Math.round(x * 1e4) / 1e4;
 eq('duckGain: no depth is the movie as it was', r.duckGain(0, 12), 1);
 eq('duckGain: all the way down is the amount', [rnd4(r.duckGain(1, 12)), rnd4(r.duckGain(1, 20))], [0.2512, 0.1]);
@@ -3224,11 +3113,9 @@ eq(
 eq('duckGain: never above 1', [r.duckGain(-1, 12), r.duckGain(1, -12), r.duckGain(-1, -12)], [1, 1, 1]);
 eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
 
-// ---- what goes on the room's download list ----
 {
   const ep = (i: number): ListItem => ({ Id: 'e' + i, Type: 'Episode' }),
     mv: ListItem = { Id: 'm1', Type: 'Movie', pos: 0 };
-  // the show's own list starts at the episode on now, so 2 from it is one ahead; the queue is what's truly next
   const season = [2, 3, 4, 5, 6, 7].map(ep),
     own = [ep(1), ep(2)];
   eq(
@@ -3254,7 +3141,6 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   eq('feed: nothing', r.copyFeed([], [], [], 2), []);
 }
 
-// ---- why a load asks for no copy, and what the row says it played ----
 {
   const gates: [name: string, o: LoadOptions, lcIn: boolean, want: string][] = [
     ['asks', {}, true, ''],
@@ -3364,7 +3250,6 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   );
 }
 
-// ---- healNext: a show's next Jellyfin marked played after the room set it moves on (11-12: Show B S2E19) ----
 {
   const ep = (id: string, played: boolean, last?: string): Item => ({
     Id: id,
@@ -3426,7 +3311,6 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   );
 }
 
-// ---- leftShow: a show moves on past an episode left at its watched line (2026-11-10 Show B S2E19) ----
 {
   const left = { item: 'e19', series: 'showA', pos: 2697, dur: 2797 };
   const show: ShowWire = { by: 'a', series: 'showA', next: 'e19' },
@@ -3446,8 +3330,6 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   for (const [name, l, now, s, want] of leaves) eq('leftShow: ' + name, r.leftShow(l, now, s), want);
 }
 
-// ---- the player: which source a load picks, its row, the fallbacks ----
-/** hls.js, as much of it as the player asks. */
 class FakeHls {
   static Events = { ERROR: 'e', FRAG_LOADED: 'l', FRAG_BUFFERED: 'b', INIT_PTS_FOUND: 'p' };
   static ErrorTypes = { NETWORK_ERROR: 'n', MEDIA_ERROR: 'm' };
@@ -3469,7 +3351,6 @@ class FakeHls {
   startLoad() {}
   recoverMediaError() {}
 }
-/** An element of the page, and one that the player made to play in. */
 type Tag = ReturnType<typeof fake>;
 type Video = Tag & {
   currentTime: number;
@@ -3483,21 +3364,20 @@ interface Timer {
   f: (() => void) | null;
   ms: number;
 }
-/** What is around the player, for a test to change. */
 interface Around {
   item: Item;
   ms: ItemSource;
-  hls: FakeHls | null; // the last one made
-  gone: string[]; // scripts that don't load
-  scripts: string[]; // those asked for
+  hls: FakeHls | null;
+  gone: string[];
+  scripts: string[];
   msgs: string[];
   fetch: (path: string) => Promise<object>;
   audio?: object;
-  locked?: boolean | null; // the volume is the device's alone
+  locked?: boolean | null;
   late?: boolean;
   down?: boolean;
   noMse?: boolean;
-  said?: string[]; // what Jellyfin hears of what plays, if it is listened to
+  said?: string[];
   stopped?: () => unknown;
 }
 function playerPage() {
@@ -3534,7 +3414,6 @@ function playerPage() {
     msgs: [],
     fetch: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) })
   };
-  // what the player asks of Jellyfin, by the path
   const jellyfin = (path: string, body?: Fields) => {
     const rep = /\/Sessions\/Playing(?:\/(\w+))?$/.exec(path);
     if (rep && page.said && rep[1] !== 'Progress') {
@@ -3548,8 +3427,6 @@ function playerPage() {
     if (/\/Items\//.test(path)) return page.item;
     return bare;
   };
-  // Jellyfin's address and the key are on every URL: the tests look at the rest. A file (subtitles, the link's measure)
-  // is the test's to give; the questions, which can be given up, are Jellyfin's.
   const fetch = (url: string, { signal, body }: { signal?: AbortSignal; body?: string } = {}) => {
     const path = url.replace(/^http:\/\/jf/, '').replace(/[?&]ApiKey=tok$/, '');
     if (!signal || path.includes('BitrateTest')) return page.fetch(path);
@@ -3557,7 +3434,7 @@ function playerPage() {
     if (page.down) return Promise.reject(new TypeError('NetworkError when attempting to fetch resource.'));
     if (page.late && /PlaybackInfo$/.test(path))
       return new Promise((_, no) => {
-        signal.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))); // (no word, until it is given up)
+        signal.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError')));
       });
     return Promise.resolve(said).then(x => ({
       ok: true,
@@ -3640,7 +3517,6 @@ function playerPage() {
     link: () => ({ usual: 9e6, now: 0, n: 3, fits: 6e6, auto: 5e6 }),
     TL: { rev: 1, phase: 'playing', at: 0, item: 'i1' }
   });
-  // the page is up: from here on it is the player that makes elements, asks for scripts, and is told of on the stage
   const ws = there(room.sockets[0]),
     make = document.createElement;
   ws.open();
@@ -3649,7 +3525,7 @@ function playerPage() {
   document.head.appendChild = async ({ src, onload, onerror }) => {
     const file = there(src?.split('/').pop());
     page.scripts.push(file);
-    await Promise.resolve(); // (a browser says so later, never at once)
+    await Promise.resolve();
     if (page.gone.includes(file)) there(onerror)();
     else there(onload)();
   };
@@ -3682,7 +3558,6 @@ function playerPage() {
     rows,
     failed,
     timers,
-    /** Those of `ms` that are still to come. */
     due: (ms: number) => timers.filter(t => t.f && t.ms === ms),
     sent: ws.sent,
     pi,
@@ -3692,15 +3567,12 @@ function playerPage() {
   };
 }
 type PlayerPage = ReturnType<typeof playerPage>;
-/** The time of the first of them has come. */
 const ring = ([t]: Timer[]) => there(there(t).f)();
-/** The question that is out has had its 30 s. */
 async function tooLate(t: PlayerPage) {
   await t.settle();
   ring(t.due(30000));
   await t.settle();
 }
-// Its second is over: whether this browser lets a page set a volume (shared/volume-lock.ts)
 async function volumeAsked({ page, due, settle }: PlayerPage, lockedAfter = 0) {
   for (let ms = 0; ms < 1000; ms += 50) {
     if (lockedAfter && ms >= lockedAfter) page.locked = true;
@@ -3712,7 +3584,6 @@ async function volumeAsked({ page, due, settle }: PlayerPage, lockedAfter = 0) {
     await settle();
   }
 }
-// local-copy.js, as much of it as the player asks (copies/app.ts)
 const hasCopy = (extra?: object) => ({
   copyFor: () => Promise.resolve({ url: 'blob:copy', why: '', pct: 100 }),
   copyBad() {},
@@ -3772,7 +3643,6 @@ const noCopyHere = (why: string, extra?: object) =>
     );
     eq('a converted stream: never from before 0', await from(0.2), 0);
   }
-  // an item left while it was still asking its questions: it has no <video> yet to take away
   {
     const t = playerPage();
     t.R.loadItem('i1', { trigger: 'item' });
@@ -3780,7 +3650,6 @@ const noCopyHere = (why: string, extra?: object) =>
     await t.settle();
     eq('stopped before its video: the next one loads', [t.R.P?.item, t.R.P?.loading, t.failed], ['i2', false, []]);
   }
-  // a load whose questions time out: asked once more, then it gives up
   {
     const t = playerPage();
     t.page.late = true;
@@ -3789,7 +3658,6 @@ const noCopyHere = (why: string, extra?: object) =>
     await tooLate(t);
     eq('late twice: the player gives up', [t.pi.length, t.failed], [2, ["This didn't load in time."]]);
   }
-  // no way to Jellyfin: said in our words, not in the browser's
   {
     const t = playerPage();
     t.page.down = true;
@@ -3797,7 +3665,6 @@ const noCopyHere = (why: string, extra?: object) =>
     await t.settle();
     eq('Jellyfin gone', t.failed, ["Can't play this here: Jellyfin can't be reached."]);
   }
-  // another player has said nothing to the room yet
   {
     const t = playerPage();
     Object.assign(t.R, { sentReadyRev: 1, sentEndedRev: 1, sentNextRev: 1, waitOn: true });
@@ -3883,7 +3750,7 @@ const noCopyHere = (why: string, extra?: object) =>
       if (type === 'click') heard--;
       off(type, f);
     };
-    t.R.tick(); // (from its first tick on the page hears clicks)
+    t.R.tick();
     if (locked !== null) await volumeAsked(t, after);
     tap = true;
     await t.press('click');
@@ -3932,7 +3799,6 @@ const noCopyHere = (why: string, extra?: object) =>
       [40, false, true, '0.267']
     );
   }
-  // the room's subtitle timing changed while an ASS file still loads
   {
     const t = playerPage(),
       made: number[] = [];
@@ -3953,11 +3819,10 @@ const noCopyHere = (why: string, extra?: object) =>
     await t.settle();
     eq('subtitles: put on twice while they load, one is drawn', made.length, 2);
   }
-  // the CC button: there when the item has a subtitle, whatever the list says by then; back on: the one last on
   {
     const t = playerPage(),
       tracks = () => t.R.shown.bar.get().tracks,
-      now = () => [tracks().subs.length < 2, t.P.subNow, tracks().sub]; // (without one, the bar has no CC)
+      now = () => [tracks().subs.length < 2, t.P.subNow, tracks().sub];
     t.page.ms.MediaStreams = [
       { Index: 3, Type: 'Subtitle', Codec: 'subrip', Language: 'eng', DeliveryUrl: '/a.vtt' },
       { Index: 4, Type: 'Subtitle', Codec: 'subrip', Language: 'ger', DeliveryUrl: '/b.vtt' }
@@ -3979,7 +3844,6 @@ const noCopyHere = (why: string, extra?: object) =>
     t.last().fire('loadedmetadata');
     eq('CC: an item without subtitles has none', now(), [true, -1, -1]);
   }
-  // loaded again (another sound, a fallback): the lists and CC stay in use meanwhile; the player gone, so are they
   {
     const t = playerPage(),
       tracks = () => t.R.shown.bar.get().tracks,
@@ -4020,7 +3884,6 @@ const noCopyHere = (why: string, extra?: object) =>
     t.R.toggleCc();
     eq('lists: and nothing to pick', t.R.P, null);
   }
-  // how the subtitles look: a control under a hand is this page's alone, let go of it is everyone's
   {
     const t = playerPage(),
       look = () => t.R.shown.bar.get().look,
@@ -4031,7 +3894,7 @@ const noCopyHere = (why: string, extra?: object) =>
     t.R.renderSubStyle();
     eq("style: the room's", [look().size, look().opacity], [120, 0]);
     t.R.trySubStyle({ size: 150 });
-    t.R.renderSubStyle(); // (a frame from the room)
+    t.R.renderSubStyle();
     eq(
       'style: moved, it shows here at once and the room pulls nothing away',
       [look().size, set.at(-4), t.sent],
@@ -4040,7 +3903,7 @@ const noCopyHere = (why: string, extra?: object) =>
     eq('style: on the subtitles too', set.includes('--wp-sub-size 1.5'), true);
     t.R.dropSubStyle();
     eq("style: let go of where it was: the room's again", look().size, 120);
-    t.R.trySubStyle({ size: 150 }); // (and nothing says it was let go of)
+    t.R.trySubStyle({ size: 150 });
     t.R.roomMeta = { subStyle: { size: 120, color: '#222222' } };
     t.R.renderSubStyle();
     eq("style: another's color shows while a hand is on the size", [look().size, look().color], [150, '#222222']);
@@ -4072,12 +3935,11 @@ const noCopyHere = (why: string, extra?: object) =>
         ['room-meta', 120, '#112233', 0]
       ]
     );
-    t.R.dropSubStyle(); // (the focus leaves the slider before the server answered)
+    t.R.dropSubStyle();
     eq('style: and stays until the room has it', look().bg, '#112233');
     t.R.resetSubStyle();
     eq('style: reset', t.sent.at(-1), { type: 'room-meta', subStyle: null });
   }
-  // the bar says the timing there is; what draws the subtitles hears of it from whoever changed it
   {
     const t = playerPage();
     t.R.loadItem('i1', { trigger: 'item' });
@@ -4095,7 +3957,6 @@ const noCopyHere = (why: string, extra?: object) =>
     t.R.shiftSubs(0.1);
     eq('subtitle timing: a step goes to the room', t.sent.at(-1), { type: 'suboffset', item: 'i1', s: -1.9 });
   }
-  // what draws them doesn't load (there is no libpgs.js to import here), or the file itself
   {
     const t = playerPage(),
       FAILED = 'These subtitles failed to load.',
@@ -4121,8 +3982,6 @@ const noCopyHere = (why: string, extra?: object) =>
       eq('subtitles ' + index + ' fail to load: said', last(), FAILED);
     }
   }
-  // a text subtitle put on again, as the room's synced file for it came: the one asked for last is shown, whichever
-  // comes first
   {
     const t = playerPage(),
       asked: { url: string; done: (answer: object) => void }[] = [];
@@ -4130,7 +3989,7 @@ const noCopyHere = (why: string, extra?: object) =>
     t.page.ms.MediaStreams = [{ Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/s.vtt' }];
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
-    asked.length = 0; // (the link's measure)
+    asked.length = 0;
     t.R.setSub(3);
     t.R.subfiles = { i1: { sub: 3, fmt: 'srt', key: 'k' } };
     t.R.setSub(3);
@@ -4149,7 +4008,6 @@ const noCopyHere = (why: string, extra?: object) =>
       [['/s.vtt', 'http://x/subsync/file/k.srt'], ['synced']]
     );
   }
-  // the item loaded again: what each of the ways to it keeps of the load before, and what it starts over
   {
     const BURNED = { Index: 2, Type: 'Subtitle', Codec: 'dvdsub' },
       TEXT = { Index: 3, Type: 'Subtitle', Codec: 'subrip', DeliveryUrl: '/s.vtt' },
@@ -4167,7 +4025,6 @@ const noCopyHere = (why: string, extra?: object) =>
       close() {},
       toStream() {}
     };
-    // a player as it can stand by then: every option of its load is one a load without any wouldn't have
     const begin = async (
       o: LoadOptions,
       lc?: object | null,
@@ -4266,7 +4123,6 @@ const noCopyHere = (why: string, extra?: object) =>
     there(t.page.hls).fail(BROKEN);
     loadsAgain('its pieces refused', t, { ...streamed, why: 'pieces-failed' });
 
-    // (without the subtitle, the fallback's <video> found it missing and loaded a third time)
     t = await begin({ burn: 2, h264: false, tries: 0 });
     const asked = t.pi.length;
     there(t.page.hls).fail(HEVC);
@@ -4291,7 +4147,6 @@ const noCopyHere = (why: string, extra?: object) =>
       [3, false, true]
     );
   }
-  // the next item made ready while this one ends (aheadTick), and what its load takes of it
   {
     const start = async (lc: object, over: { link?: object; ms?: Partial<ItemSource> } = {}) => {
       const t = playerPage();
@@ -4315,7 +4170,6 @@ const noCopyHere = (why: string, extra?: object) =>
       };
       return Object.assign(t, { on: t.last(), tick, go });
     };
-    // a file from Jellyfin
     const t = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
     const asked = t.pi.length;
     t.R.curPos = () => 20;
@@ -4345,12 +4199,11 @@ const noCopyHere = (why: string, extra?: object) =>
       ['ok', 'i2', 'media']
     );
 
-    // made ready before this page's first tap: that one is for it too (Safari on an iPhone, player/elements.ts)
     {
       const s = await start(noCopyHere('not-listed'), { link: { usual: 60e6, now: 0 } });
       await s.tick();
       await s.tick();
-      s.R.tick(); // (from its first tick on the page hears clicks)
+      s.R.tick();
       let loads = 0;
       Object.assign(s.last(), { readyState: 1, load: () => loads++ });
       await s.press('click');
@@ -4358,7 +4211,6 @@ const noCopyHere = (why: string, extra?: object) =>
       eq('ahead: loaded again by the first tap, and by no other', loads, 1);
     }
 
-    // its load ends before it took what is ready: stopped at once, or the room went on to another
     const ends: [name: string, end: (s: PlayerPage) => void][] = [
       ['stopItem', s => s.R.stopItem()],
       ['loadItem', s => s.R.loadItem('i3')]
@@ -4376,7 +4228,6 @@ const noCopyHere = (why: string, extra?: object) =>
     }
 
     const copyOfEach = hasCopy({ copyFor: (id: string) => Promise.resolve({ url: 'blob:' + id, why: '' }) });
-    // a copy: no link needed, and not yet on screen for the copies
     const calls: [id: string, early: boolean][] = [];
     const c = await start(
       hasCopy({
@@ -4406,7 +4257,6 @@ const noCopyHere = (why: string, extra?: object) =>
       ]
     );
 
-    // what the load wants has changed: never the wrong file
     const other = await start(copyOfEach);
     await other.tick();
     await other.tick();
@@ -4429,7 +4279,6 @@ const noCopyHere = (why: string, extra?: object) =>
       ['', false, undefined]
     );
 
-    // a slow link, then a conversion: its answers only
     const slow = await start(noCopyHere('not-listed'), { link: { usual: 4e6, now: 0 } });
     slow.on.buffered = { length: 1, start: () => 0, end: () => 50 };
     await slow.tick();
@@ -4451,7 +4300,6 @@ const noCopyHere = (why: string, extra?: object) =>
       [0, 'info', true]
     );
 
-    // Jellyfin hears the last one stopped before it hears this one play, however quick it is
     const said: string[] = [],
       answers: ((x?: object) => void)[] = [];
     const ord = await start(copyOfEach);
@@ -4466,7 +4314,6 @@ const noCopyHere = (why: string, extra?: object) =>
     await ord.settle();
     eq('ahead: then it goes', said, ['Stopped i1', 'Playing i2']);
 
-    // the room goes back, or the queue changes: let go
     const back = await start(copyOfEach);
     await back.tick();
     await back.tick();
@@ -4482,8 +4329,6 @@ const noCopyHere = (why: string, extra?: object) =>
     await back.tick();
     eq('ahead: another item next: that one', back.last().src, 'blob:i9');
   }
-  // 2026-11-25: the whole copy the player had ready was deleted by hand: it loads again (its pieces, or
-  // a stream) where the room is, before the <video> fails on it; a copy still here is left alone
   {
     const t = playerPage();
     let state = 'done',
@@ -4514,7 +4359,6 @@ const noCopyHere = (why: string, extra?: object) =>
     eq("copy deleted: the copy load's row says it failed", t.rows.map(x => [x.srcKind, x.action]).slice(0, 1), [
       ['copy', 'failed']
     ]);
-    // and the <video>'s own error on a copy that's gone asks again too, not for a stream only
     const u = playerPage();
     let st2 = 'done';
     u.win.__wpLocalCopy = hasCopy({ status: () => ({ state: st2 }) });
@@ -4526,8 +4370,6 @@ const noCopyHere = (why: string, extra?: object) =>
     await u.settle();
     eq('copy gone, the video errs: not noCopy', u.P.noCopy, false);
   }
-  // 2026-11-25: a stream whose loads all failed while Jellyfin restarted its encode: hls.js is given a
-  // moment between tries, then the item loads once more from scratch, and only after that the Retry message
   {
     const t = playerPage();
     t.win.__wpLocalCopy = noCopyHere('not-listed');
@@ -4570,7 +4412,6 @@ const noCopyHere = (why: string, extra?: object) =>
     for (let i = 0; i < 6; i++) there(t.page.hls).fail(err);
     await t.settle();
     eq('stream: failing again: the Retry message, no third load', [t.failed.length, t.due(5000).length], [1, 1]);
-    // the playlist itself didn't come: no tries that can't fetch it again, a fresh load at once
     const u = playerPage();
     u.win.__wpLocalCopy = noCopyHere('not-listed');
     u.page.ms = t.page.ms;
@@ -4587,7 +4428,6 @@ const noCopyHere = (why: string, extra?: object) =>
       [true, 'retry', ['manifestLoadError 500']]
     );
   }
-  // hls.js itself doesn't load (a dropped request, a deploy): as any other stream that failed
   {
     const t = playerPage();
     t.win.__wpLocalCopy = noCopyHere('not-listed');
@@ -4613,7 +4453,6 @@ const noCopyHere = (why: string, extra?: object) =>
     await t.settle();
     eq('no hls.js, then there it is: it plays', [t.page.scripts.length, !!t.P.hls], [3, true]);
   }
-  // a browser without MediaSource: hls.js would say nothing at all
   {
     const t = playerPage();
     t.win.__wpLocalCopy = noCopyHere('not-listed');
@@ -4627,7 +4466,6 @@ const noCopyHere = (why: string, extra?: object) =>
       [["This browser can't play a video the server has to convert."], null, 0, [['failed', 'no MediaSource']]]
     );
   }
-  // #25: a whole copy that won't play streams from the same place, it doesn't dead-end
   for (const code of [3, 2, 4]) {
     const t = playerPage(),
       marked: string[] = [];
@@ -4657,7 +4495,6 @@ const noCopyHere = (why: string, extra?: object) =>
     bad.fire('canplay');
     eq('copy failed (' + code + '): the old <video> says nothing more', t.rows.length, 2);
   }
-  // the stream after it fails too: Retry's page, with one row for it
   {
     const t = playerPage();
     t.win.__wpLocalCopy = hasCopy();
@@ -4685,7 +4522,6 @@ const noCopyHere = (why: string, extra?: object) =>
       ]
     );
   }
-  // no outcome yet: stopped, or the 60 s timeout, and nothing after
   {
     const t = playerPage();
     t.win.__wpLocalCopy = noCopyHere('queued');
@@ -4713,7 +4549,6 @@ const noCopyHere = (why: string, extra?: object) =>
     t.R.stopItem();
     eq('timeout: stopping adds none', t.rows.length, 2);
   }
-  // the reason of a stream, and reloads keeping it
   {
     const t = playerPage();
     let asked: unknown[] = [];
@@ -4741,7 +4576,6 @@ const noCopyHere = (why: string, extra?: object) =>
     await t.settle();
     eq('local-copy.js not here', t.P.why, 'not-ready');
   }
-  // a direct file that won't load: once more as a stream, keeping why it isn't a copy
   {
     const t = playerPage();
     t.win.__wpLocalCopy = hasCopy();
@@ -4763,7 +4597,6 @@ const noCopyHere = (why: string, extra?: object) =>
       [['failed', 'pieces-failed']]
     );
   }
-  // movies: in pieces, or why not
   {
     const sess = (o?: object) => {
       const s: { closed?: boolean; streamed?: boolean } = {};
@@ -4809,12 +4642,10 @@ const noCopyHere = (why: string, extra?: object) =>
       [t.rows[0]?.srcKind, t.rows[0]?.reason, t.rows[0]?.ahead, t.rows[0]?.pct],
       ['pieces', undefined, 300, 25]
     );
-    // past what the server has converted: the rest streams
     t.R.curPos = () => 990;
     t.last().fire('seeking');
     await t.settle();
     eq('past-converted', [s1.streamed, t.P.why, t.P.copy, t.pi.length], [true, 'past-converted', undefined, 2]);
-    // the copy refused by the player
     t = playerPage();
     t.page.item = movie;
     const s2 = sess();
@@ -4828,8 +4659,6 @@ const noCopyHere = (why: string, extra?: object) =>
       [t.P.why, t.rows.map(x => [x.srcKind, x.action])],
       ['pieces-failed', [['pieces', 'failed']]]
     );
-    // hls.js didn't load, or this browser can't run it: the pieces are let go of, and the movie streams (its file
-    // may play as it is)
     for (const without of [{ gone: ['hls.min.js'] }, { noMse: true }]) {
       t = playerPage();
       Object.assign(t.page, { item: movie }, without);
@@ -4843,7 +4672,6 @@ const noCopyHere = (why: string, extra?: object) =>
         [true, 'pieces-failed', 'DirectPlay', [['pieces', 'failed']]]
       );
     }
-    // why roll() said no is the reason, not the whole copy's
     t = playerPage();
     t.page.item = movie;
     t.win.__wpLocalCopy = noCopyHere('queued', { roll: () => Promise.resolve(null), rollWhy: () => 'slot-busy' });
@@ -4856,7 +4684,6 @@ const noCopyHere = (why: string, extra?: object) =>
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     eq("roll null with nothing said: the copy's reason stands", t.P.why, 'queued');
-    // a sound its pieces don't hold streams, as before; asked or not, it never opens
     opened = undefined;
     t = playerPage();
     t.page.item = movie;
@@ -4869,7 +4696,6 @@ const noCopyHere = (why: string, extra?: object) =>
     t.R.loadItem('i1', { audio: 3, trigger: 'item' });
     await t.settle();
     eq('pieces, another sound: streams', [opened, t.P.why], [undefined, 'other-audio']);
-    // the roll says it carries the track picked: it opens, and the menu says that track
     t = playerPage();
     t.page.item = movie;
     t.win.__wpLocalCopy = noCopyHere('queued', {
@@ -4975,7 +4801,6 @@ const noCopyHere = (why: string, extra?: object) =>
     t.R.loadItem('i1', { trigger: 'item' });
     await t.settle();
     eq('sound: first track flagged and wanted: plays as is, the menu says it', heard(t), ['file', 2, [2]]);
-    // the show's sound, saved by language, finds each episode's track; an old index that isn't a sound track here is dropped
     t = playerPage();
     jellyfin(t, s1, 2);
     t.R.setPref('wp_room_audio_s1', 'jpn');
@@ -5001,7 +4826,6 @@ const noCopyHere = (why: string, extra?: object) =>
       [t.pi[0]?.AudioStreamIndex, t.P.audioPick],
       [undefined, null]
     );
-    // a copy: the menu says the copy's own track
     t = playerPage();
     jellyfin(t, mixed, 2);
     t.win.__wpLocalCopy = hasCopy({
@@ -5011,7 +4835,6 @@ const noCopyHere = (why: string, extra?: object) =>
     await t.settle();
     eq('sound: a copy shows the track it plays', [t.P.copy, t.P.sound, menu(t)], [true, 1, [1]]);
   }
-  // the timeline and the shows together: the queue reaches the download list, and a load says what asked for it
   {
     const items = new Map<string, Item>([
       ['q1', { Id: 'q1', Type: 'Episode', Name: 'One' }],
@@ -5066,7 +4889,6 @@ const noCopyHere = (why: string, extra?: object) =>
   console.error(e);
   process.exit(1);
 });
-// ---- skip and up next ----
 {
   const T = 1e7,
     seg = (Type: string, a: number, b: number) => ({ Type, StartTicks: a * T, EndTicks: b * T }),
@@ -5139,7 +4961,7 @@ const noCopyHere = (why: string, extra?: object) =>
 
   const tl = (o?: Partial<Timeline>) =>
     timeline({ item: 'i', phase: 'playing', pos: 1330, why: 'load', queue: ['n'], ...o });
-  const at = (s: number) => (s - 1330) * 1000; // server time the playing tl above is at position s
+  const at = (s: number) => (s - 1330) * 1000;
   eq('arm: before the start', r.upNextArm(tl({ pos: 1329 }), at(1329.9), segs, END), null);
   eq('arm: at the start', r.upNextArm(tl(), at(1330), segs, END), 1345);
   eq('arm: inside the count', r.upNextArm(tl(), at(1344), segs, END), 1345);
@@ -5165,7 +4987,7 @@ const noCopyHere = (why: string, extra?: object) =>
     name: string,
     t: Timeline,
     now: number,
-    key: keyof ReturnType<typeof view> | null, // the field looked at (null: all of it)
+    key: keyof ReturnType<typeof view> | null,
     want: unknown,
     item?: Item | null
   ];
@@ -5205,7 +5027,6 @@ const noCopyHere = (why: string, extra?: object) =>
   );
 }
 
-// ---- the wheel over a volume slider ----
 {
   const run = (f: typeof r.wheelSteps, evs: [dy: number, mode: number][]) => {
     let acc = 0;
@@ -5236,7 +5057,6 @@ const noCopyHere = (why: string, extra?: object) =>
   );
 }
 
-// ---- the homepage's name and color editor ----
 {
   eq(
     "you: each color offered is a name the chat's /color takes, once",
@@ -5266,7 +5086,6 @@ const noCopyHere = (why: string, extra?: object) =>
     true
   );
 }
-// ---- quality levels and the connection to the server (2026-12-11) ----
 {
   eq(
     'levelFor: the highest level 70% of the connection carries; the lowest when none fits; 0 unknown',
@@ -5276,7 +5095,7 @@ const noCopyHere = (why: string, extra?: object) =>
   eq('levelFor with a ceiling (copies Auto)', [r.levelFor(84e6, 5e6), r.levelFor(4.5e6, 5e6)], [5e6, 3e6]);
   const t = 1.8e12;
   let l = r.linkAdd([], { t, bps: 9e6, src: 'copy' });
-  l = r.linkAdd(l, { t: t + 60000, bps: 8e6, src: 'copy' }); // same source within 5 min: the latest
+  l = r.linkAdd(l, { t: t + 60000, bps: 8e6, src: 'copy' });
   l = r.linkAdd(l, { t: t + 61000, bps: 4e6, src: 'pieces' });
   eq(
     'linkAdd: one sample per source per 5 min, the latest',
@@ -5305,7 +5124,6 @@ const noCopyHere = (why: string, extra?: object) =>
   const slowLink = r.linkSummary([{ t, bps: 2.5e6, src: 'pieces' }], t + 3600e3);
   eq('linkSummary: a slow link, nothing right now', [slowLink.usual, slowLink.now, slowLink.auto], [2.5e6, 0, 2e6]);
   eq('linkSummary: nothing measured -> Auto 5 Mbps', r.linkSummary([], t).auto, 5e6);
-  // linkStandIn: a stream's cap without the speed test, from a connection measured lately
   const day = 86400000;
   eq('linkStandIn: one just now: that one', r.linkStandIn(l, t + 6 * 60000 + 1000), 10e6);
   eq('linkStandIn: nothing just now, 3 lately: their median', r.linkStandIn(l, t + day), 8e6);
@@ -5316,7 +5134,6 @@ const noCopyHere = (why: string, extra?: object) =>
     0
   );
   eq('linkStandIn: nothing measured: test', r.linkStandIn([], t), 0);
-  // a laptop measured fast at home for weeks, then twice slow on another network yesterday
   const home = [];
   for (let i = 0; i < 28; i++) home.push({ t: t - (20 - i * 0.5) * day, bps: 50e6, src: 'copy' });
   const away = home.concat([
@@ -5331,7 +5148,6 @@ const noCopyHere = (why: string, extra?: object) =>
     '800 kbps',
     '300 kbps'
   ]);
-  // the slow-night pop-up: 2026-11-20's two play stalls 17 s apart, within 3 minutes
   eq('slowDue: two stalls within 3 min', r.slowDue([t, t + 17000], t + 20000), true);
   eq(
     'slowDue: one, or two far apart',

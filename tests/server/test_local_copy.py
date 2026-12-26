@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 
-# ---- /copies/slot: one conversion at a time ----
 import json
 import time
 from typing import TYPE_CHECKING, TypedDict
@@ -38,12 +37,12 @@ def test_copy_slot_rules() -> None:
     assert s.take("bob", "tokB", ITEM_B, "Heat", 5, None, 130) is None
     assert s.view(130) == {"busy": True, "user": "alice", "name": "Dune", "item": ITEM_A, "secs": 30}
     assert s.take("alice", "tokA", ITEM_B, "Heat", 5, None, 130) is None, "one account can't run two conversions either"
-    rebooked = s.take("alice", "tokA", ITEM_A, "Dune", 5, DL, 140)  # a reload / retry
+    rebooked = s.take("alice", "tokA", ITEM_A, "Dune", 5, DL, 140)
     assert rebooked is not None
     again, old = rebooked
     assert old is lease and again["id"] != lease["id"]
-    assert not s.renew(lease["id"], 150) and s.renew(again["id"], 150)  # the old booking is dead
-    assert s.expire(150 + 89) is None and s.expire(150 + 90) is again  # lapses TTL after its renew
+    assert not s.renew(lease["id"], 150) and s.renew(again["id"], 150)
+    assert s.expire(150 + 89) is None and s.expire(150 + 90) is again
     assert s.view(300) == {"busy": False}
     booked = s.take("bob", "tokB", ITEM_B, "Heat", 5, None, 300)
     assert booked is not None
@@ -52,8 +51,6 @@ def test_copy_slot_rules() -> None:
 
 
 class SlotReply(TypedDict, total=False):
-    """What /copies/slot answers: which keys are there depends on the op and how it went."""
-
     ok: bool
     error: str
     busy: SlotView
@@ -62,7 +59,6 @@ class SlotReply(TypedDict, total=False):
 
 
 def _lease(app: web.Application) -> Lease:
-    """The booking that has the slot now."""
     lease = app[keys.COPY_SLOT].lease
     assert lease is not None
     return lease
@@ -93,14 +89,13 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse() -> None:
         async with aiohttp.ClientSession() as s:
 
             async def post(body: Mapping[str, object]) -> tuple[int, SlotReply]:
-                # what local-copy.js sends: a text/plain string body
                 r = await s.post(
                     base + "/copies/slot", data=json.dumps(body), headers={"Content-Type": "text/plain;charset=UTF-8"}
                 )
                 assert r.headers.get("Cache-Control") == "no-store"
                 return r.status, await r.json()
 
-            def get() -> SlotView:  # who holds the slot (the booking's own view; a refused take carries it as `busy`)
+            def get() -> SlotView:
                 return app[keys.COPY_SLOT].view(time.monotonic())
 
             assert get() == {"busy": False}
@@ -113,20 +108,16 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse() -> None:
             assert g["busy"] and g["user"] == "alice" and g["name"] == "Dune" and "token" not in json.dumps(g)
             st, j = await post({"op": "take", "token": "tokenBob-12345", "item": ITEM_B, "name": "Heat", "dl": DL})
             assert st == 409 and j["busy"]["user"] == "alice" and j["busy"]["name"] == "Dune"
-            assert (await post({"op": "take", "token": "nobody-123456", "item": ITEM_B}))[0] == 403  # Jellyfin: no user
-            assert (await post({"op": "take", "token": "tokenDown-1234", "item": ITEM_B}))[
-                0
-            ] == 503  # Jellyfin unreachable
+            assert (await post({"op": "take", "token": "nobody-123456", "item": ITEM_B}))[0] == 403
+            assert (await post({"op": "take", "token": "tokenDown-1234", "item": ITEM_B}))[0] == 503
             assert (await post({"op": "take", "token": "tokenBob-12345", "item": "not-an-id"}))[0] == 400
             assert (await post({"op": "steal"}))[0] == 400
             assert (await post({"op": "renew", "lease": lease}))[0] == 200
             assert (await post({"op": "renew", "lease": "x" * 24}))[0] == 404
-            # freeing stops the encoding (a second stop after the overlay's own is harmless)
             st, j = await post({"op": "free", "lease": lease})
             assert st == 200 and j["ok"] and get() == {"busy": False}
             await asyncio.sleep(0.05)
             assert calls == [("tokenAlice-1234", "dev-alice-wpcopy", "wpcopy1")]
-            # bob books; his tab closes (no renew): the booking lapses and the server stops his encoding
             st, j = await post(
                 {
                     "op": "take",
@@ -138,11 +129,10 @@ def test_copy_slot_endpoints_book_refuse_renew_free_and_lapse() -> None:
             )
             assert st == 200
             _lease(app)["expires"] = 0
-            assert (await post({"op": "renew", "lease": j["lease"]}))[0] == 404  # every slot request lapses it first
+            assert (await post({"op": "renew", "lease": j["lease"]}))[0] == 404
             assert get() == {"busy": False}
             await asyncio.sleep(0.05)
             assert calls[-1] == ("tokenBob-12345", "dev-bob-wpcopy", "s2")
-            # a booking without download ids (nothing to stop) frees cleanly too
             st, j = await post(
                 {"op": "take", "token": "tokenBob-12345", "item": ITEM_B, "dl": {"device": "bad id!", "session": "s"}}
             )
@@ -183,9 +173,6 @@ def test_copy_slot_without_jellyfin_auth_trusts_the_name() -> None:
     asyncio.run(scenario())
 
 
-# ---- party-copy notices (ntfy) ----
-
-
 def _booked(size: int | None = None) -> Lease:
     return {
         "id": "x" * 24,
@@ -209,7 +196,6 @@ def _notice(
     detail: str = "",
     size: float | None = None,
 ) -> Notice:
-    """copy_notice for an event that has something to say."""
     note = copies.copy_notice(event, lease, secs, again, outcome, detail, size)
     assert note is not None
     return note
@@ -264,22 +250,22 @@ def test_copy_slot_notices_follow_the_booking() -> None:
                 return r.status, await r.json()
 
             take = {"op": "take", "token": "tokenAlice-1234", "item": ITEM_A, "name": "Dune", "size": 5e8, "dl": DL}
-            _, j = await post(dict(take, item=ITEM_B, auto=True))  # the overlay's next-episode download
+            _, j = await post(dict(take, item=ITEM_B, auto=True))
             assert _lease(app)["auto"] is True
             await post({"op": "free", "lease": j["lease"], "outcome": "done"})
-            _, j = await post(dict(take, auto="yes"))  # only a JSON true counts
+            _, j = await post(dict(take, auto="yes"))
             assert _lease(app)["auto"] is False
             await post({"op": "free", "lease": j["lease"], "outcome": "stopped"})
             app[keys.COPY_ENDED].clear()
             _, j = await post(take)
             assert (await post({"op": "renew", "lease": j["lease"]}))[0] == 200
             await post({"op": "free", "lease": j["lease"], "outcome": "done", "bytes": 4.9e8})
-            _, j = await post(take)  # the same copy again, soon after
-            _, j = await post(take)  # a reload while booked: replaced
-            await post({"op": "free", "lease": j["lease"], "outcome": "explode", "why": "x"})  # unknown: stopped
+            _, j = await post(take)
+            _, j = await post(take)
+            await post({"op": "free", "lease": j["lease"], "outcome": "explode", "why": "x"})
             _, j = await post(take)
             _lease(app)["expires"] = 0
-            await post({"op": "renew", "lease": j["lease"]})  # lapses it (every slot request does first)
+            await post({"op": "renew", "lease": j["lease"]})
             await asyncio.sleep(0.05)
             assert sent == [
                 "alice is downloading the next episode",
@@ -300,7 +286,6 @@ def test_copy_slot_notices_follow_the_booking() -> None:
 
 
 def test_copy_slot_log_says_why_a_copy_failed(caplog: pytest.LogCaptureFixture) -> None:
-    # 2026-11-08: the log said only outcome=failed; the why ('probe') was in the push notice alone
     async def scenario() -> None:
         app = create_app(default_cfg(), scratch_path(), "", identity_check=_who, copy_cleanup=_nop)
         runner, base = await serve(app)
@@ -354,7 +339,6 @@ def test_copy_slot_works_when_ntfy_is_down() -> None:
 
 
 def test_no_notices_without_ntfy_configured() -> None:
-    # the default sends to the ntfy server /admin names, read at each notice: none named, none sent
     app = create_app(default_cfg(), scratch_path(), "")
     assert app[keys.COPY_NOTIFY] is None and not app[keys.CONFIG]["ntfyUrl"]
     copies._copy_notify(app, "taken", _booked(), 5)
@@ -383,9 +367,9 @@ def test_ntfy_publish_wire_format() -> None:
         cfg = default_cfg()
         cfg["ntfyUrl"], cfg["ntfyToken"], cfg["ntfyTopic"] = base, "tk_secret", "watchparty"
         assert await copies.ntfy_publish(cfg, "alice started a party copy", "Dune", 2, ["arrow_down"]) == 200
-        cfg["ntfyUrl"] = "http://127.0.0.1:9"  # nothing listens: no raise
+        cfg["ntfyUrl"] = "http://127.0.0.1:9"
         assert await copies.ntfy_publish(cfg, "t", "m", 3, []) is None
-        assert await copies.ntfy_publish(default_cfg(), "t", "m", 3, []) is None  # (none set: nothing sent)
+        assert await copies.ntfy_publish(default_cfg(), "t", "m", 3, []) is None
         await runner.cleanup()
         assert got == [
             (
@@ -404,7 +388,6 @@ def test_ntfy_publish_wire_format() -> None:
     asyncio.run(scenario())
 
 
-# ---- /copies/rooms: what the party rooms are on (a watched copy of one stays) ----
 def test_copies_rooms_lists_the_items_of_the_rooms_the_viewer_may_join() -> None:
     async def scenario() -> None:
         app, _ = _slot_app()
@@ -429,7 +412,7 @@ def test_copies_rooms_lists_the_items_of_the_rooms_the_viewer_may_join() -> None
             assert await post({"token": "tokenBob-12345"}) == (
                 200,
                 {"ok": True, "items": ["a" * 32]},
-            )  # not invited to Mine
+            )
             assert (await post({"token": "nope-nope-nope"}))[0] == 403
             assert (await post({"token": "tokenDown-1234"}))[0] == 503
         assert idle

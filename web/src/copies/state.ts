@@ -1,5 +1,3 @@
-// What the copies' engine holds, for this tab. The movie held in pieces: pieces/state.ts. What an open window shows is
-// not here: that is in the stores of window/.
 import { host } from '../room/host.ts';
 import { dict } from '../shared/dict.ts';
 import { CodedError } from '../shared/errors.ts';
@@ -21,7 +19,6 @@ export function resolved(v?: unknown): Promise<unknown> {
   return Promise.resolve(v);
 }
 
-/** The copy on screen, and how far it got. */
 interface Watch {
   id: string;
   url: string;
@@ -32,18 +29,18 @@ interface Watch {
 }
 
 export interface State {
-  enabled: boolean | null; // null until config.json answers
-  idx: CopyIndex | null; // of the current store
-  idxErr: string | number | null; // why the store can't be read (permission, unsupported)
-  job: Job | null; // the download in progress
-  urls: Record<string, { url: string; sig: string }>; // itemId → blob URLs for playback
-  plans: Record<string, Plan>; // by itemId; cleared on download
-  items: Record<string, Item>; // by itemId (getItem's)
-  playing: string | null; // itemId currently playing from a copy
+  enabled: boolean | null;
+  idx: CopyIndex | null;
+  idxErr: string | number | null;
+  job: Job | null;
+  urls: Record<string, { url: string; sig: string }>;
+  plans: Record<string, Plan>;
+  items: Record<string, Item>;
+  playing: string | null;
   playingAt?: number;
   watch: Watch | null;
-  slot: Busy | null; // who holds the server's conversion slot, as its last refusal said (POST /copies/slot 409)
-  note: string; // a one-off message for the manager
+  slot: Busy | null;
+  note: string;
   folderName?: string;
 }
 export const st: State = {
@@ -60,13 +57,9 @@ export const st: State = {
   note: ''
 };
 
-/** The download under way: asked anew, where a call in between may have begun or ended one. */
 export const jobNow = (): Job | null => st.job;
-/** A copy of it was deleted here, so it doesn't come by itself again. */
 export const deletedHere = (id: string): boolean => (st.idx?.done[id] ?? 0) > 0;
 
-// ready: the index is read (or 4 s went by: never hold playback up for long); the room's player waits
-// for it before asking what it plays (copyFor)
 export const { promise: ready, resolve: readyResolve } = later();
 function later(): { promise: Promise<void>; resolve: () => void } {
   let resolve = () => {};
@@ -76,19 +69,15 @@ function later(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
-// -- downloading --
 export const token = (): string => host().token() || '';
 export const jfAuth = (): string => 'MediaBrowser Token="' + token() + '"';
 
-/** How often each item was tried by itself (NEXT_TRIES). */
 export const tries = new Map<string, number>();
 export const triesOf = (id: string): number => tries.get(id) ?? 0;
-/** This one didn't count. */
 export function untry(id: string): void {
   if (triesOf(id) > 0) tries.set(id, triesOf(id) - 1);
 }
 
-/** Downloads alongside the stream (share.ts). */
 export interface Share {
   calmAt: number;
   hist: [at: number, ahead: number][];
@@ -103,13 +92,13 @@ export interface Share {
   content: number | null;
   ahead: number;
   left: number;
-  peak: number; // the deepest bank this item, s
-  peakMark: number; // the bank when it was last seen rising (by riseS)
-  peakAt: number; // when that was
-  peakItem: string | null; // the item they are of
-  held: Depth | null; // shareDepth's thresholds from the last plateau this item
-  depth: Depth | null; // shareDepth's thresholds now
-  looked?: { eps: number; candidates: number; at: number; result?: string }; // what the last look found: tests, devtools
+  peak: number;
+  peakMark: number;
+  peakAt: number;
+  peakItem: string | null;
+  held: Depth | null;
+  depth: Depth | null;
+  looked?: { eps: number; candidates: number; at: number; result?: string };
 }
 export const share: Share = {
   calmAt: Date.now(),
@@ -133,12 +122,11 @@ export const share: Share = {
   depth: null
 };
 
-/** The party room's list. */
 interface RoomList {
   list: ListItem[];
-  quietAt: number; // (counted from page load: it may be about to stream)
+  quietAt: number;
   busy: boolean;
-  waitT?: number; // Download now waiting for the slot
+  waitT?: number;
   waited: boolean;
 }
 export const room: RoomList = { list: [], quietAt: Date.now(), busy: false, waited: false };

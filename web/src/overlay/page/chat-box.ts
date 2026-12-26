@@ -9,13 +9,8 @@ function stopIdle(): void {
   if (state.chatIdleTimer) clearTimeout(state.chatIdleTimer);
   state.chatIdleTimer = null;
 }
-// hovered, or typed in
 const inUse = (): boolean => state.chatHover || !!state.panel?.contains(document.activeElement);
 
-// Floating chat: goes half see-through 8 s after the last activity unless hovered or typing
-// in it (wp-chat-idle), and solid again on activity.
-// armChatIdle is the passive path (layout re-applied on every call snapshot): it starts the
-// countdown if none is running but never restarts one — otherwise talking keeps it awake.
 export function armChatIdle(): void {
   const b = document.body;
   if (!b.classList.contains('wp-chat-float')) {
@@ -26,7 +21,6 @@ export function armChatIdle(): void {
   if (state.chatIdleTimer || b.classList.contains('wp-chat-idle')) return;
   wakeChat();
 }
-// Activity (hover, focus, a new message, opening it): restart the countdown.
 export function wakeChat(fresh?: boolean): void {
   const b = document.body;
   stopIdle();
@@ -44,7 +38,6 @@ export function wakeChat(fresh?: boolean): void {
   }, 8000);
 }
 
-// ---- floating chat (the panel itself, dragged by its header) ----
 export function chatPointerDown(e: PointerEvent, resize: boolean): void {
   const p = state.panel;
   if (!p || e.button !== 0 || !document.body.classList.contains('wp-chat-float')) return;
@@ -60,7 +53,6 @@ export function chatPointerDown(e: PointerEvent, resize: boolean): void {
     }
   );
 }
-// Default: bottom-right of the movie, above the room's control bar.
 export function placeChat(): void {
   const p = state.panel;
   if (!p || p.classList.contains('wp-box--drag')) return;
@@ -74,7 +66,6 @@ export function placeChat(): void {
   const pos = savedPos('wp_chat_pos');
   let at: At;
   if (pos) at = floatPlace(pos[0], pos[1], w, h, v.w, v.h, v.x0);
-  // default: bottom corner on the chat button's side, leaving the button's lane (64 px) free
   else if (sidePref() === 'left') at = { left: v.x0 + 72, top: Math.max(M, v.h - h - 104) };
   else at = { left: Math.max(v.x0 + M, v.x0 + v.w - w - 72), top: Math.max(M, v.h - h - 104) };
   p.style.left = at.left + 'px';

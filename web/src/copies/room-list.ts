@@ -29,13 +29,11 @@ function stopWaiting(): void {
   clearTimeout(room.waitT);
   room.waitT = undefined;
 }
-// the budget changed (its controls): what didn't fit before is tried again
 export function budgetChanged(): void {
   tries.clear();
   forget();
   emit();
 }
-// a movie in pieces deleted (the copies dialog): its parts, its record
 export function removeRoll(itemId: string): Promise<void> {
   const id = String(itemId || '').toLowerCase(),
     r = st.idx?.rolls[id];
@@ -46,10 +44,6 @@ export function removeRoll(itemId: string): Promise<void> {
   });
 }
 
-// -- in a party room (room.js; spec 2026-10-30 §12): the room's Up next list downloads ahead --
-// The items of the list (room.js: the next ahead() episodes of each show) that aren't saved here, one at a time, whenever this page
-// isn't streaming (paused, nothing on, or playing a copy) for ROOM_QUIET_MS. A stream starting
-// pauses it (the capture listener above: pauseAuto); it resumes from its last part.
 export const ROOM_EVERY_MS = 5000,
   ROOM_QUIET_MS = 15000;
 export function roomTick(): void {
@@ -59,12 +53,9 @@ export function roomTick(): void {
   }
   if (!st.enabled || !st.idx || st.job || room.busy || streamOnly() || !token()) return;
   if (Date.now() - room.quietAt < (+pref('wp_lc_room_quiet_ms', '0') || ROOM_QUIET_MS)) return;
-  // the list's movies come in pieces (pieces/: the first window of each, or all of it), one
-  // that plays as it is whole; the episodes whole, as many as are kept ahead (none: movies still come)
   const movies = playCopies() ? room.list.filter(x => x.Type === 'Movie' && !savedHere(x.Id)) : [];
   const eps = ahead() > 0 ? room.list.filter(x => x.Type !== 'Movie') : [];
   const first = roomOrder(eps, movies, autoWanted);
-  // (a movie's pieces coming in: one thing at a time, though an episode due stops a fill ahead)
   if (fetching() && !(first === 'eps' && standAside())) return;
   let asIs: ListItem | null = null;
   if (first === 'movies') {
@@ -97,12 +88,6 @@ export function setWhole(itemId: string, on: boolean): void {
   forget(id);
   emit();
 }
-// Download now (Settings, Shows): the first item of the list not saved here, downloaded at once
-// as if picked by hand -- no quiet wait, and a stream doesn't pause it. The same item already coming
-// down ahead just stops being pausable. Nothing else holds it back (10-31): Streaming only is turned
-// off for this user in the room (they asked for copies), and items of the list deleted here by hand
-// (idx.done) count too, their marks lifted so downloading ahead fetches the rest. The server's one
-// conversion slot it waits for: someone else's, it books again every NOW_WAIT_MS, starting by itself.
 function roomNext(): string | null {
   const playing = playingPieces();
   for (const x of room.list) {
@@ -111,13 +96,11 @@ function roomNext(): string | null {
     if (x.Type !== 'Movie') return id;
     const how = movieHow(id);
     if (wholeOnly(id)) return id;
-    // in pieces, one movie at a time: not while the player has one (it fetches its own ahead)
     if (how === 'convert' && playCopies() && !playing && !filled(id)) return id;
   }
   return null;
 }
 const roomItem = (id: string): ListItem | undefined => room.list.find(x => String(x.Id).toLowerCase() === id);
-/** It may come by itself again, though it was deleted here. -> whether it was */
 function liftMark(id: string): boolean {
   if (!st.idx || !deletedHere(id)) return false;
   st.idx.done[id] = -Date.now();
@@ -131,7 +114,7 @@ export function nowState(): NowState {
   if (!st.enabled || !st.idx) return { can: false, why: 'off' };
   if (st.job) return { can: !!st.job.auto, why: 'downloading' };
   if (room.waitT !== undefined) return { can: false, why: 'waiting' };
-  const fill = filling(); // (a movie's pieces coming in ahead)
+  const fill = filling();
   if (fill) return { can: !fill.now, why: 'downloading' };
   if (!roomNext()) return { can: false, why: 'none' };
   return { can: true, why: streamOnly() ? 'streamonly' : '' };
@@ -142,7 +125,6 @@ export function downloadNow(): Promise<Stopped | null> {
   if (streamOnly()) setStreamOnly(false);
   const j = st.job;
   if (j) {
-    // (ahead, or alongside a stream: now as if by hand, full speed)
     const was = j.auto;
     j.auto = false;
     j.share = false;
@@ -161,7 +143,7 @@ export function downloadNow(): Promise<Stopped | null> {
       r => {
         if (r === 'slot' && !streamOnly()) {
           st.note = 'Waiting for the server: ' + slotText(st.slot) + ' Download now starts it by itself.';
-          if (!room.waited) toast(st.note); // (once a wait, not every retry)
+          if (!room.waited) toast(st.note);
           room.waited = true;
           room.waitT = setTimeout(() => {
             room.waitT = undefined;
@@ -175,9 +157,8 @@ export function downloadNow(): Promise<Stopped | null> {
         if (codeOf(e) === 'busy') return downloadNow();
         throw e;
       }
-    ); // (one came down ahead meanwhile)
+    );
 }
-// this browser's copy of an item: {state: done|partial|stale|downloading|none, pct}
 export function copyStatus(itemId: string): CopyStatus {
   const id = String(itemId || '').toLowerCase(),
     job = st.job?.itemId === id ? st.job : null;

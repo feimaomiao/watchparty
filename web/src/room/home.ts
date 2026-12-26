@@ -1,7 +1,6 @@
-// A room's id, who is in it, and the colors a viewer is offered.
 import type { Present } from '../shared/protocol.gen.ts';
 
-const ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789'; // no 0/o/1/l: read aloud or typed, it's unambiguous
+const ID_CHARS = 'abcdefghijkmnpqrstuvwxyz23456789';
 export function newRoomId(rand = Math.random): string {
   let s = '';
   for (let i = 0; i < 10; i++) s += ID_CHARS.charAt(Math.floor(rand() * ID_CHARS.length) % ID_CHARS.length);
@@ -10,8 +9,6 @@ export function newRoomId(rand = Math.random): string {
 export function roomIdFrom(pathname: string | null | undefined): string | null {
   return /\/room\/([a-z0-9]{6,32})\/?$/.exec(pathname || '')?.[1] ?? null;
 }
-// The colors offered for the viewer's own name (home/you.tsx): those /color knows by name (overlay/words.ts), once each. A
-// test checks that the two agree.
 const COLOR_SWATCHES: readonly (readonly [name: string, hex: string])[] = [
   ['red', '#ff4d4d'],
   ['orange', '#ff9f40'],
@@ -32,8 +29,6 @@ const COLOR_SWATCHES: readonly (readonly [name: string, hex: string])[] = [
 export function colorSwatches(): { name: string; hex: string }[] {
   return COLOR_SWATCHES.map(([name, hex]) => ({ name, hex }));
 }
-// Who's in a room, each with whose the name is and their picture: the server's `who`, or (a server from
-// before it) the names alone.
 export function whoOf(who: Present[] | null | undefined, names: string[] | null | undefined): Present[] {
   return Array.isArray(who) ? who : (names ?? []).map(n => ({ user: n, name: n, pic: '' }));
 }

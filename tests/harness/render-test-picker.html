@@ -4,16 +4,11 @@
 <body>
 <script src="room-host-stub.js"></script>
 <script>
-  // Regression harness for the emote-picker overlap bug: 7TV emotes vary wildly in aspect
-  // ratio, and an unbounded image width let a wide one spill across its neighbours in the
-  // grid. Asserts every picker image stays inside its own cell AND keeps its aspect ratio
-  // (a fix that squashes wide emotes to a square would be just as wrong).
   function svg(w, h, fill) {
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
       '<rect width="100%" height="100%" fill="' + fill + '"/></svg>');
   }
-  // WIDE is 4:1 — the shape that used to overlap. TALL and SQUARE guard the other extremes.
   var MAP = {
     WIDEemote: { url: svg(128, 32, '#c33'), zw: false },
     SQUAREone: { url: svg(32, 32, '#3c3'), zw: false },
@@ -50,16 +45,14 @@
     var checked = 0, spill = [], squashed = [];
     for (var i = 0; i < picks.length; i++) {
       var img = picks[i].querySelector('img');
-      if (!img || !img.naturalWidth) continue;               // lazy image below the fold
+      if (!img || !img.naturalWidth) continue;
       var cell = picks[i].getBoundingClientRect();
       var box = img.getBoundingClientRect();
       checked++;
-      // contained in its own cell, with a half-pixel of slack for subpixel layout
       if (box.left < cell.left - 0.5 || box.right > cell.right + 0.5 ||
           box.top < cell.top - 0.5 || box.bottom > cell.bottom + 0.5) {
         spill.push({ name: img.alt, cell: [cell.left, cell.right], img: [box.left, box.right] });
       }
-      // aspect ratio preserved within 2%
       var want = img.naturalWidth / img.naturalHeight;
       var got = box.width / box.height;
       if (box.height > 0 && Math.abs(got - want) / want > 0.02) {

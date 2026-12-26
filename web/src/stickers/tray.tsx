@@ -1,5 +1,3 @@
-// The sticker tray (the dock's Stickers button): the picker (picker/) whose cells are dragged onto the picture, or stuck
-// in its middle by a click or a key.
 import { dockStore } from '../callview/dock-store.ts';
 import { drawDock, toggleCallMenu } from '../callview/dock.ts';
 import { state } from '../overlay/page/core.ts';
@@ -16,12 +14,10 @@ import { startStickDrag } from './drag.ts';
 import { dropSticker } from './drop.ts';
 import { placeBeside } from './place-tray.ts';
 
-/** Made at its first need. */
 let tray: HTMLElement | null = null;
 
 const dockButton = (): HTMLElement | null => state.dock?.querySelector<HTMLElement>('[data-wp="stickbtn"]') ?? null;
 
-/** The sticker that is made of a cell. */
 function stickerOf(what: Picked): What {
   if ('gif' in what) return 'kind' in what.gif ? { gif: what.gif } : { e: what.gif.name };
   return { e: 'emote' in what ? what.emote : 'emoticon' in what ? what.emoticon.char : what.glyph };
@@ -46,7 +42,7 @@ function ensureTray(): HTMLElement {
   el.style.display = 'none';
   contain(el, '.wp-emote-scroll');
   document.body.appendChild(el);
-  mount(el, <Picker model={trayPicker} gifs={gifSearch} at={HERE} />); // (nothing in it until it opens)
+  mount(el, <Picker model={trayPicker} gifs={gifSearch} at={HERE} />);
   document.addEventListener('mousedown', function (e) {
     const at = e.target instanceof Node ? e.target : null;
     if (dockStore.get().tray && !state.stkDrag && !el.contains(at) && !dockButton()?.contains(at)) toggleTray(false);

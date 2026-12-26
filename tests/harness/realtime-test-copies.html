@@ -2,11 +2,6 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <!-- A downloaded movie that lies in several files, as every copy over 32 MB does, in the browser's real storage
-     and its real player: local-copy.js hands out one address for it, and the movie behind that has its length and
-     jumps anywhere. (2026-12-25, Firefox: such a movie played from the start, was "1 s" long, and couldn't be
-     jumped in; a converted one was thrown away as incomplete once it was down.)
-     Title: COPIES_OK / COPIES_FAIL: <reasons>. -->
     <title>COPIES_PENDING</title>
   </head>
   <body>
@@ -23,8 +18,6 @@
     <script src="../../web/dist/ui-base.js"></script>
     <script src="../../web/dist/local-copy.js"></script>
     <script>
-      // 60 s of black in 5 s fragments: ffmpeg -f lavfi -i color=black:s=16x16:r=1/5:d=60 -c:v libx264 -g 1
-      // -movflags frag_keyframe+empty_moov+default_base_moof
       var MOVIE =
           'AAAAHGZ0eXBpc281AAACAGlzbzVpc282bXA0MQAAAudtb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAAAAABAAABAAAAAAAAAAAAAAAA' +
           'AQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAB6nRyYWsAAABcdGtoZAAA' +
@@ -75,7 +68,7 @@
           if (name === 'moof') {
             var free = new Uint8Array(PAD);
             new DataView(free.buffer).setUint32(0, PAD);
-            free.set([0x66, 0x72, 0x65, 0x65], 4); // 'free'
+            free.set([0x66, 0x72, 0x65, 0x65], 4);
             out.push(free);
           }
           out.push(box);
@@ -98,7 +91,6 @@
         }
         return parts;
       }
-      // what `doing` brings about, or `late`
       function within(ms, doing, late) {
         return Promise.race([
           doing,
@@ -147,7 +139,6 @@
           done: {},
           rolls: {}
         };
-        // (the player and the check of a finished download can ask for it at the same moment)
         var both = await Promise.all([
           window.__wpLocalCopy.copyFor(id, ms, null),
           window.__wpLocalCopy.copyFor(id, ms, null)

@@ -1,7 +1,3 @@
-// The render-test-*.html pages in the Mac's own Safari, through its safaridriver: in real time, in a window on the
-// screen that is Safari's for automation and has none of the viewer's own tabs, sign-ins or history in it.
-// Usage: node tests/harness/run-safari.ts [files...]   (default: every render-test-*.html but those of NOT_HERE)
-// Exit 0 = all *_OK, 1 = a failure, 2 = it couldn't run, and says what to do about it.
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +18,6 @@ function skip(why: string): never {
   process.exit(2);
 }
 if (process.platform !== 'darwin' || !fs.existsSync(DRIVER)) skip('only on a Mac');
-// (only now: these look for the packages, and build the pages)
 const { default: toolchain } = await import('../toolchain.ts'),
   { serve } = await import('./serve.ts');
 const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
@@ -55,7 +50,6 @@ async function ask(method: string, at: string, body?: object): Promise<unknown> 
   const why = readError(value);
   throw new DriverError(why?.message || why?.error);
 }
-/** What `script` returns on the page, which has to be a T. */
 async function look<T>(read: Reader<T>, script: string): Promise<T> {
   const got = read(await ask('POST', session + '/execute/sync', { script, args: [] }));
   if (got === undefined) throw new Error('the page says something else: ' + script);
@@ -107,7 +101,6 @@ async function stop() {
   driver = null;
 }
 
-/** The page's title once it is done, and what nobody caught on it. */
 async function run(url: string): Promise<{ title: string; uncaught: string[] }> {
   await ask('POST', session + '/url', { url });
   for (const since = Date.now(); ; await sleep(100)) {
@@ -126,7 +119,6 @@ const srv = await serve(undefined, { first: HEAR, pages: { 'heard.html': HEARD }
 let failed = 0;
 try {
   const version = await start();
-  // as large inside as the window of headless Chrome, which the pages are written for
   await ask('POST', session + '/window/rect', { width: 800, height: 600 });
   const { w, h } = await look(shape({ w: number, h: number }, {}), 'return { w: innerWidth, h: innerHeight }');
   await ask('POST', session + '/window/rect', { width: 800 + 756 - w, height: 600 + 469 - h });

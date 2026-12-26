@@ -1,4 +1,3 @@
-// Skip and up next: what the room's position says (spec 2026-11-06).
 import { readSegments } from '../../shared/jellyfin.ts';
 import type { Shaped } from '../../shared/shape.ts';
 import { say } from '../shown.ts';
@@ -12,17 +11,14 @@ import { sNow, send } from '../page/wire.ts';
 import { itemEnd, seekRoom } from './player.ts';
 
 type Raw = NonNullable<Shaped<typeof readSegments>['Items']>;
-const known = new Map<string, Raw>(); // item -> its MediaSegments Items, for the page's life (a failure isn't kept)
-let asked: string | null = null, // the item asked for
-  answered: string | null = null; // the item whose answer (or failure) is in
+const known = new Map<string, Raw>();
+let asked: string | null = null,
+  answered: string | null = null;
 let memo: { item: string; end: number; raw: Raw | undefined; segs: Span[] } | null = null;
-// what the box shows now
 let skipNow: ReturnType<typeof skipAction> = null,
   upNow: NextView | null = null;
-let autoAt = 0; // tl-next auto again no sooner than this
+let autoAt = 0;
 
-// once per item change. Any failure is no segments: never a sign-out (jf only throws), and the next time
-// the room comes to this item asks again
 export function askSegments(item: string): void {
   if (item === asked) return;
   asked = item;
@@ -38,15 +34,12 @@ export function askSegments(item: string): void {
     done();
   }, done);
 }
-// parsed at use: the item's end isn't known when the answer comes, and moves when the <video> says
 function segments(item: string, end: number): Span[] {
   const raw = known.get(item);
   if (!memo || memo.item !== item || memo.end !== end || memo.raw !== raw)
     memo = { item, end, raw, segs: parseSegments(raw, end) };
   return memo.segs;
 }
-// Not under a title card, without a player, or on a failed page (hub.py ignores its tl-* frames).
-// Someone cancelled: a press on the tail plays it out rather than moving the room on after all.
 export function renderSkip(): void {
   const tl = R.TL;
   skipNow = null;
@@ -57,7 +50,7 @@ export function renderSkip(): void {
       next = tl.queue?.[0];
     skipNow = skipAction(segments(tl.item, end), targetPos(tl, now), end, !!next && !tl.stay);
     upNow = upNextView(tl, now, end, next ? R.itemInfo(next) : null);
-    if (upNow && skipNow?.act === 'next') skipNow = null; // Play now is that press
+    if (upNow && skipNow?.act === 'next') skipNow = null;
   }
   say(R.shown.stage, {
     skip: skipNow?.label ?? null,
@@ -66,8 +59,6 @@ export function renderSkip(): void {
 }
 const sayNext = (tl: Timeline, op: string, pos?: number): boolean =>
   !!tl.item && send({ type: 'tl-next', op, item: tl.item, rev: tl.rev, pos });
-// every tick: the first player to reach the countdown arms it (latched only if the socket took it);
-// at zero, auto, again a second on if the room hasn't moved (the other clock may be behind)
 export function upNextTick(tl: Timeline): void {
   if (R.failed || !tl.item) return;
   const end = itemEnd(),
@@ -76,7 +67,6 @@ export function upNextTick(tl: Timeline): void {
   if (dl !== null && sayNext(tl, 'arm', dl)) R.sentNextRev = tl.rev;
   if (upNextView(tl, now, end, null)?.auto && Date.now() >= autoAt && sayNext(tl, 'auto')) autoAt = Date.now() + 1000;
 }
-// where the countdown to the next item can start, or null while that isn't known
 export function nextStart(): number | null {
   if (!R.TL?.item || answered !== R.TL.item) return null;
   const end = itemEnd();

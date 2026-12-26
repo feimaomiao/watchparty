@@ -8,7 +8,6 @@ import { stopTypingTimer } from './wire.ts';
 export function connect(): void {
   if (state.ws) return;
   setStatus(connStatus('connecting…'), false);
-  // a channel on the room page's own socket: one socket per tab
   const ws = host().socket();
   state.ws = ws;
   ws.onopen = function () {
@@ -32,7 +31,6 @@ export function connect(): void {
     state.typingActive = false;
     stopTypingTimer();
     renderTyping([]);
-    // (invite-only, or deleted: retrying won't change it -- and a retry would re-make a deleted room)
     if (state.authFail === 'not-invited' || state.authFail === 'room-deleted') return;
     state.backoff = Math.min(state.backoff * 2, 15000);
     setTimeout(connect, state.backoff);

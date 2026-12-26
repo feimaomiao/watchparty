@@ -1,4 +1,3 @@
-// New room: what its form holds, and what it sends. While it is up the page is drawn in the new room's colors.
 import { createBlock, type Block } from '../colors/block.ts';
 import { keptColors, leastUsedAccent, themeWith } from '../colors/math.ts';
 import type { Item } from '../shared/jellyfin.ts';
@@ -23,7 +22,6 @@ export interface ShowRow extends Listed {
 }
 export interface MovieRow extends Listed {
   readonly kind: 'movie';
-  /** This browser downloads the whole of it: this viewer's own, never sent. */
   readonly whole: boolean;
   readonly wholeText: string;
 }
@@ -32,9 +30,7 @@ export interface FormState {
   readonly name: string;
   readonly rows: readonly FormRow[];
   readonly watching: Watching;
-  /** On its way to the server, and then until the room's own page is here. */
   readonly saving: boolean;
-  /** Why it wasn't made. */
   readonly note: string;
 }
 export interface Form {
@@ -67,14 +63,10 @@ export function createNewRoom({
 }: {
   api: Api;
   library: Library;
-  /** What to say after an episode's name. */
   where: (episode: Item) => string;
   guests: () => Guests;
-  /** The rooms there are: a new one takes the color fewest have. */
   rooms: () => Parameters<typeof leastUsedAccent>[0];
-  /** undefined: no longer. */
   preview: (theme: Theme | null | undefined) => void;
-  /** There it is, with what this browser keeps for it: [key, value]. */
   made: (id: string, prefs: readonly (readonly [string, string | null])[]) => void;
 }): NewRoom {
   const store = createStore<{ form: Form | null }>({ form: null });
@@ -106,7 +98,7 @@ export function createNewRoom({
         first: true,
         onPick(at) {
           change(id, r => (r.kind === 'show' ? { ...r, next: at } : r));
-          picker.follow(at); // (what the lists go back to)
+          picker.follow(at);
           return true;
         }
       });
@@ -125,7 +117,7 @@ export function createNewRoom({
         const room = { name: name.trim(), shows, dropPause, duck, emoteSets, theme, access, allowed },
           id = await makeRoom(api, room);
         made(id, [
-          ['wp_room_theme', keptColors(theme)], // (it opens in them)
+          ['wp_room_theme', keptColors(theme)],
           ...rows.flatMap(r => (r.kind === 'movie' && r.whole ? [['wp_lc_whole:' + r.id, 'on'] as const] : []))
         ]);
       } catch (e) {

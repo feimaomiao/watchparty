@@ -1,10 +1,3 @@
-"""Writes web/src/shared/protocol.gen.ts, the messages on /ws as TypeScript, from watchparty/messages.py.
-
-    node tests/toolchain.ts run tests/gen_protocol.py
-
-tests/server/test_protocol.py fails while the file is not what this makes. What it can't translate it refuses.
-"""
-
 from __future__ import annotations
 
 import types
@@ -18,7 +11,7 @@ HEAD = """\
 // Made by tests/gen_protocol.py from watchparty/messages.py. Not edited: change the server's file, then run
 //   node tests/toolchain.ts run tests/gen_protocol.py
 """
-WIDTH = 120  # .prettierrc.json: prettier has to find nothing to do here
+WIDTH = 120
 SIMPLE = {str: "string", int: "number", float: "number", bool: "boolean", type(None): "null", object: "unknown"}
 
 
@@ -27,21 +20,18 @@ def is_shape(t: object) -> typing.TypeGuard[type]:
 
 
 class Writer:
-    """Each named type once, in the order they are met."""
-
     def __init__(self) -> None:
         self.seen: dict[str, object] = {}
         self.out: list[str] = []
 
     def ts(self, t: object) -> list[str]:
-        """One Python type as TypeScript: the members of a union, most often one."""
         if isinstance(t, type) and t in SIMPLE:
             return [SIMPLE[t]]
         if is_shape(t) or isinstance(t, typing.TypeAliasType):
             self.declare(t)
             return [t.__name__]
         origin, args = typing.get_origin(t), typing.get_args(t)
-        if origin in (messages.Unchecked, messages.Sent):  # a T from an honest page, which ours is
+        if origin in (messages.Unchecked, messages.Sent):
             return self.ts(args[0])
         if origin is typing.Literal:
             return ["'%s'" % a if isinstance(a, str) else str(a).lower() for a in args]
@@ -63,10 +53,10 @@ class Writer:
             return
         self.seen[t.__name__] = t
         at = len(self.out)
-        self.out.append("")  # (keeps its place: what it names comes after it)
+        self.out.append("")
         if isinstance(t, type):
             self.out[at] = self.interface(t)
-        elif t.__name__ == "Json":  # what JSON.parse gives back
+        elif t.__name__ == "Json":
             self.out[at] = "export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };\n"
         else:
             self.out[at] = union("export type %s =" % t.__name__, self.ts(t.__value__), "  ")
@@ -76,8 +66,7 @@ class Writer:
         total = getattr(t, "__total__", True)
         if any(is_shape(b) and getattr(b, "__total__", True) is not total for b in types.get_original_bases(t)):
             raise TypeError("%s and what it extends differ in total=" % t.__name__)
-        # Not __required_keys__: it is wrong for a class whose module has its annotations as strings. The names are
-        # looked up in messages.py too, for those a module imports only for the type checker.
+        # Not __required_keys__: it is wrong for a class whose module has its annotations as strings.
         hints = typing.get_type_hints(t, localns=vars(messages), include_extras=True)
         for key, hint in hints.items():
             needed = total
@@ -90,7 +79,6 @@ class Writer:
 
 
 def union(start: str, members: list[str], indent: str) -> str:
-    """`start` and the union, on one line if it fits, else a member a line: as prettier has it."""
     line = "%s %s;\n" % (start, " | ".join(members))
     if len(line) <= WIDTH + 1:
         return line
@@ -107,7 +95,6 @@ def comment(doc: str | None) -> str:
 
 
 def protocol() -> str:
-    """The whole file."""
     w = Writer()
     for t in (messages.HelloIn, messages.PageMessage, messages.ServerMessage):
         w.declare(t)

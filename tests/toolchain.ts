@@ -1,20 +1,3 @@
-// The one place that knows where this checkout's Python, Google Chrome and npm packages are, on macOS, Linux
-// and Windows. Every script that starts one asks here; tests/server/test_toolchain.py fails on a copy.
-//   import toolchain from '../toolchain.ts';
-//   const { PY, CHROME, playwright, WEB_DIST, freePort } = toolchain;
-//   const PORT = freePort();     for a server the script starts
-// All of these but PY build web/dist/ first (once, as it is taken from there), so that nothing is checked on pages
-// built earlier.
-//   node tests/toolchain.ts build [--watch]      makes web/dist/ (build-web.ts; `npm run build`)
-//   node tests/toolchain.ts tsc|eslint [...]     runs that package's command
-//   node tests/toolchain.ts python|chrome|modules      prints the path (run-tests.sh uses it)
-//   node tests/toolchain.ts run <script.ts|.js|.py> [...]   runs a script kept anywhere, a scratch folder
-//       included, with web/dist/ built, Playwright (by require('playwright'), which import doesn't find there), the
-//       .venv's Python and PY / CHROME in place
-// An error nobody caught, on any page of a browser started with `playwright` or tests/e2e_sim/cdp.ts, fails the
-// script, whatever it checked, and so does a script, stylesheet or font its server doesn't have: a script has nothing
-// to do for it.
-// PY and CHROME in the environment win.
 import { execFileSync, spawnSync, type SpawnSyncOptions, type StdioOptions } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,7 +7,6 @@ import type * as Playwright from 'playwright';
 
 const REPO = path.join(import.meta.dirname, '..');
 
-// a worktree has no .venv of its own: the main checkout's
 function mainCheckout(): string {
   try {
     const dir = execFileSync('git', ['-C', REPO, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
@@ -52,26 +34,21 @@ function modules(): string | null {
   return fs.existsSync(dir) ? dir : null;
 }
 
-// A package's own folder: one from before it was added has the others and not it
 function pkg(name: string): string {
   const dir = path.join(modules() || '', name);
   return need(name, modules() && fs.existsSync(dir) && dir, 'run npm ci in ' + REPO + ' (each worktree has its own)');
 }
 
-// Runs a Node script, wherever it is kept, that finds this checkout's packages; its exit code
 function node(script: string, args: string[], options: SpawnSyncOptions = {}): number {
   const env = { ...process.env, NODE_PATH: modules() || '' };
   const got = spawnSync(process.execPath, [script, ...args], { env, stdio: 'inherit', ...options });
   return got.status === null ? 1 : got.status;
 }
 
-// (an older commit's is a .js)
 function buildScript(root: string): string | undefined {
   return ['build-web.ts', 'build-web.js'].map(f => path.join(root, f)).find(f => fs.existsSync(f));
 }
 
-// web/dist/ of this checkout, or of another one with a script that serves it (a commit from before there was
-// a build serves web/ itself). Says nothing unless it fails.
 function buildWeb(root = REPO, args: string[] = [], stdio: StdioOptions = ['ignore', 'ignore', 'inherit']): void {
   const script = buildScript(root);
   if (!script) return;
@@ -79,8 +56,6 @@ function buildWeb(root = REPO, args: string[] = [], stdio: StdioOptions = ['igno
   if (node(script, args, { cwd: root, stdio })) throw new Error('web/dist was not built (' + script + ')');
 }
 
-// This checkout's, once for each script, however many of the things below it takes. A script that can't have
-// it ends here: thrown, it would read as a missing package, which run-realtime.ts only skips.
 let built = false;
 function builtWeb(): void {
   if (built) return;
@@ -93,7 +68,6 @@ function builtWeb(): void {
   built = true;
 }
 
-// An uncaught error on a page: printed the first time, and the script then ends with 1, however it ends
 const pageErrors = new Map<string, number>();
 function pageError(url: string, text: string): void {
   if (!pageErrors.size)
@@ -106,8 +80,7 @@ function pageError(url: string, text: string): void {
   pageErrors.set(text, (pageErrors.get(text) || 0) + 1);
 }
 
-// A script, stylesheet or font of the page's own server that isn't there (404): the page goes on without it, and no
-// error is thrown. (A window opened with '' is about:blank, and what it asks for is its opener's.)
+// (A window opened with '' is about:blank, and what it asks for is its opener's.)
 function notFound(page: string, url: string): void {
   const { origin, pathname } = new URL(url);
   if (/\.(js|css|woff2?|wasm)$/.test(pathname) && ['null', origin].includes(URL.parse(page)?.origin ?? 'null'))
@@ -118,7 +91,6 @@ function isPlaywright(x: unknown): x is typeof Playwright {
   return typeof x === 'object' && x !== null && 'chromium' in x;
 }
 
-// Playwright, with that listener in every context of every browser it starts (popups and workers are in one too)
 let watching = false;
 function watched(playwright: typeof Playwright): typeof Playwright {
   if (watching) return playwright;
@@ -128,7 +100,7 @@ function watched(playwright: typeof Playwright): typeof Playwright {
     browser.newContext = async options => {
       const context = await newContext(options);
       context.on('weberror', e => {
-        const err: unknown = e.error(); // (a page can throw anything)
+        const err: unknown = e.error();
         // (Firefox's own word on a socket that doesn't open, which Playwright hands on as an error: nothing threw)
         if (/^Firefox can.t establish a connection to the server at ws/.test(err instanceof Error ? err.message : ''))
           return;
@@ -152,8 +124,6 @@ function watched(playwright: typeof Playwright): typeof Playwright {
   return playwright;
 }
 
-// Firefox's fake camera and microphone, sound without a click, and nothing out of the speakers: settings there, not
-// arguments as Chrome's are
 const FIREFOX = {
   'media.navigator.streams.fake': true,
   'media.navigator.permission.disabled': true,
@@ -177,7 +147,6 @@ function chrome(env = process.env, platform: string = process.platform): string 
   return chromePlaces(env, platform).find(p => fs.existsSync(p)) || null;
 }
 
-/** What this checkout or machine doesn't have. */
 export class Missing extends Error {}
 function need(what: string, found: string | false | null, fix: string): string {
   if (found) return found;
@@ -201,7 +170,7 @@ const toolchain = {
   get playwright(): typeof Playwright {
     const dir = pkg('playwright');
     builtWeb();
-    const found: unknown = createRequire(import.meta.url)(dir); // (not imported at the top: this file has to load without)
+    const found: unknown = createRequire(import.meta.url)(dir);
     if (!isPlaywright(found)) throw new Error('no Playwright in ' + dir);
     return watched(found);
   },
@@ -216,9 +185,6 @@ const toolchain = {
 };
 export default toolchain;
 
-// What earlier runs of the end-to-end scripts left in the temp folder, films and Chrome profiles: 9 GB in a day
-// once. A run is over within the hour, and its folders are there to look at for three. Only the names those scripts
-// give theirs: the server has some of its own there.
 const LEFT =
   /^wp-(change|dl9?|e2e|early|gifsearch|hls|homeprofile|lines|pieces|probe|room|roomcolors|roomgifs|sim|sim-chrome|switch|tones|vg|weak)-[^-]+$/;
 function sweep(dir = os.tmpdir(), now = Date.now()): void {
@@ -231,9 +197,6 @@ function sweep(dir = os.tmpdir(), now = Date.now()): void {
   }
 }
 
-// A port nothing listens on, from the system. A number written in a script meets the same script in another
-// worktree, or a server an earlier run left behind, which then answers in place of the script's own. An old
-// web/dist/ is old code as well, so it is built first.
 function freePort(): number {
   builtWeb();
   sweep();

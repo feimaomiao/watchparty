@@ -1,4 +1,3 @@
-/** A request in Resource Timing: what only its entry has is missing in one of another kind. */
 export interface RequestEntry extends PerformanceEntry {
   readonly initiatorType?: string;
   readonly responseEnd?: number;
@@ -16,7 +15,6 @@ export function connKind(entry: Pick<RequestEntry, 'connectStart' | 'connectEnd'
   return end > (entry?.connectStart ?? NaN) ? 'n' : 'r';
 }
 
-/** What the browser guesses of the network it is on (Chrome). */
 export interface NetworkGuess {
   downlink?: number;
   rtt?: number;
@@ -28,7 +26,6 @@ declare global {
   }
 }
 
-/** A speed, in bits/s. */
 export function fmtRate(bps: number): string {
   return bps >= 1e6 ? +(bps / 1e6).toFixed(1) + ' Mbps' : Math.round(bps / 1e3) + ' kbps';
 }

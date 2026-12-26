@@ -1,7 +1,6 @@
 import { cn } from 'cn';
 import { Icon } from '../ui/icon.tsx';
 
-/** Whose server this is, over the drawer and over the sign-in. */
 export const Brand = ({
   id,
   name,

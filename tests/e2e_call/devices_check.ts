@@ -1,11 +1,3 @@
-// Call device settings in a REAL 2-person call with Chrome's fake devices (3 mics, 3 speakers, 2
-// cameras): pick a mic mid-call (the track sent to Bob changes, Bob keeps hearing), echo
-// cancellation off really re-opens the mic with it off (Chrome ignores applyConstraints for it),
-// switching mic under voice isolation keeps the same processed track + running context, picking a
-// speaker moves call audio (sinkId), also of a voice above 100% where only an element has a speaker, per-person volume/mute on this side, switching camera, and a
-// saved mic that no longer exists falls back to the default with a note.
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it. Usage (repo root):
-//   node tests/e2e_call/devices_check.ts
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import type { Page } from 'playwright';
@@ -17,7 +9,6 @@ import { SHELLS } from './addresses.ts';
 
 declare global {
   interface Window {
-    /** What plays straight from a context, on the default speaker. */
     __toDefault: Set<AudioNode>;
   }
 }
@@ -30,7 +21,6 @@ const ck = (n: string, c: unknown, info?: unknown) => {
   console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
   if (!c) fails++;
 };
-/** The one of a picker's options that has `name` in it, and its value. */
 const option = (p: Page, picker: string, name: string) =>
   p.$eval(
     `[data-wp="${picker}"]`,
@@ -41,7 +31,6 @@ const option = (p: Page, picker: string, name: string) =>
     },
     name
   );
-/** A person's volume, as its slider sets it: the first one's, or `who`'s. */
 const setVol = (p: Page, pct: number, who = '.wp-person') =>
   p.$eval(
     who + ' input',
@@ -69,7 +58,7 @@ async function open(user: string, init?: () => void) {
   await ctx.grantPermissions(['camera', 'microphone']);
   await ctx.addInitScript(() => {
     try {
-      localStorage.setItem('wp_dock_hide', '0'); // (a headless mouse never moves: keep the dock up)
+      localStorage.setItem('wp_dock_hide', '0');
     } catch {}
   });
   if (init) await ctx.addInitScript(init);
@@ -78,7 +67,6 @@ async function open(user: string, init?: () => void) {
   await p.waitForSelector('.wp-dock [data-wp="callbtn"]:not([hidden])', { timeout: 15000 });
   return p;
 }
-// Alice starts with a saved mic id that doesn't exist (an unplugged USB mic)
 const A = await open('Alice', () => {
   try {
     localStorage.setItem('wp_dev_mic', 'no-such-mic');
@@ -86,7 +74,7 @@ const A = await open('Alice', () => {
 });
 const B = await open('Bob');
 await A.click('.wp-dock [data-wp="callbtn"]');
-await A.click('[data-wp="callbtncam"]'); // Call -> Video
+await A.click('[data-wp="callbtncam"]');
 await sleep(800);
 await B.click('.wp-dock [data-wp="callbtn"]');
 await B.click('[data-wp="callbtnvoice"]');
@@ -100,7 +88,7 @@ await A.waitForFunction(
 await sleep(1500);
 const miss = await A.evaluate(() => window.__wpCall.snapshot().local.devMiss.mic);
 ck('saved mic missing: joined anyway on the default, flagged', miss === true);
-await A.click('.wp-dock [data-wp="settings"]'); // (the devices and the people in the call: one sheet)
+await A.click('.wp-dock [data-wp="settings"]');
 await sleep(600);
 ck(
   '...and the settings say so',
@@ -146,7 +134,6 @@ const sent = () =>
     };
   });
 
-// ---- 1 switch mic (no voice isolation) ----
 const s0 = await sent(),
   b0 = await bytesB();
 await A.selectOption('[data-wp="devmic"]', (await option(A, 'devmic', 'Fake Audio Input 1')).value);
@@ -164,7 +151,7 @@ ck(
 await sleep(1500);
 ck('mic switch: Bob keeps receiving audio', (await bytesB()) > b0, [b0, await bytesB()]);
 
-// ---- 2 echo cancellation off really takes effect (re-opened mic) ----
+// ---- 2 echo cancellation: Chrome ignores applyConstraints for it, so the mic has to be re-opened ----
 await A.click('[data-wp="procec"]');
 await sleep(1500);
 const s2 = await sent();
@@ -186,7 +173,6 @@ const after2 = await A.$eval('[data-wp="procec"]', (box: HTMLInputElement) => ({
 }));
 ck('...and back on', (await sent()).ec === true, { before2, after2 });
 
-// ---- 3 voice isolation on, then switch mic under it ----
 await A.click('[data-wp="setvoiceiso"]');
 await A.waitForFunction(() => window.__wpCall._debug.S.vi.state !== 'starting', null, { timeout: 5000 });
 await sleep(300);
@@ -208,7 +194,6 @@ ck(
 await A.click('[data-wp="setvoiceiso"]');
 await sleep(500);
 
-// ---- 4 speaker + per-person volume ----
 const spk = await option(A, 'devspk', 'Output 1');
 await A.selectOption('[data-wp="devspk"]', spk.value);
 await sleep(800);
@@ -227,7 +212,6 @@ ck("mute (local): Bob silent on Alice's side", (await volume(A)) === 0);
 const kept = parseJson(await A.evaluate(() => localStorage.getItem('wp_call_vol')));
 ck('...remembered by name', shape({ Bob: shape({ m: flag }, {}) }, {})(kept)?.Bob.m);
 await A.click('.wp-person-mute');
-// past 100%: Bob through a gain (+ limiter) in a playback context on the chosen speaker
 const boostState = () =>
   A.$eval('[data-wp-call-audio]', (el: HTMLAudioElement) => {
     const [pr] = Object.values(window.__wpCall._debug.peers());
@@ -260,7 +244,6 @@ ck(
 const lvl = await A.evaluate(
   () =>
     new Promise<{ sum: number; peak: number; ratio: number | null }>(res => {
-      // the voice really is louder: sample by sample, after vs before
       const b = Object.values(window.__wpCall._debug.peers())[0]?.boost;
       if (!b) throw new Error('no voice past 100%');
       const ctx = b.gain.context,
@@ -285,7 +268,7 @@ const lvl = await A.evaluate(
             s1 += Math.abs(x1[i] ?? 0);
           }
         }
-        n++; // (the clipper's linear range)
+        n++;
         if (n >= 40) {
           clearInterval(iv);
           b.src.disconnect(a0);
@@ -389,7 +372,6 @@ const h2 = await heard();
 ck('...and back on the default', h2.boost && h2.spk === '' && h2.loud > 0.1 && !h2.onDefault, h2);
 await C.context().close();
 
-// ---- 5 camera switch (2 fake cameras) ----
 const cams = await A.$eval('[data-wp="devcam"]', (s: HTMLSelectElement) =>
   [...s.options].map(o => o.value).filter(Boolean)
 );

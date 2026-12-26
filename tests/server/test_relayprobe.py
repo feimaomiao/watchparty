@@ -1,10 +1,3 @@
-"""The relay probe (relayprobe.py).
-
-While /admin has it on, call-ok hands each caller a ticket, and a socket that shows one gets every binary
-frame straight back. Off: nothing is offered and the socket is a 404. Bounded: frame size, frames a second,
-sockets per user and in all.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -39,7 +32,7 @@ def _probe(base: str) -> str:
 
 
 def _frame(n: int) -> bytes:
-    return struct.pack(">Id", n, 1234.5) + bytes(148)  # what web/src/call/probe-worker.ts sends: 160 bytes
+    return struct.pack(">Id", n, 1234.5) + bytes(148)
 
 
 async def _closed_with(ws: ClientConnection) -> int | None:
@@ -52,12 +45,11 @@ async def _closed_with(ws: ClientConnection) -> int | None:
 
 def test_call_ok_offers_the_probe_only_while_admin_has_it_on() -> None:
     async def scenario() -> None:
-        app, runner, base = await _start()  # off by default
+        app, runner, base = await _start()
         async with websockets.connect(chat_ws(base)) as a, websockets.connect(chat_ws(base)) as b:
             await join(a, "room:group0", "Alice")
             await join(b, "room:group0", "Bob")
             assert "probe" not in await call_join(a, A)
-            # switched on in /admin (a Save): the next call-ok carries it, no restart
             loop = asyncio.get_running_loop()
             hdr = {"Authorization": "Basic YWRtaW46cHc=", "Content-Type": "application/json"}
             body = json.dumps({"relayProbe": True}).encode()
@@ -65,7 +57,7 @@ def test_call_ok_offers_the_probe_only_while_admin_has_it_on() -> None:
             ok = await call_join(b, B)
             assert ok["probe"]["path"] == "/probe/ws" and len(ok["probe"]["ticket"]) >= 20
             assert app[keys.PROBE].user(ok["probe"]["ticket"]) == "Bob"
-            again = await call_join(b, B)  # a resume gets a fresh one; the older still works
+            again = await call_join(b, B)
             assert again["probe"]["ticket"] != ok["probe"]["ticket"]
             assert app[keys.PROBE].user(ok["probe"]["ticket"]) == "Bob"
         await runner.cleanup()
@@ -80,10 +72,10 @@ def test_a_ticket_holders_binary_frames_come_straight_back() -> None:
             await ws.send(app[keys.PROBE].ticket("Alice"))
             for n in (1, 2, 3):
                 await ws.send(_frame(n))
-            await ws.send("not a packet")  # (text after the ticket is ignored)
+            await ws.send("not a packet")
             await ws.send(_frame(4))
             got = [await asyncio.wait_for(ws.recv(), timeout=2) for _ in range(4)]
-            assert got == [_frame(n) for n in (1, 2, 3, 4)]  # the same bytes, in order
+            assert got == [_frame(n) for n in (1, 2, 3, 4)]
             assert app[keys.PROBE].open == {"Alice": 1} and len(app[keys.PROBE_SOCKS]) == 1
         await asyncio.sleep(0.05)
         assert app[keys.PROBE].open == {} and not app[keys.PROBE_SOCKS]
@@ -97,7 +89,7 @@ def test_without_a_ticket_nothing_comes_back(monkeypatch: pytest.MonkeyPatch) ->
 
     async def scenario() -> None:
         app, runner, base = await _start(relayProbe=True)
-        for first in ("made-up-ticket", _frame(1), None):  # a wrong one, packets at once, silence
+        for first in ("made-up-ticket", _frame(1), None):
             async with websockets.connect(_probe(base)) as ws:
                 if first is not None:
                     await ws.send(first)
@@ -112,7 +104,7 @@ def test_without_a_ticket_nothing_comes_back(monkeypatch: pytest.MonkeyPatch) ->
 def test_the_socket_is_a_404_while_the_probe_is_off() -> None:
     async def scenario() -> None:
         app, runner, base = await _start()
-        ticket = app[keys.PROBE].ticket("Alice")  # (one from before it was switched off)
+        ticket = app[keys.PROBE].ticket("Alice")
         with pytest.raises(websockets.InvalidStatus) as e:
             async with websockets.connect(_probe(base)) as ws:
                 await ws.send(ticket)
@@ -129,17 +121,17 @@ def test_frames_past_the_rate_are_dropped_not_queued(monkeypatch: pytest.MonkeyP
         app, runner, base = await _start(relayProbe=True)
         async with websockets.connect(_probe(base)) as ws:
             await ws.send(app[keys.PROBE].ticket("Alice"))
-            for n in range(1, 41):  # 40 at once: 4 seconds' worth
+            for n in range(1, 41):
                 await ws.send(_frame(n))
             await asyncio.sleep(0.5)
-            await ws.send(_frame(99))  # (half a second later there is room again)
+            await ws.send(_frame(99))
             got = []
             while not got or got[-1] != 99:
                 frame = await asyncio.wait_for(ws.recv(), timeout=2)
                 assert isinstance(frame, bytes)
                 got.append(struct.unpack(">I", frame[:4])[0])
-            assert got[:10] == list(range(1, 11))  # the first second's worth
-            assert len(got) < 20  # the rest of the burst was dropped
+            assert got[:10] == list(range(1, 11))
+            assert len(got) < 20
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -156,19 +148,19 @@ def test_a_user_holds_a_few_sockets_and_the_server_a_few_more(monkeypatch: pytes
             await a1.send(probe.ticket("Alice"))
             await a1.send(_frame(1))
             assert await asyncio.wait_for(a1.recv(), timeout=2) == _frame(1)
-            async with websockets.connect(_probe(base)) as a2:  # the same user's second
+            async with websockets.connect(_probe(base)) as a2:
                 await a2.send(probe.ticket("Alice"))
                 assert await _closed_with(a2) == 4401
             async with websockets.connect(_probe(base)) as b1:
                 await b1.send(probe.ticket("Bob"))
                 await b1.send(_frame(2))
                 assert await asyncio.wait_for(b1.recv(), timeout=2) == _frame(2)
-                with pytest.raises(websockets.InvalidStatus) as e:  # the server's third
+                with pytest.raises(websockets.InvalidStatus) as e:
                     async with websockets.connect(_probe(base)):
                         pass
                 assert e.value.response.status_code == 503
         await asyncio.sleep(0.05)
-        async with websockets.connect(_probe(base)) as a3:  # Alice's first one closed: room again
+        async with websockets.connect(_probe(base)) as a3:
             await a3.send(probe.ticket("Alice"))
             await a3.send(_frame(3))
             assert await asyncio.wait_for(a3.recv(), timeout=2) == _frame(3)
@@ -198,7 +190,7 @@ def test_shutdown_closes_open_probe_sockets() -> None:
         await ws.send(app[keys.PROBE].ticket("Alice"))
         await ws.send(_frame(1))
         await asyncio.wait_for(ws.recv(), timeout=2)
-        await asyncio.wait_for(runner.cleanup(), timeout=5)  # (would wait on the open socket)
+        await asyncio.wait_for(runner.cleanup(), timeout=5)
         assert await _closed_with(ws) is not None
 
     asyncio.run(scenario())
@@ -212,7 +204,7 @@ def test_tickets_expire_and_each_user_keeps_a_few() -> None:
     assert p.user("nope", now=1) is None and p.user(None, now=1) is None and p.user(7, now=1) is None
     mine = [p.ticket("Alice", now=10 + i) for i in range(relayprobe.PROBE_TICKETS_PER_USER + 2)]
     bobs = p.ticket("Bob", now=20)
-    assert p.user(first, now=30) is None and p.user(mine[0], now=30) is None  # her oldest made room
+    assert p.user(first, now=30) is None and p.user(mine[0], now=30) is None
     assert p.user(mine[-1], now=30) == "Alice" and p.user(bobs, now=30) == "Bob"
-    p.ticket("Cara", now=20 + relayprobe.PROBE_TICKET_TTL_S)  # (expired ones are swept as new ones are made)
+    p.ticket("Cara", now=20 + relayprobe.PROBE_TICKET_TTL_S)
     assert len(p._tickets) == 1

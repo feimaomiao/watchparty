@@ -1,5 +1,3 @@
-"""Watch-party server configuration: defaults, validation, JSON persistence."""
-
 from __future__ import annotations
 
 import copy
@@ -21,62 +19,43 @@ DEFAULTS: Config = {
     "sevenTv": {"enabled": True, "setIds": ["global"]},
     "historySize": 50,
     "emoteRev": 0,
-    # STUN servers handed to every caller, so two browsers behind home routers find each other
-    # (calls.py). A public one by default: calls then connect the same on a tailnet and through a
-    # public proxy or tunnel. [] = none (a tailnet or LAN only, and nothing outside is contacted).
     "callStun": ["stun:stun.cloudflare.com:3478"],
-    # the relay probe (relayprobe.py): callers' pages also time test packets through this server
     "relayProbe": False,
-    "partyCopies": True,  # viewers may play a party from a copy downloaded ahead (local-copy.js)
-    "roomGraceMin": 240,  # an empty party room (`room:` id) keeps its chat + timeline this long
-    # ---- Jellyfin (identity.py JellyfinFinder) ----
-    # The address viewers' browsers reach Jellyfin at ("" = no rooms). The server uses it too when it
-    # can reach it, else it finds its own way to the same Jellyfin (by jellyfinId, which /admin learns
-    # from the browser): Jellyfin on the Docker host, or on this machine.
+    "partyCopies": True,
+    "roomGraceMin": 240,
     "jellyfinPublicUrl": "",
-    "jellyfinServerUrl": "",  # optional: where this server reaches Jellyfin, when it can't find it
-    "jellyfinId": "",  # Jellyfin's server Id, as the admin's browser saw it at jellyfinPublicUrl
-    # Off: each chat socket's own user name is trusted and /admin takes adminPassword instead (README
-    # Security). Turned off only in this file: /admin can only turn it on (admin._save). adminPassword is kept hashed (admin.hash_password); a plain one typed into this file
-    # is hashed at the next start.
+    "jellyfinServerUrl": "",
+    "jellyfinId": "",
     "jellyfinAuth": True,
     "adminPassword": "",
-    # ---- party copies ----
-    "copyCacheGb": 40,  # disk for converted copies (copies/ beside this file); 0 = no cache
-    "copyCacheDays": 30,  # a cached copy nobody read for this long is deleted; 0 = the size limit only
-    "ffmpeg": "ffmpeg",  # for the subtitle check; "" = none
-    # an ntfy server to tell about each party copy (copies.py ntfy_publish); "" = no notices
+    "copyCacheGb": 40,
+    "copyCacheDays": 30,
+    "ffmpeg": "ffmpeg",
     "ntfyUrl": "",
     "ntfyToken": "",
     "ntfyTopic": "watchparty",
-    # ---- calls: a TURN relay (calls.Turn), for the networks where browsers can't meet directly ----
-    "turnKeyId": "",  # Cloudflare Realtime TURN: the key's id ...
-    "turnKeyToken": "",  # ... and its API token (wins over the next two)
-    "turnUrls": [],  # turn:/turns: (and more stun:) URLs of a TURN server of your own
-    "turnSecret": "",  # ... and its shared secret (coturn static-auth-secret)
-    "turnTtlS": 86400,  # what a TURN credential lasts
-    "turnForce": False,  # every call through the relay (when one is handed out), never direct
-    # ---- GIF search ----
-    "klipyKey": "",  # a KLIPY app key; "" = no search. Pages ask KLIPY with it themselves (room/gifsearch.py)
-    # ---- the server ----
-    "clientIpHeader": "X-Forwarded-For",  # the header with a viewer's address (CF-Connecting-IP behind Cloudflare)
-    "emotePollMin": 20,  # minutes between 7TV refreshes
+    "turnKeyId": "",
+    "turnKeyToken": "",
+    "turnUrls": [],
+    "turnSecret": "",
+    "turnTtlS": 86400,
+    "turnForce": False,
+    "klipyKey": "",
+    "clientIpHeader": "X-Forwarded-For",
+    "emotePollMin": 20,
 }
 
-# Set only in config.json, by whoever runs the server, never from /admin (which every Jellyfin
-# administrator opens): a program the server runs.
 FILE_ONLY = ("ffmpeg",)
 
-# Never shown back by /admin, never in /config.json: a form that leaves one out keeps it.
 SECRET_KEYS = ("adminPassword", "ntfyToken", "turnKeyToken", "turnSecret", "klipyKey")
 
 _PUBLIC_URL_RE = re.compile(r"^https?://[^\s/?#]+(/[^\s?#]*)?$")
 _STUN_URL_RE = re.compile(r"^stun:[^\s,]{1,200}$")
 _ICE_URL_RE = re.compile(r"^(stun|turns?):[^\s,]{1,200}$")
 _JELLYFIN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
-_TOKENISH_RE = re.compile(r"^[\x21-\x7e]{1,512}$")  # one printable word: an API token or a secret
-_KEY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")  # a Cloudflare key's id (it goes into an API path)
-_KLIPY_KEY_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")  # (pages put it into a URL's path)
+_TOKENISH_RE = re.compile(r"^[\x21-\x7e]{1,512}$")
+_KEY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_KLIPY_KEY_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _HEADER_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -87,8 +66,6 @@ class SevenTv(TypedDict):
 
 
 class Config(TypedDict):
-    """config.json, checked (validate_config): every setting, always present. DEFAULTS says what each is for."""
-
     instanceName: str
     reactionSet: list[str]
     sevenTv: SevenTv
@@ -121,8 +98,6 @@ class Config(TypedDict):
 
 
 class PublicConfig(TypedDict):
-    """What /config.json tells a page before it connects."""
-
     instanceName: str
     partyCopies: bool
     jellyfinPublicUrl: str
@@ -132,7 +107,6 @@ class PublicConfig(TypedDict):
 
 
 def _url_or_empty(v: object, max_len: int = 200) -> str | None:
-    """A clean http(s) address with no trailing slash, "" kept; None when it is neither."""
     if not isinstance(v, str) or len(v) > max_len:
         return None
     v = v.strip()
@@ -157,7 +131,6 @@ def _merge_defaults(data: object) -> dict[str, Json]:
 
 
 def validate_config(data: object) -> tuple[Config, None] | tuple[None, str]:
-    """Return (clean_config, None) or (None, error_message)."""
     cfg = _merge_defaults(data)
     name = cfg["instanceName"]
     if not isinstance(name, str) or not (0 < len(name) <= 64):
@@ -185,23 +158,22 @@ def validate_config(data: object) -> tuple[Config, None] | tuple[None, str]:
     for x in ids:
         if not isinstance(x, str):
             return None, "sevenTv.setIds entries must be strings"
-        s = x.strip()  # normalize pasted whitespace
+        s = x.strip()
         if not s or len(s) > 64:
             return None, "sevenTv.setIds entries must be non-blank strings <=64 chars"
         if s not in seen:
             seen.add(s)
-            clean.append(s)  # first-wins de-dup preserves order
-    # cap on the raw submitted count (pre-dedup): 21 entries is rejected even if <=20 are unique
+            clean.append(s)
     if not (1 <= len(ids) <= 20):
         return None, "sevenTv.setIds must have 1-20 entries"
-    cfg["sevenTv"] = {"enabled": stv["enabled"], "setIds": clean}  # (nothing else rides along)
+    cfg["sevenTv"] = {"enabled": stv["enabled"], "setIds": clean}
     er = cfg["emoteRev"]
     if isinstance(er, bool) or not isinstance(er, int) or not (0 <= er <= 1_000_000_000):
         return None, "emoteRev must be an integer 0-1000000000"
     cs = cfg["callStun"]
     if not isinstance(cs, list) or len(cs) > 4 or not all(isinstance(u, str) and _STUN_URL_RE.match(u) for u in cs):
         return None, "callStun must be up to 4 stun: addresses (e.g. stun:stun.cloudflare.com:3478)"
-    cfg["callStun"] = list(dict.fromkeys(cs))  # (the same one twice is one)
+    cfg["callStun"] = list(dict.fromkeys(cs))
     if not isinstance(cfg["relayProbe"], bool):
         return None, "relayProbe must be true or false"
     if not isinstance(cfg["turnForce"], bool):
@@ -249,7 +221,7 @@ def validate_config(data: object) -> tuple[Config, None] | tuple[None, str]:
         return None, "turnKeyId must be empty or a key id (letters, digits, - and _)"
     cfg["turnKeyId"] = kid.strip()
     tu = cfg["turnUrls"]
-    if isinstance(tu, str):  # (a hand-written config may give them comma-separated)
+    if isinstance(tu, str):
         tu = [u.strip() for u in tu.split(",") if u.strip()]
     if not isinstance(tu, list) or len(tu) > 8 or not all(isinstance(u, str) and _ICE_URL_RE.match(u) for u in tu):
         return None, "turnUrls must be up to 8 turn:, turns: or stun: addresses"
@@ -261,14 +233,10 @@ def validate_config(data: object) -> tuple[Config, None] | tuple[None, str]:
     cfg["clientIpHeader"] = cfg["clientIpHeader"].strip()
     if _num(cfg["emotePollMin"], 1, 1440) is None:
         return None, "emotePollMin must be an integer 1-1440 (minutes)"
-    return cast(Config, cfg), None  # (every setting was checked above)
+    return cast(Config, cfg), None
 
 
 def overlay(current: Config, changes: object) -> dict[str, Json]:
-    """What /admin's save makes of the config: the keys it sent over the current ones.
-
-    A key it left out keeps its value (a page that predates a setting, a secret nobody retyped).
-    """
     out: dict[str, Json] = {**copy.deepcopy(current)}
     if isinstance(changes, dict):
         for k, v in changes.items():
@@ -278,7 +246,6 @@ def overlay(current: Config, changes: object) -> dict[str, Json]:
 
 
 def public_subset(cfg: Config) -> PublicConfig:
-    """The fields the overlay needs before connecting (no reactionSet — that's in the joined frame)."""
     return {
         "instanceName": cfg["instanceName"],
         "partyCopies": cfg["partyCopies"],
@@ -287,12 +254,6 @@ def public_subset(cfg: Config) -> PublicConfig:
 
 
 def load_config(path: str) -> Config:
-    """Load + validate; always returns a complete config.
-
-    No file, or not JSON: the defaults. A setting that fails its check is at its default (and logged); the
-    others are kept, so one bad hand edit can't take the admin password, Jellyfin sign-in being off or
-    Jellyfin's Id with it.
-    """
     try:
         with open(path, encoding="utf-8") as f:
             raw = json.load(f)
@@ -307,7 +268,7 @@ def load_config(path: str) -> Config:
         if cfg is not None:
             return cfg
         m = re.match(r"[A-Za-z]*", err or "")
-        key = m.group(0) if m else ""  # (every message starts with its setting's name)
+        key = m.group(0) if m else ""
         if key not in raw:
             break
         log.warning("config: %s; %s is at its default until it is fixed or saved in /admin", err, key)
@@ -317,5 +278,4 @@ def load_config(path: str) -> Config:
 
 
 def save_config(path: str, cfg: Config) -> None:
-    """Atomic write of a (already-validated) config dict."""
     write_json(path, cfg, mkdir=True, private=True, indent=2, ensure_ascii=False)

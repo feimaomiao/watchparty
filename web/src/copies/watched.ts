@@ -11,19 +11,13 @@ import { cleanOn, movieMs } from './settings.ts';
 import { BASE, resolved, st, token } from './state.ts';
 import { revoke, root, saveIndex } from './store.ts';
 
-// -- watched copies: an episode played from its copy past the watched line is deleted once no
-// player has shown it for GRACE_MS (wp_lc_clean=off: not marked, kept); a movie is marked too,
-// and deleted after movieMs() (kept by default). Coming back to it within that plays the copy and
-// restarts the wait. The mark and when it was last on screen are saved in the index, so a tab
-// closed at the end of the night deletes it at its next start, and a reload mid-episode (back on
-// screen in seconds) keeps it. Marked or unmarked by hand too, from the copies list.
-export const WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 by default)
+export const WATCHED_PCT = 0.9;
 export const WATCH_TICK_MS = 1500,
   GRACE_MS = 10 * 60000,
   SEEN_EVERY_MS = 60000,
   SERVED_MS = 30000;
-const dropping = new Set<string>(); // itemIds: a delete is under way
-const dropFailed = new Set<string>(); // its failed delete was reported (sweepWatched retries every tick)
+const dropping = new Set<string>();
+const dropFailed = new Set<string>();
 export function watchTick(): void {
   const w = st.watch,
     now = Date.now();
@@ -44,12 +38,11 @@ export function watchTick(): void {
         void saveIndex();
       }
     } else if (++w.miss >= 2) {
-      // (one miss: a gap between src swaps isn't leaving)
       st.watch = null;
       if (rec?.watched) {
         rec.seen = now;
         void saveIndex();
-      } // the grace period starts now
+      }
     }
   }
   if (!st.watch) {
@@ -61,25 +54,18 @@ export function watchTick(): void {
   }
   sweepWatched(now);
 }
-// on screen, or served moments ago and about to show (st.playing stays the last one served)
 export function onScreen(itemId: string, now: number): boolean {
   return st.watch?.id === itemId || (itemId === st.playing && now - (st.playingAt || 0) < SERVED_MS);
 }
-/** The player goes on to `itemId`: what it is done with takes no room any more (joined() in store.ts). */
 export function giveBack(itemId: string): void {
   for (const [id, { url }] of Object.entries(st.urls))
-    if (id !== itemId && id !== st.job?.itemId && !videoOn(url)) revoke(id); // (a job's: its check plays it, off the page)
+    if (id !== itemId && id !== st.job?.itemId && !videoOn(url)) revoke(id);
 }
-// What the party rooms this viewer may join are on (/copies/rooms, every ROOMS_EVERY_MS): a watched
-// copy of one stays (2026-11-26: a room left on an episode a viewer had watched; their copy of it
-// went from another room's page at the next start, then the room streamed it). The sweep waits
-// for the first answer, at most ROOMS_WAIT_MS: a room's own player asks for its copy only after
-// Jellyfin's PlaybackInfo, which can come after the sweep's first tick.
 const ROOMS_EVERY_MS = 2 * 60000,
   ROOMS_WAIT_MS = 30000;
 const readRooms = shape({ items: listOf(text) }, { ok: flag });
 interface RoomsOn {
-  items: Record<string, true> | null; // by itemId; null until heard
+  items: Record<string, true> | null;
   at: number;
   busy: boolean;
   since: number;
@@ -109,7 +95,6 @@ function askRooms(now: number): void {
       roomsOn.at = Date.now();
     });
 }
-// watched copies off screen long enough (also the ones from an earlier sitting)
 function sweepWatched(now: number): void {
   if (!st.idx) return;
   askRooms(now);
@@ -118,12 +103,11 @@ function sweepWatched(now: number): void {
   for (const [k, r] of Object.entries(st.idx.copies))
     if (!dropping.has(k) && !onScreen(k, now) && dueForDrop(r, now, o)) dropWatched(r);
 }
-// (an outdated copy isn't marked deleted here: episodes ahead may fetch the new file)
 function dropWatched(rec: CopyRecord): void {
   if (st.job?.itemId === rec.itemId) return;
   const stale = !!rec.stale;
   const u = st.urls[rec.itemId];
-  if (u && videoOn(u.url)) return; // on screen again
+  if (u && videoOn(u.url)) return;
   dropping.add(rec.itemId);
   revoke(rec.itemId);
   void root(false)
@@ -135,7 +119,7 @@ function dropWatched(rec: CopyRecord): void {
     .then(
       () => {
         const now = st.idx?.copies[rec.itemId];
-        if (now && now.added === rec.added) delete st.idx?.copies[rec.itemId]; // (not a newer copy of it)
+        if (now && now.added === rec.added) delete st.idx?.copies[rec.itemId];
         if (st.idx && !stale) st.idx.done[rec.itemId] = Date.now();
         copyEvent('deleted', rec, stale ? 'stale' : 'watched', null, true);
         toast(
@@ -146,7 +130,6 @@ function dropWatched(rec: CopyRecord): void {
         return saveIndex().then(emit);
       },
       (e: unknown) => {
-        // no access now (a folder): kept, marked, tried again later
         if (!dropFailed.has(rec.itemId)) {
           dropFailed.add(rec.itemId);
           copyEvent('not-deleted', rec, stale ? 'stale' : 'watched', e, true);
@@ -157,9 +140,6 @@ function dropWatched(rec: CopyRecord): void {
       dropping.delete(rec.itemId);
     });
 }
-// Delete copies (one, a season, a series): the store's root once (a folder store may ask for
-// permission, and only right after the click), the index once. A copy deleted by hand isn't
-// downloaded ahead again (idx.done; a room's listed movie comes by itself too).
 export function remove(itemId: string): Promise<void> {
   return removeMany([itemId]);
 }
@@ -195,8 +175,6 @@ export function removeMany(ids: string[], seriesId?: string | null): Promise<voi
     .then(saveIndex)
     .then(emit, emit);
 }
-// marked watched by hand (it then goes like one watched: an episode after the grace period if
-// "delete once watched" is on, a movie after its days), or unmarked (kept)
 export function markWatched(itemId: string, on: boolean): void {
   const rec = st.idx?.copies[itemId];
   if (!rec) return;

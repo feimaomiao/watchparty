@@ -4,18 +4,9 @@
 <link rel="stylesheet" href="../../web/dist/chat-overlay.css">
 <link rel="stylesheet" href="../../web/dist/ui-base.css"></head>
 <body>
-<!-- Harness for the call UI: the control dock (Join / 📹 states, in-call controls, voice-only
-     chips, tap-to-enable audio), the settings panel (layouts, self view, call quality) reachable
-     in every state, Sidebar video (one section per camera, you last and smaller), Floating video
-     (one window per camera), collapse, picture-in-picture hiding, notices, join with the camera
-     on (and its voice fallback), and key containment. window.__wpCall is a scriptable stub (the
-     real call.js sees __wpCallStarted and stays inert); streams are canvas captures.
-     Title: CALLUI_OK / CALLUI_FAIL: <reasons>. -->
 <script src="room-host-stub.js"></script>
 <script>
 
-  // ---- __wpCall stub ----
-  // ---- __wpCall stub ----
   var calls = { join: [], leave: 0, setCam: [], setMic: [], setCaps: [], resume: 0, proc: [], dev: [], vol: [], spk: 0 };
   var SNAP = callStub({}, {
     join: function (o) {
@@ -39,7 +30,6 @@
   var playCalls = 0, pipCalls = 0;
   HTMLMediaElement.prototype.play = function () { playCalls++; return Promise.resolve(); };
   HTMLVideoElement.prototype.requestPictureInPicture = function () { pipCalls++; return Promise.resolve({}); };
-  // the overlay checks t.pip against the browser's real PiP element: fake that alongside the events
   var fakePip = null;
   Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
 </script>
@@ -64,30 +54,26 @@
   function vis(el) { if (!el) return false; var cs = getComputedStyle(el), r = el.getBoundingClientRect();
     return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }
   function seg(name, mode) { $('[data-wp="' + name + '"] [data-mode="' + mode + '"]').click(); }
-  // the Call menu while it is open (it is in a layer over the page, and may take a frame to go), and what is in it
   function menu() { return $('[data-wp="callmenu"][data-open]'); }
   function menuItem(name) { return menu() && $('[data-wp="' + name + '"]', menu()); }
   function settingsOpen() { return vis($('[data-wp="laymenu"]')); }
-  // the dock's ⚙ opens the room's Settings sheet (room-host-stub.js's); the sheet closes itself (its ✕)
   function openSettings(on) { if (settingsOpen() === on) return; if (on) $('[data-wp="settings"]').click(); else window.__wpHost.closeSettings(); }
 
   setTimeout(function () {
     try {
       var T = window.__WATCHPARTY_TEST__, p = T.state.panel;
-      T.state.btn.click();                                   // open the chat (docked sidebar)
+      T.state.btn.click();
       var dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'), area = $('[data-wp="call"]', p);
-      if (dock) dock.dispatchEvent(new MouseEvent('mouseenter'));   // hovered: the full dock (it auto-hides otherwise)
+      if (dock) dock.dispatchEvent(new MouseEvent('mouseenter'));
       ck('0 dock on <body> with settings', !!dock && dock.parentNode === document.body && !!$('[data-wp="settings"]', dock));
       ck('0 Join lives in the dock', !!btn && dock.contains(btn));
       ck('0 call area between header and messages', !!area && area.nextElementSibling === $('[data-wp="msgs"]', p));
       if (!dock || !btn || !area) return done();
 
-      // ---- 1-4 dock join states ----
       ck('1 idle: the pill is Chat | Call | Settings', btn.dataset.state === 'idle' && vis(btn) &&
          (function () { var b = [].slice.call(dock.querySelectorAll(':scope > button, :scope > span > button')).filter(vis);
            return b[0] === T.state.btn && b[1] === btn && b[b.length - 1] === $('[data-wp="settings"]'); })());
       ck('1 idle: voice/video choice hidden until Call is clicked', !vis(menu()) && !vis(menuItem('callbtncam')));
-      // Material icons only: a button's face is an icon named in data-wp-icon, never an emoji or a symbol character
       var GLYPH = /[\u2190-\u21FF\u22EE\u2300-\u23FF\u25A0-\u27BF\u2900-\u2BFF]|[\uD83C-\uD83E][\uDC00-\uDFFF]/;
       ck('1 no emoji or symbol characters in the dock: its faces are named icons', !GLYPH.test(dock.textContent) &&
          ['settings', 'stickbtn', 'callmic', 'callcam', 'callpure', 'callpop'].every(function (k) { return !!dock.querySelector('[data-wp="' + k + '"]').getAttribute('data-wp-icon'); }),
@@ -114,7 +100,6 @@
       menuItem('callbtnvoice').click();
       ck('4 Voice only -> join({cam:false}), menu closed', calls.join.length === 1 && calls.join[0].cam === false && !vis(menu()));
 
-      // ---- 5 in call, nobody on camera ----
       emit({ inCall: true, id: 'me', members: mem(2).concat([{ id: 'me', user: 'Alice', nick: '', cam: false, mic: true, grace: false }]),
              peers: { p0: peer('<b>x</b>', { hasVideo: false, remoteCam: false, level: 0.3 }), p1: peer('Bob', { hasVideo: false, remoteCam: false }) } });
       var grid = $('[data-wp="callgrid"]', p);
@@ -127,7 +112,6 @@
       ck('5 dock Join stays hidden across in-call snapshots (toggle(undefined) flips)', (function () {
         for (var k = 0; k < 5; k++) { emit({ pressure: 0 }); if (vis(btn)) return false; } return true; })());
 
-      // ---- 6 Sidebar video: a section per camera ----
       function secs(n) {
         emit({ peers: peers(n), members: mem(n) });
         var tiles = $$('.wp-tile', grid);
@@ -150,7 +134,6 @@
       ck('6 section videos carry the streams, muted', $$('.wp-tile video', grid).every(function (v) { return v.srcObject instanceof MediaStream && v.muted; }));
       ck('6 no section is taken for the movie (no movie here)', window.__WATCHPARTY_TEST__.movieVideo() === null);
 
-      // ---- 7 self view: its own section, last, smaller than the other person ----
       emit({ peers: peers(1), members: mem(1), local: { stream: fakeStream(), mic: true, cam: true } });
       var tiles = $$('.wp-tile', grid), selfT = $('.wp-tile--self', grid);
       ck('7 self is its own section, after the other person', tiles.length === 2 && tiles[1] === selfT && !!$('[data-wp="callself"]', selfT));
@@ -165,10 +148,8 @@
       ck('7 ...and back', !!$('.wp-tile--self', grid));
       openSettings(false);
 
-      // ---- 8 the sections stay up ----
       ck('8 sections visible', vis(area));
 
-      // ---- 9 picture-in-picture: the section hides while the video is in the browser's window ----
       var t0 = $('.wp-tile:not(.wp-tile--self)', grid);
       $('[data-wp="pip"]', t0).click();
       ck('9 PiP button requests picture-in-picture', pipCalls === 1);
@@ -181,7 +162,6 @@
       fakePip = null; v0.dispatchEvent(new Event('leavepictureinpicture'));
       ck('9 PiP closed: section back', vis(t0));
 
-      // ---- 10 Floating video: one window per camera ----
       emit({ peers: peers(2), members: mem(2) });
       openSettings(true);
       seg('setvideo', 'float');
@@ -212,13 +192,11 @@
       openSettings(false);
       ck('10 back to Sidebar: windows gone, sections back', $$('.wp-vbox').length === 0 && $$('.wp-tile', grid).length === 3);
 
-      // ---- 11 notices ----
       emit({ peers: { p0: peer('Dan', { hasVideo: false, remoteCam: true }), p1: peer('Eve', { state: 'connecting', hasVideo: false }) }, members: mem(2) });
       var notes = $$('.wp-tile .wp-tile-note').map(function (n) { return n.textContent; });
       ck('11 camera-paused notice', notes.some(function (t) { return /paused/i.test(t); }), notes.join('|'));
       ck('11 connecting notice', notes.some(function (t) { return /connecting/i.test(t); }), notes.join('|'));
 
-      // ---- 12 controls ----
       $('[data-wp="callmic"]').click();
       ck('12 mute -> setMic(false)', calls.setMic[0] === false);
       $('[data-wp="callcam"]').click();
@@ -230,12 +208,10 @@
       ck('12 ...which calls resumeAudio()', calls.resume === 1);
       emit({ audioBlocked: false });
 
-      // ---- 13 call quality lives in settings ----
       openSettings(true);
       var qp = $('[data-wp="callqpanel"]');
       ck('13 in a call the ⚙ opens Settings at the call\'s part', window.__wpSettingsPart === 'call', window.__wpSettingsPart);
       ck('13 settings show call quality while in a call', vis(qp));
-      // the chat's parts are the sheet's: Chat, Call, Devices, each a part in its list with its own heading
       var sheet = $('#wp-settings'), segH = $('[data-wp="setvideo"]').getBoundingClientRect().height;
       ck('13 Chat, Call and Devices are parts of the Settings sheet, not a panel of their own',
          $('.wp-setpanel').parentNode === sheet && ['chat', 'call', 'devices'].every(function (k) {
@@ -246,7 +222,6 @@
          !!$('[data-wp="people"]').children.length === vis($('[data-wp="peoplesec"]')));
       ck('13 your name and color are not here (the sheet\'s own You), nor links of its own', !$('[data-wp="setnick"], [data-wp="setadmin"], [data-wp="sethelp"], [data-wp="setsignout"]', sheet) && !$('.wp-swatch', $('.wp-setpanel')));
       var upv = $('[data-wp="cap-up-v"]');
-      // 1080p ('full') is offered; it only takes effect in pure call (720p max otherwise)
       ck('13 upload video offers off..full', [].map.call(upv.options, function (o) { return o.value; }).join(',') === 'off,low,med,high,full');
       upv.value = 'low'; upv.dispatchEvent(new Event('change', { bubbles: true }));
       var last = calls.setCaps[calls.setCaps.length - 1];
@@ -259,7 +234,7 @@
       ck('13 no mic test button while in the call (the meter is live)', !vis($('[data-wp="mictest"]')));
       openSettings(false);
       ck('13 closed: the ⚙ no longer lit', !$('[data-wp="settings"]').classList.contains('wp-cb--on'));
-      openSettings(true);                                   // devices listed on open
+      openSettings(true);
       ck('13 open: the ⚙ lit, the microphone there', $('[data-wp="settings"]').classList.contains('wp-cb--on') && vis($('[data-wp="devmic"]')));
     } catch (e) { fails.push('exception (13a): ' + e.message); return done(); }
     setTimeout(function () { try {
@@ -273,7 +248,6 @@
       ck('13 speaker picker shown (setSinkId supported) with its outputs', vis(spk) && spk.options.length === 3, spk.options.length);
       $('[data-wp="spktest"]').click();
       ck('13 speaker Test plays the test sound', calls.spk === 1);
-      // per-person volume: rows keyed by person, updated in place
       var rows = $$('.wp-person');
       ck('13 a volume row per person in the call (Dan, Eve)', rows.length === 2, rows.length);
       var r0 = rows[0], sl = $('input', r0);
@@ -287,7 +261,6 @@
       ck('13 rows survive a snapshot (updated in place, not rebuilt)', $$('.wp-person')[0] === r0);
       openSettings(false);
 
-      // ---- 14 settings reachable with the chat closed (only video showing) ----
       ck('14 the pill\'s chat button hides the chat', dock.contains(T.state.btn));
       T.state.btn.click();
       ck('14 chat closed: chat gone, dock still up', !document.body.classList.contains('wp-chat-docked') && vis(dock));
@@ -304,13 +277,11 @@
         ck('14 ' + t + ' on the dock never reaches the page (its keyboard shortcuts)', !seen);
       });
 
-      // ---- 15 leave ----
       openSettings(true); openSettings(false);
       $('[data-wp="callleave"]').click();
       ck('15 leave -> leave()', calls.leave === 1);
       emit({ inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false } });
       ck('15 after leave: sections gone, controls hidden', !vis(area) && $$('.wp-tile').length === 0 && !vis($('[data-wp="dkcall"]')));
-      // the next call: the ⚙ opens at the call's part again
       var gone = { inCall: false, peers: {}, members: [], local: { stream: null, mic: true, cam: false } };
       emit({ inCall: true, id: 'me', members: mem(1), peers: { p0: peer('Bob', { hasVideo: false, remoteCam: false }) } });
       openSettings(true);
@@ -322,7 +293,6 @@
          !vis($('[data-wp="callqpanel"]')) && vis($('[data-wp="setvideo"]')));
       openSettings(false);
 
-      // ---- 16 join with the camera on ----
       emit({ members: mem(2) });
       btn.click();
       ck('16 live call: Join offers Video', vis(menuItem('callbtncam')));
@@ -342,7 +312,7 @@
         done();
       } catch (e) { fails.push('exception (16): ' + e.message); done(); }
     }, 50);
-    }, 100);   // devices listed (listDevices resolves) before the 13b checks
+    }, 100);
   }, 1500);
 })();
 </script>

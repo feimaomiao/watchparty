@@ -1,4 +1,3 @@
-// Movies in pieces (web/src/copies/), the pure helpers. Run: node tests/web/test-localcopy-roll-logic.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Frag } from '../../web/src/copies/index-file.ts';
@@ -38,7 +37,6 @@ process.on('exit', () => {
   process.exitCode = 1;
 });
 
-// shared/buffer.ts has the one the call and the room go by
 eq('ROLL_URGENT_S', ROLL_URGENT_S, PIECES_SAFE_S);
 
 // the fixture is shaped like Jellyfin's conversion (frag_keyframe+empty_moov+delay_moov): 8 fragments of 1 s
@@ -58,13 +56,12 @@ const boxes = top(body),
   moofs = boxes.filter(b => b[0] === 'moof'),
   after = (box: Box) => there(boxes[boxes.indexOf(box) + 1]);
 
-// ---- mseFix: the same bytes' length, no base-data-offset, default-base-is-moof ----
 {
   const moof = there(moofs[2]),
     [, off, n] = moof,
     mdat = after(moof);
   const ab = body.buffer.slice(body.byteOffset + off, body.byteOffset + off + n + mdat[2]);
-  const before = Buffer.from(ab.slice(n)); // the mdat: untouched
+  const before = Buffer.from(ab.slice(n));
   eq('mseFix patches both trafs', mseFix(ab, off), 2);
   const b = Buffer.from(ab),
     kids: [type: string, size: number][] = [];
@@ -90,7 +87,6 @@ const boxes = top(body),
   eq('the init (ftyp+moov) has no traf', mseFix(body.buffer.slice(body.byteOffset, body.byteOffset + 1355), 0), 0);
 }
 
-// ---- fragAt + playlist ----
 const ix = { init: 1355, frags: moofs.map((m, k): Frag => [m[1], m[2] + after(m)[2], k, 1]), done: false };
 eq('fragAt: before the first', fragAt(ix.frags, -1), -1);
 eq(
@@ -120,14 +116,13 @@ eq(
   );
 }
 
-// ---- rollPlan: a 2-hour movie at ~5 Mbps, 2 s fragments of ~1.25 MB, 32 MiB parts ----
 const P = 32 * 1048576,
   FR = 1250000,
   N = 3600;
 const size = 1300 + N * FR + 5000;
 const movie: Pieces = { init: 1300, frags: [], end: size, size, done: true };
 for (let k = 0; k < N; k++) movie.frags.push([1300 + k * FR, FR, k * 2, 2]);
-const parts = Math.ceil(size / P); // 135
+const parts = Math.ceil(size / P);
 const held = (from: number, to: number) => {
   const o: Parts = dict();
   for (let i = from; i <= to; i++) o[i] = i === parts - 1 ? size - i * P : P;
@@ -144,7 +139,6 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
   eq('start: nothing here yet, nothing to drop', [p.aheadS, p.drop], [0, []]);
 }
 {
-  // an hour in: 3600 s -> byte 1300 + 1800*FR = part 67; ROLL_BACK_S (120 s) behind -> part 64
   const p = rollPlan({ ...base, pos: 3600, held: held(60, 70) });
   eq('an hour in: from the back window, the budget ahead', [p.at, p.from, p.to], [67, 64, 73]);
   eq('an hour in: the parts played long ago go', p.drop, [60, 61, 62, 63]);
@@ -156,23 +150,19 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
   );
 }
 {
-  // a seek far ahead: the old window is all dropped, the new one wanted from the seek on
   const p = rollPlan({ ...base, pos: 6000, held: held(64, 73) });
   eq('seek ahead: everything held is outside, all of it goes', p.drop, [64, 65, 66, 67, 68, 69, 70, 71, 72, 73]);
   eq('seek ahead: the part of the seek first', [p.want[0], p.at, p.aheadS], [p.at, 111, 0]);
 }
 {
-  // near the end: the window stops at the last part
   const p = rollPlan({ ...base, pos: 7150, held: dict() });
   eq('the end: no part past the last', [p.to, p.want.at(-1)], [parts - 1, parts - 1]);
 }
 {
-  // a tiny budget still holds the room's part and two ahead
   const p = rollPlan({ ...base, pos: 3600, held: dict(), budget: P });
   eq("a tiny budget: the room's part and two ahead", [p.from, p.to], [67, 69]);
 }
 {
-  // still converting: only parts the server has whole are wanted; the rest counted missing
   const conv = { ...movie, done: false, frags: movie.frags.slice(0, 200), end: 1300 + 200 * FR };
   const p = rollPlan({ ...base, ix: conv, pos: 0, held: dict() });
   eq('converting: only whole parts the server has', [p.want, p.missing], [[0, 1, 2, 3, 4, 5, 6], 10]);
@@ -180,7 +170,6 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
   eq('done: no front', rollPlan({ ...base, pos: 0, held: dict() }).frontS, Infinity);
 }
 
-// ---- a whole movie (2026-11-24): all of it, nothing dropped, while it fits ----
 {
   const W = { ...base, whole: true, budget: size };
   const p = rollPlan({ ...W, pos: 3600, held: held(0, 2) });
@@ -249,7 +238,6 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
   );
 }
 
-// ---- rollGo: bursts ----
 {
   const mk = (want: number[], missing: number) => ({ want, missing, at: 0, to: 9 });
   eq('nothing wanted: no fetch', rollGo(mk([], 0), true), false);
@@ -259,19 +247,14 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
   eq("the room's next part missing: at once", rollGo(mk([1], 1), false), true);
 }
 
-// ---- rollWhyOf: what the room's play row says stopped it ----
-// (each code: end to end in test-localcopy-logic.ts's rollWhy cases)
 eq("rollWhyOf: a name on Object's prototype is no code", rollWhyOf('toString'), 'error');
 
-// ---- rollPace + rollBudget ----
 eq('rollPace: no call, full speed', rollPace(900, false, 1e6), 0);
 eq('rollPace: a call, plenty here: paced', rollPace(900, true, 1e6), 1e6);
 eq('rollPace: a call, nearly out: full speed', rollPace(30, true, 1e6), 0);
 eq('rollBudget: what the other copies leave', rollBudget(10 * P, 4 * P, P), 6 * P);
 eq('rollBudget: never under three parts', rollBudget(2 * P, 4 * P, P), 3 * P);
 
-// ---- quietRead: a range for the player comes whole or fails, and never just goes quiet ----
-// (its body hands out `chunks`, then ends, or hangs until stopped)
 type FetchFn = NonNullable<Parameters<typeof quietRead>[3]>;
 const fakeFetch =
   (status: number, chunks: Uint8Array[], hang?: 'answer' | 'body'): FetchFn =>

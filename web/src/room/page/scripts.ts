@@ -1,4 +1,3 @@
-// The page's other scripts: loaded once each, and what stall-telemetry.js is told.
 import { BASE } from './core.ts';
 import { err } from './jellyfin.ts';
 
@@ -20,9 +19,6 @@ export function loadScriptOnce(file: string): Promise<unknown> {
   return now;
 }
 
-// What only this page knows, for stall-telemetry.js: a 'wp-tel' event on window (its onTel says what
-// each op means). Kept until that script is in: it loads beside the socket, and an item can start
-// loading first; t is when it happened.
 interface Told {
   op: string;
   trigger: string | undefined;
@@ -39,7 +35,6 @@ export function tel(op: string, trigger?: string): void {
   if (kept) kept.push(d);
   else tell(d);
 }
-/** It is in, or can't be loaded: nothing is kept from here on. */
 export function telReady(): void {
   const all = kept ?? [];
   kept = null;

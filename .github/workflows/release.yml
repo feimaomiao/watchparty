@@ -1,7 +1,3 @@
-# Publishing a GitHub release tags the image that main already built for it, on the GitHub Container
-# Registry: release v1.2.3 gives ghcr.io/<owner>/<repo>:1.2.3, and :1.2 while it is the newest 1.2.x.
-# Nothing is built here, and `latest` never moves (it is main's newest image, .github/workflows/ci.yml).
-# How to make a release: docs/development.md -> Releases.
 name: Release
 
 on:
@@ -23,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # the commits before the release, and every version tag
+          fetch-depth: 0
       - name: Version (vMAJOR.MINOR.PATCH, or a pre-release like v1.2.3-rc.1)
         id: version
         run: |
@@ -33,7 +29,6 @@ jobs:
           fi
           series=${BASH_REMATCH[1]}
           tags=${TAG#v}
-          # :1.2 follows the newest 1.2.x: never a pre-release, nor an older patch run again later
           newest=$(git tag --list "v$series.*" --sort=-v:refname | grep -v -- - | head -n 1 || true)
           if [ "$newest" = "$TAG" ]; then tags="$tags $series"; fi
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
@@ -43,9 +38,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # ci.yml builds only the commits on main that change a file the image is made of (its `paths`), so
-      # a docs commit has no image of its own: walk back to the newest one built from the same files.
-      # The build may still be under way: wait for it.
       - name: Find the release's image and tag it
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -77,7 +69,6 @@ jobs:
             exit 1
           fi
 
-          # a published version stays what it was
           if was=$(digest "$image:$VERSION") && [ "$was" != "$source" ]; then
             echo "::error::$image:$VERSION is already another image ($was): release a new version"
             exit 1

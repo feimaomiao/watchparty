@@ -1,6 +1,3 @@
-// Lint for web/src/ and for what runs in Node (tests/, the build, this file): nothing there is `any`, and no type is
-// claimed that wasn't checked. An exception goes on its own line (eslint-disable-next-line the-rule -- the reason); one for
-// a whole file is refused by tests/server/test_web_lint.py, which also shows each rule at work.
 import type { Linter, Rule } from 'eslint';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import hooks from 'eslint-plugin-react-hooks';
@@ -25,12 +22,9 @@ const fileName: Rule.RuleModule = {
   }
 };
 
-// `{}` finds things nobody put there (`{}['constructor']`), and people choose the keys (usernames, emote names).
-// A map is what a string can index: {} where such a type is expected, {} with no type yet, { [key]: x }, and what
-// Object.fromEntries() and Object.assign({}, ...) make.
 interface Typed {
   program: Program;
-  esTreeNodeToTSNodeMap: { get(node: Rule.Node): Expression }; // (for a node that is one)
+  esTreeNodeToTSNodeMap: { get(node: Rule.Node): Expression };
 }
 const isTyped = (services: unknown): services is Typed =>
   typeof services === 'object' && !!services && 'program' in services && 'esTreeNodeToTSNodeMap' in services;
@@ -67,11 +61,9 @@ const noPlainMap: Rule.RuleModule = {
 // selector is in it, and one for a view says so by what it looks for.
 const COLOR =
   '/(?:^|[\\s:(\\[,])#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\\w-])|\\b(?:rgba?|hsla?|hwb|(?:ok)?l(?:ch|ab)|color(?:-mix)?)\\(/i';
-// a word that could name one: `white`, `1px solid red`
 const COLOR_WORD = '/(?<![\\w.-])(?!(?:var|none|transparent|currentcolor|inherit|solid|dashed|dotted)\\b)[a-z]{3,}/i';
 const SET_HTML = 'AssignmentExpression[left.property.name=/^(inner|outer)HTML$/]';
 type Refused = [selector: string, message: string];
-// `let x!: T`, and `x!: T` or `declare x: T` in a class, are `x!` once more
 const unset: Refused = ['[definite=true], PropertyDefinition[declare=true]', 'Give it a value, or a type with null.'];
 const refused: Refused[] = [
   unset,
@@ -84,7 +76,6 @@ const refused: Refused[] = [
       ":not(:has(> JSXSpreadAttribute[argument.callee.name='usePopupPlace'])))",
     'A popup lies over the whole window, in fullscreen too, and is dark over the picture: {...usePopupPlace(anchor)}.'
   ],
-  // (under another name, the line above wouldn't know it; `X.Portal` in a type is none)
   [
     "Identifier[name='Portal']:not(TSQualifiedName > Identifier), Literal[value='Portal']",
     'Write it where it is drawn: <Dialog.Portal {...usePopupPlace(anchor)}>.'
@@ -98,7 +89,6 @@ const refused: Refused[] = [
     'It stops the whole page, the film too: ui/ask.ts asks, and what went wrong is said where it was pressed.'
   ],
   ["JSXAttribute[name.name='dangerouslySetInnerHTML']", 'Text goes in as text.'],
-  // (what is written there whole may be HTML)
   [
     `:matches(${SET_HTML} > .right, ${SET_HTML} BinaryExpression > *):not(Literal, BinaryExpression), ` +
       "MemberExpression[property.name='insertAdjacentHTML']",
@@ -118,8 +108,6 @@ const refusedInViews: Refused[] = [
     'A color is a class of a token (text-dim), or var(--wp-...) of the palette.'
   ]
 ];
-// What has a component in ui/, with what every one of ours does. (A text field of its own look, a file's and what a page's own
-// script draws are written out.)
 const notDrawnHere: Refused[] = [
   ["JSXOpeningElement[name.name='button']", 'Button of ui/button.tsx, or PlainButton for a look of room.css.'],
   ["JSXOpeningElement[name.name='select']", 'Select of ui/select.tsx.'],
@@ -139,16 +127,12 @@ const strict = {
   linterOptions: { reportUnusedDisableDirectives: 'error' as const }
 };
 const strictRules: Linter.RulesRecord = {
-  // `as X` and `<X>` (not `as const`), `x!` and @ts-expect-error all silence the type checker; recommended
-  // already refuses `any`, written or let in from JSON.parse and the like (no-unsafe-*)
   '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
   '@typescript-eslint/no-non-null-assertion': 'error',
   '@typescript-eslint/ban-ts-comment': [
     'error',
     { 'ts-expect-error': true, 'ts-ignore': true, 'ts-nocheck': true, 'ts-check': false }
   ],
-  // A switch over a union names every member, those it does nothing for too, and a `default` doesn't stand in for
-  // one: a message that is new in messages.py is then refused until somebody says who hears it
   '@typescript-eslint/switch-exhaustiveness-check': 'error',
   'wp/file-name': 'error',
   'wp/no-plain-map': 'error'
@@ -160,7 +144,6 @@ const everywhere = {
   languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
   rules: { ...strictRules, 'no-restricted-syntax': syntax(refused) }
 };
-// What the pages alone have to keep to (popups, HTML, how a browser finds a package) isn't asked here.
 const inNode = {
   ...strict,
   files: ['{tests,.claude/hooks,docs}/**/*.ts', 'build-web.ts', 'eslint.config.ts'],
@@ -176,7 +159,6 @@ const inNode = {
   }
 } satisfies Linter.Config & { extends: unknown };
 
-// React: a view draws with ui/, which is where popups, focus and the error boundary are seen to
 const views = {
   files: ['web/src/**/*.tsx'],
   extends: [hooks.configs.flat.recommended],
@@ -187,7 +169,6 @@ const viewsOutsideOfUi: Linter.Config = {
   ignores: ['web/src/ui/**'],
   rules: { 'no-restricted-syntax': syntax([...refused, ...refusedInViews, ...notDrawnHere]) }
 };
-// By their names alone, or the rules above that go by a name (useEffect), and the one for createContext, miss `React.`
 const react = { name: 'react', importNames: ['default'], message: "Import what you use: { useState } from 'react'." };
 const outsideOfUi: Linter.Config = {
   files: ['web/src/**/*.{ts,tsx}'],
@@ -218,5 +199,4 @@ const ui: Linter.Config = {
   }
 };
 
-// (a .js is somebody else's, or one of the three that harness pages load as they are: test_web_lint.py)
 export default defineConfig(globalIgnores(['**/*.js']), everywhere, inNode, views, viewsOutsideOfUi, outsideOfUi, ui);

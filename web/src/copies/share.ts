@@ -28,12 +28,10 @@ export function shareCalm(): void {
 export function shareStop(why: string): void {
   const j = shareJob();
   if (!j || j.state === 'verifying') return;
-  share.why = share.why || why; // (a seek's own stall doesn't rename it)
-  untry(j.itemId); // (not one of its NEXT_TRIES, as pauseAuto)
+  share.why = share.why || why;
+  untry(j.itemId);
   stop('share:' + (share.why || why));
 }
-// the item on this page's player: the room's (room.js says). Its id alone: what nowItem() gives has a few names
-// and no Type, and st.items is for getItem's whole records (test-localcopy-first.ts)
 function playingId(): string | null {
   let it = null;
   try {
@@ -47,7 +45,6 @@ function itemDuration(v: HTMLVideoElement): number {
   return ((pid && st.items[pid]?.RunTimeTicks) || 0) / 1e7;
 }
 function spellNote(): void {
-  // a share job seen starting, or gone
   const j = shareJob(),
     sp = share.spell;
   if (sp && sp.job !== j) {
@@ -76,9 +73,6 @@ function spellNote(): void {
     });
   }
 }
-// the episodes worth starting now: each one's remaining bytes (its runtime at the copy's bitrate,
-// less what's saved) must fit what the windows bring before it plays (shareBudget); full speed is
-// the fastest this tab has downloaded, else the pipe as the room's player sees it
 function shareCandidates(eps: Item[]): Item[] {
   const P = shareParams(),
     runs: number[] = [],
@@ -130,10 +124,10 @@ export function shareTick(): void {
     share.held = null;
   }
   if (a > share.peakMark + P.riseS) {
-    share.peakMark = a; // still growing
+    share.peakMark = a;
     share.peakAt = now;
   }
-  if (a > share.peak) share.peak = a; // the deepest bank this item: its tail's length
+  if (a > share.peak) share.peak = a;
   const depth = (share.depth = shareDepth(share.peak, now - share.peakAt, P, share.held));
   if (now - share.peakAt >= P.plateauMs) share.held = depth;
   const g = shareGate(
@@ -160,25 +154,20 @@ export function shareTick(): void {
   spellNote();
   if (j || !g.go || jobNow() || share.busy || now < share.retryAt) return;
   const fromId = pid;
-  // nothing listed yet (the room hands its list over once it has looked the shows up): just not
-  // now -- no quiet spell, which a new list would only have to wait out
   if (!room.list.some(e => String(e.Id).toLowerCase() !== fromId)) return;
   const still = () => shareOn() && share.mode !== null && playingId() === fromId && !!playerVideo();
   share.busy = true;
   share.why = null;
-  // what comes next: the room's shows' list
   resolved(room.list.filter(e => e.Type !== 'Movie' && String(e.Id).toLowerCase() !== fromId))
     .then(eps => {
       const c = shareCandidates(eps);
-      share.looked = { eps: eps.length, candidates: c.length, at: Date.now() }; // (what the last look found: tests, devtools)
+      share.looked = { eps: eps.length, candidates: c.length, at: Date.now() };
       return autoFetch(c, still, true);
     })
     .then(
       function (r) {
         share.busy = false;
         if (share.looked) share.looked.result = r;
-        // stopped by the bank running low: a minute on (no flapping); by a stall, a seek or a stream:
-        // the calm after it is the wait; nothing to fetch: later
         const w = share.why;
         share.retryAt =
           Date.now() +
@@ -199,15 +188,14 @@ export function shareTick(): void {
       }
     );
 }
-// The room's player starts loading item id (room/player/): no word about it, it's back in a moment
 export function makeWay(id: string): void {
   room.quietAt = share.calmAt = Date.now();
   const j = st.job;
   if (!j || !standsAside(j, id)) return;
   if (j.share) {
-    shareStop('load'); // (the calm after it is the wait)
+    shareStop('load');
     return;
   }
-  untry(j.itemId); // (as pauseAuto)
+  untry(j.itemId);
   stop('load');
 }

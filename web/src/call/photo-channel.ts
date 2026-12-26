@@ -6,7 +6,6 @@ import type { Still } from './still.ts';
 export type PhotoNote = { t: 'photo'; rid: string; w: number; h: number; size: number } | { t: 'end'; rid: string };
 
 const readNote = shape({ rid: text }, { t: text, w: number, h: number, size: number });
-/** The text among the bytes; null for what this page doesn't know. */
 export function readPhotoNote(raw: string): PhotoNote | null {
   const m = readNote(parseJson(raw));
   if (m?.t === 'photo') return { t: 'photo', rid: m.rid, w: (m.w ?? 0) | 0, h: (m.h ?? 0) | 0, size: m.size ?? 0 };
@@ -17,8 +16,6 @@ export const P2P_MAX = 32 << 20;
 const P2P_CHUNK = 64 * 1024,
   P2P_HIGH = 4 << 20,
   P2P_LOW = 1 << 20;
-// Held back while the channel's buffer is full (one photo at a time: photoBusy), so a slow link never balloons the
-// browser's send queue.
 export function sendPhotoP2P(ch: RTCDataChannel, rid: string, shot: Still): Promise<void> {
   const note = (m: PhotoNote) => ch.send(JSON.stringify(m));
   return blobBytes(shot.blob).then(function (buf) {
@@ -72,7 +69,6 @@ function blobBytes(blob: Blob): Promise<ArrayBuffer> {
     throw new Error('read');
   });
 }
-/** For the chat socket, when there is no channel. */
 export function blobBase64(blob: Blob): Promise<string> {
   return readBlob(r => r.readAsDataURL(blob)).then(function (url) {
     return typeof url === 'string' ? url.slice(url.indexOf(',') + 1) : '';

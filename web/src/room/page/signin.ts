@@ -1,4 +1,3 @@
-// Signing in to Jellyfin: Quick Connect, once per browser.
 import { codeOf } from '../../shared/errors.ts';
 import { parseJson } from '../../shared/json.ts';
 import { flag, number, shape, text } from '../../shared/shape.ts';
@@ -8,20 +7,15 @@ import { el } from '../dom.ts';
 import { tooOld } from '../jellyfin-address.ts';
 import { HttpError, err, jf } from './jellyfin.ts';
 
-/** What a sign-in before this one left here. */
 export function loadAuth(): SignIn | null {
   return (R.A = keptSignIn());
 }
-/** Jellyfin has dropped it, or never took it. */
 export function forgetAuth(): void {
   keepSignIn(null);
   R.A = null;
 }
 export function signOut(): void {
   const done = (): void => location.reload();
-  // Forgotten here first: an open /admin page renews its session with this sign-in, and must not
-  // while the rest is under way (the calls below use the copy in memory). Then an administrator's
-  // session at /admin, which was opened with it, ends with it (keepalive: the page is leaving).
   keepSignIn(null);
   try {
     const adminAt = new URL(BASE + '/admin', location.href);
@@ -32,12 +26,9 @@ export function signOut(): void {
       body: JSON.stringify({ path: adminAt.pathname })
     }).catch(() => {});
   } catch {}
-  jf('/Sessions/Logout', { method: 'POST' }).then(done, done); // the token dies in Jellyfin too
+  jf('/Sessions/Logout', { method: 'POST' }).then(done, done);
 }
 
-// /admin's sign-in page sends a browser here for Quick Connect (its "Use Quick Connect": admin-signin.js)
-// and leaves a mark in the tab; signed in, the tab goes back there, where that sign-in opens the
-// page. The mark is a time and the page of /admin that was asked for, and is good for a while only.
 const ADMIN_QC_MS = 15 * 60 * 1000;
 const readMark = shape({ t: number }, { at: text });
 export function dropAdminMark(): string | null {
@@ -59,11 +50,10 @@ function backToAdmin(): boolean {
 const readCode = shape({ Code: text, Secret: text }, {}),
   readState = shape({}, { Authenticated: flag }),
   readSession = shape({ AccessToken: text }, { ServerId: text, User: shape({}, { Id: text, Name: text }) });
-const CODE_MS = 9 * 60 * 1000; // codes expire: a fresh one after this long
+const CODE_MS = 9 * 60 * 1000;
 
-/** The sign-in screen, until somebody has: `then` goes on from there. */
 export function signIn(then: () => void): void {
-  R.resetTheme(); // (no room's colors here)
+  R.resetTheme();
   el('wp-signin').hidden = false;
   const note = el('wp-signin-note'),
     again = (): void => signIn(then);
@@ -136,8 +126,6 @@ function waitForCode(secret: string, then: () => void, again: () => void): void 
         then();
       })
       .catch((e: unknown) => {
-        // Jellyfin turned the secret down (unknown, expired): a fresh code. A blip on the network
-        // (a timeout, a 5xx, offline) keeps the code the viewer may be typing in, and asks again.
         const rejected = codeOf(e) === 'auth' || (e instanceof HttpError && [400, 401, 403, 404].includes(e.status));
         setTimeout(rejected || expired() ? again : poll, 3000);
       });

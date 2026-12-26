@@ -1,12 +1,9 @@
-// An account picture being placed: a file the viewer picks, moved and zoomed in a circle, then saved as the small square
-// that shows. The file itself never leaves the browser (nor where a phone's photo was taken, which is written in it).
 import { clamp } from '../room/numbers.ts';
 import { createStore, type Readable } from '../ui/store.ts';
 
-export const PIC_PX = 256; // (the biggest face there is, a call's voice card, is 128 px on a 2x screen)
+export const PIC_PX = 256;
 export const PIC_ZOOM = 4;
 
-/** The part of `src` that shows: its square, in the picture's own pixels. */
 export interface Placing<Src> {
   readonly src: Src;
   readonly zoom: number;
@@ -16,21 +13,17 @@ export interface Placing<Src> {
 }
 export interface PictureState<Src> {
   readonly placing: Placing<Src> | null;
-  /** On its way to the server. */
   readonly busy: boolean;
 }
 export interface PicturePlacer<Src> {
   readonly store: Readable<PictureState<Src>>;
   readonly pick: (file: Blob) => Promise<void>;
-  /** How far the picture moves, in the circle's widths. */
   readonly move: (dx: number, dy: number) => void;
   readonly zoom: (to: number) => void;
   readonly drop: () => void;
-  /** Saves the square, as a JPEG; null: no picture again. */
   readonly save: (jpeg: Blob | null) => Promise<void>;
 }
 
-/** The square of a w x h picture around (x, y), 1/zoom of its short side, kept inside it. */
 export function cropSquare(
   w: number,
   h: number,
@@ -53,7 +46,7 @@ export function createPlacer<Src extends { readonly width: number; readonly heig
   say: (note: string) => void;
 }): PicturePlacer<Src> {
   const store = createStore<PictureState<Src>>({ placing: null, busy: false });
-  let picks = 0; // the last file picked wins, however slowly an earlier one opens
+  let picks = 0;
 
   function place(src: Src, zoom: number, midX: number, midY: number) {
     const { x, y, side } = cropSquare(src.width, src.height, zoom, midX, midY);

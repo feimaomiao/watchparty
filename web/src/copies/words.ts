@@ -10,11 +10,9 @@ export function fmtEta(s: number): string {
   if (s < 5400) return Math.round(s / 60) + ' min';
   return (s / 3600).toFixed(1) + ' h';
 }
-/** Who holds the server's one conversion slot (watchparty /copies/slot). */
 export const readBusy = shape({}, { busy: flag, user: text, name: text, item: text, secs: number });
 export type Busy = Shaped<typeof readBusy>;
 
-// Someone else holds it.
 export function slotText(busy: Busy | null | undefined): string {
   const mins = busy?.secs && busy.secs >= 60 ? Math.round(busy.secs / 60) : 0;
   return (
@@ -29,7 +27,6 @@ export function slotText(busy: Busy | null | undefined): string {
 export function kbps(bps: number | null | undefined): number | null {
   return bps && bps > 0 ? Math.round(bps / 1000) : null;
 }
-/** What went wrong, for the viewer. e: an error, or as much of one as a `code` (the dialog's). */
 export function explain(e: unknown): string {
   const c = codeOf(e),
     message = thrown(e).message;
@@ -56,7 +53,6 @@ export function explain(e: unknown): string {
   if (thrown(e).name === 'QuotaExceededError') return 'out of storage space.';
   return message || String(c) || 'unknown error';
 }
-// what the progress card says: {pct (0-99, or null when the size isn't known), text}
 export function jobProgress(job: Pick<Job, 'rec' | 'sink' | 'speed' | 'state' | 'waitShown'>) {
   const target = job.rec ? job.rec.expected || job.rec.estimate : 0,
     got = job.sink ? job.sink.bytes() : job.rec ? job.rec.bytes : 0;

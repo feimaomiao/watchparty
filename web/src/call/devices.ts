@@ -1,4 +1,3 @@
-// The microphone and the camera: opened, chosen, gone and back.
 import { thrown } from '../shared/errors.ts';
 import { lsSet } from '../shared/storage.ts';
 import { noMedia } from './errors.ts';
@@ -10,8 +9,7 @@ import { rebindVoiceIso } from './voice-iso.ts';
 
 const CAM = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
 const CAM_FULL = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
-export const MIC_RETRY_MS = 5000; // how often a mic that's gone is asked for again
-// ---- devices ----
+export const MIC_RETRY_MS = 5000;
 export function audioConstraints(exact: boolean): MediaTrackConstraints {
   const a: MediaTrackConstraints = {
     echoCancellation: S.proc.ec,
@@ -25,7 +23,6 @@ export function sizeConstraints(h: number): MediaTrackConstraints {
   const c = h >= 1080 ? CAM_FULL : CAM;
   return { width: c.width, height: c.height, frameRate: c.frameRate };
 }
-// Every link's video encoding again: its scale-down depends on the camera's current height.
 export function reapplyVideo(): void {
   for (const peer of pairs()) peer.applied.v = -1;
 }
@@ -36,13 +33,8 @@ function videoConstraints(exact: boolean): MediaTrackConstraints {
 }
 const GONE: ReadonlySet<string> = new Set(['OverconstrainedError', 'NotFoundError']);
 const canAsk = (what: 'getUserMedia' | 'enumerateDevices'): boolean => !!navigator.mediaDevices?.[what];
-// getUserMedia with the chosen devices; a chosen device that isn't there (unplugged, or a
-// stale id) falls back to the system default. The choice is KEPT (plugging it back in and
-// picking again works); devMiss says what happened.
 export function getMedia(audio: boolean, video: boolean): Promise<MediaStream> {
   // An http:// page (not localhost) is an insecure context: no navigator.mediaDevices at all.
-  // Calling through it threw out of join() before any promise, so the Join button did nothing
-  // and reported nothing on a plain-http address.
   if (!canAsk('getUserMedia')) {
     return Promise.reject(noMedia(window.isSecureContext !== false));
   }
@@ -73,7 +65,6 @@ export function getMedia(audio: boolean, video: boolean): Promise<MediaStream> {
     }
   );
 }
-// A live device that goes away (unplugged) ends its track: pick up the default instead.
 export function watchEnded(t: MediaStreamTrack, kind: 'mic' | 'cam'): void {
   t.addEventListener('ended', function () {
     if (!S.inCall || track(kind === 'mic' ? 'audio' : 'video') !== t) return;
@@ -86,13 +77,8 @@ export function watchEnded(t: MediaStreamTrack, kind: 'mic' | 'cam'): void {
       });
   });
 }
-// Swap the raw mic for a fresh one (device or processing change): S.local keeps ONE audio
-// track; voice isolation keeps its context and processed track and only moves its source.
-// breakFirst: close the old mic BEFORE opening the new one. Needed for a processing change on
-// the same device: while the old capture is open Chrome hands the new track that capture's
-// processing (echo cancellation stayed off; checked 2026-09-28). Costs a moment of silence;
-// a device switch keeps make-before-break.
-// No new mic and the old one is stopped: nothing is going out. The roster says so, and tick tries again.
+// breakFirst: while a capture of a device is open, Chrome hands a new track of it that capture's processing
+// (echo cancellation stayed off; checked 2026-09-28).
 function micDown(): void {
   if (S.micGone || !S.inCall || track('audio')?.readyState === 'live') return;
   S.micGone = true;
@@ -224,7 +210,7 @@ export function setCam(on: boolean): Promise<void> {
       S.camGen++;
       S.camWait = null;
       emit();
-    } // the camera still being asked won't land
+    }
     if (!S.cam) return Promise.resolve();
     const old = track('video');
     if (old) {
@@ -238,7 +224,7 @@ export function setCam(on: boolean): Promise<void> {
     return Promise.resolve();
   }
   if (S.cam) return Promise.resolve();
-  if (S.camWait) return S.camWait; // a second "on" while asking: the same request
+  if (S.camWait) return S.camWait;
   const gen = ++S.camGen;
   const w: Promise<void> = getMedia(false, true).then(
     function (st) {

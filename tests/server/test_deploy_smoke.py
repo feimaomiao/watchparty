@@ -1,8 +1,3 @@
-"""tests/deploy_smoke.py, run as after a deploy.
-
-All of it where it can sign in, and never "OK" for the part it could check without a token.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +17,7 @@ SMOKE = pathlib.Path(__file__).resolve().parents[1] / "deploy_smoke.py"
 
 
 async def _token_is_alice(token: str) -> str:
-    return "alice" if token == "good-token-1" else ""  # ("": no user has this token)
+    return "alice" if token == "good-token-1" else ""
 
 
 async def _nobody_is_admin(token: str) -> bool:
@@ -30,8 +25,6 @@ async def _nobody_is_admin(token: str) -> bool:
 
 
 def _smoke(identity_check: Whoami | None, token: str = "") -> tuple[int, str]:
-    """Run the script against a fresh server -> (exit code, what it printed)."""
-
     async def scenario() -> tuple[int, str]:
         app = create_app(default_cfg(), scratch_path(), "", identity_check=identity_check, admin_check=_nobody_is_admin)
         runner, base = await serve(app)

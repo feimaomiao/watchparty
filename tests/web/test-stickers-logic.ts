@@ -1,5 +1,3 @@
-// What the stickers over the picture decide (web/src/stickers/) without a page: the cost and the cooldown a drag says,
-// and where the tray goes. The drag itself: tests/harness/render-test-fx.html. Run: node tests/web/test-stickers-logic.ts
 import assert from 'node:assert';
 import { test } from 'node:test';
 import { coolLeft, ownDrops } from '../../web/src/stickers/cooldown.ts';
@@ -10,7 +8,7 @@ test('the cost: its size, what the board would hold, and that the oldest goes', 
   assert.strictEqual(costText(1, 0, 0), '1× · 1/5');
   assert.strictEqual(costText(1, 4, 0), '1× · 5/5');
   assert.strictEqual(costText(1, 4.5, 0), '1× · 5.5/5 · bumps oldest');
-  assert.ok(!over(5 + 1e-12)); // (what thirds add up to)
+  assert.ok(!over(5 + 1e-12));
   assert.strictEqual(costText(1, 4, 1), 'wait 1 s');
   assert.strictEqual(costText(1, 4, 4001), 'wait 5 s');
 });
@@ -20,7 +18,7 @@ test('three drops in ten seconds, then none until the first is ten seconds old',
   assert.strictEqual(coolLeft([1000, 2000, 3000], 0, 3000), 8000);
   assert.strictEqual(coolLeft([1000, 2000, 3000], 0, 11000), 0);
   assert.deepStrictEqual(ownDrops([1000, 2000, 3000], 11500), [2000, 3000]);
-  assert.strictEqual(coolLeft([1000, 2000, 3000], 15000, 3000), 12000); // the server's word, when it is later
+  assert.strictEqual(coolLeft([1000, 2000, 3000], 15000, 3000), 12000);
   assert.strictEqual(coolLeft([], 5000, 3000), 2000);
 });
 
@@ -33,10 +31,9 @@ test('the tray: above the dock or below it, their right edges in line, and alway
   assert.deepStrictEqual(at(400, 10), { left: 360, top: 58 });
   assert.deepStrictEqual(at(0, 650), { left: 8, top: 362 });
   assert.deepStrictEqual(at(780, 650), { left: 692, top: 362 });
-  // room at both: the side with more of it
   assert.strictEqual(at(400, 360).top, 72);
   assert.strictEqual(at(400, 310).top, 358);
-  assert.strictEqual(at(400, 310, 260, 120).top, 22); // a tall one, with none below
+  assert.strictEqual(at(400, 310, 260, 120).top, 22);
 });
 test('a dock that has room at neither: beside it, on the side with more', () => {
   const tall = (left: number, top: number) => at(left, top, 40, 300);

@@ -1,8 +1,6 @@
-// What call.js says of a call (web/src/call/view.ts), for the tests of what is made of it: a person in it, and all of it.
 import type { PeerView, Snapshot } from '../../web/src/call/view.ts';
 import { dict } from '../../web/src/shared/dict.ts';
 
-/** There is nothing to hear or see in it. */
 class Silence extends EventTarget implements MediaStream {
   readonly active = false;
   readonly id = '';
@@ -18,7 +16,6 @@ class Silence extends EventTarget implements MediaStream {
 }
 const NO_TIER = { v: 0, a: 0 };
 
-/** Bob: connected, his microphone on, no camera. */
 export const person = (more?: Partial<PeerView>): PeerView => ({
   stream: new Silence(),
   state: 'connected',
@@ -75,7 +72,6 @@ const NO_CALL: Snapshot = {
   photos: { mine: false, allOn: false, off: [] }
 };
 type More = Partial<Omit<Snapshot, 'local'>> & { local?: Partial<Snapshot['local']> };
-/** With no call, `more` aside. */
 export const snapshot = ({ local, ...more }: More = {}): Snapshot => ({
   ...NO_CALL,
   ...more,

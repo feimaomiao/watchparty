@@ -1,10 +1,9 @@
-// KLIPY's search: what is asked, and what is made of an answer.
 import type { KlipyAttached } from '../shared/protocol.gen.ts';
 import { flag, listOf, shape, text, type Reader } from '../shared/shape.ts';
 import { klipyUrl } from '../overlay/gifs.ts';
 
 const PER_PAGE = 24,
-  SIDE_MAX = 2048; // watchparty/chat/gifs.py GIF_SIDE_MAX
+  SIDE_MAX = 2048;
 
 export function searchUrl(key: string, q: string, page: number, filter: string): string {
   return (
@@ -13,16 +12,14 @@ export function searchUrl(key: string, q: string, page: number, filter: string):
   );
 }
 
-/** A GIF it found. gif: as a message carries it; small: the picture to pick it by. */
 export interface Found {
   gif: KlipyAttached;
   small: { url: string };
 }
 export interface Answer {
   items: readonly Found[];
-  more: boolean; // there is another page
+  more: boolean;
 }
-/** Why there is no answer: too many searches, a key it doesn't know, or out of reach. */
 export type Refusal = 'many' | 'refused' | 'away';
 
 const side: Reader<number> = x =>
@@ -36,14 +33,12 @@ const whatever: Reader<unknown> = x => x;
 const readItem = shape({ file: readSizes }, { type: whatever, slug: readId, id: readId, title: text });
 
 type Sizes = NonNullable<ReturnType<typeof readSizes>>;
-/** The picture in the first of `sizes` that the server would take: a WebP, else a GIF. */
 function pictureOf(file: Sizes, sizes: readonly (keyof Sizes)[]) {
   return (
     sizes.map(size => file[size]?.webp).find(p => p !== undefined) ??
     sizes.map(size => file[size]?.gif).find(p => p !== undefined)
   );
 }
-/** An item of its answer; null for what can't be sent (an ad, a GIF with no size that fits). */
 export function gifOf(x: unknown): Found | null {
   const item = readItem(x),
     id = item?.slug ?? item?.id;

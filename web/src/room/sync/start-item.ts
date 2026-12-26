@@ -1,4 +1,3 @@
-// Something put on for the room.
 import { CodedError } from '../../shared/errors.ts';
 import { readItems } from '../../shared/jellyfin.ts';
 import type { Item } from '../../shared/jellyfin.ts';
@@ -11,7 +10,6 @@ const QUEUE_MAX = 30;
 
 const list = async (path: string): Promise<Item[]> => readItems(await jf(path))?.Items ?? [];
 
-// A series stands for an episode: its Next Up (else its first episode).
 async function playable(it: Item): Promise<Item> {
   if (it.Type === 'Series') {
     const mine = '?userId=' + R.A?.user,
@@ -20,11 +18,9 @@ async function playable(it: Item): Promise<Item> {
     if (!ep) throw new CodedError('empty', 'this series has no episodes');
     return R.item(ep.Id);
   }
-  // any other folder (a season, a collection: an old Watch together link) is nothing the room can load
   if (it.IsFolder) throw new CodedError('folder', 'pick an episode or a movie');
   return it;
 }
-/** The rest of the season, after this episode. */
 async function queueAfter(it: Item): Promise<string[]> {
   if (it.Type !== 'Episode' || !it.SeriesId) return [];
   try {
@@ -44,13 +40,10 @@ async function queueAfter(it: Item): Promise<string[]> {
     return [];
   }
 }
-// Start an item for the room: paused at Jellyfin's resume position the first time (a room link
-// with ?item=), from the start when picked from the search; episodes queue the rest of the season.
 async function start(id: string, resume: boolean): Promise<void> {
   const it = await playable(await R.item(id)),
     pos = resume ? (it.UserData?.PlaybackPositionTicks ?? 0) / 1e7 : 0,
     queue = await queueAfter(it);
-  // a failed player picking something is its Retry: it steers again, and what it picked loads
   if (R.failed) {
     playerBack();
     R.stopItem();

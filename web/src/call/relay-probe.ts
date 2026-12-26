@@ -1,11 +1,3 @@
-// The relay probe (watchparty/call/relayprobe.py says why it exists). It runs only while the server offers it: call-ok's
-// `probe`, which /admin turns on.
-//
-// While I'm in a call, a Worker sends voice-sized packets at a voice's pace over a WebSocket to
-// the server, which sends each straight back. Each time the call reports a pair's stats (every
-// 30 s, report.ts) it asks here first, and what came back since the last time, and how late, rides that
-// same call-stats row (relay*, calltel.py): the direct call and the relay, over the same seconds.
-// A Worker, so a busy page (the movie, the chat) can't make the link look slow.
 import type { ProbeOffer } from './app.ts';
 import { workerSource } from './probe-worker.ts';
 import type { ToProbe } from './probe-worker.ts';
@@ -13,7 +5,7 @@ import { log, reportError } from './state.ts';
 
 type Taken = (stats: object | null) => void;
 
-const TAKE_WAIT_MS = 500; // a Worker that doesn't answer a take this soon: the row goes without
+const TAKE_WAIT_MS = 500;
 
 let worker: Worker | null = null,
   blob = '',
@@ -21,10 +13,9 @@ let worker: Worker | null = null,
   last: object | null = null;
 const asks = new Map<string, Taken>();
 
-// Again on every call-ok: a resume brings a new ticket.
 export function relayStart(p: ProbeOffer | null | undefined): void {
   if (!p || typeof p.ticket !== 'string' || typeof p.path !== 'string' || !/^\/[\w/.-]{1,64}$/.test(p.path)) return;
-  // __wpBase is this server's origin, or a path on this origin ('/prefix'); the worker needs it whole
+  // A Worker made from text has no base URL: it needs the whole address.
   let base = (window.__wpBase || '').replace(/\/+$/, '');
   if (!/^https?:\/\//.test(base)) base = location.origin + base;
   if (!worker) {
@@ -56,7 +47,7 @@ function heard(ev: MessageEvent) {
   if ('end' in m) {
     log('relay probe ended:', m.end);
     relayStop();
-    last = stats; // its last numbers still go out, on the next row
+    last = stats;
   }
 }
 export function relayStop(): void {
@@ -65,10 +56,8 @@ export function relayStop(): void {
   worker = null;
   blob = '';
   last = null;
-  for (const done of [...asks.values()]) done(null); // (rows waiting on it go out without)
+  for (const done of [...asks.values()]) done(null);
 }
-// The numbers since the last take, for the call-stats row call.js is about to send: cb(stats),
-// or cb(null) when the probe isn't running, was asked a moment ago, or doesn't answer.
 export function relayTake(cb: Taken): void {
   if (!worker) {
     const was = last;

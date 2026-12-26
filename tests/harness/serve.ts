@@ -1,9 +1,4 @@
-// The pages of this folder and web/dist/ on a server of their own, for the scripts here with a real mouse and keyboard:
-// from loopback, not file://, so that localStorage and the page's origin are ordinary ones.
-// launch(args): the browser the script was asked for: `webkit`, `firefox` (Playwright's), `moz-firefox` (the one that is
-// installed), or none for Chrome, which gets the args. One of Playwright's that isn't here ends the script, with 2.
-// serve() -> {url, close()}. slow(path): how many ms an answer waits, a picture's for one. /<w>x<h>.svg: a picture.
-// first: HTML that every page begins with; pages: {name: HTML} of the script's own.
+// From loopback, not file://, so that localStorage and the origin of a page are ordinary ones.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -29,9 +24,8 @@ function answer(name: string): Answer | null {
   return file ? [TYPES.get(path.extname(file)) || 'application/octet-stream', fs.readFileSync(file)] : null;
 }
 const [, , first = 'chrome'] = process.argv;
-const asked = first.endsWith('.html') ? 'chrome' : first; // (run-realtime.ts takes files too)
+const asked = first.endsWith('.html') ? 'chrome' : first;
 export const BROWSER = asked === 'moz-firefox' ? 'firefox' : asked;
-/** The key that goes from button to button. */
 export const TAB = BROWSER === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'; // (Safari's own: Tab goes to fields alone)
 // On a Mac Firefox wants a folder in the Library of whoever runs it, whatever its profile is, and ends where it can't have
 // it: it gets a home of its own. macOS lets nobody delete the folders it makes in a home, until that rule is taken off.

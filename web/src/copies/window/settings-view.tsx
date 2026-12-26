@@ -1,4 +1,3 @@
-// The download settings in the page's Settings.
 import { Button } from '../../ui/button.tsx';
 import { Segmented } from '../../ui/segmented.tsx';
 import { Choose, Setting, SettingTick } from '../../ui/setting.tsx';
@@ -6,7 +5,6 @@ import { useStore } from '../../ui/use-store.ts';
 import { HelpLink } from './help-link.tsx';
 import type { Choice, Downloads, DownloadsShown } from './settings.ts';
 
-/** One of a list. */
 function Pick({ name, label, note, warn, choice, onPick }: PickProps) {
   return (
     <Setting label={label} note={note} warn={warn}>
@@ -28,7 +26,6 @@ interface PickProps {
   onPick: (value: string) => void;
 }
 
-/** Where they are kept: this browser, or a folder, which a button can change for another one. */
 function Where({ s, downloads }: { s: DownloadsShown; downloads: Downloads }) {
   return (
     <div className="wp-set-item">

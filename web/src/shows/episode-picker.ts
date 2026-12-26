@@ -1,4 +1,3 @@
-// The episode a show is at, in two lists: its season, and that season's episodes.
 import type { Item } from '../shared/jellyfin.ts';
 import { createStore, type Readable } from '../ui/store.ts';
 import type { Library } from './library.ts';
@@ -10,25 +9,18 @@ export interface Choice {
 export interface EpisodeLists {
   readonly seasons: readonly Choice[];
   readonly season: string;
-  /** null: on their way. */
   readonly episodes: readonly Choice[] | null;
-  /** '': none of them, so the list says to choose one. */
   readonly episode: string;
 }
 export interface EpisodePicker {
   readonly store: Readable<EpisodeLists>;
-  /**
-   * The episode the show has now. Lists in use catch up once they are left. `again`: what they say of each episode
-   * (watched, where it was left) may have changed too.
-   */
   readonly follow: (next: string | null | undefined, again?: boolean) => void;
   readonly pickSeason: (id: string) => void;
   readonly pickEpisode: (id: string) => void;
-  /** The keyboard came into one of the lists, or left it: one may be open. */
   readonly held: (on: boolean) => void;
 }
 
-const AGAIN_MS = 30000; // after Jellyfin failed to say
+const AGAIN_MS = 30000;
 const played = (e: Item) => !!e.UserData?.Played;
 const unwatched = (all: readonly Item[]): string | null => (all.find(e => !played(e)) ?? all[0])?.Id ?? null;
 
@@ -41,23 +33,17 @@ export function createEpisodePicker({
 }: {
   series: string;
   library: Pick<Library, 'seasons' | 'episodes' | 'seasonOf'>;
-  /** What to say after an episode's name: where it was left. */
   where: (episode: Item) => string;
-  /**
-   * The viewer chose one; a season stands for its first one not watched yet (null: it has none). `false`: that couldn't
-   * be done, and the lists go back.
-   */
   onPick: (id: string | null) => boolean;
-  /** A show with no episode takes its first one not watched yet, instead of asking to choose one. */
   first?: boolean;
 }): EpisodePicker {
   const store = createStore<EpisodeLists>({ seasons: [], season: '', episodes: null, episode: '' });
-  let next: string | null | undefined, // the episode the show has,
-    shown: string | null | undefined, // and the one the lists are at
-    late = true, // the lists are behind,
-    wait = 0, // and are not asked for before then
+  let next: string | null | undefined,
+    shown: string | null | undefined,
+    late = true,
+    wait = 0,
     seasons: readonly Item[] | undefined,
-    asked = 0, // (a slower older answer never paints over a newer one)
+    asked = 0,
     holds = false;
   const inUse = () => holds && store.get().episodes !== null;
 
@@ -85,7 +71,6 @@ export function createEpisodePicker({
       want = next;
     late = false;
     try {
-      // (the seasons and the episode's own season at once; then that season's episodes)
       const [all, its] = await Promise.all([
         seasons ?? library.seasons(series),
         want ? library.seasonOf(want).catch(() => undefined) : undefined
@@ -113,7 +98,7 @@ export function createEpisodePicker({
   }
   async function toSeason(season: string) {
     const my = ++asked;
-    late = false; // (or the next follow() would put the old season back before the answer is in)
+    late = false;
     store.set({ season, episodes: null, episode: '' });
     try {
       const episodes = await library.episodes(series, season);

@@ -1,4 +1,3 @@
-// The sign-in, laid out as Jellyfin's own is: User, Password, Sign in, and under it Use Quick Connect.
 import { useEffect, useRef } from 'react';
 import { FormRow } from '../ui/field.tsx';
 import { Input } from '../ui/input.tsx';

@@ -8,11 +8,6 @@
 <video id="movie"></video>
 <script src="room-host-stub.js"></script>
 <script>
-  // Stickers + message pop-ups over the movie (spec 2026-09-30-watchparty-video-reactions-toasts).
-  // A party room (room-host-stub.js) on a scriptable socket (the render-test-wire.html pattern),
-  // which the host's socket() opens; the "movie" is a bare <video> box,
-  // so the picture rect is the box itself (videoWidth 0 -> contentRect falls back to it).
-  // Fullscreen can't run headless: the layer re-fits on the same onView hook resize uses.
   var PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   window.fetch = function (url) {
     if (/emotes\.json/.test(String(url))) {
@@ -36,8 +31,6 @@
       .filter(function (m) { return m.type === type; });
   }
   function near(a, b) { return Math.abs(a - b) < 1.5; }
-  // layout box in viewport px (the layer sits at the movie's corner), NOT getBoundingClientRect:
-  // that includes the 150 ms pop-in transform
   function box(el) {
     var f = document.querySelector('.wp-fx').getBoundingClientRect();
     return { left: f.left + el.offsetLeft, top: f.top + el.offsetTop, width: el.offsetWidth };
@@ -63,7 +56,6 @@
     T.state.user = 'Alice';
     steps([
       function () {
-        // 1. joined: the live board is drawn; history replay makes no toast
         frame({ type: 'joined', room: 'room:harness1', you: 'Alice', nick: '', color: '', present: ['Alice', 'Bob'],
                 reactionSet: ['🔥', '👍'], emoteRev: 1, call: null,
                 history: [{ id: '1', user: 'Bob', nick: 'Bob', text: 'old news', ts: 1, reactions: {} }],
@@ -77,21 +69,17 @@
         check('joined sticker drawn', !!(s1 && s1.el.isConnected));
         var b = s1 && box(s1.el);
         res.s1 = b && [b.left, b.top, b.width];
-        // 1x = 10 % of 500 = 50 px, centred on (500, 250)
         check('joined sticker placed', b && near(b.width, 50) && near(b.left, 475) && near(b.top, 225));
         check('no toast for history', !document.querySelector('.wp-toast'));
       },
       function () {
-        // 2. a live sticker lands at its relative spot; a 7TV name draws the image
         frame({ type: 'sticker', id: 's2', e: 'KEKW', x: 0.25, y: 0.2, s: 2, user: 'Bob', nick: 'Bob',
                 color: '#7fd1c0', ttl_ms: 15000, evicted: [] });
         var s2 = stk('s2'), b = s2 && box(s2.el);
         res.s2 = b && [b.left, b.top, b.width];
         check('7TV sticker is an img', !!(s2 && s2.el.querySelector('img.wp-stk-img')));
-        // 2x = 100 px centred on (250, 100) -> top clamped to 50, left 200
         check('sticker placed relative', b && near(b.width, 100) && near(b.left, 200) && near(b.top, 50));
         check('sender name shown', s2 && /Bob/.test(s2.el.textContent));
-        // 3. the movie resizes: stickers follow the picture
         var v = document.getElementById('movie');
         v.style.width = '800px'; v.style.height = '400px';
         window.dispatchEvent(new Event('resize'));
@@ -100,19 +88,16 @@
         check('re-placed on resize', near(b.width, 80) && near(b.left, 160) && near(b.top, 40));
       },
       function () {
-        // 4. eviction and early removal
         frame({ type: 'sticker', id: 's3', e: '👍', x: 0.9, y: 0.9, s: 1, user: 'Carol', nick: 'Carol',
                 color: '', ttl_ms: 15000, evicted: ['s1'] });
         check('evicted sticker gone', !stk('s1'));
         frame({ type: 'unsticker', id: 's3' });
         check('unsticker removes', !stk('s3'));
-        // 5. a refusal shows a note
         frame({ type: 'sticker-no', reason: 'full', retry_ms: 0 });
         var n = document.querySelector('.wp-stk-note');
         check('full note', !!(n && /Screen full/.test(n.textContent)));
       },
       function () {
-        // 6. drag from the tray: wheel resizes, drop sends relative x/y + snapped size
         var btn = document.querySelector('[data-wp="stickbtn"]');
         check('dock has the sticker button', !!btn);
         btn.click();
@@ -134,17 +119,14 @@
         item.dispatchEvent(P('pointerup', 400, 300));
         var sent = sentOf('sticker').pop();
         res.sent = sent;
-        // the movie is 800 x 400 now: (400, 300) -> (0.5, 0.75)
         check('drop sends the sticker', sent && sent.e === '🔥' && sent.x === 0.5 && sent.y === 0.75 && sent.s === 1.25);
         check('ghost removed', !document.querySelector('.wp-stk-ghost'));
-        // dropping outside the picture sends nothing
         var n0 = sentOf('sticker').length;
         item.dispatchEvent(P('pointerdown', 10, 10));
         item.dispatchEvent(P('pointermove', 900, 450));
         item.dispatchEvent(P('pointerup', 900, 450));
         check('drop outside the movie cancels', sentOf('sticker').length === n0);
         var other = item.nextElementSibling;
-        // what ends a drag without the pointer coming up on the picture: Escape, and the browser taking the pointer away
         [
           ['Escape', function () { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); }],
           ['pointercancel', function () { item.dispatchEvent(P('pointercancel', 400, 300)); }],
@@ -161,8 +143,6 @@
           check(by[0] + ': nothing sent', sentOf('sticker').length === n0 && !document.querySelector('.wp-stk-ghost'));
         });
         check('the tray is still there', tray.style.display !== 'none');
-        // what the button shows of the tray and of a wait is set from outside of the dock's view: it is there still when
-        // the call has the dock drawn again
         var said = function () { return [btn.classList.contains('wp-cb--on'), btn.getAttribute('aria-expanded'), btn.classList.contains('wp-stk-cool'), btn.getAttribute('data-cool')].join(); };
         frame({ type: 'sticker-no', reason: 'cooldown', retry_ms: 30000 });
         check('the button is lit, and counts', said() === 'true,true,true,30');
@@ -173,7 +153,6 @@
         });
       },
       function () {
-        // 7. my own sticker: click to remove
         frame({ type: 'sticker', id: 's4', e: '🔥', x: 0.5, y: 0.75, s: 1.25, user: 'Alice', nick: '',
                 color: '', ttl_ms: 15000, evicted: [] });
         var s4 = stk('s4');
@@ -181,7 +160,6 @@
         s4 && s4.el.click();
         var u = sentOf('unsticker').pop();
         check('click sends unsticker', !!(u && u.id === 's4'));
-        // 8. Stickers-from-others off: Bob's isn't drawn, mine still is
         localStorage.setItem('wp_fx_stickers', '0');
         frame({ type: 'sticker', id: 's5', e: '👍', x: 0.5, y: 0.5, s: 1, user: 'Bob', nick: 'Bob', color: '', ttl_ms: 15000, evicted: [] });
         frame({ type: 'sticker', id: 's6', e: '👍', x: 0.5, y: 0.5, s: 1, user: 'Alice', nick: '', color: '', ttl_ms: 15000, evicted: [] });
@@ -191,7 +169,6 @@
         localStorage.removeItem('wp_fx_stickers');
       },
       function () {
-        // 9. message pop-ups: others' live messages, with 7TV emotes; not my own
         frame({ type: 'msg', id: '2', user: 'Bob', nick: 'Bob', color: '#7fd1c0', text: 'lol KEKW', ts: 2, reactions: {} });
         frame({ type: 'msg', id: '3', user: 'Alice', nick: '', text: 'mine', ts: 3, reactions: {} });
         var ts = document.querySelectorAll('.wp-toast');
@@ -201,7 +178,6 @@
         check('toast names the sender', ts[0] && /Bob/.test(ts[0].textContent));
         var stack = document.querySelector('.wp-toasts').getBoundingClientRect();
         check('toast at bottom-left', near(stack.left, 16) && stack.bottom > 300);
-        // 10. at most 3
         frame({ type: 'msg', id: '4', user: 'Bob', nick: 'Bob', text: 'two', ts: 4, reactions: {} });
         frame({ type: 'msg', id: '5', user: 'Bob', nick: 'Bob', text: 'three', ts: 5, reactions: {} });
         frame({ type: 'msg', id: '6', user: 'Bob', nick: 'Bob', text: 'four @Alice', ts: 6, reactions: {} });
@@ -211,7 +187,6 @@
         check('mention marked', live[2] && live[2].classList.contains('wp-toast--mention'));
       },
       function () {
-        // 11. pop-ups off
         localStorage.setItem('wp_fx_toasts', '0');
         var n = document.querySelectorAll('.wp-toast').length;
         frame({ type: 'msg', id: '8', user: 'Bob', nick: 'Bob', text: 'quiet', ts: 8, reactions: {} });
@@ -219,7 +194,6 @@
         localStorage.removeItem('wp_fx_toasts');
       },
       function () {
-        // 12. the chat on screen has the message: no pop-up, and one still up goes as it opens
         var up = function () { drawn(); return document.querySelectorAll('.wp-toast:not(.wp-toast--out)').length; };
         frame({ type: 'msg', id: '9', user: 'Bob', nick: 'Bob', text: 'chat closed', ts: 9, reactions: {} });
         check('chat closed: a toast', up() >= 1);

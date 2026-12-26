@@ -1,4 +1,3 @@
-// ---- tiles: one per camera (people, then you) ----
 import { relayout } from '../overlay/page/asks.ts';
 import { state } from '../overlay/page/core.ts';
 import { camPicks, camTurn, setCamPick, setCamTurn } from '../overlay/page/prefs.ts';
@@ -16,13 +15,12 @@ export function makeTile(key: string, self: boolean): Tile {
   const v = d.createElement('video');
   v.muted = true;
   v.playsInline = true;
-  v.autoplay = true; // audio plays from call.js, in the tab
+  v.autoplay = true;
   if (self) v.setAttribute('data-wp', 'callself');
   const label = d.createElement('span');
   label.className = 'wp-tile-name';
   const note = d.createElement('span');
   note.className = 'wp-tile-note';
-  // the resize corner: shown only in the video tab, where the pictures are dragged (popDrag)
   const grip = d.createElement('span');
   grip.className = 'wp-tile-size';
   grip.title = 'Drag to resize';
@@ -45,9 +43,7 @@ export function makeTile(key: string, self: boolean): Tile {
   };
   armFrames(t);
   if (!self) t.buttons = addButtons(t);
-  // In the browser's own picture-in-picture window the tile's box or section hides entirely,
-  // and comes back when that window closes. Never moved or re-attached meanwhile: either
-  // would end the picture-in-picture.
+  // Never moved or re-attached while in picture-in-picture: either would end it.
   v.addEventListener('enterpictureinpicture', function () {
     t.pip = true;
     relayout();
@@ -60,9 +56,9 @@ export function makeTile(key: string, self: boolean): Tile {
 }
 
 interface ButtonLook {
-  name: string; // data-wp
+  name: string;
   cls?: string;
-  icon?: string; // none: renderTile (look.ts) gives it one
+  icon?: string;
   title?: string;
   label: string;
   hidden?: boolean;
@@ -81,7 +77,6 @@ function tileButton(t: Tile, look: ButtonLook, does: () => void): HTMLButtonElem
 }
 function addButtons(t: Tile): Tile['buttons'] {
   const who = (): string => t.user || t.key;
-  // pin (always in this viewer's rotation) and, in Speaker view, keep-large
   const spot = tileButton(t, { name: 'spot', cls: 'wp-tile-spot', label: 'Keep large', hidden: true }, function () {
     state.camSpot = state.camSpot === who() ? null : who();
     relayout();
@@ -89,7 +84,6 @@ function addButtons(t: Tile): Tile['buttons'] {
   const pin = tileButton(t, { name: 'pin', cls: 'wp-tile-pin', icon: 'push_pin', label: 'Pin' }, function () {
     setCamPick(who(), camPicks()[who()] === 'pin' ? '' : 'pin');
   });
-  // call photos: shown only while everyone in the call allows them (renderCall)
   const photo = 'Take a photo';
   const shot = tileButton(
     t,
@@ -100,7 +94,6 @@ function addButtons(t: Tile): Tile['buttons'] {
   tileButton(t, { name: 'pip', icon: 'picture_in_picture_alt', title: pip, label: pip }, function () {
     if (t.video.requestPictureInPicture) t.video.requestPictureInPicture().then(null, () => {});
   });
-  // turn the picture a quarter clockwise (a sideways camera); only on this viewer's screen
   tileButton(
     t,
     {
@@ -114,10 +107,7 @@ function addButtons(t: Tile): Tile['buttons'] {
   );
   return { pin, spot, shot };
 }
-// Painted-frame counter for the watchdog (null where requestVideoFrameCallback is missing:
-// then "stuck" is never judged). ONE callback per arm: it counts the next painted frame and
-// stops; checkTiles re-arms every check. A callback re-armed on every frame of every tile (self
-// view included) cost ~5x the main-thread time, for a number read once per POLL_MS.
+// One requestVideoFrameCallback per arm: re-arming on every frame of every tile cost ~5x the main-thread time.
 export function armFrames(t: Tile): void {
   const v = t.video;
   if (!('requestVideoFrameCallback' in v)) {
@@ -139,7 +129,7 @@ export function dropTile(key: string): void {
     t.video.srcObject = null;
     t.el.remove();
     delete V.callTiles[key];
-    delete V.tileBad[key]; // checkTiles counts this tile's frames; the next one starts at 0
+    delete V.tileBad[key];
   }
   dropBox(key);
 }
@@ -147,10 +137,8 @@ export function dropAllTiles(): void {
   for (const k of Object.keys(V.callTiles)) dropTile(k);
   dropAllBoxes();
 }
-// Put a tile in its place; only when that changed (a move pauses the video: re-attach it).
-// before: what comes after it there, null for nothing; undefined: its order doesn't matter.
 export function homeTile(t: Tile, parent: HTMLElement, before?: HTMLElement | null): void {
-  if (t.pip) return; // never disturb a picture-in-picture video
+  if (t.pip) return;
   if (t.el.parentNode === parent && (before === undefined || t.el.nextSibling === before)) return;
   parent.insertBefore(t.el, before ?? null);
   reattach(t.video);

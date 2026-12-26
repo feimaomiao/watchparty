@@ -2,19 +2,13 @@
 <meta charset="utf-8">
 <meta name="virtual-time-budget" content="30000">
 <title>TELROOM_PENDING</title>
-<!-- Harness for stall-telemetry.js on the party room page (its __wpHost): identity, the 'wp-tel'
-     events, startup traces, a movie in pieces, and the stall records themselves (one per stall, its
-     fields, a seek's stamp), against a fake <video>. Loaded the way room.js
-     loads it, a script element added later, with __WATCHPARTY_BASE '' (the room at the root of its
-     origin): the rows go to this origin's /telemetry. Resource Timing is stubbed (a real request
-     from file:// may give no entry, and a room trace's PlaybackInfo mark would be missing for
-     nothing). Run headless and grep the <title>: TELROOM_OK / TELROOM_FAIL: <reasons>. -->
+<!-- Resource Timing is stubbed: a real request from file:// may give no entry. -->
 <script>
   window.__WATCHPARTY_BASE = '';
   var sent = [];
   // (every second row is refused, as a full queue does: it then goes by fetch, which reaches nobody here, and no error is left uncaught)
   navigator.sendBeacon = function (url, body) { sent.push({ url: url, body: JSON.parse(body) }); return sent.length % 2 === 1; };
-  var resource = null;                     // what the script gives PerformanceObserver: feeds it entries
+  var resource = null;
   window.PerformanceObserver = function (cb) {
     resource = function (e) { cb({ getEntries: function () { return [e]; } }); };
     this.observe = this.disconnect = function () {};
@@ -57,21 +51,18 @@
       setTimeout(step1, 1200);
     }
     function step1() {
-      // bind: hooked now, not on the next tick
       stage.appendChild(v);
       tel('bind');
       ck('bind hooks at once', v.dataset.wpTelHooked === '1' && v.dataset.wpTrHooked === '1');
       var h = window.__wpPlayHealth;
       ck('bind publishes health', !!h && h.playing === false && h.srcKind === 'none');
 
-      // a room load: trigger, marks of what happens during it, done on playing
-      // (the room's media session has the bare Name: the item's label still comes from the host)
       if (navigator.mediaSession && window.MediaMetadata) navigator.mediaSession.metadata = new window.MediaMetadata({ title: 'Pilot' });
       tel('trace', 'room-item');
       ck('a trace opens', window.__wpPlayHealth.starting === true && rows('startup').length === 0);
       resource(entry('Items/' + ID + '/PlaybackInfo', 'fetch'));
       resource(entry('videos/' + ID + '/hls1/main/0.mp4', 'xmlhttprequest'));
-      resource(other(new URL('/rooms/abc/gif-search', location.href).href));   // this server
+      resource(other(new URL('/rooms/abc/gif-search', location.href).href));
       // other sites': a GIF search has the host's key in its path, and no path of theirs may name a mark
       resource(other('https://api.klipy.com/api/v1/MADEUPkey000/gifs/search?q=cat'));
       resource(other('https://elsewhere.example/MADEUPkey000/Subtitles/1'));
@@ -97,7 +88,6 @@
       // (resolved against the page: file://'s origin is "null", which must not end up in the path)
       ck('rows go to this origin\'s /telemetry', new URL(sent[0].url, location.href).pathname === '/telemetry');
 
-      // into a paused room: over at canplay
       tel('trace', 'room-reload');
       tel('held');
       setTimeout(function () {
@@ -109,17 +99,15 @@
     function step3() {
       var r = last('startup');
       ck('held ends paused', rows('startup').length === 2 && r.trigger === 'room-reload' && r.reason === 'paused');
-      tel('held');                                  // (no trace open: nothing happens)
+      tel('held');
       ck('held without a trace', rows('startup').length === 2);
 
-      // a blob: a copy, by local-copy.js
       fake(v, 'currentSrc', 'blob:http://x/copy');
       fire(v, 'waiting');
       ck('a whole copy reads copy', window.__wpPlayHealth.srcKind === 'copy' && !('hereS' in window.__wpPlayHealth));
       fire(v, 'playing');
-      // the same blob, a movie in pieces says the host: that wins, and its end stands for the duration
       fake(v, 'buffered', { length: 1, start: function () { return 0; }, end: function () { return 100; } });
-      fake(v, 'duration', 100);                     // the end of what's converted so far
+      fake(v, 'duration', 100);
       pieces = { kind: 'pieces', hereS: 340, end: 7200 };
       tel('bind');
       var h = window.__wpPlayHealth;
@@ -133,7 +121,6 @@
       ck('no end: the element\'s duration', window.__wpPlayHealth.toEnd === true);
       pieces = { kind: 'pieces', hereS: 340, end: 7200 };
 
-      // a stall row carries both, posted when it ends
       setTimeout(function () {
         fire(v, 'waiting');
         setTimeout(function () {
@@ -142,10 +129,9 @@
           ck('a stall on pieces', r2.srcKind === 'pieces' && r2.hereS === 340 && r2.user === 'alice' && r2.endedBy === 'playing');
           step4();
         }, 400);
-      }, 1600);                                     // (past MIN_GAP_MS)
+      }, 1600);
     }
     function step4() {
-      // the element goes (stopItem): an open stall ends with it, and a late event from it is nobody's
       var stalls = rows('stall').length;
       setTimeout(function () {
         fire(v, 'waiting');
@@ -158,7 +144,6 @@
           ck('a stray waiting from the gone element opens no stall', window.__wpPlayHealth.stalled === false);
           fire(v, 'playing');
           ck('...and posts nothing', rows('stall').length === stalls + 1);
-          // back in the page (the same element): bound again, hooked once
           stage.appendChild(v);
           tel('bind');
           fire(v, 'waiting');
@@ -172,8 +157,6 @@
       }, 1600);
     }
     function step5() {
-      // the room's page swapped its element without a word: tick still catches it, past the call's
-      // own videos earlier in the page (a section in the chat panel, a floating window)
       ['wp-panel', 'wp-float wp-vbox'].forEach(function (cls) {
         var box = document.createElement('div'); box.className = cls;
         box.appendChild(document.createElement('video'));
@@ -188,11 +171,10 @@
           function (x) { return !x.dataset.wpTelHooked; }));
         var h = window.__wpPlayHealth;
         ck('health idle shape', h.playing === false && h.stalled === false && h.stalledAt === 0 && typeof h.ahead === 'number');
-        setTimeout(function () { step6(w); }, 1600);   // (past MIN_GAP_MS)
+        setTimeout(function () { step6(w); }, 1600);
       }, 1200);
     }
     function step6(w) {
-      // a plain stall: one well-formed record when it ends
       var n = rows('stall').length;
       fake(w, 'currentSrc', 'http://jf/Videos/x/stream.mp4?api_key=SECRET');
       fire(w, 'waiting');
@@ -207,14 +189,12 @@
         ck('its fields', r.recovered === true && typeof r.durationMs === 'number' && r.durationMs >= 0 &&
            typeof r.aheadAtStall === 'number' && typeof r.hint === 'string' && r.hint.length > 0 && r.sinceSeekMs === null);
         ck('src carries no query string', String(r.src || '').indexOf('?') === -1);
-        // a stall right after a seek is stamped with it
         fire(w, 'seeking');
         fire(w, 'waiting');
         setTimeout(function () {
           fire(w, 'playing');
           ck('sinceSeekMs stamped', rows('stall').length === n + 2 && typeof last('stall').sinceSeekMs === 'number' && last('stall').sinceSeekMs <= 5000);
           ck('health stallKind is seek after a seek', window.__wpPlayHealth.stallKind === 'seek');
-          // a second waiting while a stall is open is the same stall
           fire(w, 'waiting');
           fire(w, 'waiting');
           setTimeout(function () {

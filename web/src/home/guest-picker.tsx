@@ -1,4 +1,3 @@
-// Who can join: anyone signed in, or only the people ticked.
 import { useState } from 'react';
 import { Checkbox } from '../ui/checkbox.tsx';
 import { isIme } from '../ui/keys.ts';

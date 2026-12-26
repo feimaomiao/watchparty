@@ -1,5 +1,3 @@
-// GIF search on KLIPY (web/src/gif-search/): what it asks for, what it makes of an answer, and what there is to show
-// meanwhile. No request leaves here. The view is tests/harness/render-test-gif-search.html's.
 import assert from 'node:assert';
 import { test } from 'node:test';
 import { answerOf, gifOf, searchUrl } from '../../web/src/gif-search/klipy.ts';
@@ -7,11 +5,10 @@ import { createSearch, sayOf } from '../../web/src/gif-search/search.ts';
 import { dict } from '../../web/src/shared/dict.ts';
 import { there } from './typed.ts';
 
-// ---- the question ----
 {
   const u = new URL(searchUrl('a/b?c#d', 'cat & dog/#?', 3, 'low'));
   assert.strictEqual(u.origin, 'https://api.klipy.com');
-  assert.strictEqual(u.pathname, '/api/v1/a%2Fb%3Fc%23d/gifs/search'); // a key can't change what is asked
+  assert.strictEqual(u.pathname, '/api/v1/a%2Fb%3Fc%23d/gifs/search');
   assert.deepStrictEqual(
     new Map(u.searchParams),
     new Map([
@@ -24,7 +21,6 @@ import { there } from './typed.ts';
   );
 }
 
-// ---- one GIF ----
 const at = (size: string, kind: string) => 'https://static.klipy.com/ii/cat-' + size + '.' + kind;
 const pic = (size: string, kind: string, more?: object) => ({
   ...{ url: at(size, kind), width: 498, height: 280, size: 9 },
@@ -75,10 +71,8 @@ const urls = (item: unknown) => {
   ];
   for (const [what, file, want] of files) assert.strictEqual(urls({ ...cat, file }), want, what);
 
-  // what isn't a GIF of its search
   for (const item of [null, 7, 'x', [], dict(), { ...cat, type: 'ad' }, { ...cat, type: 'sticker' }])
     assert.strictEqual(gifOf(item), null, JSON.stringify(item));
-  // its id: the slug, or the number when the slug is none
   const id = (more: object) => gifOf({ ...cat, ...more })?.gif.id;
   assert.deepStrictEqual(
     [id({ slug: undefined }), id({ slug: 'a b' }), id({ slug: '', id: 'x_1' }), id({ slug: '../x', id: undefined })],
@@ -91,7 +85,6 @@ const urls = (item: unknown) => {
   );
 }
 
-// ---- an answer ----
 {
   const page = (data: unknown[], has_next?: boolean) => ({
     result: true,
@@ -126,7 +119,6 @@ const urls = (item: unknown) => {
     assert.deepStrictEqual(answerOf(status, j), { say }, status + ' ' + JSON.stringify(j));
 }
 
-// ---- the search ----
 interface Answer {
   yes: (r: Response) => void;
   no: (e: Error) => void;
@@ -139,7 +131,6 @@ interface Asked {
   finds: (ids: string[], has_next?: boolean) => void;
   status: (status: number) => void;
 }
-/** One in a room of the default filter, whose server and KLIPY answer when the test says so. */
 function searching() {
   const keys: Answer[] = [],
     asked: Asked[] = [];
@@ -182,7 +173,7 @@ test('a search: the key once, KLIPY told nothing of who asks, and what it found'
   S.search('   ');
   assert.strictEqual(keys.length, 0);
   S.search(' cat ');
-  S.search('cat'); // the same one, on its way
+  S.search('cat');
   assert.strictEqual(sayOf(now()), 'Searching…');
   key(0, 'KEY', 'k1');
   await settle();
@@ -269,7 +260,6 @@ test('a key KLIPY refuses is forgotten, and the server asked once for a new one'
   there(asked[1]).finds(['a']);
   await settle();
   assert.deepStrictEqual(ids(), ['a']);
-  // a server that has only the refused one
   const other = searching();
   other.S.search('cat');
   other.key(0, 'OLD', 'k1');
@@ -280,7 +270,7 @@ test('a key KLIPY refuses is forgotten, and the server asked once for a new one'
   await settle();
   assert.deepStrictEqual([other.asked.length, other.now().say], [1, 'refused']);
   other.S.search('cat');
-  assert.strictEqual(other.keys.length, 3); // it isn't kept
+  assert.strictEqual(other.keys.length, 3);
   assert.deepStrictEqual([keys.length, now().say], [2, '']);
 });
 
@@ -314,7 +304,7 @@ test('the host turns it off, and on again', async () => {
 
 test("another filter in the room: what was found with the last one goes, and isn't what the new one finds", async () => {
   const { S, asked, key, now, ids } = searching();
-  S.filterIs('low'); // before any search: nothing to say
+  S.filterIs('low');
   assert.strictEqual(now().say, '');
   S.search('cat');
   key(0, 'KEY', 'k1');

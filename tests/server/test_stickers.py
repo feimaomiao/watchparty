@@ -1,5 +1,3 @@
-"""Stickers: emotes dropped onto the movie (spec 2026-09-30-watchparty-video-reactions-toasts)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -51,17 +49,14 @@ def st(sid: str, user: str, cost: float, t: float = 0.0) -> Sticker:
     }
 
 
-# ---- pure helpers ----
-
-
 def test_sticker_ok_whitelist() -> None:
     camp = "owosittingcomfortablyaroundanowocampfirewiththeirowofriendsallowoingtogethertomakealovelyowogroup"
     names = {"KEKW": {}, "PETPET": {}, camp: {}}
     rs = ["👍", "🔥"]
     assert sticker_ok("KEKW", names, rs)
-    assert sticker_ok(camp, names, rs)  # a real 97-character 7TV name in the set
+    assert sticker_ok(camp, names, rs)
     assert sticker_ok("🔥", names, rs)
-    assert sticker_ok("🙂", names, rs)  # emoticon glyph
+    assert sticker_ok("🙂", names, rs)
     assert sticker_ok("❤️", names, rs)
     for bad in ("你好", ":)", "‮evil", "a" * 65, "", None, 5, "kekw", "💩"):
         assert not sticker_ok(bad, names, rs), bad
@@ -83,26 +78,24 @@ def test_plan_fits_without_evicting() -> None:
 
 def test_plan_evicts_droppers_own_first() -> None:
     board = [st("b1", "B", 2), st("a1", "A", 1), st("a2", "A", 1), st("b2", "B", 1)]
-    # used 5, A drops 1 -> needs 1: A's own oldest goes, not B's older sticker
     assert plan_sticker(board, "A", 1) == (True, ["a1"])
 
 
 def test_plan_evicts_oldest_over_floor_of_others() -> None:
     board = [st("b1", "B", 1), st("b2", "B", 1), st("b3", "B", 1), st("c1", "C", 1), st("d1", "D", 1)]
     ok, ev = plan_sticker(board, "E", 1)
-    assert ok and ev == ["b1"]  # B's newest (b3) is protected, b1 is the oldest
+    assert ok and ev == ["b1"]
     assert plan_sticker(board, "E", 2) == (True, ["b1", "b2"])
-    assert plan_sticker(board, "E", 2.25) == (False, [])  # b3, c1, d1 are protected
+    assert plan_sticker(board, "E", 2.25) == (False, [])
 
 
 def test_plan_big_sticker_is_not_protected() -> None:
-    board = [st("big", "B", 4)]  # one 2x sticker exceeds the floor on its own
+    board = [st("big", "B", 4)]
     assert plan_sticker(board, "C", 4) == (True, ["big"])
 
 
 def test_plan_refusal_evicts_nothing() -> None:
     board = [st("a", "A", 0.25), st("b", "B", 1), st("c", "C", 1), st("d", "D", 1), st("e", "E", 1)]
-    # A needs 4: own 0.25 is not enough and B..E are all within their floor
     assert plan_sticker(board, "A", 4) == (False, [])
 
 
@@ -119,17 +112,14 @@ def test_gate_three_per_window_then_cooldown() -> None:
         sticker_note(r, t)
     wait = sticker_gate(r, 3.0)
     assert wait == int(STICKER_COOLDOWN_S * 1000)
-    assert sticker_gate(r, 12.0) > 0  # still cooling (until 13.0)
+    assert sticker_gate(r, 12.0) > 0
     assert sticker_gate(r, 13.5) == 0
 
 
 def test_gate_refusal_for_full_is_free() -> None:
     r: StickerRate = {"times": [], "until": 0.0}
-    for _ in range(10):  # checked but never noted -> never limited
+    for _ in range(10):
         assert sticker_gate(r, 0.0) == 0
-
-
-# ---- over the wire ----
 
 
 async def _start(cfg: Config | None = None, names: Iterable[str] = ()) -> tuple[web.AppRunner, str, web.Application]:
@@ -155,7 +145,7 @@ def test_sticker_broadcast_with_stamped_identity() -> None:
             assert got["user"] == "Alice" and got["nick"] == "Ali"
             assert got["e"] == "KEKW" and got["x"] == 1.0 and got["y"] == 0.25 and got["s"] == 1.0
             assert got["evicted"] == [] and 14000 < got["ttl_ms"] <= 15000
-            mine = await _recv_type(a, StickerOut)  # the sender gets it too
+            mine = await _recv_type(a, StickerOut)
             assert mine["id"] == got["id"]
         await runner.cleanup()
 
@@ -200,10 +190,10 @@ def test_full_board_evicts_and_reports() -> None:
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "room:group0", "Alice")
             await _join(b, "room:group0", "Bob")
-            await a.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 2}))  # 4
+            await a.send(json.dumps({"type": "sticker", "e": "🔥", "x": 0.5, "y": 0.5, "s": 2}))
             first = await _recv_type(b, StickerOut)
-            await _recv_type(a, StickerOut)  # Alice's own echo
-            await b.send(json.dumps({"type": "sticker", "e": "👍", "x": 0.5, "y": 0.5, "s": 1.5}))  # 2.25
+            await _recv_type(a, StickerOut)
+            await b.send(json.dumps({"type": "sticker", "e": "👍", "x": 0.5, "y": 0.5, "s": 1.5}))
             got = await _recv_type(a, StickerOut)
             assert got["user"] == "Bob" and got["evicted"] == [first["id"]]
         await runner.cleanup()
@@ -223,7 +213,7 @@ def test_unsticker_owner_only_and_board_on_join_not_history() -> None:
                 joined = await _join(c, "room:group0", "Carol")
                 assert [x["id"] for x in joined["stickers"]] == [sid]
                 assert joined["history"] == []
-            await b.send(json.dumps({"type": "unsticker", "id": sid}))  # not Bob's
+            await b.send(json.dumps({"type": "unsticker", "id": sid}))
             assert not [f for f in await until_mark(a, b) if f["type"] == "unsticker"]
             await a.send(json.dumps({"type": "unsticker", "id": sid}))
             assert (await _recv_type(b, UnstickerOut))["id"] == sid
@@ -234,12 +224,7 @@ def test_unsticker_owner_only_and_board_on_join_not_history() -> None:
 
 
 def test_emoticon_glyphs_match_the_overlay() -> None:
-    """EMOTICON_GLYPHS is a hand copy of the chat's EMOTICONS.
-
-    A drifted glyph (e.g. a heart without U+FE0F) would have its sticker refused as "bad".
-    """
     page = "".join(p.read_text(encoding="utf-8") for p in own_scripts())
-    # (up to the line that closes it, which may go on: `] as const;`)
     tables = re.findall(r"\bEMOTICONS(?:: [^=\n]+)? = \[\n(.*?)^ *\]", page, re.S | re.M)
     assert len(tables) == 1
     js = {m.group(2) for m in re.finditer(r"\[(\"[^\"]*\"|'[^']*'),\s*'([^']+)'", tables[0])}

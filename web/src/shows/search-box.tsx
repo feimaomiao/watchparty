@@ -1,4 +1,3 @@
-// The search that adds a show or a movie to a list.
 import { cn } from 'cn';
 import { useRef, type KeyboardEvent, type RefObject } from 'react';
 import type { Item } from '../shared/jellyfin.ts';
@@ -14,7 +13,6 @@ const whatItDoes = (item: Item) =>
     ? 'Add it: everyone downloads it ahead, in parts or whole'
     : 'Add it, starting at your Jellyfin Next Up';
 
-/** `float`: what it finds lies over what is below, instead of moving it down. `none`: what it says when that is nothing. */
 export function SearchBox({
   search,
   field: given,
@@ -23,7 +21,6 @@ export function SearchBox({
   none
 }: {
   search: Search;
-  /** Its text field, for one who moves the focus there. */
   field?: RefObject<HTMLInputElement | null>;
   onPick: (item: Item) => void;
   float?: boolean;
@@ -51,7 +48,7 @@ export function SearchBox({
         itemTitle={whatItDoes}
         onPick={item => {
           search.clear();
-          field.current?.focus(); // (a finger or a mouse may have come from elsewhere)
+          field.current?.focus();
           onPick(item);
         }}
         className={cn(

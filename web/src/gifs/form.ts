@@ -1,4 +1,3 @@
-// Adding a GIF: a file, what it looks like, its name.
 import type { OwnGif } from '../shared/protocol.gen.ts';
 import { createStore, type Readable } from '../ui/store.ts';
 import { GIF_MAX, gifName } from './names.ts';
@@ -6,16 +5,15 @@ import { whyNot } from '../home/api.ts';
 import type { GifSet } from './sets.ts';
 
 export interface FormShown {
-  readonly file: File | null; // the one to send
-  readonly url: string; // its preview's, '' for none
+  readonly file: File | null;
+  readonly url: string;
   readonly name: string;
-  readonly note: string; // what is wrong with it
+  readonly note: string;
   readonly saving: boolean;
 }
 export interface Form {
   readonly store: Readable<FormShown>;
   pick: (file: File) => void;
-  /** The browser can't draw `file`. */
   broken: (file: File) => void;
   rename: (name: string) => void;
   send: () => void;
@@ -23,16 +21,14 @@ export interface Form {
 }
 export const canSave = (f: FormShown): boolean => !f.saving && !!f.file && !!f.name.trim();
 
-/** done(gif) once it's saved, done(null) when it's given up. */
 export function createForm<G extends OwnGif>(
   set: Pick<GifSet<G>, 'add'>,
   pictures: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'>,
   done: (gif: G | null) => void
 ): Form {
   const store = createStore<FormShown>({ file: null, url: '', name: '', note: '', saving: false });
-  let typed = false; // the name is the viewer's own: another file leaves it
+  let typed = false;
 
-  /** With no file, and what is wrong with the one there was. */
   function drop(note: string): void {
     const { url } = store.get();
     if (url) pictures.revokeObjectURL(url);

@@ -2,28 +2,23 @@ import { PIECES_SAFE_S } from '../shared/buffer.ts';
 import { dict } from '../shared/dict.ts';
 import type { CopyRecord, Frag, RollRecord } from './index-file.ts';
 
-export const ROLL_BACK_S = 120; // kept behind the room: a rewind or a late joiner needn't fetch
-export const ROLL_URGENT_S = PIECES_SAFE_S; // less than this here, ahead of the room: fetched at full speed
-const ROLL_LOW = 0.25; // a full window refills once this share of it is missing
-// what the server has converted must be this far past the room, or the player streams instead
-// (playing at its edge, hls.js would wait at the end of what it's told, and the room take it for
-// the movie's end); at the start, it waits this long for the conversion to get there (as is ~80x
-// real time, Smaller ~7x)
+export const ROLL_BACK_S = 120;
+export const ROLL_URGENT_S = PIECES_SAFE_S;
+const ROLL_LOW = 0.25;
+// Playing at the edge of what the server has converted, hls.js would wait at the end of what it's told, and the room
+// take it for the movie's end.
 export const ROLL_FRONT_S = 30,
   ROLL_FRONT_WAIT_MS = 15000;
 
-/** The bytes held of each part, by its number. */
 export type Parts = Record<string, number>;
-/** A conversion's index, as far as the server has it. */
 export interface Pieces {
   init?: number;
   frags: Frag[];
-  end?: number; // bytes there are, while fetching
+  end?: number;
   size?: number;
   done: boolean;
 }
 
-// the fragment playing at t s: the last one starting at or before it (-1: none yet)
 export function fragAt(frags: Frag[], t: number): number {
   let lo = 0,
     hi = frags.length - 1,
@@ -39,9 +34,6 @@ export function fragAt(frags: Frag[], t: number): number {
   return k;
 }
 
-// The hls.js playlist of a copy's index ({init, frags [[offset, length, start, length s]], done}):
-// one byte range per fragment of `url` (never fetched: the loaders read the ranges). Not done yet:
-// EVENT, which hls.js reloads and which only grows; done: VOD (ENDLIST).
 export function playlist(ix: Pick<Pieces, 'init' | 'frags' | 'done'>, url: string): string {
   let max = 1;
   for (const f of ix.frags) if (f[3] > max) max = f[3];
@@ -59,20 +51,16 @@ export function playlist(ix: Pick<Pieces, 'init' | 'frags' | 'done'>, url: strin
   return out.join('\n') + '\n';
 }
 
-// whether part i is here whole: held[i] bytes from i*part on, the part's full size or up to the end
 export function partFull(held: Parts, i: number, part: number, size: number): boolean {
   const n = held[i];
   return !!n && (n >= part || (size > 0 && i * part + n >= size));
 }
-// whether all of it is here (rec: a rolls record; size: the whole conversion's, once the server has it)
 export function allHere(rec: Pick<RollRecord, 'size' | 'parts'> | null | undefined, part: number): boolean {
   const size = rec?.size ?? 0,
     n = size > 0 ? Math.ceil(size / part) : 0;
   for (let i = 0; i < n; i++) if (!partFull(rec?.parts ?? dict(), i, part, size)) return false;
   return n > 0;
 }
-// the whole copy's record (idx.copies) a movie in pieces becomes, all of it here: rec.copy is what its
-// plan said, its parts stay where they are, under their own names (pre)
 export function wholeRec(rec: RollRecord & { size: number }, part: number, now: number): CopyRecord {
   const parts: number[] = [],
     n = Math.ceil(rec.size / part);
@@ -96,7 +84,6 @@ export function wholeRec(rec: RollRecord & { size: number }, part: number, now: 
     complete: true
   };
 }
-// whether bytes [a, b) are all here
 export function rangeHere(held: Parts, a: number, b: number, part: number): boolean {
   for (let i = Math.floor(a / part); i * part < b; i++) {
     const n = held[i];
@@ -115,14 +102,6 @@ interface Holding {
   whole?: boolean;
   estimate?: number | null;
 }
-// What a rolling copy should hold now. o: {pos (s, where the room is), ix {init, frags, end (bytes
-// there are, while fetching), size, done}, held {i: bytes}, part, budget (bytes this movie may
-// hold), backS, whole (all of it, while it fits the budget: estimate until the size is known)}. The window: from the part ROLL_BACK_S behind the room to as many parts as the
-// budget allows (at least 2 ahead), only parts the server has whole (or the last, once done).
-// -> {at: the room's part, from, to, want: [parts to fetch, nearest first], drop: [parts held
-//     outside it], missing (parts of [at, to] not here, fetchable or not), aheadS (s here,
-//     unbroken, from pos), frontS (s the server has converted, Infinity once done), whole (it's after
-//     all of it: nothing dropped, the parts behind the room fetched last), need (bytes of all of it)}
 export function rollPlan(o: Holding) {
   const P = o.part,
     ix = o.ix,
@@ -186,8 +165,6 @@ export function rollPlan(o: Holding) {
   };
 }
 export type RollPlan = ReturnType<typeof rollPlan>;
-// whether to fetch now: a burst under way goes on while anything is wanted; otherwise one starts
-// when the room's part or the next is missing, or a quarter (ROLL_LOW) of the window is
 export function rollGo(
   plan: Pick<RollPlan, 'want' | 'at' | 'to' | 'missing'> & { whole?: boolean },
   bursting: boolean,
@@ -199,15 +176,12 @@ export function rollGo(
   if (first <= plan.at + 1) return true;
   return plan.missing >= Math.max(1, Math.ceil((plan.to - plan.at + 1) * (low == null ? ROLL_LOW : low)));
 }
-// bytes/s a burst is held to (0: not paced): in a call, unless the movie is nearly out of what's here
 export function rollPace(aheadS: number, inCall: boolean, rate: number, urgentS?: number): number {
   return inCall && aheadS >= (urgentS == null ? ROLL_URGENT_S : urgentS) ? rate : 0;
 }
-// bytes the other copies here hold, and this movie's share of the budget (at least 3 parts)
 export function rollBudget(budget: number, others: number, part: number): number {
   return Math.max(3 * part, budget - others);
 }
-// why open() gave the player no session: the `reason` of the room's play row, from what stopped it
 const ROLL_WHY = new Map<string | number, string>([
   ['asis', 'as-is'],
   ['slot', 'slot-busy'],

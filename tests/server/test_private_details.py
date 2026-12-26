@@ -1,5 +1,3 @@
-"""tests/private_details.py on the shapes that were published, and on the look-alikes that may stay."""
-
 from __future__ import annotations
 
 import os
@@ -11,7 +9,6 @@ import pytest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 SCRIPT = os.path.join(ROOT, "tests", "private_details.py")
-# put together here, so that this file passes the check itself
 HOME, WIN, NET = "/Users/" + "somebody/projects", "C:\\Users\\" + "somebody\\x", "some-tailnet" + ".ts.net"
 
 

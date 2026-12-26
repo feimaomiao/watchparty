@@ -1,13 +1,8 @@
-"""Where each moment of a converted party copy is in its bytes: an index of a fragmented mp4.
+"""An index of a fragmented mp4: where each moment of a converted party copy is in its bytes.
 
-Jellyfin's one-file conversion (copies.py) is ffmpeg with -movflags frag_keyframe+empty_moov+delay_moov
-(checked 2026-11-02 on 10.11.11): ftyp, a moov with no samples, then one moof+mdat per GOP -- each
-starting on a keyframe, each moof with a tfdt per track -- and an mfra at the very end. So a browser
-can play any fragment once it has the init bytes (ftyp+moov), and a movie copy can be fetched in
-pieces from any point (web/src/copies/pieces/) -- if something says which bytes hold which time.
-That is this: FragIndex reads the file's top-level boxes as the bytes go by (the copy cache feeds
-it while it fetches) and records each complete fragment as (byte offset, length, start s, length s),
-the start from the video track's tfdt, the length from its trun. Pure; no I/O but scan_file.
+Jellyfin's one-file conversion is ffmpeg with -movflags frag_keyframe+empty_moov+delay_moov (checked on 10.11.11):
+ftyp, a moov with no samples, one moof+mdat per GOP, each starting on a keyframe with a tfdt per track, and an mfra
+at the very end.
 """
 
 from __future__ import annotations
@@ -16,7 +11,7 @@ import struct
 from collections.abc import Sequence
 from typing import NamedTuple, TypedDict
 
-BOX_MAX = 64 << 20  # a moov or moof bigger than this is not one of Jellyfin's
+BOX_MAX = 64 << 20
 
 
 class Track(TypedDict):
@@ -25,8 +20,6 @@ class Track(TypedDict):
 
 
 class Frag(NamedTuple):
-    """One moof+mdat: where it is in the file, and what stretch of the movie it holds, in seconds."""
-
     offset: int
     length: int
     start: float
@@ -34,8 +27,6 @@ class Frag(NamedTuple):
 
 
 class Moov(TypedDict):
-    """Both by track id. defaults: the trex default sample durations."""
-
     tracks: dict[int, Track]
     defaults: dict[int, int]
 
@@ -57,7 +48,6 @@ IndexView = TypedDict(
 
 
 def _boxes(b: bytes, off: int, end: int) -> list[tuple[bytes, int, int]]:
-    """Child boxes in b[off:end] -> [(type, payload start, box end)]."""
     out: list[tuple[bytes, int, int]] = []
     while off + 8 <= end:
         size, typ = struct.unpack_from(">I4s", b, off)
@@ -76,7 +66,6 @@ def _boxes(b: bytes, off: int, end: int) -> list[tuple[bytes, int, int]]:
 
 
 def _find(b: bytes, off: int, end: int, path: Sequence[bytes]) -> tuple[int, int] | None:
-    """The first box along path (types, nested) inside b[off:end] -> (payload start, end), or None."""
     for typ, s, e in _boxes(b, off, end):
         if typ == path[0]:
             return (s, e) if len(path) == 1 else _find(b, s, e, path[1:])
@@ -84,11 +73,6 @@ def _find(b: bytes, off: int, end: int, path: Sequence[bytes]) -> tuple[int, int
 
 
 def parse_moov(b: bytes) -> Moov:
-    """Read a moov box: its tracks and their default sample durations.
-
-    moov box bytes (header included) -> {track id: {"timescale", "kind" ('vide'|'soun'|...), "dur"}} plus the
-    trex default sample durations, under the key "defaults".
-    """
     tracks: dict[int, Track] = {}
     defaults: dict[int, int] = {}
     top = _boxes(b, 0, len(b))
@@ -118,7 +102,6 @@ def parse_moov(b: bytes) -> Moov:
 
 
 def parse_moof(b: bytes, defaults: dict[int, int] | None = None) -> dict[int, tuple[int, int]]:
-    """A moof box's bytes -> {track id: (base decode time, summed sample durations)}."""
     out: dict[int, tuple[int, int]] = {}
     top = _boxes(b, 0, len(b))
     if not top or top[0][0] != b"moof":
@@ -161,37 +144,25 @@ def parse_moof(b: bytes, defaults: dict[int, int] | None = None) -> dict[int, tu
 
 
 class FragIndex:
-    """The index of a fragmented mp4, made as its bytes go by.
-
-    Fed a file's bytes in order (any chunking), records init_end (the init bytes: ftyp + moov) and each
-    complete fragment [offset, length, start s, length s] (rounded to ms).
-    """
-
     def __init__(self) -> None:
-        self.pos = 0  # bytes fed so far
-        self.need = 0  # where the next top-level box starts
-        self.head = bytearray()  # a box header (or a whole moov/moof) being gathered
-        self.want = 0  # bytes of self.head wanted (8 for a header, else the box)
-        self.box: tuple[bytes, int, int] | None = None  # (type, start, size) of the box being gathered whole
+        self.pos = 0
+        self.need = 0
+        self.head = bytearray()
+        self.want = 0
+        self.box: tuple[bytes, int, int] | None = None
         self.init_end: int | None = None
         self.tracks: dict[int, Track] = {}
         self.defaults: dict[int, int] = {}
-        self.video: int | None = None  # the track id times come from
+        self.video: int | None = None
         self.frags: list[Frag] = []
-        # (start, {track: (base, dur)}) waiting for its mdat
         self.moof: tuple[int, dict[int, tuple[int, int]]] | None = None
-        self.end = 0  # where the last complete fragment ends
-        self.bad: str | None = None  # why reading stopped (not a fragmented mp4 as expected)
-        self.done_n = 0  # frags[:done_n] have all their bytes
+        self.end = 0
+        self.bad: str | None = None
+        self.done_n = 0
         self.pos_at = 0
-        self.mfra_end: int | None = None  # where the mfra box ends: ffmpeg writes it last, on a conversion it finished
+        self.mfra_end: int | None = None
 
     def feed(self, data: bytes) -> None:
-        """Read the file's next bytes into the index, and never raise.
-
-        Never raises: the index is a passenger on the copy cache's fetch (copies.py), and a box it can't read
-        only stops the index (bad), never the fetch.
-        """
         if self.bad is not None:
             self.pos += len(data)
             return
@@ -207,7 +178,7 @@ class FragIndex:
         while i < len(mv) and self.bad is None:
             at = self.pos + i
             if self.box is None and not self.head and at < self.need:
-                i += min(len(mv) - i, self.need - at)  # inside a box we skip (an mdat)
+                i += min(len(mv) - i, self.need - at)
                 continue
             if self.box is None:
                 take = min(8 - len(self.head), len(mv) - i)
@@ -292,7 +263,6 @@ class FragIndex:
             self.done_n += 1
 
     def complete(self) -> list[Frag]:
-        """The fragments whose bytes have all been fed."""
         return self.frags[: self.done_n]
 
     def whole(self) -> bool:
@@ -300,18 +270,10 @@ class FragIndex:
         return self.mfra_end is not None and self.pos >= self.mfra_end
 
     def end_s(self) -> float:
-        """Where the last complete fragment ends, in seconds of the movie."""
         last = self.frags[self.done_n - 1] if self.done_n else None
         return last.start + last.dur if last else 0
 
     def view(self, done: bool, since: int = 0) -> IndexView:
-        """What /copies/index answers.
-
-        {init, frags (from `since` on), n, end, done, secs, whole}. secs: where the last complete fragment
-        ends, in seconds; whole: the closing mfra is in (the conversion wasn't cut off). With done they are
-        what a tab's own check of its copy looks for (web/src/copies/check.ts), for a tab that can't
-        look itself.
-        """
         frags = self.complete()
         return {
             "init": self.init_end,
@@ -327,13 +289,12 @@ class FragIndex:
 
 
 def scan_file(path: str) -> FragIndex:
-    """A FragIndex of a whole file on disk, reading only box headers, the moov and the moofs."""
     ix = FragIndex()
     with open(path, "rb") as f:
         size = f.seek(0, 2)
         while ix.pos < size and ix.bad is None:
             if ix.box is None and not ix.head and ix.pos < ix.need:
-                ix.pos = min(size, ix.need)  # an mdat: passed, not read
+                ix.pos = min(size, ix.need)
                 ix._complete()
                 continue
             f.seek(ix.pos)
