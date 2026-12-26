@@ -2,7 +2,8 @@
 // is told that its capture is lost.
 import type { StickerDrag } from '../overlay/app.ts';
 import { state } from '../overlay/page/core.ts';
-import { STICKER_BASE, STICKER_S_STEP, snapScale, stickerCost, stickerFrac } from '../overlay/stickers.ts';
+import { STICKER_BASE, snapScale, stickerCost, stickerFrac } from '../overlay/stickers.ts';
+import { STICKER_S_STEP } from '../shared/limits.gen.ts';
 import { stickerFace, stickersUsed, type What } from './board.ts';
 import { coolLeft } from './cooldown.ts';
 import { costText, over } from './cost.ts';

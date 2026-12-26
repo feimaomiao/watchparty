@@ -1,3 +1,4 @@
+import { PLAYER_STATES } from '../shared/limits.gen.ts';
 import type { CopyUser } from '../shared/protocol.gen.ts';
 
 export const RATE_WINDOW_MS = 15000,
@@ -10,11 +11,18 @@ export const RATE_WINDOW_MS = 15000,
   LOW_SAID_S = 15,
   ETA_MAX_S = 600;
 
+export type PlayerState = (typeof PLAYER_STATES)[number];
+const SHOWN_STATES = [...PLAYER_STATES, 'away'] as const;
+export type TheirState = (typeof SHOWN_STATES)[number] | 'other';
+const readState = (state: string): TheirState => SHOWN_STATES.find(known => known === state) ?? 'other';
+
 export interface Health {
-  state: string;
+  state: PlayerState;
   eta: number | null;
 }
-export interface TheirHealth extends Health {
+export interface TheirHealth {
+  state: TheirState;
+  eta: number | null;
   name: string;
 }
 export interface Piece {
@@ -44,7 +52,7 @@ export function playerState(s: {
   now: number;
   stream: boolean;
   left: number;
-  was: string;
+  was: PlayerState;
 }): Health {
   if (s.failed) return { state: 'failed', eta: null };
   if (s.click) return { state: 'click', eta: null };
@@ -87,5 +95,5 @@ export function stateOf(
   }
   if (!best) return null;
   const left = typeof best.eta === 'number' ? best.eta - (now - at) / 1000 : 0;
-  return { state: best.state, eta: left >= 0.5 ? left : null, name: best.name || best.user };
+  return { state: readState(best.state), eta: left >= 0.5 ? left : null, name: best.name || best.user };
 }

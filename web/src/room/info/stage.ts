@@ -2,7 +2,7 @@ import { el } from '../dom.ts';
 
 export type Mode = 'lobby' | 'card' | null;
 
-const OUT_MS = 600;
+const FADE_MS = 600;
 
 export interface Stage {
   readonly show: (mode: Mode, lingerMs: number) => void;
@@ -28,8 +28,9 @@ export function createStage(): Stage {
         box.hidden = false;
         return;
       }
+      box.style.setProperty('--wp-fade', FADE_MS + 'ms');
       box.style.setProperty('--wp-linger', lingerMs + 'ms');
-      gone = window.setTimeout(() => (box.hidden = true), OUT_MS + lingerMs);
+      gone = window.setTimeout(() => (box.hidden = true), FADE_MS + lingerMs);
     },
     look(mode, short) {
       body.className = `wp-info-${mode}${short ? ' wp-info-quick' : ''}`;

@@ -8,7 +8,7 @@ export type Sound = Shaped<typeof readSound>;
 const readDownloader = shape({ device: text, session: text }, {});
 export type Downloader = Shaped<typeof readDownloader>;
 
-function sure<T extends object>(read: Reader<T>, fields: readonly (string & keyof T)[]): Reader<T> {
+function noneIfOdd<T extends object>(read: Reader<T>, fields: readonly (string & keyof T)[]): Reader<T> {
   return x => {
     const got = read(x);
     if (!got || typeof x !== 'object' || x === null) return undefined;
@@ -54,7 +54,7 @@ const copyShape = shape(
   }
 );
 export type CopyRecord = Shaped<typeof copyShape>;
-const readCopy = sure(copyShape, [
+const readCopy = noneIfOdd(copyShape, [
   'complete',
   'kind',
   'ver',
@@ -113,7 +113,7 @@ const rollShape = shape(
   }
 );
 export type RollRecord = Shaped<typeof rollShape>;
-const readRoll = sure(rollShape, ['ver', 'added', 'used']);
+const readRoll = noneIfOdd(rollShape, ['ver', 'added', 'used']);
 
 const readWholeIndex = shape(
   { copies: recordOf(readCopy), rolls: recordOf(readRoll), done: recordOf(number) },
@@ -128,6 +128,16 @@ export function readIndexFile(x: unknown): CopyIndex | undefined {
 }
 
 export const noCopies = (): CopyIndex => ({ v: 1, copies: dict(), done: dict(), rolls: dict() });
+
+export type Deletions = Record<string, number>;
+export const markDeleted = (done: Deletions, itemId: string): void => {
+  done[itemId] = Date.now();
+};
+export const liftDeletion = (done: Deletions, itemId: string): void => {
+  done[itemId] = -Date.now();
+};
+export const isDeleted = (done: Deletions | undefined, itemId: string): boolean => (done?.[itemId] ?? 0) > 0;
+export const markedAt = (mark: number): number => Math.abs(mark);
 
 type Kept<T> = Record<string, T> | undefined;
 
@@ -159,7 +169,7 @@ export function mergeIndex(disk: IndexLike | null, mem: IndexLike, base: Record<
   for (const o of [disk?.done ?? dict<number>(), mem.done ?? dict<number>()])
     for (const [k, at] of Object.entries(o)) {
       const had = done[k];
-      if (had === undefined || Math.abs(at) > Math.abs(had)) done[k] = at;
+      if (had === undefined || markedAt(at) > markedAt(had)) done[k] = at;
     }
   return { copies, rolls, done, base: left };
 }

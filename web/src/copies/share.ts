@@ -28,9 +28,9 @@ export function shareCalm(): void {
 export function shareStop(why: string): void {
   const j = shareJob();
   if (!j || j.state === 'verifying') return;
-  share.why = share.why || why;
+  share.why ||= why;
   untry(j.itemId);
-  stop('share:' + (share.why || why));
+  stop('share:' + share.why);
 }
 function playingId(): string | null {
   let it = null;

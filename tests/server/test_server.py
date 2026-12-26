@@ -47,6 +47,7 @@ from watchparty.messages import (
     StickerOut,
     TypingOut,
 )
+from watchparty.telemetry import rtt_new
 from watchparty.wire import _normalize_color, toggle_reaction
 
 if TYPE_CHECKING:
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
 
     from watchparty.config import Config
     from watchparty.jsonfile import Json
+    from watchparty.messages import CallView
     from watchparty.profiles import ProfileStore
 
 
@@ -637,18 +639,11 @@ def test_profiles_survive_a_restart() -> None:
 
 
 def test_reply_excerpt_collapses_caps_and_keeps_emoji_whole() -> None:
-    from watchparty.wire import REPLY_EXCERPT_MAX, reply_excerpt
+    from watchparty.wire import reply_excerpt
 
-    assert reply_excerpt("  hello\n\nworld  ") == "hello world"
-    assert reply_excerpt("a\x01b") == "a b"
-    long = reply_excerpt("a" * 200)
-    assert len(long) == REPLY_EXCERPT_MAX and long.endswith("…")
-    emoji = reply_excerpt("😀" * 130)
-    assert len(emoji) == REPLY_EXCERPT_MAX and emoji.endswith("…")
-    assert reply_excerpt(None) == "" and reply_excerpt(12) == "12"
-    ws_boundary = reply_excerpt("a" * 118 + " " + "b" * 10)
-    assert ws_boundary == "a" * 118 + "…"
-    assert len(ws_boundary) == 119
+    vectors = Path(__file__).parents[1] / "fixtures/reply_excerpt.json"
+    for case in json.loads(vectors.read_text(encoding="utf-8")):
+        assert reply_excerpt(case["text"]) == case["excerpt"], case["text"]
 
 
 def test_reply_denormalizes_the_parent_quote() -> None:
@@ -919,7 +914,7 @@ def test_a_socket_must_say_a_small_hello_soon(monkeypatch: pytest.MonkeyPatch) -
             await ws.send(json.dumps({"type": "hello", "groupId": "room:abc123", "pad": "x" * hub.HELLO_MAX}))
             assert (await _recv_type(ws, ErrorOut))["reason"] == "bad-hello"
         async with websockets.connect(chat_ws(base)) as ws:
-            await ws.send("x" * (hub.WS_FRAME_MAX + 1))
+            await ws.send("x" * (hub.WS_FRAME_MAX_BYTES + 1))
             await asyncio.wait_for(ws.wait_closed(), 3)
             assert ws.close_code == 1009
         await runner.cleanup()
@@ -948,5 +943,26 @@ def test_without_sign_in_another_sites_page_gets_no_chat_socket() -> None:
             assert not await opens(Origin="https://evil.example")
             assert not await opens(Origin="null")
         await runner.cleanup()
+
+    asyncio.run(scenario())
+
+
+def test_a_joining_socket_is_sent_nothing_before_joined(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def scenario() -> None:
+        h = hub.Hub(default_cfg())
+        ws, view = web.WebSocketResponse(), h.calls.view
+
+        def view_while_the_room_talks(room: hub.Room) -> CallView:
+            box = h.outboxes.get(ws)
+            if box is not None:
+                box.put('{"type": "early"}')
+            return view(room)
+
+        monkeypatch.setattr(h.calls, "view", view_while_the_room_talks)
+        lat = hub.SocketLat(**rtt_new(), unanswered=0, since=0.0, pong_at=None)
+        client = hub.Client(user="Alice", nick="", color="", ip="", lat=lat, player=False)
+        box = h._admit(h.room("room:group0"), ws, client, lambda: None, True)
+        assert [json.loads(frame)["type"] for frame in box.q] == ["joined"]
+        box.close()
 
     asyncio.run(scenario())

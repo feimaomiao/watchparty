@@ -1,4 +1,5 @@
-import { audioConstraints, listDevices, setCam, setDevice, setMic, setMicProcessing } from './devices.ts';
+import { listDevices } from '../shared/devices.ts';
+import { audioConstraints, setCam, setDevice, setMic, setMicProcessing } from './devices.ts';
 import { setCaps, setDisplayHeights, setPrio, setPure, tick } from './links.ts';
 import { closePeer } from './pairs.ts';
 import { takePhoto } from './photos.ts';

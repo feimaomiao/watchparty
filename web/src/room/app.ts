@@ -4,6 +4,7 @@ import type { Api } from '../home/api.ts';
 import type { Ask } from '../ui/ask.ts';
 import type { DeviceProfile, Item, ItemSource } from '../shared/jellyfin.ts';
 import type { SignIn } from '../shared/sign-in.ts';
+import type { CMD_VIA } from '../shared/limits.gen.ts';
 import type { Search } from '../shows/search.ts';
 import type {
   CopyUser,
@@ -27,6 +28,7 @@ import type { Look, Meta } from './settings.ts';
 import type { Shown } from './shown.ts';
 import type { Left } from './shows.ts';
 import type { Cue, SyncAnswer } from './subtitles.ts';
+import type { TelOp } from '../telemetry/tel.ts';
 
 export type Timeline = JoinedTimeline;
 
@@ -35,19 +37,28 @@ export interface Seen {
   at: number;
 }
 
-export interface LoadOptions {
+export interface Wanted {
   audio?: number | null;
   sub?: number | null;
-  start?: number;
-  h264?: boolean;
   burn?: number | null;
+  start?: number;
+}
+export interface Fallbacks {
+  h264?: boolean;
   noDirect?: boolean;
   noCopy?: boolean;
   why?: string;
-  trigger?: string;
   tries?: number;
 }
-export type Reload = LoadOptions & { trigger: string };
+export interface LoadOptions extends Wanted, Fallbacks {
+  trigger?: string;
+}
+export type Reload =
+  | ({ kind: 'pick' } & Pick<Wanted, 'audio' | 'sub' | 'burn'>)
+  | ({ kind: 'fallback' } & Fallbacks)
+  | ({ kind: 'retry' } & Pick<Fallbacks, 'noCopy' | 'why'>)
+  | { kind: 'again'; trigger: string; start?: number; tries?: number };
+export type CmdVia = (typeof CMD_VIA)[number];
 
 export interface Player {
   item: string;
@@ -65,7 +76,7 @@ export interface Player {
   loading: boolean;
   stage: 'info' | 'copy' | 'media';
   meta: boolean;
-  placed?: boolean;
+  placed: boolean;
   early?: 'info' | 'media';
   srcSet?: string;
   why: string;
@@ -105,7 +116,7 @@ export interface Player {
   octo?: AssRenderer | null;
   pgs?: PgsRenderer | null;
   cues?: Cue[] | null;
-  syncFor?: string | null;
+  syncFor?: string;
   syncT?: number;
   sync?: SyncAnswer | null;
   syncPrev?: number | null;
@@ -172,7 +183,7 @@ export interface RoomCore {
   pref: Host['pref'];
   setPref: Host['setPref'];
   setPrefOf: (room: string, key: string, value: string | null) => void;
-  freshRoom: (id: string) => void;
+  startSettingsEmpty: (room: string) => void;
   link: () => Link;
   linkSample: Host['linkSample'];
   linkStandIn: () => number;
@@ -180,7 +191,7 @@ export interface RoomCore {
   search: Search;
   qualityMenu: () => void;
   pickQuality: (level: string) => void;
-  tel: (op: string, trigger?: string) => void;
+  tel: (op: TelOp, trigger?: string) => void;
 }
 
 export interface RoomSync {
@@ -202,7 +213,7 @@ export interface RoomSync {
   nextStart: () => number | null;
   startItem: (id: string, resume?: boolean) => void;
   seekRoom: (pos: number) => void;
-  togglePlay: (from?: string | Event) => void;
+  togglePlay: (from?: CmdVia | Event) => void;
   mediaKey: (op: string) => void;
   playAgain: () => void;
   playNext: () => void;

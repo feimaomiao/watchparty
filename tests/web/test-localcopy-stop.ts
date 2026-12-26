@@ -93,8 +93,8 @@ for (const kind of ['original', 'fetching'] as const)
   for (const step of stepsOf(kind).filter(s => s !== 'dir')) {
     const p = await page({
       kind,
-      index: indexOf([half[kind]]),
-      files: [[DIR, 'part-000.bin', 'half']]
+      savedIndex: indexOf([half[kind]]),
+      savedFiles: [[DIR, 'part-000.bin', 'half']]
     });
     p.hold = step;
     const ends = p.lc.downloadNow();
@@ -116,8 +116,8 @@ for (const kind of ['original', 'fetching'] as const)
 {
   const p = await page({
     kind: 'fetching',
-    index: indexOf([{ ...half.fetching, ver: 'v0' }]),
-    files: [[DIR, 'part-000.bin', 'half']]
+    savedIndex: indexOf([{ ...half.fetching, ver: 'v0' }]),
+    savedFiles: [[DIR, 'part-000.bin', 'half']]
   });
   p.hold = 'slot';
   const ends = p.lc.downloadNow();
@@ -133,7 +133,7 @@ for (const kind of ['original', 'fetching'] as const)
 }
 {
   const p = await page({ kind: 'direct' });
-  p.slot = { ok: false, busy: { user: 'bob', name: 'B' } };
+  p.bookingAnswer = { ok: false, busy: { user: 'bob', name: 'B' } };
   p.hold = 'slot';
   const ends = p.lc.downloadNow();
   await p.reached('slot');
@@ -187,7 +187,7 @@ for (const when of ['write', 'close']) {
   for (let i = 0; i < 3; i++) await p.tick();
   p.media.length = 0;
   for (let i = 0; i < 12; i++) {
-    p.skew += 130000;
+    p.clockAheadMs += 130000;
     await p.tick();
   }
   const dirs = await p.left();
@@ -213,7 +213,7 @@ for (const when of ['write', 'close']) {
   p.full = 'init close';
   const roll = await p.lc.roll(ID, { pos: 0 });
   for (let i = 0; i < 12; i++) {
-    p.skew += 130000;
+    p.clockAheadMs += 130000;
     await p.tick();
   }
   eq('pieces: no room for the init: asked for once, and said', [p.media, p.toasts.length], [[0], 1]);

@@ -3,6 +3,15 @@ import { flag, listOf, number, shape, text } from '../shared/shape.ts';
 import type { Reader, Shaped } from '../shared/shape.ts';
 import { validColor } from '../shared/person.ts';
 import { clamp } from './numbers.ts';
+import {
+  DUCK_DB,
+  DUCK_DB_MAX,
+  DUCK_DB_MIN,
+  GIF_FILTER,
+  GIF_FILTERS as FILTERS,
+  SUB_DEFAULTS,
+  SUB_FONT_NAMES
+} from '../shared/limits.gen.ts';
 
 const color: Reader<string> = x => validColor(x) || undefined;
 const readSubStyle = shape({}, { font: text, size: number, color, bg: color, opacity: number, pos: number });
@@ -26,9 +35,7 @@ export type Meta = Shaped<typeof readMeta>;
 export const readRoomMeta = (x: unknown): Meta => readMeta(x) ?? {};
 type Set<K extends keyof RoomMeta> = Pick<Meta, K> | null | undefined;
 
-const DUCK_DB = 12,
-  DUCK_DB_MIN = 3,
-  DUCK_DB_MAX = 30;
+export const VOL_DEFAULT = 0.6;
 export function dropPauseOn(meta: Set<'dropPause'>): boolean {
   return meta?.dropPause !== false;
 }
@@ -37,13 +44,13 @@ export function duckSetting(meta: Set<'duck'>): Duck {
     db = Number.isFinite(d?.db) ? (d?.db ?? DUCK_DB) : DUCK_DB;
   return { on: d?.on !== false, db: clamp(Math.round(db), DUCK_DB_MIN, DUCK_DB_MAX) };
 }
-export const GIF_FILTERS = [
-  ['high', 'For all ages (G)'],
-  ['medium', 'Mild swearing and kissing too (PG)'],
-  ['low', 'Strong swearing and innuendo too (PG-13)'],
-  ['off', 'Graphic too, but no nudity (R)']
-] as const;
-const GIF_FILTER = 'medium';
+const FILTER_TEXT: Readonly<Record<(typeof FILTERS)[number], string>> = {
+  high: 'For all ages (G)',
+  medium: 'Mild swearing and kissing too (PG)',
+  low: 'Strong swearing and innuendo too (PG-13)',
+  off: 'Graphic too, but no nudity (R)'
+};
+export const GIF_FILTERS = FILTERS.map(value => [value, FILTER_TEXT[value]] as const);
 export function gifFilter(meta: Set<'gifFilter'>): string {
   return meta?.gifFilter || GIF_FILTER;
 }
@@ -51,24 +58,17 @@ export function hexRgb(hex: string): [number, number, number] {
   const at = (i: number): number => parseInt(hex.slice(i, i + 2), 16);
   return [at(1), at(3), at(5)];
 }
-export const SUB_FONTS = {
+type Font = (typeof SUB_FONT_NAMES)[number];
+export const SUB_FONTS: Readonly<Record<Font, readonly [name: string, family: string, weight: string]>> = {
   sans: ['Default', '', ''],
   bold: ['Bold', '', '700'],
   wide: ['Wide', 'Verdana, "DejaVu Sans", sans-serif', ''],
   serif: ['Serif', 'Georgia, "Times New Roman", serif', ''],
   mono: ['Typewriter', '"Courier New", Courier, monospace', '700']
-} as const;
-type Font = keyof typeof SUB_FONTS;
+};
 export const isFont = (f: string | undefined): f is Font => f !== undefined && Object.hasOwn(SUB_FONTS, f);
 export type Look = Required<SubStyle> & { font: Font };
-export const SUB_STYLE: Readonly<Look> = {
-  font: 'sans',
-  size: 100,
-  color: '#ffffff',
-  bg: '#000000',
-  opacity: 0,
-  pos: 6
-};
+export const SUB_STYLE: Readonly<Look> = SUB_DEFAULTS;
 export function subStyle(meta: { subStyle?: unknown } | null | undefined): Look {
   const { font, size, color, bg, opacity, pos } = { ...SUB_STYLE, ...readSubStyle(meta?.subStyle) };
   return { font: isFont(font) ? font : SUB_STYLE.font, size, color, bg, opacity, pos };

@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Face } from '../../ui/face.tsx';
 import { Icon } from '../../ui/icon.tsx';
@@ -161,7 +161,7 @@ const OVERLAY = cn(
 );
 function Overlay({ together }: { together: Together }) {
   const { who, inCall, canCall, chat, unread } = together;
-  const button = (k: string, icon: string, label: string, does: (e: MouseEvent) => void, badge?: ReactNode) => (
+  const button = (k: string, icon: string, label: string, does: () => void, badge?: ReactNode) => (
     <Button key={k} data-k={k} variant="ghost" className={OVERLAY} onClick={does}>
       <Icon name={icon} className="text-lg" />
       {label}
@@ -199,10 +199,7 @@ function Overlay({ together }: { together: Together }) {
           </span>
         )
       )}
-      {button('stickers', 'emoji_emotions', 'Stickers', e => {
-        e.stopPropagation();
-        window.__wpOverlay?.stickers();
-      })}
+      {button('stickers', 'emoji_emotions', 'Stickers', () => window.__wpOverlay?.stickers())}
     </Row>
   );
 }

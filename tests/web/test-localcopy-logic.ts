@@ -228,7 +228,7 @@ function conversion(ms: ItemSource, opt = OPT) {
   );
   eq(
     "plan: an original whose first and default-flagged tracks differ: its sound isn't known (converted instead)",
-    [pl.audio, pl.mixed],
+    [pl.audio, pl.soundUnknown],
     [null, true]
   );
   eq('plan: originals are never re-encoded', pl.reencode, false);
@@ -245,7 +245,7 @@ function conversion(ms: ItemSource, opt = OPT) {
   });
   eq(
     'plan: an original whose first track is the flagged one plays it',
-    [one.audio, one.mixed],
+    [one.audio, one.soundUnknown],
     [{ index: 1, codec: 'opus', channels: 2, lang: 'jpn' }, false]
   );
 }
@@ -1200,9 +1200,10 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
       h.cutKind(new TypeError('Failed to fetch'), 'connect'),
       h.cutKind(new TypeError('network error'), 'body'),
       h.cutKind(null),
-      h.cutKind(new Error('x'), 'write')
+      h.cutKind(new Error('x'), 'write'),
+      h.cutKind(ce('short'), 'body')
     ],
-    ['stall', 'http503', 'connect', 'body', 'connect', 'write']
+    ['stall', 'http503', 'connect', 'body', 'connect', 'write', 'body']
   );
   eq(
     'cutKind: an error with a name of its own says so (a disk error counted as a drop)',
@@ -1358,11 +1359,14 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     return [(await x.lc.roll(MOVIE, { pos: 0 })) === null, x.lc.rollWhy()];
   };
   eq('rollWhy: plays as is', await why({ kind: 'original' }), [true, 'as-is']);
-  eq('rollWhy: slot busy', await why({}, x => (x.slot = { ok: false, busy: { user: 'bob' } })), [true, 'slot-busy']);
-  eq('rollWhy: slot down', await why({}, x => (x.slot = { status: 500 })), [true, 'slot-error']);
+  eq('rollWhy: slot busy', await why({}, x => (x.bookingAnswer = { ok: false, busy: { user: 'bob' } })), [
+    true,
+    'slot-busy'
+  ]);
+  eq('rollWhy: slot down', await why({}, x => (x.bookingAnswer = { status: 500 })), [true, 'slot-error']);
   eq('rollWhy: no cache', await why({ kind: 'direct' }), [true, 'no-cache']);
-  eq('rollWhy: anything else', await why({}, x => (x.planned = 500)), [true, 'error']);
-  eq('rollWhy: off', await why({ on: false }), [true, 'off']);
+  eq('rollWhy: anything else', await why({}, x => (x.planStatus = 500)), [true, 'error']);
+  eq('rollWhy: off', await why({ partyCopies: false }), [true, 'off']);
   eq('rollWhy: no index yet', await why({}, x => (x.st.idx = null)), [true, 'not-ready']);
   eq('rollWhy: streaming only', await why({}, x => (x.streamOnly = true)), [true, 'streaming-only']);
   eq('rollWhy: play off', await why({}, x => x.kept.set('wp_lc_play', 'stream')), [true, 'play-off']);
@@ -1380,9 +1384,9 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   }
   {
     const x = await movie({ kind: 'fetching' }),
-      { ix } = x;
-    x.ix = { ...ix, frags: [], done: false };
-    x.asks = () => (x.skew += 5000);
+      { serverIndex: ix } = x;
+    x.serverIndex = { ...ix, frags: [], done: false };
+    x.asks = () => (x.clockAheadMs += 5000);
     x.lc.setRoomList([]);
     eq(
       'rollWhy: not converted that far',
@@ -1395,7 +1399,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
       [...x.leases],
       ['L']
     );
-    x.ix = ix;
+    x.serverIndex = ix;
     await x.tick();
     eq('...until the server has all of it', [[...x.leases], x.takes], [[], 1]);
   }
@@ -1404,8 +1408,8 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
     const quiet = async (id: string) => {
       x.hold = 'plan';
       const opening = x.lc.roll(id, { pos: 0 });
-      await until('its deadline', () => x.later.some(([, ms]) => ms === 30000));
-      for (const [f] of x.later.splice(0).filter(([, ms]) => ms === 30000)) f();
+      await until('its deadline', () => x.longTimers.some(([, ms]) => ms === 30000));
+      for (const [f] of x.longTimers.splice(0).filter(([, ms]) => ms === 30000)) f();
       return [await opening, x.lc.rollWhy()];
     };
     eq('openPieces: a quiet step: the movie streams', await quiet(MOVIE), [null, 'slow']);
@@ -1413,7 +1417,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   }
   {
     const x = await movie();
-    x.ix = { ...x.ix, done: false };
+    x.serverIndex = { ...x.serverIndex, done: false };
     const fill = there(await x.T.openPieces(MOVIE, { pos: 0 }));
     eq(
       'standAside: still converting (the slot is taken anyway, and the parts would go)',
@@ -1439,19 +1443,19 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
         used: Date.now() - days * DAY
       });
     const x = await movie({
-      index: indexOf([], [roll(OTHER, 15), roll('c'.repeat(32), 13)]),
-      files: [
+      savedIndex: indexOf([], [roll(OTHER, 15), roll('c'.repeat(32), 13)]),
+      savedFiles: [
         ['b', 'p0', 'x'],
         ['c', 'p0', 'x']
       ]
     });
-    const sweeps = () => x.later.filter(([, ms]) => ms === 30000).length;
+    const sweeps = () => x.longTimers.filter(([, ms]) => ms === 30000).length;
     x.lc.setRoomList([]);
     await x.quiet();
     eq('sweep: none on a page that needs no movie in pieces', sweeps(), 0);
     await x.lc.roll(MOVIE, { pos: 0 });
     await x.lc.roll(MOVIE, { pos: 0 });
-    for (const [f] of x.later.splice(0)) f();
+    for (const [f] of x.longTimers.splice(0)) f();
     await x.tick();
     const left = Object.keys((await x.index()).rolls).map(id => id[0]);
     eq('sweep: what is two weeks old goes, and its folder', left.sort(), ['c', MOVIE[0]]);
@@ -1625,7 +1629,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   });
   const download = (o?: Partial<Job>): Job => ({
     ...{ itemId: id, auto: false, state: 'downloading', ctrl: new AbortController() },
-    ...{ samples: [], speed: 0, t0: 0, hidden0: false },
+    ...{ samples: [], bytesPerS: 0, t0: 0, hidden0: false },
     ...o
   });
   const fresh = (rec?: CopyRecord) => {
@@ -1787,7 +1791,7 @@ eq('PartSink: an exact multiple leaves no empty tail part', x.rec.parts, [10, 10
   const fill = (o: Partial<Session>): Session => {
     const s: Session = {
       ...{ itemId: mv.Id, job: { itemId: mv.Id, auto: true }, play: false, now: false, pos: 0, closed: false },
-      ...{ files: new Map(), fetch: { i: 0, ctrl: new AbortController() }, bursting: false, samples: [], speed: 0 },
+      ...{ files: new Map(), fetch: { i: 0, ctrl: new AbortController() }, bursting: false, samples: [], bytesPerS: 0 },
       ...{ ix: null, ...o }
     };
     cur = s;

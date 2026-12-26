@@ -12,6 +12,10 @@ function typeIn(field, text) {
 function lostPointer() {
   document.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
 }
+function whenReadyOrLate(ready, then, tries = 200) {
+  if (ready() || !tries) then();
+  else setTimeout(() => whenReadyOrLate(ready, then, tries - 1), 10);
+}
 var uncaught = [];
 window.addEventListener('error', function (e) {
   uncaught.push(e.message);

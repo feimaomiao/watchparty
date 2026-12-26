@@ -12,12 +12,12 @@ import {
   startAhead,
   visibleMs
 } from '../loading.ts';
-import { driftAction, gated, reachable, resumeDue, seekStuck, targetPos } from '../timeline.ts';
+import { driftAction, gated, reachable, resumeDue, seekFlagStale, targetPos } from '../timeline.ts';
 import type { Player, Timeline } from '../app.ts';
 import { isHeld } from '../player/elements.ts';
 import { R } from '../page/core.ts';
 import { msg } from '../page/stage.ts';
-import { sNow, send } from '../page/wire.ts';
+import { sNow, send, sendOnce } from '../page/wire.ts';
 import { askSound, isRefusal, needClick, soundCheck, soundReady } from './sound.ts';
 
 const lead = (p: Player): number => (p.kind === 'file' ? 0.05 : 0.3);
@@ -115,9 +115,7 @@ export function checkReady(): void {
   const ahead = startAhead(v.buffered, v.currentTime, true);
   if (!readyEnough(ahead, p.kind === 'file', end ? end - at : 0, wantAhead(READY_AHEAD_S))) return;
   if (tl.phase === 'starting' && !soundReady(checkReady)) return;
-  R.sentReadyRev = tl.rev;
-  send({ type: 'tl-ready', rev: tl.rev });
-  R.tel('ready');
+  if (sendOnce('sentReadyRev', { type: 'tl-ready', rev: tl.rev })) R.tel('ready');
 }
 function stuckCheck(p: Player, v: HTMLVideoElement, tl: Timeline): void {
   if (!p.jf) return;
@@ -155,8 +153,8 @@ function holeCheck(p: Player, v: HTMLVideoElement): void {
 }
 
 export function sendEnded(): void {
-  if (!R.TL || (R.TL.phase !== 'playing' && R.TL.phase !== 'waiting') || R.sentEndedRev === R.TL.rev) return;
-  if (send({ type: 'tl-ended', rev: R.TL.rev })) R.sentEndedRev = R.TL.rev;
+  if (!R.TL || (R.TL.phase !== 'playing' && R.TL.phase !== 'waiting')) return;
+  sendOnce('sentEndedRev', { type: 'tl-ended', rev: R.TL.rev });
 }
 export function sayStalled(v: HTMLVideoElement): void {
   if (R.P?.v !== v || R.TL?.phase !== 'playing' || sNow() < R.TL.at || v.readyState >= 3 || R.waitOn) return;
@@ -183,7 +181,7 @@ export function lookAgain(): void {
 }
 
 export function checkPlayer(p: Player, v: HTMLVideoElement, tl: Timeline): boolean {
-  if (seekStuck(R.seeking, v.seeking, Date.now() - seekAt)) R.seeking = false;
+  if (seekFlagStale(R.seeking, v.seeking, Date.now() - seekAt)) R.seeking = false;
   checkReady();
   stuckCheck(p, v, tl);
   heldCheck(p, tl);

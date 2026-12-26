@@ -3,7 +3,7 @@ import { roomSetting } from '../../shared/room-settings.ts';
 import { lsGet, lsSet } from '../../shared/storage.ts';
 import { R } from './core.ts';
 import type { Host, Link } from '../host.ts';
-import { roomSettingGet, roomSettingPut } from '../kept.ts';
+import { roomSettingGet, roomSettingPut, startRoomSettingsEmpty } from '../kept.ts';
 import { linkAdd, linkStandIn, linkSummary, readSamples } from '../link.ts';
 import type { Sample } from '../link.ts';
 
@@ -23,7 +23,11 @@ export function setPrefOf(room: string | null, k: string, v: string | null): voi
     roomSettingPut(localStorage, room, k, v, Date.now());
   } catch {}
 }
-export const freshRoom = (id: string): void => setPrefOf(id, 'wp_lc_ahead', null);
+export function startSettingsEmpty(room: string): void {
+  try {
+    startRoomSettingsEmpty(localStorage, room, Date.now());
+  } catch {}
+}
 
 const LINK_KEY = 'wp_link';
 const samples = (): Sample[] => readSamples(parseJson(lsGet(LINK_KEY))) ?? [];

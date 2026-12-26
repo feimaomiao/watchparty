@@ -1,4 +1,5 @@
 import { codeOf } from '../shared/errors.ts';
+import { liftDeletion } from './index-file.ts';
 import type { CopyStatus, ListItem, NowState } from './app.ts';
 import { autoFetch, autoWanted } from './ahead.ts';
 import { download, stop } from './download.ts';
@@ -11,7 +12,7 @@ import { movieHow, wholeOnly } from './plans.ts';
 import { roomOrder } from './play.ts';
 import { recState, rollBytes } from './record.ts';
 import { copyEvent } from './report.ts';
-import { ahead, playCopies, pref, setPref, setStreamOnly, streamOnly } from './settings.ts';
+import { TEST_PREFS, ahead, playCopies, pref, setPref, setStreamOnly, streamOnly } from './settings.ts';
 import { deletedHere, resolved, room, share, st, token, tries } from './state.ts';
 import { saveIndex, savedHere } from './store.ts';
 import { slotText } from './words.ts';
@@ -52,7 +53,7 @@ export function roomTick(): void {
     return;
   }
   if (!st.enabled || !st.idx || st.job || room.busy || streamOnly() || !token()) return;
-  if (Date.now() - room.quietAt < (+pref('wp_lc_room_quiet_ms', '0') || ROOM_QUIET_MS)) return;
+  if (Date.now() - room.quietAt < (+pref(TEST_PREFS.roomQuietMs, '0') || ROOM_QUIET_MS)) return;
   const movies = playCopies() ? room.list.filter(x => x.Type === 'Movie' && !savedHere(x.Id)) : [];
   const eps = ahead() > 0 ? room.list.filter(x => x.Type !== 'Movie') : [];
   const first = roomOrder(eps, movies, autoWanted);
@@ -103,7 +104,7 @@ function roomNext(): string | null {
 const roomItem = (id: string): ListItem | undefined => room.list.find(x => String(x.Id).toLowerCase() === id);
 function liftMark(id: string): boolean {
   if (!st.idx || !deletedHere(id)) return false;
-  st.idx.done[id] = -Date.now();
+  liftDeletion(st.idx.done, id);
   return true;
 }
 function liftRoomMarks(): Promise<void> {

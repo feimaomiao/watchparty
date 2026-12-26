@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from watchparty.jsonfile import Json
 
 log = logging.getLogger("watchparty")
+EMOTE_REV_MAX = 1_000_000_000
 
 DEFAULTS: Config = {
     "instanceName": "Watch Party",
@@ -168,8 +169,8 @@ def validate_config(data: object) -> tuple[Config, None] | tuple[None, str]:
         return None, "sevenTv.setIds must have 1-20 entries"
     cfg["sevenTv"] = {"enabled": stv["enabled"], "setIds": clean}
     er = cfg["emoteRev"]
-    if isinstance(er, bool) or not isinstance(er, int) or not (0 <= er <= 1_000_000_000):
-        return None, "emoteRev must be an integer 0-1000000000"
+    if isinstance(er, bool) or not isinstance(er, int) or not (0 <= er <= EMOTE_REV_MAX):
+        return None, "emoteRev must be an integer 0-%d" % EMOTE_REV_MAX
     cs = cfg["callStun"]
     if not isinstance(cs, list) or len(cs) > 4 or not all(isinstance(u, str) and _STUN_URL_RE.match(u) for u in cs):
         return None, "callStun must be up to 4 stun: addresses (e.g. stun:stun.cloudflare.com:3478)"
@@ -263,16 +264,14 @@ def load_config(path: str) -> Config:
         log.warning("config: %s can't be read (%s); running with the defaults", path, e)
         raw = {}
     raw = dict(raw) if isinstance(raw, dict) else {}
-    for _ in range(len(DEFAULTS) + 1):
-        cfg, err = validate_config(raw)
-        if cfg is not None:
-            return cfg
-        m = re.match(r"[A-Za-z]*", err or "")
-        key = m.group(0) if m else ""
-        if key not in raw:
-            break
-        log.warning("config: %s; %s is at its default until it is fixed or saved in /admin", err, key)
-        del raw[key]
+    for key in list(raw):
+        _, err = validate_config({key: raw[key]})
+        if err:
+            log.warning("config: %s; %s is at its default until it is fixed or saved in /admin", err, key)
+            del raw[key]
+    cfg, err = validate_config(raw)
+    if cfg is not None:
+        return cfg
     log.warning("config: %s; running with the defaults", err)
     return copy.deepcopy(DEFAULTS)
 

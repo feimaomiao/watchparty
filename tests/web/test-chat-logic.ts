@@ -427,7 +427,7 @@ test('pop-ups: 5 s each, four at most, a key takes the last one’s place, the t
     const all = () => notices.get().all.map(n => (n.out ? '(' + n.text + ')' : n.text));
     assert.strictEqual(notice(''), null);
     assert.strictEqual(notice(null), null);
-    assert.match(there(notice('— one —')), /^n\d+$/);
+    assert.match(there(notice('one')), /^n\d+$/);
     assert.strictEqual(notice('paused', 'play', 'pause'), 'play');
     mock.timers.tick(3000);
     assert.strictEqual(notice('playing', 'play', 'play_arrow'), 'play');
@@ -458,5 +458,32 @@ test('pop-ups: 5 s each, four at most, a key takes the last one’s place, the t
   } finally {
     mock.timers.reset();
     Reflect.deleteProperty(globalThis, '__WATCHPARTY_TEST__');
+  }
+});
+
+test('emotes: one fetch at a time, one more for what came meanwhile, and the first map is no news', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const real = globalThis.fetch,
+    asked: ((r: Response) => void)[] = [];
+  Object.assign(globalThis, { fetch: () => new Promise<Response>(answer => asked.push(answer)), Image: class {} });
+  const answer = async (i: number, rev: number, names: string[]) => {
+    const emotes = dict<{ url: string }>();
+    for (const name of names) emotes[name] = { url: name };
+    there(asked[i])(new Response(JSON.stringify({ rev, emotes })));
+    for (let n = 0; n < 5; n++) await new Promise(done => setImmediate(done));
+  };
+  const said = () => notices.get().all.map(n => n.text);
+  try {
+    for (const rev of [1, 2, 3]) onFrame({ type: 'emotes', rev });
+    assert.strictEqual(asked.length, 1);
+    await answer(0, 1, ['KEKW']);
+    assert.deepStrictEqual([asked.length, state.emoteRev, said()], [2, 1, []]);
+    await answer(1, 3, ['KEKW', 'catJAM']);
+    assert.deepStrictEqual([asked.length, state.emoteRev, said()], [2, 3, ['emotes added: catJAM']]);
+    mock.timers.tick(6000);
+  } finally {
+    globalThis.fetch = real;
+    state.emoteRev = 0;
+    mock.timers.reset();
   }
 });

@@ -24,14 +24,17 @@ function dockHideMs(): number {
 }
 function dockBusy(): boolean {
   const d = state.dock,
-    { menu, settings, tray } = dockStore.get();
-  if (state.stkDrag || tray) return true;
+    { callMenuOpen, settings, stickerTrayOpen } = dockStore.get();
+  if (state.stkDrag || stickerTrayOpen) return true;
   const at = document.activeElement;
   let focused = !!d && !!at && d.contains(at);
   try {
     focused &&= !!at?.matches(':focus-visible');
   } catch {}
-  return !!d && (d.classList.contains('wp-box--drag') || focused || settings || menu || !!state.callSnap?.audioBlocked);
+  return (
+    !!d &&
+    (d.classList.contains('wp-box--drag') || focused || settings || callMenuOpen || !!state.callSnap?.audioBlocked)
+  );
 }
 export function renderDockLook(): void {
   const d = state.dock;

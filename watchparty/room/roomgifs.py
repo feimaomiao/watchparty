@@ -23,7 +23,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("watchparty")
 
 
-async def keep_file(files: FileStore, name: str, data: bytes, check: Callable[[], None]) -> OwnGif:
+async def keep_file[T](
+    files: FileStore, name: str, data: bytes, check: Callable[[], None], list_it: Callable[[OwnGif], T]
+) -> T:
     check()
     ext, w, h = rules.check_file(data)
     try:
@@ -36,7 +38,11 @@ async def keep_file(files: FileStore, name: str, data: bytes, check: Callable[[]
     except GifRefused:
         files.drop(fid, ext)
         raise
-    return {"name": name, "id": fid, "ext": ext, "w": w, "h": h, "size": len(data)}
+    return list_it({"name": name, "id": fid, "ext": ext, "w": w, "h": h, "size": len(data)})
+
+
+def may_remove(added_by: str, user: str, room_by: str | None) -> bool:
+    return user in (added_by, room_by)
 
 
 class RoomGifs:
@@ -60,8 +66,12 @@ class RoomGifs:
                 raise GifRefused(404, "This room is gone.")
             rules.check_set(rules.ROOM, room.party.gifs, name, len(data))
 
-        gif = Gif(**await keep_file(self.files, name, data, check), by=user)
-        room.party.gifs.append(gif)
+        def list_it(kept: OwnGif) -> Gif:
+            gif = Gif(**kept, by=user)
+            room.party.gifs.append(gif)
+            return gif
+
+        gif = await keep_file(self.files, name, data, check, list_it)
         self.hub.save_history()
         log.info("gif added id=%s by=%s name=%s bytes=%d", rid, user, name, len(data))
         await self._tell(room, "add", name, user)
@@ -72,7 +82,7 @@ class RoomGifs:
         gif = next((g for g in room.party.gifs if g["id"] == fid), None)
         if gif is None:
             raise GifRefused(404, "That GIF is gone already.")
-        if user not in (gif["by"], room.party.meta.get("by")):
+        if not may_remove(gif["by"], user, room.party.meta.get("by")):
             raise GifRefused(403, "Only who added it, or the room's creator, can remove it.")
         room.party.gifs.remove(gif)
         self.forget([gif])

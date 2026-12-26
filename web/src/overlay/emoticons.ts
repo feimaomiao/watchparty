@@ -1,6 +1,8 @@
+import type { EMOTICON_GLYPHS } from '../shared/limits.gen.ts';
 import type { Emoticon, Token } from './app.ts';
 
-const EMOTICONS: readonly (readonly [name: string, char: string, label: string])[] = [
+type Glyph = (typeof EMOTICON_GLYPHS)[number];
+const EMOTICONS: readonly (readonly [name: string, char: Glyph, label: string])[] = [
   [':)', '🙂', 'smile'],
   [':-)', '🙂', 'smile'],
   ['=)', '🙂', 'smile'],

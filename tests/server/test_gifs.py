@@ -5,6 +5,7 @@ import dataclasses
 import json
 import os
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import aiohttp
@@ -17,6 +18,7 @@ from watchparty import keys
 from watchparty.app import create_app
 from watchparty.chat import gifs as g
 from watchparty.messages import GifsOut, StickerNoOut, StickerOut
+from watchparty.room.roomgifs import may_remove
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -298,6 +300,12 @@ def test_a_room_that_filled_up_or_went_while_the_file_came_in(monkeypatch: pytes
         await runner.cleanup()
 
     asyncio.run(scenario())
+
+
+def test_who_may_remove_a_gif_is_what_the_page_shows() -> None:
+    vectors = Path(__file__).parents[1] / "fixtures/may_remove_gif.json"
+    for case in json.loads(vectors.read_text(encoding="utf-8")):
+        assert may_remove(case["by"], case["user"], case["roomBy"]) is case["may"], case
 
 
 def test_only_who_added_it_or_the_creator_removes_it() -> None:

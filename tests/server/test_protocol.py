@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -34,9 +35,13 @@ export function hear(text: string): string {
 """
 
 
-def test_the_file_is_what_the_generator_makes() -> None:
-    have = gen_protocol.OUT.read_text(encoding="utf-8")
-    assert have == gen_protocol.protocol(), "run: node tests/toolchain.ts run tests/gen_protocol.py"
+@pytest.mark.parametrize(
+    ("out", "make"),
+    [(gen_protocol.OUT, gen_protocol.protocol), (gen_protocol.LIMITS_OUT, gen_protocol.limits)],
+    ids=["protocol", "limits"],
+)
+def test_the_file_is_what_the_generator_makes(out: Path, make: Callable[[], str]) -> None:
+    assert out.read_text(encoding="utf-8") == make(), "run: node tests/toolchain.ts run tests/gen_protocol.py"
 
 
 def tsc(here: Path, edit: tuple[str, str, str] | None) -> str:
@@ -45,6 +50,7 @@ def tsc(here: Path, edit: tuple[str, str, str] | None) -> str:
     shutil.copy(ROOT / "tests/gen_protocol.py", here / "tests")
     shutil.copytree(ROOT / SHARED, here / SHARED)
     shutil.copy(ROOT / "tsconfig.json", here)
+    shutil.copy(ROOT / ".prettierrc.json", here)
     others = sorted(set(message_types(ServerMessage)) - {"present", "timeline"})
     page = PAGE % "".join("    case '%s':\n" % t for t in others)
     (here / "web/src/page.ts").write_text(page, encoding="utf-8")

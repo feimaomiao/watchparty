@@ -39,11 +39,18 @@ export function roomSettingPut(
     s = was ?? { v: dict<string>() };
   if (v === null) delete s.v[k];
   else s.v[k] = String(v);
+  keep(ls, id, s, now);
+  if (!was) pruneRoomSettings(ls);
+}
+export function startRoomSettingsEmpty(ls: Store, id: string, now: number): void {
+  keep(ls, id, { v: dict<string>() }, now);
+  pruneRoomSettings(ls);
+}
+function keep(ls: Store, id: string, s: Shaped<typeof readKept>, now: number): void {
   s.at = now;
   try {
     ls.setItem(SET_KEY + id, JSON.stringify(s));
   } catch {}
-  if (!was) pruneRoomSettings(ls);
 }
 function pruneRoomSettings(ls: Store): void {
   const all = [];

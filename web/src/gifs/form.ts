@@ -1,6 +1,7 @@
 import type { OwnGif } from '../shared/protocol.gen.ts';
 import { createStore, type Readable } from '../ui/store.ts';
-import { GIF_MAX, gifName } from './names.ts';
+import { GIF_MAX } from '../shared/limits.gen.ts';
+import { gifName } from './names.ts';
 import { whyNot } from '../home/api.ts';
 import type { GifSet } from './sets.ts';
 
@@ -41,7 +42,7 @@ export function createForm<G extends OwnGif>(
   return {
     store,
     pick(file) {
-      drop(file.size > GIF_MAX ? 'That file is over 8 MB.' : '');
+      drop(file.size > GIF_MAX ? `That file is over ${GIF_MAX >> 20} MB.` : '');
       if (file.size > GIF_MAX) return;
       const name = typed ? store.get().name : gifName(file.name);
       store.set({ file, url: pictures.createObjectURL(file), name });

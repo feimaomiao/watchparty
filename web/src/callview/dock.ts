@@ -36,7 +36,7 @@ export function drawDock(next: Partial<DockShown>): void {
   else focusOn(first());
 }
 
-export const chatButton = (chat: boolean, unread: string): void => drawDock({ chat, unread });
+export const chatButton = (chatOpen: boolean, unread: string): void => drawDock({ chatOpen, unread });
 
 export function renderDock(snap: Snapshot | null): void {
   const now = callShown(snap, callButtonView(snap), currentLayout().pure, !!popWin());
@@ -60,11 +60,11 @@ export function pickChip({ who, hidden }: MoreChip): void {
 }
 
 export function toggleCallMenu(force?: boolean): void {
-  const { menu, call, callOff, inCall } = dockStore.get(),
-    open = (force ?? !menu) && !callOff && !inCall && call !== 'hidden';
-  if (open === menu) return;
+  const { callMenuOpen, call, callOff, inCall } = dockStore.get(),
+    open = (force ?? !callMenuOpen) && !callOff && !inCall && call !== 'hidden';
+  if (open === callMenuOpen) return;
   const top = state.dock?.getBoundingClientRect().top ?? 0;
-  drawDock(open ? { menu: true, menuUp: top > window.innerHeight / 2 } : { menu: false });
+  drawDock(open ? { callMenuOpen: true, callMenuUp: top > window.innerHeight / 2 } : { callMenuOpen: false });
 }
 /** Into the call: in this very click, which the browser's prompt and voice isolation's AudioContext need. */
 export function join(cam: boolean): void {

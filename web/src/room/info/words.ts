@@ -70,12 +70,14 @@ const NOTHING: Omit<Says, 'title'> = {
   together: null,
   strip: null
 };
-const ART_W = Math.min(1920, Math.ceil((window.innerWidth * (window.devicePixelRatio || 1)) / 480) * 480);
+let artW = 0;
+const artWidth = (): number =>
+  (artW ||= Math.min(1920, Math.ceil((window.innerWidth * (window.devicePixelRatio || 1)) / 480) * 480));
 const LOGO_W = 800;
 const TILE_W = 480;
 const FACES = 4;
 
-const backdrop = (it: Item) => imageUrl(R.JF, infoArt(it).backdrop, ART_W);
+const backdrop = (it: Item) => imageUrl(R.JF, infoArt(it).backdrop, artWidth());
 const titleOf = (it: Item, name = it.Name ?? '') => ({ name, logo: imageUrl(R.JF, infoArt(it).logo, LOGO_W) });
 const where = (it: Item) => epWhere(it, R.TL, R.sNow());
 

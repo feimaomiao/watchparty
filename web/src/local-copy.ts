@@ -2,7 +2,7 @@ import { NEXT_TRIES, pauseAuto } from './copies/ahead.ts';
 import type { CopyAnswer, LocalCopy } from './copies/app.ts';
 import { brings, callOn } from './copies/feed.ts';
 import { loadIndex } from './copies/opening.ts';
-import { isCopyUrl, movieOf, onChange } from './copies/page.ts';
+import { isCopyUrl, movieOf, onChange, throwLater } from './copies/page.ts';
 import { settled, standAside } from './copies/pieces/end.ts';
 import { status as rollStatus, sweepSoon } from './copies/pieces/fill.ts';
 import { open as openPieces } from './copies/pieces/open.ts';
@@ -161,7 +161,8 @@ function copyOf(id: string, ms: ItemSource, audio: number | null | undefined, ea
   );
 }
 
-const DRIVE_MS = 500;
+const DRIVE_MS = 500,
+  READY_AT_LATEST_MS = 4000;
 interface Source {
   every: number;
   tick: () => void;
@@ -175,9 +176,7 @@ function drive(sources: Source[]): void {
     try {
       s.tick();
     } catch (e) {
-      setTimeout(() => {
-        throw e;
-      }, 0);
+      throwLater(e);
     }
   }
 }
@@ -262,7 +261,7 @@ const forTests = {
   storageReport
 };
 window.__WP_LC_TEST__ = forTests;
-setTimeout(() => readyResolve(), 4000);
+setTimeout(() => readyResolve(), READY_AT_LATEST_MS);
 listen();
 window.__wpLcShare = () => !!shareJob() || Date.now() - share.endedAt < SHARE_TAG_MS;
 window.__wpLocalCopy = api;

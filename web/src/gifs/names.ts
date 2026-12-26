@@ -1,5 +1,3 @@
-export const GIF_MAX = 8 * 1024 * 1024;
-
 export function gifName(file: string | null | undefined): string {
   const n = (file ?? '')
     .replace(/\.[^.]*$/, '')

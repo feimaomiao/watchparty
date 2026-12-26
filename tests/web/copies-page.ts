@@ -42,7 +42,7 @@ const JELLYFIN = {
   original: { Id: 'm', SupportsDirectPlay: true, Size: 8, Container: 'mp4' },
   convert: { Id: 'm', TranscodingUrl: '/v/stream.mp4?a=1', Container: 'mkv' }
 };
-interface Slot {
+interface BookingAnswer {
   ok?: boolean;
   file?: string;
   ver?: string;
@@ -51,7 +51,7 @@ interface Slot {
   busy?: { user: string; name?: string };
   status?: number;
 }
-const SLOT: Record<'cached' | 'fetching' | 'direct', Slot> = {
+const SLOT: Record<'cached' | 'fetching' | 'direct', BookingAnswer> = {
   cached: { ok: true, file: 'ticket', ver: 'v1', source: 'cache' },
   fetching: { ok: true, lease: 'L', file: 'ticket', ver: 'v1', source: 'jellyfin' },
   direct: { ok: true, lease: 'L' }
@@ -63,9 +63,9 @@ type Step = 'root' | 'item' | 'plan' | 'free' | 'slot' | 'dir' | 'save' | 'retry
 export interface PageOptions {
   kind?: Kind;
   type?: 'Episode' | 'Movie';
-  index?: object;
-  files?: [folder: string, name: string, bytes: string][];
-  on?: boolean;
+  savedIndex?: object;
+  savedFiles?: [folder: string, name: string, bytes: string][];
+  partyCopies?: boolean;
   locks?: TabLocks;
   afterFirstLook?: (disk: Folder) => Promise<void>;
 }
@@ -141,9 +141,9 @@ const json = (s: string | undefined): unknown => JSON.parse(s ?? '');
 export async function page({
   kind = 'original',
   type = 'Episode',
-  index,
-  files = [],
-  on = true,
+  savedIndex,
+  savedFiles = [],
+  partyCopies = true,
   locks,
   afterFirstLook
 }: PageOptions = {}) {
@@ -151,29 +151,39 @@ export async function page({
     leases = new Set<string>(),
     toasts: string[] = [],
     posts: Record<string, unknown>[] = [],
-    later: [f: () => void, ms: number][] = [];
+    longTimers: [f: () => void, ms: number][] = [];
   const state: {
     hold: Step | null;
     holdAfter: Step | null;
     at: Step | null;
-    slot: Slot | null;
+    bookingAnswer: BookingAnswer | null;
     full?: string;
     cut?: boolean;
     offline?: boolean;
+    quietIndex?: boolean;
     asks?: () => void;
-  } = { hold: null, holdAfter: null, at: null, slot: kind === 'original' ? null : SLOT[kind] };
+  } = { hold: null, holdAfter: null, at: null, bookingAnswer: kind === 'original' ? null : SLOT[kind] };
   const p = Object.assign(state, {
     media,
     leases,
     takes: 0,
     toasts,
     posts,
-    skew: 0,
-    planned: 200,
+    clockAheadMs: 0,
+    planStatus: 200,
     streamOnly: false,
-    later,
+    longTimers,
     kept: new Map([['wp_lc_partsize', String(MB)]]),
-    ix: { ok: true, ver: 'v1', init: 9, from: 0, frags: [[9, 3 * MB - 9, 0, 9]], end: 3 * MB, size: 3 * MB, done: true }
+    serverIndex: {
+      ok: true,
+      ver: 'v1',
+      init: 9,
+      from: 0,
+      frags: [[9, 3 * MB - 9, 0, 9]],
+      end: 3 * MB,
+      size: 3 * MB,
+      done: true
+    }
   });
   let letGo = (): void => {
     throw new Error('no step waits');
@@ -256,8 +266,8 @@ export async function page({
   const put = async (d: Folder, name: string, x: string) => {
     (await d.getFileHandle(name, { create: true })).data = new Blob([x]);
   };
-  for (const [d, name, x] of files) await put(await disk.getDirectoryHandle(d, { create: true }), name, x);
-  if (index) await put(disk, 'index.json', JSON.stringify(index));
+  for (const [d, name, x] of savedFiles) await put(await disk.getDirectoryHandle(d, { create: true }), name, x);
+  if (savedIndex) await put(disk, 'index.json', JSON.stringify(savedIndex));
 
   const answer = (j: object, status = 200) => ({ ok: status < 300, status, json: () => Promise.resolve(j) });
   const body = (n: number, signal: AbortSignal, status: number) => {
@@ -274,22 +284,26 @@ export async function page({
   async function fetched(url: string, o: Request = {}) {
     if (/PlaybackInfo/.test(url)) {
       await step('plan');
-      return answer({ MediaSources: [JELLYFIN[kind === 'original' ? kind : 'convert']] }, p.planned);
+      return answer({ MediaSources: [JELLYFIN[kind === 'original' ? kind : 'convert']] }, p.planStatus);
     }
     if (/copies\/slot/.test(url)) {
       const said = there(readAsk(json(o.body)));
       if (said.op === 'free') p.leases.delete(there(said.lease));
       if (said.op !== 'take') return answer({ ok: true });
       p.takes++;
-      const { lease } = there(p.slot);
+      const { lease } = there(p.bookingAnswer);
       if (lease) p.leases.add(lease);
       await step('slot');
-      const slot = there(p.slot);
+      const slot = there(p.bookingAnswer);
       return answer(slot, slot.status ?? (slot.busy ? 409 : 200));
     }
     if (/copies\/index/.test(url)) {
       p.asks?.();
-      return answer(p.ix);
+      if (p.quietIndex)
+        return new Promise<never>((_, gone) =>
+          there(o.signal).addEventListener('abort', () => gone(new DOMException('aborted', 'AbortError')))
+        );
+      return answer(p.serverIndex);
     }
     if (/telemetry/.test(url)) {
       if (p.offline) throw new TypeError('Failed to fetch');
@@ -309,7 +323,7 @@ export async function page({
   }
   class Clock extends Date {
     static now() {
-      return Date.now() + p.skew;
+      return Date.now() + p.clockAheadMs;
     }
   }
   const heard = new Map<string, (e: object) => void>(),
@@ -322,7 +336,7 @@ export async function page({
     addEventListener() {},
     removeEventListener() {},
     __wpHost: {
-      config: () => Promise.resolve({ partyCopies: on }),
+      config: () => Promise.resolve({ partyCopies }),
       roomSetting: () => false,
       streamOnly: () => p.streamOnly,
       user: () => 'carol',
@@ -357,7 +371,7 @@ export async function page({
     console,
     Date: Clock,
     setTimeout: (f: () => void, ms: number) => {
-      if (ms > 4000) return void p.later.push([f, ms]);
+      if (ms > 4000) return void p.longTimers.push([f, ms]);
       if (ms === 3000 && p.hold === 'retry') return void step('retry').then(f);
       return setTimeout(f, 1);
     },
@@ -434,7 +448,7 @@ export async function page({
     reached: (name: Step) => until(name, () => p.at === name),
     tick,
     quiet: () => {
-      p.skew += 60000;
+      p.clockAheadMs += 60000;
       return tick();
     },
     play: () =>

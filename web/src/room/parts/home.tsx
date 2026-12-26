@@ -13,7 +13,7 @@ import { Side } from '../../home/side.tsx';
 import { createThisRoom } from '../../home/this-room.ts';
 import type { Part, RoomCore, RoomHome, RoomState } from '../app.ts';
 import { el, onClick } from '../dom.ts';
-import { BASE, R } from '../page/core.ts';
+import { R } from '../page/core.ts';
 import { epWhere } from '../shows.ts';
 import { readUsers } from '../../shared/jellyfin.ts';
 import { keepSignIn } from '../../shared/sign-in.ts';
@@ -50,7 +50,7 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
     sure: ask.sure,
     async remove() {
       await api('DELETE', '/rooms/' + R.roomId);
-      location.href = BASE + '/';
+      location.href = R.BASE + '/';
     }
   });
   function renderRoomSet(fresh = false) {
@@ -107,9 +107,9 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
       rooms: () => lobby.store.get().rooms,
       preview: theme => R.previewTheme(theme),
       made(id, prefs) {
-        R.freshRoom(id);
+        R.startSettingsEmpty(id);
         for (const [key, value] of prefs) R.setPrefOf(id, key, value);
-        location.href = BASE + '/room/' + id;
+        location.href = R.BASE + '/room/' + id;
       }
     });
     let opener: HTMLElement | null = null;
@@ -130,7 +130,7 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
           sheets={sheets}
           lobby={lobby}
           profile={profile}
-          at={{ base: BASE, jellyfin: R.JF }}
+          at={{ base: R.BASE, jellyfin: R.JF }}
           newRoom={button => {
             opener = button;
             sheets.nav(false);
@@ -174,7 +174,15 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
     draw() {
       mount(
         el('wp-side'),
-        <Side sheets={sheets} profile={profile} placer={placer} room={room} base={BASE} signOut={R.signOut} ask={ask} />
+        <Side
+          sheets={sheets}
+          profile={profile}
+          placer={placer}
+          room={room}
+          base={R.BASE}
+          signOut={R.signOut}
+          ask={ask}
+        />
       );
     }
   };

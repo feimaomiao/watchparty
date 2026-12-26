@@ -23,6 +23,22 @@ EMOTE_POLL_SEC = 1200
 EMOTE_RETRY_SEC = 60
 
 
+def _persist_emote_rev(app: web.Application, cfg: Config) -> None:
+    state = app[keys.CONFIG_STATE]
+    if not state["on_disk_ok"]:
+        if not state["warned_unpersisted"]:
+            log.warning(
+                "not persisting emoteRev: config.json on disk is invalid and was left "
+                "untouched for the operator to fix; serving the new map from memory only"
+            )
+            state["warned_unpersisted"] = True
+        return
+    try:
+        cfgmod.save_config(app[keys.CONFIG_PATH], cfg)
+    except OSError as e:
+        log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
+
+
 async def refresh_emotes(app: web.Application) -> bool:
     fetcher = app[keys.EMOTE_FETCH]
     if fetcher is None:
@@ -33,18 +49,7 @@ async def refresh_emotes(app: web.Application) -> bool:
     changed = await cache.refresh(fetcher, stv.get("setIds", []), enabled)
     if changed:
         cfg["emoteRev"] = cache.rev
-        state = app[keys.CONFIG_STATE]
-        if state["on_disk_ok"]:
-            try:
-                cfgmod.save_config(app[keys.CONFIG_PATH], cfg)
-            except OSError as e:
-                log.warning("cannot persist emoteRev (%s); serving new map anyway", e)
-        elif not state["warned_unpersisted"]:
-            log.warning(
-                "not persisting emoteRev: config.json on disk is invalid and was left "
-                "untouched for the operator to fix; serving the new map from memory only"
-            )
-            state["warned_unpersisted"] = True
+        _persist_emote_rev(app, cfg)
     rooms_changed = await cache.refresh_rooms(fetcher, room_sets(hub), enabled)
     if changed:
         for g, room in list(hub.rooms.items()):

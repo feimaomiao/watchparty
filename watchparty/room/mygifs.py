@@ -27,8 +27,11 @@ class MyGifs:
         rules.check_set(rules.MINE, self.profiles.gifs(user), name, size)
 
     async def add(self, user: str, name: str, data: bytes) -> OwnGif:
-        gif = await keep_file(self.profiles.gif_files, name, data, lambda: self.check(user, name, len(data)))
-        self.profiles.add_gif(user, gif)
+        def list_it(kept: OwnGif) -> OwnGif:
+            self.profiles.add_gif(user, kept)
+            return kept
+
+        gif = await keep_file(self.profiles.gif_files, name, data, lambda: self.check(user, name, len(data)), list_it)
         self.hub.flush_profiles()
         log.info("own gif added by=%s name=%s bytes=%d", user, name, len(data))
         await self._tell(user)

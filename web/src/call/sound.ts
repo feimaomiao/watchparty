@@ -278,13 +278,8 @@ export function applyVol(peer: Peer): void {
   if (!ctx || !tr || !boostAll) {
     // the element alone (a NaN volume throws, and froze emit())
     boostOff(peer);
-    const off = !!locked && v === 0;
-    if (peer.boostMuted && !off) {
-      peer.boostMuted = false;
-      peer.audioEl.muted = false;
-    }
+    setOurMute(peer, peer.audioEl, !!locked && v === 0);
     peer.audioEl.volume = Math.min(1, v);
-    if (off) muteOurs(peer.audioEl, peer);
     return;
   }
   let b = peer.boost;
@@ -303,12 +298,12 @@ export function applyVol(peer: Peer): void {
   b.v = v;
   b.gain.gain.value = v / VOL_MAX;
   peer.audioEl.volume = 1;
-  muteOurs(peer.audioEl, peer);
+  setOurMute(peer, peer.audioEl, true);
 }
-function muteOurs(el: HTMLAudioElement, peer: Peer): void {
-  if (el.muted) return;
-  el.muted = true;
-  peer.boostMuted = true;
+function setOurMute(peer: Peer, el: HTMLAudioElement, mute: boolean): void {
+  if (mute ? el.muted : !peer.mutedByUs) return;
+  el.muted = mute;
+  peer.mutedByUs = mute;
 }
 export function setPeerVolume(user: string, v?: number | null, muted?: boolean): void {
   if (!user) return;

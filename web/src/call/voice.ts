@@ -15,30 +15,30 @@ export function dbOf(level: number): number {
   return level > 0 ? Math.max(DB_SILENT, (20 * Math.log(level)) / Math.LN10) : DB_SILENT;
 }
 export interface Duck {
-  armMs: number;
-  holdMs: number;
+  loudMs: number;
+  holdLeftMs: number;
   depth: number;
 }
 export function duckStep(st: Duck, db: number, dtMs: number, D: typeof DUCK): Duck {
   const dt = dtMs > 0 ? dtMs : 0,
     up = Math.min(dt, D.stepMs);
-  let arm = st.armMs;
-  const hold = st.holdMs,
+  let loud = st.loudMs;
+  const holdLeft = st.holdLeftMs,
     depth = st.depth;
   let voice: boolean;
   if (depth > 0) {
-    arm = 0;
+    loud = 0;
     voice = db >= D.keepDb;
   } else {
-    arm = db >= D.openDb ? arm + up : 0;
-    voice = arm >= D.armMs;
+    loud = db >= D.openDb ? loud + up : 0;
+    voice = loud >= D.armMs;
   }
-  if (voice) return { armMs: 0, holdMs: D.holdMs, depth: Math.min(1, depth + up / D.attackMs) };
-  const left = dt - hold;
+  if (voice) return { loudMs: 0, holdLeftMs: D.holdMs, depth: Math.min(1, depth + up / D.attackMs) };
+  const releasing = dt - holdLeft;
   return {
-    armMs: arm,
-    holdMs: Math.max(0, hold - dt),
-    depth: left > 0 ? Math.max(0, depth - left / D.releaseMs) : depth
+    loudMs: loud,
+    holdLeftMs: Math.max(0, holdLeft - dt),
+    depth: releasing > 0 ? Math.max(0, depth - releasing / D.releaseMs) : depth
   };
 }
 

@@ -2,6 +2,7 @@ import type { KeyboardEvent } from 'react';
 import { isPlain } from '../ui/walk.ts';
 
 export const CELL_IS = 'button[data-slot="cell"]';
+export const NO_STOP = -1;
 
 interface Place {
   readonly left: number;
@@ -57,6 +58,6 @@ export function keepStop(section: Element, had: HTMLElement | null): void {
   const at =
     had && section.contains(had) && !had.hidden ? had : section.querySelector<HTMLElement>(CELL_IS + ':not([hidden])');
   for (const was of section.querySelectorAll<HTMLElement>(CELL_IS + '[tabindex="0"]'))
-    if (was !== at) was.tabIndex = -1;
+    if (was !== at) was.tabIndex = NO_STOP;
   if (at) at.tabIndex = 0;
 }

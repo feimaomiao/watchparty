@@ -2,9 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as colors from '../../web/src/colors/math.ts';
 import * as gifNames from '../../web/src/gifs/names.ts';
-import { parseColor } from '../../web/src/overlay/words.ts';
 import type { CopyJob, ListItem, RollInfo, RollStatus } from '../../web/src/copies/app.ts';
-import type { LoadOptions, Player, Timeline } from '../../web/src/room/app.ts';
+import type { LoadOptions, Player, Reload, Timeline } from '../../web/src/room/app.ts';
 import { createShown, say } from '../../web/src/room/shown.ts';
 import * as barView from '../../web/src/room/bar-view.ts';
 import * as home from '../../web/src/room/home.ts';
@@ -17,6 +16,7 @@ import * as loading from '../../web/src/room/loading.ts';
 import * as numbers from '../../web/src/room/numbers.ts';
 import * as playRow from '../../web/src/room/play-row.ts';
 import * as playerHealth from '../../web/src/room/player-health.ts';
+import type { TheirState } from '../../web/src/room/player-health.ts';
 import * as settings from '../../web/src/room/settings.ts';
 import * as shows from '../../web/src/room/shows.ts';
 import * as socketHealth from '../../web/src/room/socket-health.ts';
@@ -34,6 +34,7 @@ import * as connection from '../../web/src/shared/connection.ts';
 import * as jellyfin from '../../web/src/shared/jellyfin.ts';
 import * as person from '../../web/src/shared/person.ts';
 import * as roomSettings from '../../web/src/shared/room-settings.ts';
+import { everyOf, flag, orNull, shape, text } from '../../web/src/shared/shape.ts';
 import * as wheel from '../../web/src/shared/wheel.ts';
 import type { LoaderClass } from '../../web/src/room/true-time.ts';
 import type { Item, ItemSource, ItemStream } from '../../web/src/shared/jellyfin.ts';
@@ -152,35 +153,25 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     ].map(gifNames.gifName),
     ['party_cat', 'Party-Cat_2', 'a_b_c', '1_funny', '', '', '', 'n'.repeat(32), 'm'.repeat(31)]
   );
-  const gif = { by: 'bob' };
+  const readCase = shape({ by: text, user: text, roomBy: orNull(text), may: flag }, {});
+  const cases = there(everyOf(readCase)(JSON.parse(read('tests/fixtures/may_remove_gif.json'))));
   eq(
-    'mayRemove: who added it, and who made the room',
-    [
-      gifNames.mayRemove(gif, 'bob', { by: 'alice' }),
-      gifNames.mayRemove(gif, 'alice', { by: 'alice' }),
-      gifNames.mayRemove(gif, 'carol', { by: 'alice' }),
-      gifNames.mayRemove(gif, 'carol', {}),
-      gifNames.mayRemove({ by: '' }, '', {})
-    ],
-    [true, true, false, false, false]
+    'mayRemove: what the server lets them do',
+    cases.map(c => gifNames.mayRemove({ by: c.by }, c.user, { by: c.roomBy ?? undefined })),
+    cases.map(c => c.may)
   );
-  const max = found(/^GIF_MAX = ([\d *]+)/m, read('watchparty/chat/gifs.py'));
-  eq(
-    "GIF_MAX is the server's",
-    max.split('*').reduce((all, n) => all * Number(n), 1),
-    gifNames.GIF_MAX
-  );
+  eq('mayRemove: nobody signed in', gifNames.mayRemove({ by: '' }, '', {}), false);
 }
 {
   const nums = (c: string) => c.split(', ').map(Number);
   const hex = (rgb: number[]) => '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
-  const light = (rgb: number[]) =>
+  const relativeLuminance = (rgb: number[]) =>
     rgb
       .map(v => v / 255)
       .map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
       .reduce((sum, v, i) => sum + v * there([0.2126, 0.7152, 0.0722][i]), 0);
   const contrast = (a: number[], b: number[]) => {
-    const [x, y] = [light(a) + 0.05, light(b) + 0.05];
+    const [x, y] = [relativeLuminance(a) + 0.05, relativeLuminance(b) + 0.05];
     return Math.max(x, y) / Math.min(x, y);
   };
   const mix = (top: number[], under: number[], share: number) =>
@@ -388,6 +379,12 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
 
   const roomCss = read('web/room.css'),
     chatCss = read('web/chat-overlay.css');
+  const phone = /onPhone = matchMedia\('([^']+)'\)/.exec(read('web/src/room/parts/home.tsx'))?.[1];
+  eq(
+    'phone: Settings turns into pages at the width room.css lays it out for',
+    [!!phone, roomCss.includes(`@media ${phone} {\n  #wp-settings {`)],
+    [true, true]
+  );
   const tokens = (text: string) =>
     new Map([...text.matchAll(/^\s*(--wp-[\w-]+):\s*([^;]+);/gm)].map(([, k = '', v = '']) => [k, v]));
   const rootOf = (text: string) =>
@@ -468,6 +465,19 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
     }
     return out;
   };
+  const alphaOf = (shade: string | undefined) => Number(found(/,\s*(\.\d+)\)$/, shade ?? ''));
+  eq(
+    'the flash of a row is brighter than the wash of one that mentions you, light and dark',
+    [inDark, { get: (k: string) => inLight.get(k) ?? inDark.get(k) }].map(
+      mode => alphaOf(mode.get('--wp-accent-flash')) > alphaOf(mode.get('--wp-accent-soft'))
+    ),
+    [true, true]
+  );
+  eq(
+    'the floating chat does not fade out as it closes: it loses its place at once, and would be seen to jump',
+    /opacity [\d.]+s/.test(found(/^body\.wp-chatfloat \.wp-panel \{[^}]*?transition:([^;}]*)/m, chatCss)),
+    false
+  );
   eq('light mode: no rule of the page has a color written out', written(roomCss), []);
   eq('light mode: ...nor one of the chat', written(chatCss), []);
   eq('light mode: ...nor one of the guide', written(read('web/help.css')), []);
@@ -516,11 +526,6 @@ const timeline = (o: Partial<Timeline>): Timeline => ({
       ['light', 'storage,wp-mode'],
       ['dark', LISTENS]
     ]
-  );
-  eq(
-    "palette: the default accent is the server's",
-    found(/^ACCENT = "(#[0-9a-f]{6})"/m, read('watchparty/room/party.py')),
-    colors.ACCENTS[0]?.[1]
   );
 }
 {
@@ -585,6 +590,12 @@ const ranges = (rs: [start: number, end: number][]): TimeRanges => ({
   eq(
     'seed: a room made since: the defaults',
     [r.seedRoomSettings(old, 'newone', 2000, 1500000, 9), r.roomSettingGet(old, 'newone', 'wp_lc_quality', 'small')],
+    [false, 'small']
+  );
+  r.startRoomSettingsEmpty(old, 'madenow', 9);
+  eq(
+    'seed: never into a room this browser just made, whatever the clocks say',
+    [r.seedRoomSettings(old, 'madenow', 1000, 1500000, 9), r.roomSettingGet(old, 'madenow', 'wp_lc_quality', 'small')],
     [false, 'small']
   );
   eq(
@@ -906,7 +917,7 @@ eq(
   ];
   for (const [n, o, want] of states) eq('playerState: ' + n, st(o), want);
 
-  const S = (state: string, eta: number | null = null, name = '') => ({ state, eta, name });
+  const S = <State extends TheirState>(state: State, eta: number | null = null, name = '') => ({ state, eta, name });
   eq(
     'stateDue: a change, or an estimate well off',
     [
@@ -939,6 +950,12 @@ eq(
     [{ state: 'stalled', eta: 6, name: 'Bob' }, null, 'ok', null]
   );
 
+  eq(
+    "stateOf: a state this page doesn't know is kept as other, with its estimate",
+    r.stateOf([{ ...older, user: 'bob', name: 'Bob', state: 'napping', eta: 10 }], 'bob', 0, 0),
+    { state: 'other', eta: 10, name: 'Bob' }
+  );
+
   type States = Readonly<Record<string, ReturnType<typeof S>>>;
   const W = (states: States, sinceMs = 0) => ({ states: new Map(Object.entries(states)), sinceMs });
   const wait = timeline({ item: 'i', phase: 'waiting', why: 'buffering', by: 'bob', byNick: 'Bob' });
@@ -951,7 +968,7 @@ eq(
     ]
   };
   const drop = { ...wait, why: 'dropped' };
-  const bob = (state: string, eta?: number) => ({ bob: S(state, eta, 'Bob') });
+  const bob = (state: TheirState, eta?: number) => ({ bob: S(state, eta, 'Bob') });
   const lines: [name: string, tl: Timeline, w: ReturnType<typeof W> | undefined, want: string][] = [
     ['a stall says how long', wait, W(bob('stalled', 6.4)), 'Waiting for Bob (buffering)… about 6 s'],
     ['a long one, rounded', wait, W(bob('stalled', 43)), 'Waiting for Bob (buffering)… about 45 s'],
@@ -1122,10 +1139,10 @@ eq(
   eq('resume: no timeline', r.resumeDue(null, 5000, s()), false);
 }
 
-eq('seekStuck: the player is not seeking and a second has gone', r.seekStuck(true, false, 1000), true);
-eq('seekStuck: a seek still under way is left alone, however long', r.seekStuck(true, true, 600000), false);
-eq('seekStuck: not at once (seeked is on its way)', r.seekStuck(true, false, 200), false);
-eq('seekStuck: no flag', r.seekStuck(false, false, 5000), false);
+eq('seekFlagStale: the player is not seeking and a second has gone', r.seekFlagStale(true, false, 1000), true);
+eq('seekFlagStale: a seek still under way is left alone, however long', r.seekFlagStale(true, true, 600000), false);
+eq('seekFlagStale: not at once (seeked is on its way)', r.seekFlagStale(true, false, 200), false);
+eq('seekFlagStale: no flag', r.seekFlagStale(false, false, 5000), false);
 
 {
   const w = { ms: 0, at: 0 };
@@ -2169,6 +2186,16 @@ const APART = quiet(
   }
 
   {
+    const did: string[] = [],
+      { R } = load({ renderInfo: () => did.push('title card'), loadItem: () => did.push('load'), stopItem() {} });
+    R.onTimeline(timeline({ item: 'j', phase: 'loading', pos: 0, at: 0, rev: 8, queue: [] }), false);
+    eq('a new item: its title card is up before its load, which says Loading… without one', did, [
+      'title card',
+      'load'
+    ]);
+  }
+
+  {
     const v = { currentTime: 50, duration: 900, readyState: 4, paused: false, buffered: ranges([[0, 200]]) };
     const told: string[] = [];
     {
@@ -2466,6 +2493,20 @@ const APART = quiet(
     eq('#26: tl-ended goes once the socket is back, once', [R.sentEndedRev, sent.map(f => f.type)], [7, ['tl-ended']]);
   }
   {
+    const v = { currentTime: 0, duration: 100, readyState: 4, paused: true, buffered: ranges([[0, 60]]), pause() {} },
+      { R, sent, setUp } = load({
+        TL: { item: 'i', phase: 'loading', pos: 0, at: 0, rev: 3 },
+        P: { v, meta: true, duration: 100, kind: 'file' },
+        up: false
+      });
+    R.checkReady();
+    eq('#26: tl-ready that was not sent stays unsaid', [R.sentReadyRev, sent.length], [-1, 0]);
+    setUp(true);
+    R.checkReady();
+    R.checkReady();
+    eq('#26: tl-ready goes once the socket is back, once', [R.sentReadyRev, sent], [3, [{ type: 'tl-ready', rev: 3 }]]);
+  }
+  {
     const v = stalled(),
       { R, sent, setUp } = load({ TL, P: { v, meta: true, duration: 100 }, up: false });
     loosely(R.sayStalled, v);
@@ -2542,7 +2583,7 @@ const APART = quiet(
       const t = load({
         TL: Object.assign({}, o.tl || START),
         P: { item: 'i', v: Object.assign(ready(), o.v), meta: true, kind: 'file', duration: 100 },
-        loadAgain: (_, { trigger }) => marks.push('load: ' + trigger),
+        loadAgain: (_, how) => marks.push('load: ' + (how.kind === 'again' ? how.trigger : how.kind)),
         msg: m => said.push(m),
         tel: op => marks.push(op),
         hidden: !!o.hidden,
@@ -2983,33 +3024,10 @@ const APART = quiet(
     { access: 'friends', gifFilter: 'pg-13', lights: { on: true }, duck: { db: 9, curve: 'log' } }
   );
   eq('readRoomMeta: no settings at all', [null, undefined, 'x', []].map(r.readRoomMeta), [bare, bare, bare, bare]);
-  const py = read('watchparty/room/party.py');
-  const num = (k: string) => Number(found(new RegExp('"' + k + '": \\((\\d+), '), py)),
-    hex = (k: string) => found(new RegExp('"' + k + '": "(#[0-9a-f]{6})"'), py);
-  eq("subStyle: party.py's defaults", r.subStyle({}), {
-    font: 'sans',
-    size: num('size'),
-    color: hex('color'),
-    bg: hex('bg'),
-    opacity: num('opacity'),
-    pos: num('pos')
-  });
   eq(
-    "subStyle: party.py's fonts",
-    Object.keys(r.SUB_FONTS),
-    found(/SUB_FONTS = \((.*)\)/, py)
-      .split(', ')
-      .map(x => x.replace(/"/g, ''))
-  );
-  eq(
-    "gifFilter: party.py's, and its default",
-    [r.GIF_FILTERS.map(f => f[0]), [bare, null, { gifFilter: 'off' }].map(m => r.gifFilter(m))],
-    [
-      found(/GIF_FILTERS, GIF_FILTER = \(("[a-z", ]+)\), "medium"/, py)
-        .split(', ')
-        .map(x => x.replace(/"/g, '')),
-      ['medium', 'medium', 'off']
-    ]
+    'gifFilter: its default',
+    [bare, null, { gifFilter: 'off' }].map(m => r.gifFilter(m)),
+    ['medium', 'medium', 'off']
   );
   eq('subStyle: no meta', r.subStyle(null), r.SUB_STYLE);
   eq(
@@ -3175,6 +3193,7 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
   );
   const p: Player = {
     item: 'abc',
+    placed: false,
     info: { Id: 'abc', Name: 'Heat', Type: 'Movie' },
     startAt: 12.345,
     kind: 'hls',
@@ -3280,7 +3299,8 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
     ['every one fetched played: the one after the last', pl('a', 'b'), { by: 'a', next: 'a' }, null, { after: 'b' }],
     ['a list from an older next', eps, av({ next: 'zz' }), null, null]
   ];
-  for (const [name, list, show, on, want] of heals) eq('healNext: ' + name, r.healNext(list, show, on), want);
+  for (const [name, list, show, on, want] of heals)
+    eq('healPlayedNext: ' + name, r.healPlayedNext(list, show, on), want);
   const tl = timeline({ item: 'e8', pos: 512.6, phase: 'paused' });
   eq(
     "resumeAt: the room's item: the room's place",
@@ -3327,7 +3347,7 @@ eq('duckGain: a depth past 1 is 1', r.duckGain(5, 12), r.duckGain(1, 12));
     ['not a listed show', left, showB, null, false],
     ['no length', at({ dur: 0 }), showB, show, false]
   ];
-  for (const [name, l, now, s, want] of leaves) eq('leftShow: ' + name, r.leftShow(l, now, s), want);
+  for (const [name, l, now, s, want] of leaves) eq('leftNextWatched: ' + name, r.leftNextWatched(l, now, s), want);
 }
 
 class FakeHls {
@@ -3649,6 +3669,46 @@ const noCopyHere = (why: string, extra?: object) =>
     t.R.loadItem('i2', { trigger: 'item' });
     await t.settle();
     eq('stopped before its video: the next one loads', [t.R.P?.item, t.R.P?.loading, t.failed], ['i2', false, []]);
+  }
+  {
+    const t = playerPage(),
+      did: string[] = [];
+    t.win.__wpLocalCopy = hasCopy({ makeWay: () => did.push('download aside') });
+    t.stub({
+      item: () => {
+        did.push('item asked');
+        return Promise.resolve(t.page.item);
+      }
+    });
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('a download stands aside before a load asks for anything', did, ['download aside', 'item asked']);
+  }
+  {
+    const t = playerPage();
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    const after = (how: Reload) => {
+      Object.assign(t.P, { h264: true, noDirect: true, noCopy: true, why: 'x', tries: 1 });
+      t.R.loadAgain(t.P, how);
+      const { h264, noDirect, noCopy, why, tries, trigger } = t.P;
+      return [h264, noDirect, noCopy, why, tries, trigger];
+    };
+    eq(
+      'load again: a pick starts over, a fallback and a retry count tries, all else is as before',
+      [
+        after({ kind: 'pick' }),
+        after({ kind: 'fallback' }),
+        after({ kind: 'retry' }),
+        after({ kind: 'again', trigger: 'tap' })
+      ],
+      [
+        [true, false, false, '', 0, 'track'],
+        [true, true, true, 'x', 0, 'fallback'],
+        [true, true, true, 'x', 2, 'retry'],
+        [true, true, true, 'x', 1, 'tap']
+      ]
+    );
   }
   {
     const t = playerPage();
@@ -5058,11 +5118,7 @@ const noCopyHere = (why: string, extra?: object) =>
 }
 
 {
-  eq(
-    "you: each color offered is a name the chat's /color takes, once",
-    [r.colorSwatches().filter(c => parseColor(c.name) !== c.hex), new Set(r.colorSwatches().map(c => c.hex)).size],
-    [[], 15]
-  );
+  eq('you: each color is offered once', new Set(r.colorSwatches().map(c => c.hex)).size, 15);
   const pid = '0123456789abcdef'.repeat(2);
   const ids = [pid, '', null, undefined, pid + '0', '../config.json', pid.toUpperCase(), 'javascript:alert(1)'];
   eq('you: only a picture id has an address', ids.map(r.picPath), [

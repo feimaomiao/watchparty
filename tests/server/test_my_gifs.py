@@ -311,6 +311,19 @@ def _with_a_gif(folder: str, path: str, user: str = "old") -> p.ProfileStore:
     return s
 
 
+def test_a_profile_evicted_while_loading_keeps_its_files_until_that_is_saved(monkeypatch: pytest.MonkeyPatch) -> None:
+    folder, path = scratch_path("profile-gifs"), scratch_path("profiles.json")
+    s = _with_a_gif(folder, path)
+    s.profiles["old"]["seen"] = 1
+    s.touch("b")
+    assert s.save()
+    monkeypatch.setattr(p, "LIMIT", 1)
+    s = p.ProfileStore(path, None, folder).load()
+    assert "old" not in s.profiles and len(os.listdir(folder)) == 1
+    s.touch("b")
+    assert s.save() and os.listdir(folder) == []
+
+
 def test_an_evicted_profile_takes_its_gifs_along_once_that_is_saved(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(p, "LIMIT", 2)
     folder, path = scratch_path("profile-gifs"), scratch_path("profiles.json")

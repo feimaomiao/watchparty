@@ -1,5 +1,8 @@
 import assert from 'node:assert';
 import { mock } from 'node:test';
+import { wheelBy } from '../../web/src/room/info/reel.ts';
+import { createInfoView } from '../../web/src/room/info/view.ts';
+import { setRoom } from '../../web/src/room/page/core.ts';
 import type { Item } from '../../web/src/shared/jellyfin.ts';
 import { loosely, there } from './typed.ts';
 
@@ -113,10 +116,7 @@ Object.assign(globalThis, {
   })
 });
 
-const { setRoom } = await import('../../web/src/room/page/core.ts');
 loosely(setRoom, R);
-const { createInfoView } = await import('../../web/src/room/info/view.ts');
-const { wheelBy } = await import('../../web/src/room/info/reel.ts');
 
 function make() {
   const stage: {

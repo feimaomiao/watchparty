@@ -2,7 +2,7 @@ import type { Page } from 'playwright';
 import { parseJson } from '../../web/src/shared/json.ts';
 import type { Gif } from '../../web/src/shared/protocol.gen.ts';
 import { everyOf, number, shape, text } from '../../web/src/shared/shape.ts';
-import { Missing } from '../toolchain.ts';
+import { browserNamed, serve } from './serve.ts';
 
 declare global {
   interface Window {
@@ -21,16 +21,11 @@ declare global {
     DOG: Gif;
   }
 }
-const harness = await import('./serve.ts').catch((e: unknown) => {
-  if (!(e instanceof Missing)) throw e;
-  console.log('SKIP chat: playwright not installed (npm install)');
-  process.exit(2);
-});
-const { serve, launch, BROWSER, TAB } = harness;
+const { launch, BROWSER, TAB } = browserNamed(process.argv[2], 'chat');
 const readSent = everyOf(shape({ type: text }, { id: text, emoji: text, text, replyTo: text, x: number, y: number }));
 
-let hold = 0;
-const srv = await serve(path => (/\.svg$/.test(path) ? hold : 0)),
+let pictureHoldMs = 0;
+const srv = await serve(path => (/\.svg$/.test(path) ? pictureHoldMs : 0)),
   browser = await launch(),
   fails: string[] = [];
 let at = '';
@@ -85,7 +80,7 @@ const sent = async (p: Page, type: string) => {
 try {
   for (const mode of ['float', 'sidebar']) {
     at = mode + ': ';
-    hold = 300;
+    pictureHoldMs = 300;
     const p = await open('mode=' + mode);
     const end = async (what: string) => {
       const px = await gap(p);
@@ -95,7 +90,7 @@ try {
     await end('the history');
     await inView(p);
     await end('its pictures have come');
-    hold = 0;
+    pictureHoldMs = 0;
     await p.evaluate(() => window.live('Em1 Em2 Em3 and then some words Em5'));
     await end('a message');
     await p.click(wp('input'));
@@ -132,7 +127,7 @@ try {
   at = 'a map after the history: ';
   let p = await open('late-map');
   await p.evaluate(() => window.join(60));
-  hold = 200;
+  pictureHoldMs = 200;
   await p.evaluate(() => window.mapIn());
   await p.waitForSelector('.wp-panel img.wp-emote');
   await inView(p);
@@ -140,7 +135,7 @@ try {
   await p.close();
 
   at = 'scrolled up: ';
-  hold = 400;
+  pictureHoldMs = 400;
   p = await open();
   await p.evaluate(() => window.join(60));
   await p.hover(wp('msgs'));
@@ -219,7 +214,7 @@ try {
   await p.close();
 
   at = 'by keyboard: ';
-  hold = 0;
+  pictureHoldMs = 0;
   p = await open('late-map');
   await p.$eval('[data-wp="callgrid"]', cameras => {
     window.join(30);

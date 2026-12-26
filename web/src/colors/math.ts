@@ -1,3 +1,4 @@
+import { ACCENT } from '../shared/limits.gen.ts';
 import { clamp } from '../room/numbers.ts';
 import { hexRgb } from '../room/settings.ts';
 import { validColor } from '../shared/person.ts';
@@ -11,7 +12,6 @@ interface Lch {
   readonly h: number;
 }
 
-export const ACCENT = '#ffb454';
 export const ACCENTS: readonly (readonly [name: string, hex: string])[] = [
   ['Amber', ACCENT],
   ['Blue', '#93b5ff'],

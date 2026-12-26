@@ -1,6 +1,7 @@
 import { host } from '../room/host.ts';
-import { codeOf } from '../shared/errors.ts';
-import { netFailure, noRoom, retryWait } from './cuts.ts';
+import { CodedError, codeOf } from '../shared/errors.ts';
+import { netFailure, noRoom, outOfSpace, retryWait } from './cuts.ts';
+import { isDeleted, liftDeletion } from './index-file.ts';
 import type { CopyRecord } from './index-file.ts';
 import { goOn } from './job.ts';
 import type { Job, Writing } from './job.ts';
@@ -12,7 +13,7 @@ import { copyEvent, copyReport, storageReport } from './report.ts';
 import { budget, pref, streamOnly, usedBytes } from './settings.ts';
 import { askDone, bookSlot, freeServerCopy, releaseSlot } from './slot.ts';
 import { BASE, err, resolved, st } from './state.ts';
-import { freeSpace, holdJob, readIndex, revoke, root, saveIndex, useIndex } from './store.ts';
+import { freeSpace, holdJob, readIndexOrEmpty, revoke, root, saveIndex, useIndex } from './store.ts';
 import { freshDir, netWait, noteCut, transfer } from './transfer.ts';
 import { verify } from './verify.ts';
 import { sizeText } from '../shared/size.ts';
@@ -31,7 +32,7 @@ export function download(itemId: string, auto: boolean): Promise<Stopped> {
     itemId: itemId,
     ctrl: new AbortController(),
     samples: [],
-    speed: 0,
+    bytesPerS: 0,
     state: 'planning',
     auto: auto,
     t0: Date.now(),
@@ -56,20 +57,22 @@ async function step<T>(job: Job, going: Promise<T> | T): Promise<T> {
   goOn(job);
   return got;
 }
+function stoppedOr(job: Job, e: unknown): unknown {
+  return job.ctrl.signal.aborted ? new CodedError('stopped') : e;
+}
 async function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
   let plan: Plan | undefined;
   async function begin(): Promise<Writing> {
     try {
       const dir = await root(!auto);
-      if (!st.idx) await readIndex(dir, false).then(useIndex);
+      if (!st.idx) await readIndexOrEmpty(dir).then(useIndex);
       goOn(job);
       delete st.plans[itemId];
       plan = await getPlan(itemId);
       goOn(job);
       return await prepare(job, plan, dir, auto);
     } catch (e) {
-      goOn(job);
-      throw e;
+      throw stoppedOr(job, e);
     }
   }
   try {
@@ -81,7 +84,7 @@ async function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
     rec.done = Date.now();
     delete rec.stale;
     const done = st.idx?.done;
-    if (!auto && done?.[itemId] && done[itemId] > 0) done[itemId] = -Date.now();
+    if (!auto && done && isDeleted(done, itemId)) liftDeletion(done, itemId);
     st.job = null;
     st.note = 'Saved ' + rec.name + ' (' + sizeText(rec.bytes) + ').';
     copyReport(job, plan, 'done');
@@ -89,7 +92,7 @@ async function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
     emit();
     return undefined;
   } catch (why) {
-    const e = noRoom(why) && codeOf(why) !== 'space' ? err('space', 'out of storage space') : why;
+    const e = noRoom(why) && codeOf(why) !== 'space' ? outOfSpace() : why;
     const rec = job.rec,
       code = codeOf(e);
     st.job = null;
@@ -184,7 +187,7 @@ async function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, aut
     rec: rec,
     root: dir,
     url: job.file ? BASE + '/copies/file?t=' + encodeURIComponent(job.file) : host().jellyfinUrl(plan.url),
-    linkOk: job.file ? job.source === 'cache' : plan.how === 'original'
+    speedMeasuresLink: job.file ? job.fileFrom === 'cache' : plan.how === 'original'
   });
   if (job.file) rec.dl = null;
   if (prev && prev !== rec && prev.dir && prev.dir !== rec.dir) {

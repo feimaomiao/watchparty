@@ -4,30 +4,33 @@ import { emit, toast } from '../page.ts';
 import { copyEvent } from '../report.ts';
 import { allHere, wholeRec } from '../roll-plan.ts';
 import { wantWhole } from '../settings.ts';
-import { askDone, releaseSlot } from '../slot.ts';
+import { askDone, forgetSlot, releaseSlot } from '../slot.ts';
 import { st } from '../state.ts';
 import { root, saveIndex, savedHere, withLockIfFree } from '../store.ts';
 import { sizeText } from '../../shared/size.ts';
 import { openNow, partName, pieces, rollLock, rolls } from './state.ts';
 import type { Session } from './state.ts';
 
-export function close(s: Session | null, why?: string | number, keep?: boolean): void {
+interface Closing {
+  keepBooking?: boolean;
+}
+export function close(s: Session | null, why?: string | number, how: Closing = {}): void {
   if (!s || s.closed) return;
   s.closed = true;
   clearInterval(s.tick);
   clearInterval(s.ixT);
   s.fetch?.ctrl.abort();
   s.unlock?.();
-  if (keep && s.job.lease && s.job.file && !s.ix?.done) {
+  if (how.keepBooking && s.job.lease && s.job.file && !s.ix?.done) {
     const t0 = Date.now();
     s.ixP = null;
-    lingering.set(s.itemId, s);
-    s.linger = setInterval(() => {
+    keptBookings.set(s.itemId, s);
+    s.askDoneT = setInterval(() => {
       askDone(s.job.file ?? '').then(
         j => {
           if (j?.done || !j?.ok || Date.now() - t0 > 4 * 3600000) {
-            clearInterval(s.linger);
-            if (lingering.get(s.itemId) === s) lingering.delete(s.itemId);
+            clearInterval(s.askDoneT);
+            if (keptBookings.get(s.itemId) === s) keptBookings.delete(s.itemId);
             releaseSlot(s.job, 'done');
           }
         },
@@ -112,12 +115,11 @@ export function standAside(): boolean {
   return true;
 }
 
-const lingering = new Map<string, Session>();
-export function handOver(id: string): void {
-  const o = lingering.get(id);
+const keptBookings = new Map<string, Session>();
+export function forgetKeptBooking(id: string): void {
+  const o = keptBookings.get(id);
   if (!o) return;
-  lingering.delete(id);
-  clearInterval(o.linger);
-  clearInterval(o.job.renewT);
-  o.job.lease = null;
+  keptBookings.delete(id);
+  clearInterval(o.askDoneT);
+  forgetSlot(o.job);
 }

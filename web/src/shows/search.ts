@@ -14,7 +14,7 @@ export interface Search {
 }
 
 const WAIT_MS = 250;
-const TOO_SHORT = /^[\x00-\x7f]?$/;
+const EMPTY_OR_ONE_ASCII = /^[\x00-\x7f]?$/;
 
 export function createSearch({ find }: Pick<Library, 'find'>): Search {
   const store = createStore<SearchState>({ term: '', found: [], none: false });
@@ -29,7 +29,7 @@ export function createSearch({ find }: Pick<Library, 'find'>): Search {
   function type(term: string) {
     clearTimeout(timer);
     const wanted = term.trim();
-    if (TOO_SHORT.test(wanted)) return store.set({ term, found: [], none: false });
+    if (EMPTY_OR_ONE_ASCII.test(wanted)) return store.set({ term, found: [], none: false });
     store.set({ term });
     timer = setTimeout(() => void look(wanted), WAIT_MS);
   }

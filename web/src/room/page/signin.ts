@@ -2,7 +2,7 @@ import { codeOf } from '../../shared/errors.ts';
 import { parseJson } from '../../shared/json.ts';
 import { flag, number, shape, text } from '../../shared/shape.ts';
 import { ADMIN_MARK, keepSignIn, keptSignIn, type SignIn } from '../../shared/sign-in.ts';
-import { BASE, R } from './core.ts';
+import { R } from './core.ts';
 import { el } from '../dom.ts';
 import { tooOld } from '../jellyfin-address.ts';
 import { HttpError, err, jf } from './jellyfin.ts';
@@ -18,7 +18,7 @@ export function signOut(): void {
   const done = (): void => location.reload();
   keepSignIn(null);
   try {
-    const adminAt = new URL(BASE + '/admin', location.href);
+    const adminAt = new URL(R.BASE + '/admin', location.href);
     fetch(adminAt.pathname + '/session', {
       method: 'DELETE',
       keepalive: true,
@@ -43,7 +43,7 @@ export function dropAdminMark(): string | null {
 function backToAdmin(): boolean {
   const m = readMark(parseJson(dropAdminMark()));
   if (!m || !(Date.now() - m.t < ADMIN_QC_MS)) return false;
-  location.replace(BASE + '/admin' + (m.at && /^#[a-z]+$/.test(m.at) ? m.at : ''));
+  location.replace(R.BASE + '/admin' + (m.at && /^#[a-z]+$/.test(m.at) ? m.at : ''));
   return true;
 }
 

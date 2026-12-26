@@ -72,8 +72,8 @@ export interface Request {
   d: number;
 }
 export interface Trace {
-  t0: number;
-  wall: number;
+  t0Perf: number;
+  wallMs: number;
   trigger: string;
   marks: Marks;
   res: Request[];
@@ -84,8 +84,8 @@ export interface Trace {
 export type TraceEnd = 'done' | 'paused' | 'timeout' | 'superseded' | 'pagehide';
 
 const TRACE_MAX_MS = 60000;
-export function traceDone(tr: Pick<Trace, 't0' | 'marks' | 'held'>, nowMs: number): TraceEnd | '' {
-  if (nowMs - tr.t0 > TRACE_MAX_MS) return 'timeout';
+export function traceDone(tr: Pick<Trace, 't0Perf' | 'marks' | 'held'>, nowPerf: number): TraceEnd | '' {
+  if (nowPerf - tr.t0Perf > TRACE_MAX_MS) return 'timeout';
   if (tr.held && 'vcan' in tr.marks) return 'paused';
   if ('vplay' in tr.marks) return 'done';
   return '';

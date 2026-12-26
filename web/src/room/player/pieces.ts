@@ -8,8 +8,7 @@ import { playDone } from './play-row.ts';
 
 const LOOK_MS = 1000;
 
-const streamed = (me: Player, why: string): void =>
-  R.loadAgain(me, { noCopy: true, why, trigger: 'fallback', tries: 0 });
+const streamed = (me: Player, why: string): void => R.loadAgain(me, { kind: 'fallback', noCopy: true, why });
 
 export function inPieces(me: Player, v: HTMLVideoElement, roll: RollSession): void {
   clearSrc(me, v);

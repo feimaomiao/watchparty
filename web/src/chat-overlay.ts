@@ -4,7 +4,7 @@ import { reportDisplaySize } from './callview/display-size.ts';
 import { joinCall } from './callview/join.ts';
 import { setPureCall } from './callview/pure-call.ts';
 import { relayout } from './callview/render.ts';
-import { hearShots } from './callview/shots-view.tsx';
+import { mountShotsOnFirstShot } from './callview/shots-view.tsx';
 import { V } from './callview/state.ts';
 import { closePop, popTheme } from './callview/video-tab.ts';
 import { setDoers } from './overlay/page/asks.ts';
@@ -40,6 +40,12 @@ function tick(): void {
   refreshNowPlaying();
 }
 
+function addUnderViewsSheet(sheet: HTMLLinkElement): void {
+  const views = document.querySelector('link[href$="/ui-base.css"]');
+  if (views) views.before(sheet);
+  else (document.head || document.documentElement).appendChild(sheet);
+}
+
 function ensureStyles(onload: () => void): void {
   if (document.querySelector('link[data-wp-style]')) return;
   const l = document.createElement('link');
@@ -47,9 +53,7 @@ function ensureStyles(onload: () => void): void {
   l.rel = 'stylesheet';
   l.setAttribute('data-wp-style', '1');
   l.href = BASE + '/chat-overlay.css';
-  const views = document.querySelector('link[href$="/ui-base.css"]');
-  if (views) views.before(l);
-  else (document.head || document.documentElement).appendChild(l);
+  addUnderViewsSheet(l);
 }
 
 function loadCall(): void {
@@ -90,7 +94,6 @@ function start(): void {
     renderDockLook();
     placeFx();
   });
-  state.groupId = host().group();
   buildPanel();
   buildDock();
   tick();
@@ -122,7 +125,7 @@ export type ChatForTests = typeof forTests;
 Object.assign((window.__WATCHPARTY_TEST__ ??= {}), forTests);
 
 setDoers({ relayout, redrawNames: redrawEmotes });
-hearShots();
+mountShotsOnFirstShot();
 hearToasts();
 window.addEventListener('pagehide', closePop);
 

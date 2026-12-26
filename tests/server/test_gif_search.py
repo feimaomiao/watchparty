@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from websockets.asyncio.client import ClientConnection
 
     from watchparty.chat.gifs import KlipyAttached
+    from watchparty.identity import Account
     from watchparty.room.gifsearch import KeyReply
     from watchparty.wire import HistoryWire
 
@@ -150,7 +151,7 @@ def test_an_answer_from_before_he_was_disabled_does_not_count() -> None:
             whoami = ident.check
             assert whoami is not None
 
-            async def on_its_way(token: str) -> str | None:
+            async def on_its_way(token: str) -> str | Account | None:
                 name = await whoami(token)
                 asked.set()
                 await arrives.wait()
@@ -176,7 +177,7 @@ def test_what_changed_while_jellyfin_was_asked_counts() -> None:
             whoami, saves = srv.app[keys.HUB].ident.check, [{"klipyKey": KEY2}, {"klipyKey": ""}]
             assert whoami is not None
 
-            async def slow(token: str) -> str | None:
+            async def slow(token: str) -> str | Account | None:
                 assert (await srv.save(**saves.pop(0)))[0] == 200
                 return await whoami(token)
 

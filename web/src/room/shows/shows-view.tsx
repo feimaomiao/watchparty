@@ -99,7 +99,7 @@ export function Shows({ view, acts }: { view: ShowsView; acts: ShowsActs }) {
       <p id="wp-upempty" className="mx-0 my-3.5 text-sm text-dim" hidden={rows.length > 0}>
         Nothing on it yet: add what you'll watch.
       </p>
-      <RowList id="wp-showlist" none={field}>
+      <RowList id="wp-showlist" focusWhenEmpty={field}>
         {rows.map(row => (
           <ShowRow key={row.key} row={row} view={view} acts={acts} />
         ))}

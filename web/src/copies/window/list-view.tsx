@@ -140,7 +140,7 @@ function Copies({ list, none: close }: ListProps) {
     none = useStore(list.store, s => s.none),
     total = useStore(list.store, s => s.total);
   return (
-    <RowList none={close} className={CARD}>
+    <RowList focusWhenEmpty={close} className={CARD}>
       {none && <Note>{none}</Note>}
       {rows.map(row =>
         row.kind === 'copy' ? (
@@ -160,7 +160,7 @@ function Rolls({ list, none }: ListProps) {
   return (
     <>
       {some && <Section>Movies in parts</Section>}
-      <RowList none={none} className={some ? CARD : undefined}>
+      <RowList focusWhenEmpty={none} className={some ? CARD : undefined}>
         {rolls.map(row => (
           <Roll key={row.key} row={row} list={list} />
         ))}

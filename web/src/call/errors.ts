@@ -30,12 +30,6 @@ export function joinFailure(e: unknown): JoinFailure {
   return DEVICE.has(name) ? 'device' : 'other';
 }
 
-export class PhotoError extends Error {
-  readonly reason: string;
-  constructor(reason: string) {
-    super(reason);
-    this.reason = reason;
-  }
-}
+export const photoError = (reason: string): Error => Object.assign(new Error(reason), { reason });
 export const photoFailure = (e: unknown): string =>
   typeof e === 'object' && e !== null && 'reason' in e && typeof e.reason === 'string' ? e.reason : '';

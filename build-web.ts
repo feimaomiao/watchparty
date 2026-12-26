@@ -263,9 +263,10 @@ export async function buildWeb(root = import.meta.dirname): Promise<void> {
     const f = { name: STAMP, bytes, time: started };
     if (differs(dist, f)) put(dist, f);
   };
+  const markHalfBuilt = () => stamp(new Map());
   const changed = [...out.values()].filter(f => differs(dist, f));
   const gone = files(dist).filter(e => !out.has(e.name));
-  if (changed.length + gone.length && fs.existsSync(path.join(dist, STAMP))) stamp(new Map());
+  if (changed.length + gone.length && fs.existsSync(path.join(dist, STAMP))) markHalfBuilt();
   for (const f of changed) put(dist, f);
   for (const { name } of gone) fs.rmSync(path.join(dist, name));
   stamp(inputs);

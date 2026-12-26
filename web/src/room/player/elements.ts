@@ -45,7 +45,7 @@ export function tapped(soundWasRefused: boolean): void {
   for (const v of early.splice(0)) if (!v.parentNode && v.readyState <= HAVE_METADATA) v.load();
   const p = R.P;
   if (!p?.v) return;
-  if (isHeld(p)) R.loadAgain(p, { trigger: 'tap' });
+  if (isHeld(p)) R.loadAgain(p, { kind: 'again', trigger: 'tap' });
   else if (soundWasRefused && p.v.paused) {
     p.v.play()?.catch(() => {});
     p.v.pause();

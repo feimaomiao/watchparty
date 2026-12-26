@@ -1,4 +1,5 @@
-import { BASE } from './core.ts';
+import type { TelOp } from '../../telemetry/tel.ts';
+import { R } from './core.ts';
 import { err } from './jellyfin.ts';
 
 const loaded = new Map<string, Promise<unknown>>();
@@ -7,7 +8,7 @@ export function loadScriptOnce(file: string): Promise<unknown> {
   if (was) return was;
   const now = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = BASE + '/' + file;
+    s.src = R.BASE + '/' + file;
     s.onload = resolve;
     s.onerror = () => {
       loaded.delete(file);
@@ -20,7 +21,7 @@ export function loadScriptOnce(file: string): Promise<unknown> {
 }
 
 interface Told {
-  op: string;
+  op: TelOp;
   trigger: string | undefined;
   t: number;
 }
@@ -30,7 +31,7 @@ function tell(detail: Told): void {
     window.dispatchEvent(new CustomEvent('wp-tel', { detail }));
   } catch {}
 }
-export function tel(op: string, trigger?: string): void {
+export function tel(op: TelOp, trigger?: string): void {
   const d = { op, trigger, t: performance.now() };
   if (kept) kept.push(d);
   else tell(d);

@@ -1,10 +1,10 @@
-import type { DeviceKind } from '../call/types.ts';
 import { relayout } from '../overlay/page/asks.ts';
 import { wakeChat } from '../overlay/page/chat-box.ts';
 import { state } from '../overlay/page/core.ts';
 import { renderDockLook, wakeDock } from '../overlay/page/dock-hide.ts';
 import { applyChatAlpha, prefSet, setCamPick } from '../overlay/page/prefs.ts';
 import { dropToasts } from '../stickers/toasts.ts';
+import type { DeviceKind } from '../shared/devices.ts';
 import { refreshDevices } from './devices.ts';
 import { dockStore } from './dock-store.ts';
 import { drawDock } from './dock.ts';

@@ -10,6 +10,7 @@ from aiohttp import web
 
 from watchparty import identity, keys, settings, wire
 from watchparty import profiles as profilesmod
+from watchparty.identity import Refused
 from watchparty.messages import ErrorOut
 from watchparty.room import timeline as tlmod
 from watchparty.room.party import edit_meta, room_meta, room_name
@@ -28,7 +29,8 @@ log = logging.getLogger("watchparty")
 _ROOM_ID_RE = tlmod.ROOM_ID_RE
 
 
-_ROOM_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"
+ROOM_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"
+ROOM_ID_LEN = 10
 ROOMS_MAX = 100
 ROOM_DELETED_HOLD_S = 600
 
@@ -53,12 +55,12 @@ class RoomCard(TypedDict):
 
 
 async def _rooms_user(request: web.Request, fresh: bool = False) -> str:
-    user, why = await request.app[keys.HUB].ident.user(
+    user = await request.app[keys.HUB].ident.user(
         request.headers.get("X-Jellyfin-Token", ""), request.headers.get("X-Watchparty-User"), "guest", fresh
     )
-    if why == "jellyfin":
-        raise web.HTTPServiceUnavailable(text="can't reach Jellyfin to check the sign-in")
-    if user is None:
+    if isinstance(user, Refused):
+        if user.why == "jellyfin":
+            raise web.HTTPServiceUnavailable(text="can't reach Jellyfin to check the sign-in")
         raise web.HTTPUnauthorized(text="sign in")
     return user
 
@@ -116,7 +118,7 @@ class PartyRooms:
             raise ValueError("This server has %d rooms already. Delete one first." % ROOMS_MAX)
         name = room_name(name) or (user + "'s room")[:60]
         for _ in range(20):
-            rid = "".join(secrets.choice(_ROOM_ID_CHARS) for _ in range(10))
+            rid = "".join(secrets.choice(ROOM_ID_CHARS) for _ in range(ROOM_ID_LEN))
             if tlmod.ROOM_PREFIX + rid not in hub.rooms:
                 break
         room = hub.room(tlmod.ROOM_PREFIX + rid)
@@ -133,7 +135,7 @@ class PartyRooms:
                 "theme": theme,
             }
         )
-        room.party.shows_edit("set", who=user, shows=shows if isinstance(shows, list) else [])
+        room.party.set_shows(shows if isinstance(shows, list) else [], user)
         room.active_at = time.time()
         hub._arm_expire(room.group, room)
         hub.save_history()
@@ -146,7 +148,7 @@ class PartyRooms:
         party, hub = room.party, self.hub
         meta = edit_meta(party.meta, user, m)
         new_meta = meta != party.meta
-        new_shows = "shows" in m and party.shows_edit("set", who=user, shows=m.get("shows"))
+        new_shows = "shows" in m and party.set_shows(m.get("shows"), user)
         if not (new_meta or new_shows):
             return False
         if new_meta:

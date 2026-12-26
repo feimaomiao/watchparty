@@ -103,7 +103,7 @@ interface Fetched {
 interface Original extends Fetched {
   how: 'original';
   expected: number | null;
-  mixed: boolean;
+  soundUnknown: boolean;
   reencode: false;
   cap: null;
 }
@@ -135,7 +135,7 @@ export function planDownload(itemId: string, ms: ItemSource | null | undefined, 
       estimate: ms.Size || null,
       container: normContainer(ms.Container),
       audio: a ? soundOf(a) : null,
-      mixed: !a && audios.some(s => !s.IsExternal),
+      soundUnknown: !a && audios.some(s => !s.IsExternal),
       reencode: false,
       cap: null,
       msId: ms.Id,

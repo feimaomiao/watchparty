@@ -3,6 +3,7 @@ import { thrown } from '../shared/errors.ts';
 import { dict } from '../shared/dict.ts';
 import { flag, listOf, shape, text } from '../shared/shape.ts';
 import { stop } from './download.ts';
+import { markDeleted } from './index-file.ts';
 import type { CopyRecord } from './index-file.ts';
 import { emit, toast, videoOn } from './page.ts';
 import { copyMeta, dueForDrop, watchedEnough } from './record.ts';
@@ -95,10 +96,11 @@ function askRooms(now: number): void {
       roomsOn.at = Date.now();
     });
 }
+const awaitingRooms = (now: number): boolean => roomsOn.items === null && now - roomsOn.since < ROOMS_WAIT_MS;
 function sweepWatched(now: number): void {
   if (!st.idx) return;
   askRooms(now);
-  if (roomsOn.items === null && now - roomsOn.since < ROOMS_WAIT_MS) return;
+  if (awaitingRooms(now)) return;
   const o = { clean: cleanOn(), graceMs: GRACE_MS, movieMs: movieMs(), roomItems: roomsOn.items };
   for (const [k, r] of Object.entries(st.idx.copies))
     if (!dropping.has(k) && !onScreen(k, now) && dueForDrop(r, now, o)) dropWatched(r);
@@ -120,7 +122,7 @@ function dropWatched(rec: CopyRecord): void {
       () => {
         const now = st.idx?.copies[rec.itemId];
         if (now && now.added === rec.added) delete st.idx?.copies[rec.itemId];
-        if (st.idx && !stale) st.idx.done[rec.itemId] = Date.now();
+        if (st.idx && !stale) markDeleted(st.idx.done, rec.itemId);
         copyEvent('deleted', rec, stale ? 'stale' : 'watched', null, true);
         toast(
           stale
@@ -151,7 +153,7 @@ export function removeMany(ids: string[], seriesId?: string | null): Promise<voi
   for (const rec of recs) {
     revoke(rec.itemId);
     delete idx.copies[rec.itemId];
-    idx.done[rec.itemId] = Date.now();
+    markDeleted(idx.done, rec.itemId);
   }
   const why = seriesId ? 'series' : recs.length > 1 ? 'season' : 'hand';
   return root(true)

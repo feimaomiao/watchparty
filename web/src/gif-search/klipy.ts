@@ -1,9 +1,9 @@
 import type { KlipyAttached } from '../shared/protocol.gen.ts';
 import { flag, listOf, shape, text, type Reader } from '../shared/shape.ts';
 import { klipyUrl } from '../overlay/gifs.ts';
+import { GIF_SIDE_MAX } from '../shared/limits.gen.ts';
 
-const PER_PAGE = 24,
-  SIDE_MAX = 2048;
+const PER_PAGE = 24;
 
 export function searchUrl(key: string, q: string, page: number, filter: string): string {
   return (
@@ -23,7 +23,7 @@ export interface Answer {
 export type Refusal = 'many' | 'refused' | 'away';
 
 const side: Reader<number> = x =>
-  typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= SIDE_MAX ? x : undefined;
+  typeof x === 'number' && Number.isInteger(x) && x > 0 && x <= GIF_SIDE_MAX ? x : undefined;
 const readPicture = shape({ url: x => klipyUrl(x) || undefined, width: side, height: side }, {}),
   readKinds = shape({}, { webp: readPicture, gif: readPicture }),
   readSizes = shape({}, { hd: readKinds, md: readKinds, sm: readKinds, xs: readKinds });

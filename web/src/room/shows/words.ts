@@ -1,5 +1,6 @@
 import type { CopyStatus, NowState } from '../../copies/app.ts';
 import type { Item } from '../../shared/jellyfin.ts';
+import { neverHeard } from '../../shared/message.ts';
 import type { CopyUser } from '../../shared/protocol.gen.ts';
 import { sizeText } from '../../shared/size.ts';
 import { copyBadge } from '../shows.ts';
@@ -37,6 +38,7 @@ export function holdersLine(all: readonly CopyUser[], item: string | null | unde
 
 export function nowSays({ can, why }: NowState, sure: boolean): { text: string; title: string } {
   const text = why === 'streamonly' && sure ? 'Turn off Streaming only and download?' : 'Download now';
+  const ready = { text, title: "Download the next episode (or movie) of the room's list now, even while you stream" };
   switch (why) {
     case 'streamonly':
       return {
@@ -55,7 +57,9 @@ export function nowSays({ can, why }: NowState, sure: boolean): { text: string; 
     case 'off':
       return { text, title: "Party copies aren't ready here" };
     case '':
+      return ready;
     default:
-      return { text, title: "Download the next episode (or movie) of the room's list now, even while you stream" };
+      neverHeard(why);
+      return ready;
   }
 }

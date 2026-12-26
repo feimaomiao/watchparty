@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -366,7 +367,7 @@ def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch: pytest
         assert st == 429 and h["Retry-After"] == "2"
         clock[0] += 2.01
         assert (await get("pw"))[0] == 200
-        assert app[keys.ADMIN_FAILS]["by"] == {}
+        assert app[keys.ADMIN_THROTTLE].by == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -443,7 +444,7 @@ def test_one_address_alone_cannot_trip_the_backstop(monkeypatch: pytest.MonkeyPa
         while clock[0] < end:
             await loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
             clock[0] += 0.5
-        assert app[keys.ADMIN_FAILS]["until"] == 0.0
+        assert app[keys.ADMIN_THROTTLE].until == 0.0
         assert (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_auth("pw"))))[0] == 200
         await runner.cleanup()
 
@@ -454,11 +455,32 @@ def test_the_remembered_addresses_stay_bounded(monkeypatch: pytest.MonkeyPatch) 
     from watchparty import admin
 
     monkeypatch.setattr(admin, "ADMIN_ADDRS_MAX", 8)
-    by: dict[str, admin.AddressFails] = {"10.0.0.%d" % i: {"n": 1, "last": float(i), "until": 0.0} for i in range(8)}
-    admin._forget_addrs(by, now=5.0)
-    assert sorted(by) == ["10.0.0.4", "10.0.0.5", "10.0.0.6", "10.0.0.7"]
-    admin._forget_addrs(by, now=5.0 + admin.ADMIN_FAIL_FORGET_S + 10)
-    assert by == {}
+    throttle = admin.LoginThrottle()
+    throttle.by = {"10.0.0.%d" % i: {"n": 1, "last": float(i), "until": 0.0} for i in range(8)}
+    throttle._forget_addrs(now=5.0)
+    assert sorted(throttle.by) == ["10.0.0.4", "10.0.0.5", "10.0.0.6", "10.0.0.7"]
+    throttle._forget_addrs(now=5.0 + admin.ADMIN_FAIL_FORGET_S + 10)
+    assert throttle.by == {}
+
+
+def test_wrong_passwords_checked_at_once_are_all_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    from watchparty import admin
+
+    together = threading.Barrier(4, timeout=5)
+
+    def slow_and_wrong(stored: str, word: str) -> bool:
+        together.wait()
+        return False
+
+    monkeypatch.setattr(admin, "password_ok", slow_and_wrong)
+
+    async def scenario() -> None:
+        app = create_app(default_cfg(), scratch_path(), "pw")
+        tries = [admin._password_state(app, "203.0.113.9", "", "guess-%d" % i) for i in range(4)]
+        assert await asyncio.gather(*tries) == ["unauth"] * 4
+        assert app[keys.ADMIN_THROTTLE].by["203.0.113.9"]["n"] == 4
+
+    asyncio.run(scenario())
 
 
 def test_admin_pages_never_ask_another_host() -> None:

@@ -1,11 +1,12 @@
 import { dict } from '../shared/dict.ts';
 import { codeOf, thrown } from '../shared/errors.ts';
 import type { Item } from '../shared/jellyfin.ts';
-import { mergeIndex, noCopies, readIndexFile } from './index-file.ts';
+import { outOfSpace } from './cuts.ts';
+import { markedAt, mergeIndex, noCopies, readIndexFile } from './index-file.ts';
 import type { CopyIndex, CopyRecord, Merged } from './index-file.ts';
 import { emit } from './page.ts';
 import { liveRecord } from './pieces/state.ts';
-import { dirName, mimeOf, recPart, recState } from './record.ts';
+import { dirName, dirNameWith, mimeOf, recPart, recState } from './record.ts';
 import { canEstimate, storeKind } from './settings.ts';
 import type { StoreKind } from './settings.ts';
 import { err, resolved, st } from './state.ts';
@@ -22,7 +23,7 @@ const isPicked = (x: unknown): x is PickedFolder =>
 export function rollDir(item: Item): string {
   const d = dirName(item),
     c = st.idx?.copies[item.Id.toLowerCase()],
-    mk = (t: string) => d.replace(/ \[([0-9a-f]{8})\]$/, ' (' + t + ') [$1]');
+    mk = (t: string) => dirNameWith(d, t);
   return c?.dir === mk('in pieces') ? mk('in pieces 2') : mk('in pieces');
 }
 
@@ -75,7 +76,7 @@ export function root(interactive: boolean, kind: StoreKind = storeKind()): Promi
     });
   });
 }
-export function readIndex(dir: Folder, strict: boolean): Promise<CopyIndex> {
+export function readIndex(dir: Folder): Promise<CopyIndex> {
   return dir
     .getFileHandle('index.json')
     .then(h => h.getFile())
@@ -87,9 +88,15 @@ export function readIndex(dir: Folder, strict: boolean): Promise<CopyIndex> {
       throw err(typeof said === 'object' && said && 'copies' in said && said.copies ? 'badrecord' : 'badindex');
     })
     .then(null, (e: unknown) => {
-      if (codeOf(e) === 'badrecord' || (strict && thrown(e).name !== 'NotFoundError')) throw e;
+      if (thrown(e).name !== 'NotFoundError') throw e;
       return noCopies();
     });
+}
+export function readIndexOrEmpty(dir: Folder): Promise<CopyIndex> {
+  return readIndex(dir).then(null, (e: unknown) => {
+    if (codeOf(e) === 'badrecord') throw e;
+    return noCopies();
+  });
 }
 let idxWrites: Promise<void> = resolved(),
   idxBase = dict<string>(),
@@ -111,7 +118,7 @@ function takeMerged(idx: CopyIndex, m: Merged): void {
   if (j?.rec && m.copies[j.itemId]) m.copies[j.itemId] = j.rec;
   const r = liveRecord();
   if (r) m.rolls[r.itemId] = r;
-  for (const [k, at] of Object.entries(idx.done)) if (Date.now() - Math.abs(at) > 180 * 86400000) delete idx.done[k];
+  for (const [k, at] of Object.entries(idx.done)) if (Date.now() - markedAt(at) > 180 * 86400000) delete idx.done[k];
 }
 export const savedHere = (id: string): boolean => recState(st.idx?.copies[String(id).toLowerCase()]) === 'done';
 export function saveIndex(): Promise<void> {
@@ -121,7 +128,7 @@ export function saveIndex(): Promise<void> {
       if (!st.idx) return;
       return withLock('wp-lc-index', () =>
         root(false, kind).then(dir =>
-          readIndex(dir, true)
+          readIndex(dir)
             .then(null, (e: unknown) => {
               if (codeOf(e) === 'badrecord') throw e;
               return null;
@@ -149,7 +156,7 @@ function refreshIndex(): Promise<void> {
     .then(() => {
       if (!st.idx) return;
       return root(false, kind)
-        .then(dir => readIndex(dir, true))
+        .then(dir => readIndex(dir))
         .then(disk => {
           if (!st.idx || storeKind() !== kind) return;
           const m = mergeIndex(disk, st.idx, idxBase);
@@ -181,7 +188,6 @@ export function useIndex(j: CopyIndex): void {
   snapBase(j);
 }
 const JOB_LOCK = 'wp-lc-job:';
-export const OWN_DIR_RE = / \[[0-9a-f]{8}\]$/;
 export function listDirs(dir: Folder): Promise<string[]> {
   const out: string[] = [];
   let it: AsyncIterator<FileSystemDirectoryHandle | FileSystemFileHandle>;
@@ -209,7 +215,7 @@ export function markStale(rec: CopyRecord): void {
 }
 
 export function revoke(itemId: string): void {
-  making.delete(itemId);
+  urlWanted.delete(itemId);
   const u = st.urls[itemId];
   if (u) {
     try {
@@ -227,34 +233,34 @@ const joined = (files: File[], type: string): Blob | Promise<Blob> => {
   if (files.length < 2 || !/Firefox\//.test(navigator.userAgent)) return movie;
   // (it says "aborted" of a disk that filled up on the way, and takes back what it wrote)
   return new Response(movie).blob().catch((e: unknown) => {
-    throw thrown(e).name === 'AbortError' ? err('space', 'out of storage space') : e;
+    throw thrown(e).name === 'AbortError' ? outOfSpace() : e;
   });
 };
-const making = new Map<string, { sig: string; url: Promise<string> }>();
+const urlWanted = new Map<string, { sig: string; url: Promise<string> }>();
 export function copyUrl(rec: CopyRecord): Promise<string> {
   const sig = storeKind() + ':' + rec.parts.join(',');
   const { itemId } = rec,
     have = st.urls[itemId],
-    asked = making.get(itemId);
+    asked = urlWanted.get(itemId);
   if (have?.sig === sig) return resolved(have.url);
   if (asked?.sig === sig) return asked.url;
   const mine: { sig: string; url: Promise<string> } = {
     sig,
     url: movieOf(rec).then(
       movie => {
-        if (making.get(itemId) !== mine) throw err('stopped');
+        if (urlWanted.get(itemId) !== mine) throw err('stopped');
         revoke(itemId);
         const url = URL.createObjectURL(movie);
         st.urls[itemId] = { url, sig };
         return url;
       },
       (e: unknown) => {
-        if (making.get(itemId) === mine) making.delete(itemId);
+        if (urlWanted.get(itemId) === mine) urlWanted.delete(itemId);
         throw e;
       }
     )
   };
-  making.set(itemId, mine);
+  urlWanted.set(itemId, mine);
   return mine.url;
 }
 async function movieOf(rec: CopyRecord): Promise<Blob> {

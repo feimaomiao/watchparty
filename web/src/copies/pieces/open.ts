@@ -12,7 +12,7 @@ import { bookSlot, releaseSlot } from '../slot.ts';
 import { err, st } from '../state.ts';
 import { rollDir, root, saveIndex } from '../store.ts';
 import { explain } from '../words.ts';
-import { close, handOver } from './end.ts';
+import { close, forgetKeptBooking } from './end.ts';
 import { at, loop, plan, refreshIx } from './fetch.ts';
 import { loaders } from './read.ts';
 import { FAKE_URL, isLive, isPlaced, openNow, pieces, rollLock, rolls } from './state.ts';
@@ -61,14 +61,14 @@ export function open(itemId: string, o: RollAs = {}): Promise<RollSession | null
     job: { itemId: id, auto: !o.play && !o.now },
     ix: null,
     samples: [],
-    speed: 0
+    bytesPerS: 0
   };
   pieces.cur = s;
   s.ready = begin(s).then(null, (e: unknown) => {
     const code = codeOf(e);
     if (s.play && !s.late) pieces.why = rollWhyOf(code);
     s.error = e;
-    if (!s.closed) close(s, code, code === 'front');
+    if (!s.closed) close(s, code, { keepBooking: code === 'front' });
     if (s.play && code && !/^(notmovie|asis|nocache|front|stopped)$/.test(String(code)))
       toast("Your copy of this movie can't come in pieces: " + explain(e));
     return null;
@@ -88,7 +88,7 @@ function begin(s: Session): Promise<Session | null> {
       if (!plan || s.closed) return null;
       if (plan.how !== 'convert') throw err('asis');
       s.plan = plan;
-      handOver(id);
+      forgetKeptBooking(id);
       return bookSlot(s.job, plan).then(() => {
         if (s.closed) {
           releaseSlot(s.job, 'stopped');
@@ -182,7 +182,7 @@ function inTime(s: Session, o: RollAs): Promise<Session | null> {
     const t = setTimeout(() => {
       s.late = true;
       pieces.why = 'slow';
-      close(s, 'slow', true);
+      close(s, 'slow', { keepBooking: true });
       res(null);
     }, ROLL_OPEN_MS);
     void ready.then(x => {
@@ -235,8 +235,8 @@ export function info(s: Session): RollInfo {
     budget: budget(),
     frontS: s.ix ? s.ix.frontS : 0,
     done: !!s.ix?.done,
-    fetching: !!s.fetch && s.fetch.i >= 0,
-    speed: s.fetch ? Math.round(s.speed) : 0,
+    fetching: !!s.fetch && s.fetch.i !== 'init',
+    speed: s.fetch ? Math.round(s.bytesPerS) : 0,
     owner: !!s.owner,
     last: s.lastPart ?? null,
     win: p
@@ -256,6 +256,6 @@ function sessionApi(s: Session): RollSession {
     front: () => (s.ix ? s.ix.frontS : 0),
     frontLead: ROLL_FRONT_S,
     close: () => close(s),
-    toStream: () => close(s, 'stream', true)
+    toStream: () => close(s, 'stream', { keepBooking: true })
   });
 }

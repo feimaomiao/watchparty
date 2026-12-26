@@ -6,7 +6,7 @@ import { toggleCallMenu } from './dock.ts';
 
 export function openSettings(): void {
   toggleCallMenu(false);
-  if (dockStore.get().tray) toggleTray(false);
+  if (dockStore.get().stickerTrayOpen) toggleTray(false);
   try {
     host().openSettings(state.callSnap?.inCall ? 'call' : 'chat');
   } catch {}

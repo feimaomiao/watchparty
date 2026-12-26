@@ -2,7 +2,7 @@ import { bufferAhead } from '../../shared/buffer.ts';
 import type { Player } from '../app.ts';
 import { playRow } from '../play-row.ts';
 import { dropFrame } from './frame.ts';
-import { BASE, R } from '../page/core.ts';
+import { R } from '../page/core.ts';
 import { deviceId } from '../page/jellyfin.ts';
 import { playerFailed } from '../page/stage.ts';
 
@@ -46,9 +46,9 @@ export function playDone(action: string, p = R.P): void {
     return;
   }
   try {
-    if (navigator.sendBeacon(BASE + '/telemetry', row)) return;
+    if (navigator.sendBeacon(R.BASE + '/telemetry', row)) return;
   } catch {}
-  fetch(BASE + '/telemetry', { method: 'POST', body: row, keepalive: true }).catch(() => {});
+  fetch(R.BASE + '/telemetry', { method: 'POST', body: row, keepalive: true }).catch(() => {});
 }
 export function failed(text: string): void {
   dropFrame();

@@ -50,6 +50,7 @@
         if (!ok) fails.push(name + (detail === undefined ? '' : ' (' + JSON.stringify(detail) + ')'));
       }
       const wait = ms => new Promise(r => setTimeout(r, ms));
+      const TWO_LOOKS_MS = 11000;
       async function until(what) {
         for (let i = 0; i < 100; i++) {
           if (what()) return;
@@ -125,7 +126,7 @@
         check('it scrolls', dialog.scrollTop === 200, dialog.scrollTop);
         button.focus({ preventScroll: true });
         for (let i = 0; i < 5; i++) LC.emit();
-        await wait(11000);
+        await wait(TWO_LOOKS_MS);
         const same = what => {
           check(what + ': the window is the same one', box() === dialog && dialog.isConnected);
           check(what + ': the button in use is too', button.isConnected && on() === button, on().outerHTML);

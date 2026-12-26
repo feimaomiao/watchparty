@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { finds, type Cell, type What } from './sections.ts';
-import { CELL_IS, keepStop } from './walk-cells.ts';
+import { CELL_IS, NO_STOP, keepStop } from './walk-cells.ts';
 import { PlainButton } from '../ui/button.tsx';
 
 export interface Hand {
@@ -35,7 +35,7 @@ export const CellButton = memo(function CellButton({
       data-slot="cell"
       data-name={cell.named ? cell.title : undefined}
       title={cell.title}
-      tabIndex={-1}
+      tabIndex={NO_STOP}
       hidden={hidden}
       className={cn('wp-emote-pick', CELL, gif && 'wp-gif-pick', gif && GIF, drag && 'cursor-grab touch-none')}
       onClick={e => {

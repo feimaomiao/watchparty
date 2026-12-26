@@ -1,8 +1,6 @@
 import type { DeviceProfile } from '../shared/jellyfin.ts';
 
-// Jellyfin keeps 384k of the whole-file cap for sound, so 5e6 is 4.6 Mbps of picture.
-export const SMALL_BPS = 5e6,
-  SMALL_WIDTH = 1920,
+export const SMALL_WIDTH = 1920,
   SMALL_MIN_OVER = 1.33;
 
 export interface Cap {

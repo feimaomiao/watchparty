@@ -18,6 +18,7 @@ from watchparty import config as cfgmod
 from watchparty import keys, settings, wire
 from watchparty import profiles as profilesmod
 from watchparty.admin import (
+    LoginThrottle,
     admin_calls_json,
     admin_get,
     admin_post,
@@ -26,7 +27,6 @@ from watchparty.admin import (
     admin_session_get,
     admin_session_post,
     hash_password,
-    new_admin_fails,
     new_admin_logins,
     new_admin_sessions,
 )
@@ -215,7 +215,7 @@ def create_app(
     app = web.Application()
     app[keys.CONFIG] = cfg
     app[keys.CONFIG_PATH] = config_path
-    app[keys.ADMIN_FAILS] = new_admin_fails()
+    app[keys.ADMIN_THROTTLE] = LoginThrottle()
     app[keys.AUTH] = {
         "login": admin_login,
         "pw": admin_pw,

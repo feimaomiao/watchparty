@@ -60,7 +60,7 @@ export function createLobby({
     featured: null
   });
   let asked = 0,
-    seen = 0,
+    shownSeq = 0,
     suggesting = false,
     drawn: string | undefined,
     hovering: ReturnType<typeof setTimeout> | undefined,
@@ -117,18 +117,18 @@ export function createLobby({
     let rooms: readonly Card[];
     try {
       const got = readRooms(await api('GET', '/rooms.json'));
-      if (my < seen) return;
+      if (my < shownSeq) return;
       admin(got?.admin === true);
       rooms = got?.rooms ?? [];
     } catch (e) {
-      if (my < seen) return;
-      seen = my;
+      if (my < shownSeq) return;
+      shownSeq = my;
       if (codeOf(e) === 'auth') return signedOut();
       return show({ kind: 'failed' });
     }
     const items = await learn(rooms);
-    if (my < seen) return;
-    seen = my;
+    if (my < shownSeq) return;
+    shownSeq = my;
     const invited = !rooms.length && !store.get().suggest;
     show({ kind: rooms.length ? 'rooms' : invited ? 'wait' : 'invite', rooms, items, now: Date.now() / 1000 });
     if (invited) void suggest();

@@ -45,7 +45,7 @@ export function setPhotos(on: boolean): void {
   emit();
 }
 
-function onRoster(members: MemberView[] | undefined, from?: 'state' | 'joined'): void {
+function addFromRoster(members: MemberView[] | undefined, from?: 'state' | 'joined'): void {
   S.members = members || [];
   for (const peer of pairs()) noteMember(peer);
   if (from) S.roster = { seq: S.roster.seq + 1, live: from === 'state' };
@@ -75,13 +75,13 @@ export function onFrame(f: CallFrame): void {
       if (S.inCall && S.room === null) S.room = S.lastRoom;
       S.members = [];
       if (f.call && (!S.inCall || f.call.pure)) notePure(f.call, false);
-      if (f.call) onRoster(f.call.members, 'joined');
+      if (f.call) addFromRoster(f.call.members, 'joined');
       if (S.inCall) wsSend(joinFrame(true));
       emit();
       return;
     case 'call-state':
       notePure(f, true);
-      onRoster(f.members, 'state');
+      addFromRoster(f.members, 'state');
       return;
     case 'call-ok': {
       if (f.id !== S.id) return;
@@ -91,7 +91,7 @@ export function onFrame(f: CallFrame): void {
       asked?.resolve();
       S.admitted = true;
       for (const id of f.peers ?? []) ensurePeer(id, true);
-      onRoster(S.members);
+      addFromRoster(S.members);
       const waiting = S.pendingRtc;
       S.pendingRtc = [];
       for (const signal of waiting) incoming(...signal);
@@ -184,7 +184,7 @@ export function join(opts?: { cam?: boolean }): Promise<void> {
         S.joining = { resolve, reject };
       });
       wsSend(joinFrame());
-      onRoster(S.members);
+      addFromRoster(S.members);
       return p;
     });
   S.joinWait = w;

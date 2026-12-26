@@ -12,8 +12,8 @@ import type { Common, ErrorRow, Row, SampleRow, StallEnd, StallRow, StallStart }
 import {
   bufferShape,
   classifyStall,
-  deltaRate,
-  ingestRate,
+  frontierRate,
+  frontierRateBetween,
   inStartup,
   reachesEnd,
   srcKind,
@@ -22,6 +22,7 @@ import {
   stripQuery
 } from './telemetry/stall.ts';
 import type { Look } from './telemetry/stall.ts';
+import { telOp } from './telemetry/tel.ts';
 import { addMark, isFrom, itemLabel, normPath, resMark, resString, traceDone } from './telemetry/trace.ts';
 import type { MarkName, Trace, TraceEnd } from './telemetry/trace.ts';
 
@@ -162,10 +163,8 @@ interface Stall {
   pausedMs: number;
   pausedAt: number;
 }
-interface Current {
-  v: HTMLVideoElement | null;
+interface Stream {
   samples: Look[];
-  stall: Stall | null;
   lastSeekAt: number;
   lastSample: { t: number; frontier: number } | null;
   seekSinceSample: boolean;
@@ -174,20 +173,23 @@ interface Current {
   loadAt: number;
   playedAt: number;
 }
-const cur: Current = {
-  v: null,
+const newStream = (loadAt: number, playedAt = 0): Stream => ({
   samples: [],
-  stall: null,
   lastSeekAt: 0,
   lastSample: null,
   seekSinceSample: false,
   lastStallAt: 0,
   lastStallKind: '',
-  loadAt: 0,
-  playedAt: 0
+  loadAt,
+  playedAt
+});
+const cur: { v: HTMLVideoElement | null; stall: Stall | null; stream: Stream } = {
+  v: null,
+  stall: null,
+  stream: newStream(0)
 };
 function starting(now: number): boolean {
-  return inStartup(now, cur.loadAt, cur.playedAt, trace ? trace.wall : 0);
+  return inStartup(now, cur.stream.loadAt, cur.stream.playedAt, trace ? trace.wallMs : 0);
 }
 function framesOf(v: HTMLVideoElement): { dropped: number; total: number } | null {
   try {
@@ -198,15 +200,13 @@ function framesOf(v: HTMLVideoElement): { dropped: number; total: number } | nul
   }
 }
 function newLoad() {
-  cur.samples = [];
-  cur.lastStallAt = 0;
-  cur.lastStallKind = '';
-  cur.lastSample = null;
-  cur.seekSinceSample = false;
-  cur.lastSeekAt = 0;
-  cur.loadAt = Date.now();
-  cur.playedAt = 0;
+  cur.stream = newStream(Date.now());
   itemCache.name = '';
+}
+function restartIngest() {
+  cur.stream.lastSeekAt = Date.now();
+  cur.stream.seekSinceSample = true;
+  cur.stream.samples = [];
 }
 
 function publishHealth(v: HTMLVideoElement | null) {
@@ -216,10 +216,10 @@ function publishHealth(v: HTMLVideoElement | null) {
     const health: PlayHealth = {
       ahead: Math.round(ahead * 100) / 100,
       toEnd: !!v && reachesEnd(v.currentTime, ahead, hs && hs.end > 0 ? hs.end : v.duration),
-      ingestRate: ingestRate(cur.samples),
+      ingestRate: frontierRate(cur.stream.samples),
       stalled: !!cur.stall,
-      stalledAt: cur.lastStallAt,
-      stallKind: cur.lastStallKind,
+      stalledAt: cur.stream.lastStallAt,
+      stallKind: cur.stream.lastStallKind,
       starting: starting(Date.now()),
       playing: !!(v && !v.paused),
       srcKind: kindOf(v),
@@ -255,9 +255,9 @@ function hook(v: HTMLVideoElement) {
   v.addEventListener('waiting', () => {
     if (cur.v !== v || cur.stall) return;
     const ahead = bufferAhead(v.buffered, v.currentTime);
-    const rate = ingestRate(cur.samples);
+    const rate = frontierRate(cur.stream.samples);
     const now = Date.now();
-    const sinceSeek = cur.lastSeekAt ? now - cur.lastSeekAt : null;
+    const sinceSeek = cur.stream.lastSeekAt ? now - cur.stream.lastSeekAt : null;
     const sinceSeekMs = sinceSeek !== null && sinceSeek <= SEEK_WINDOW_MS ? sinceSeek : null;
     const hint = classifyStall(ahead, rate),
       phase = stallPhase(sinceSeekMs, starting(now));
@@ -271,7 +271,7 @@ function hook(v: HTMLVideoElement) {
         ingestRate: rate,
         sinceSeekMs,
         hint,
-        sinceLoadMs: now - cur.loadAt,
+        sinceLoadMs: now - cur.stream.loadAt,
         phase,
         ranges,
         gapAhead: gapAhead ?? undefined,
@@ -284,8 +284,8 @@ function hook(v: HTMLVideoElement) {
       pausedMs: 0,
       pausedAt: 0
     };
-    cur.lastStallAt = now;
-    cur.lastStallKind = phase === 'play' ? hint : phase;
+    cur.stream.lastStallAt = now;
+    cur.stream.lastStallKind = phase === 'play' ? hint : phase;
     publishHealth(v);
   });
   v.addEventListener('pause', () => {
@@ -300,7 +300,7 @@ function hook(v: HTMLVideoElement) {
   });
   v.addEventListener('playing', () => {
     if (cur.v !== v) return;
-    if (!cur.playedAt) cur.playedAt = Date.now();
+    if (!cur.stream.playedAt) cur.stream.playedAt = Date.now();
     finishStall(true, 'playing');
     publishHealth(v);
   });
@@ -312,10 +312,7 @@ function hook(v: HTMLVideoElement) {
     }
   });
   v.addEventListener('seeking', () => {
-    if (cur.v !== v) return;
-    cur.lastSeekAt = Date.now();
-    cur.seekSinceSample = true;
-    cur.samples = [];
+    if (cur.v === v) restartIngest();
   });
   v.addEventListener('error', () => {
     if (cur.v !== v) return;
@@ -326,13 +323,13 @@ function hook(v: HTMLVideoElement) {
 function maybeSample(v: HTMLVideoElement | null) {
   if (!v) return;
   const now = Date.now();
-  const ls = cur.lastSample;
+  const ls = cur.stream.lastSample;
   if (ls && now - ls.t < SAMPLE_EVERY_MS) return;
   const ahead = bufferAhead(v.buffered, v.currentTime);
   const frontier = v.currentTime + ahead;
-  const seeked = cur.seekSinceSample;
-  cur.lastSample = { t: now, frontier };
-  cur.seekSinceSample = false;
+  const seeked = cur.stream.seekSinceSample;
+  cur.stream.lastSample = { t: now, frontier };
+  cur.stream.seekSinceSample = false;
   if (kindOf(v) === 'none') return;
   if (v.paused && ls && !seeked && Math.abs(frontier - ls.frontier) < 0.5) return;
   const frames = framesOf(v);
@@ -340,7 +337,7 @@ function maybeSample(v: HTMLVideoElement | null) {
     type: 'sample',
     ...common(v),
     ahead: Math.round(ahead * 100) / 100,
-    rate: ls ? deltaRate(ls.t, ls.frontier, now, frontier) : null,
+    rate: ls ? frontierRateBetween(ls.t, ls.frontier, now, frontier) : null,
     sinceLastMs: ls ? now - ls.t : null,
     paused: v.paused,
     seeked,
@@ -359,14 +356,8 @@ function tick() {
   if (v !== cur.v) {
     finishStall(false, 'swap');
     cur.v = v;
-    cur.samples = [];
-    cur.lastSeekAt = 0;
-    cur.lastStallAt = 0;
-    cur.lastStallKind = '';
-    cur.lastSample = null;
-    cur.seekSinceSample = false;
-    cur.loadAt = v ? Date.now() : 0;
-    cur.playedAt = v && !v.paused ? Date.now() : 0;
+    const now = Date.now();
+    cur.stream = v ? newStream(now, v.paused ? 0 : now) : newStream(0);
     if (v && !v.dataset.wpTelHooked) {
       v.dataset.wpTelHooked = '1';
       hook(v);
@@ -376,8 +367,9 @@ function tick() {
   maybeSample(v);
   publishHealth(v);
   if (!v || v.paused || cur.stall) return;
-  cur.samples.push({ t: Date.now(), pos: v.currentTime, ahead: bufferAhead(v.buffered, v.currentTime) });
-  if (cur.samples.length > RING_MAX) cur.samples.shift();
+  const { samples } = cur.stream;
+  samples.push({ t: Date.now(), pos: v.currentTime, ahead: bufferAhead(v.buffered, v.currentTime) });
+  if (samples.length > RING_MAX) samples.shift();
 }
 
 const TRACE_MAX = 30,
@@ -385,11 +377,11 @@ const TRACE_MAX = 30,
 let trace: Trace | null = null,
   tracesSent = 0;
 const perfNow = () => performance.now();
-function startTrace(trigger: string, t0: number) {
+function startTrace(trigger: string, t0Perf: number) {
   if (trace) finishTrace('superseded');
   trace = {
-    t0,
-    wall: Date.now(),
+    t0Perf,
+    wallMs: Date.now(),
     trigger,
     marks: {},
     res: [],
@@ -398,8 +390,8 @@ function startTrace(trigger: string, t0: number) {
   };
 }
 function mark(name: MarkName, tAbs: number) {
-  if (!trace || tAbs < trace.t0 - 50) return;
-  addMark(trace.marks, name, Math.max(0, tAbs - trace.t0));
+  if (!trace || tAbs < trace.t0Perf - 50) return;
+  addMark(trace.marks, name, Math.max(0, tAbs - trace.t0Perf));
 }
 function finishTrace(reason: TraceEnd) {
   const tr = trace;
@@ -412,7 +404,7 @@ function finishTrace(reason: TraceEnd) {
     trigger: tr.trigger,
     reason,
     startHidden: tr.hidden0,
-    durationMs: Math.round(perfNow() - tr.t0),
+    durationMs: Math.round(perfNow() - tr.t0Perf),
     marks: tr.marks,
     res: resString(tr.res)
   });
@@ -423,7 +415,7 @@ function onResource(e: RequestEntry) {
   const path = normPath(e.name),
     m = resMark(path);
   if (m === null || e.initiatorType === 'img') return;
-  if (!trace || e.startTime < trace.t0 - 50) return;
+  if (!trace || e.startTime < trace.t0Perf - 50) return;
   if (m) {
     mark(`${m}_s`, e.startTime);
     mark(`${m}_e`, e.responseEnd || e.startTime);
@@ -432,7 +424,7 @@ function onResource(e: RequestEntry) {
   if (trace.res.length < RES_LIST_MAX) {
     trace.res.push({
       p: m || path,
-      s: Math.round(e.startTime - trace.t0),
+      s: Math.round(e.startTime - trace.t0Perf),
       d: Math.round((e.responseEnd || e.startTime) - e.startTime)
     });
   }
@@ -469,18 +461,26 @@ function traceTick() {
   }
 }
 setInterval(traceTick, 250);
-const readTel = shape({ op: text }, { trigger: text, t: number });
+const readTel = shape({ op: telOp }, { trigger: text, t: number });
 function onTel(e: Event) {
   const d = 'detail' in e ? readTel(e.detail) : undefined;
   if (!d) return;
   const t = d.t ?? perfNow();
-  if (d.op === 'bind') {
-    tick();
-    traceTick();
-  } else if (d.op === 'trace') startTrace(d.trigger || 'room', t);
-  else if (d.op === 'ready') mark('tlready', t);
-  else if (d.op === 'needclick') mark('needclick', t);
-  else if (d.op === 'held' && trace) trace.held = true;
+  switch (d.op) {
+    case 'bind':
+      tick();
+      traceTick();
+      return;
+    case 'trace':
+      return startTrace(d.trigger || 'room', t);
+    case 'ready':
+      return mark('tlready', t);
+    case 'needclick':
+      return mark('needclick', t);
+    case 'held':
+      if (trace) trace.held = true;
+      return;
+  }
 }
 window.addEventListener('wp-tel', onTel);
 

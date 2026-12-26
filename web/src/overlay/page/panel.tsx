@@ -38,7 +38,7 @@ function Head() {
   );
 }
 
-function Cameras() {
+function SeatCameras() {
   useLayoutEffect(() => {
     const { panel, callRoot } = state;
     if (panel && callRoot && (!callRoot.isConnected || panel.contains(callRoot))) seatCameras(panel, callRoot);
@@ -50,7 +50,7 @@ function Panel() {
   return (
     <>
       <Head />
-      <Cameras />
+      <SeatCameras />
       <Messages />
       <NewBar />
       <Form />

@@ -25,7 +25,7 @@ const partFiles = (p: Page) =>
       .map(f => +f.slice(1))
       .sort((a, b) => a - b);
   });
-async function seekTo(p: Page, s: number) {
+async function seekRoomAndWait(p: Page, s: number) {
   await L.slideTo(p, s, 600);
   const there = await playing(p, x => Math.abs(x.t - s) < 20, 30000, 100);
   if (!there) throw new Error('the room is not at ' + s + ' s: ' + JSON.stringify(await player(p)));
@@ -114,7 +114,7 @@ try {
     files2.length >= 5 && from(files2) <= at2 && files2.every((x, i) => x === from(files2) + i),
     { files2, at2 }
   );
-  await seekTo(A, 200);
+  await seekRoomAndWait(A, 200);
   const moved = await L.until(
     async () => {
       const f = await partFiles(A);
@@ -165,7 +165,7 @@ try {
   );
 
   const t3 = Date.now();
-  await seekTo(A, 520);
+  await seekRoomAndWait(A, 520);
   const p3 = await playing(A, x => x.t > 520.5, 15000, 200);
   L.ck('3 a seek out of the window plays within 5 s', p3 && Date.now() - t3 < 5000, { ms: Date.now() - t3, p: p3 });
   const w3 = await L.until(
@@ -179,7 +179,7 @@ try {
   L.ck('3 the window moved there', !!w3, w3 || (await partFiles(A)));
   const roll3 = (await player(A))?.roll;
   L.ck('3 still within the budget', !!roll3 && roll3.held <= HELD_MAX, roll3);
-  await seekTo(A, 30);
+  await seekRoomAndWait(A, 30);
   const back = await L.until(async () => {
     const r = (await player(A))?.roll;
     return r?.win && r.win.at < 3 && !r.win.want.length && !r.fetching ? r : null;
@@ -191,7 +191,7 @@ try {
     window.__wpHost.setPref('wp_lc_budget_gb', '0.06');
     window.__wpCall.inCall = () => window.__parts.length > 0;
   });
-  await seekTo(A, 300);
+  await seekRoomAndWait(A, 300);
   const filled = await L.until(
     async () => {
       const r = (await player(A))?.roll;
@@ -303,7 +303,7 @@ try {
     window.__wpHost.setPref('wp_lc_budget_gb', '0.06');
     window.__wpCall.inCall = () => true;
   });
-  await seekTo(A, 100);
+  await seekRoomAndWait(A, 100);
   await L.until(async () => (await partsIn(A)).filter(x => x.paced).length >= 2, 150000, 500);
   const seen6 = await partsIn(A),
     slow = seen6.filter(x => !x.paced && x.rate < 9e5),
@@ -325,7 +325,7 @@ try {
     window.__wpHost.setPref('wp_lc_budget_gb', String(gb));
   }, BUDGET_GB);
 
-  await seekTo(A, 40);
+  await seekRoomAndWait(A, 40);
   if (await A.$eval('#wp-video video', (v: HTMLVideoElement) => v.paused)) await A.click('#wp-pp');
   await L.signIn(D, ta, srv.url + '/room/' + room, L.NO_SHARE);
   const d7 = await playing(D, x => x.t > 40, 60000);
@@ -335,7 +335,7 @@ try {
     '7 D is ' +
       (d7?.roll ? 'in pieces, its conversion ' + (conv7 ? 'at ' + d7.roll.frontS + ' s' : 'done') : 'streaming')
   );
-  await seekTo(A, 570);
+  await seekRoomAndWait(A, 570);
   const d7b = await playing(D, x => x.t > 570.5, 30000);
   L.ck('7 after a seek past what it has converted, D plays on at 570 s', !!d7b, d7b || (await player(D)));
   if (conv7) L.ck('7 ... streamed, not in pieces', d7b && !d7b.roll && d7b.method !== 'DirectPlay', d7b);

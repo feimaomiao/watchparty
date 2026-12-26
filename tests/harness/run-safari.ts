@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { everyOf, number, orNull, shape, text } from '../../web/src/shared/shape.ts';
 import type { Reader } from '../../web/src/shared/shape.ts';
+import toolchain from '../toolchain.ts';
+import { serve } from './serve.ts';
 
 const DRIVER = '/usr/bin/safaridriver',
   PAGE_MS = 90000,
@@ -18,8 +20,6 @@ function skip(why: string): never {
   process.exit(2);
 }
 if (process.platform !== 'darwin' || !fs.existsSync(DRIVER)) skip('only on a Mac');
-const { default: toolchain } = await import('../toolchain.ts'),
-  { serve } = await import('./serve.ts');
 const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
 
 // Before anything else on each page: what nobody caught, there or in a frame or window it opens, is kept in the page

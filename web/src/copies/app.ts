@@ -1,6 +1,10 @@
 import type { HlsLoaders } from './pieces/read.ts';
 import type { ItemSource, Item } from '../shared/jellyfin.ts';
 
+type Bytes = number;
+type BytesPerS = number;
+type Seconds = number;
+
 /** An item of the room's Up next list. pos: where the room is in a movie, s. */
 export type ListItem = Item & { pos?: number };
 
@@ -14,28 +18,36 @@ export interface CopyJob {
 }
 
 export interface RollStatus {
-  held: number;
-  aheadS: number;
+  held: Bytes;
+  aheadS: Seconds;
   open: boolean;
   fetching: boolean;
-  size: number;
-  need: number;
+  size: Bytes;
+  need: Bytes;
   nofit: boolean;
   all: boolean;
 }
 
 export interface RollInfo {
   item: string;
-  aheadS: number;
-  link: number;
-  held: number;
-  budget: number;
-  frontS: number;
+  aheadS: Seconds;
+  link: BytesPerS;
+  held: Bytes;
+  budget: Bytes;
+  frontS: Seconds;
   done: boolean;
   fetching: boolean;
-  speed: number;
+  speed: BytesPerS;
   owner: boolean;
-  last: { i: number; bytes: number; ms: number; paced: boolean; lim: number; link: number; ahead0: number } | null;
+  last: {
+    i: number;
+    bytes: Bytes;
+    ms: number;
+    paced: boolean;
+    lim: BytesPerS;
+    link: BytesPerS;
+    ahead0: Seconds;
+  } | null;
   win: { at: number; from: number; to: number; want: number[]; missing: number; bursting: boolean } | null;
 }
 

@@ -12,7 +12,7 @@
         // the link: what it carries (bytes/s), what it has carried, and what the browser takes in of a response
         // that the page isn't reading (Chrome: ~60 MB, measured 2026-12-23)
         link = { bps: 4 * MB, sent: 0, room: 60 * MB, flows: [], downloads: 0 },
-        ASK_MS = 60,
+        ANSWER_DELAY_MS = 60,
         CHUNK = 131072,
         TICK = 20;
       setInterval(function () {
@@ -143,7 +143,7 @@
           setTimeout(function () {
             if (signal.aborted) rej(new DOMException('stopped', 'AbortError'));
             else res({ ok: true, status: status, body: flow(n, signal) });
-          }, ASK_MS);
+          }, ANSWER_DELAY_MS);
         });
       }
       function json(j) {

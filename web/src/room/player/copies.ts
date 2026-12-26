@@ -11,5 +11,5 @@ export function copyCheck(): void {
   const p = R.P;
   if (!p || p.loading || !copyGone(p)) return;
   playDone('failed', p);
-  R.loadAgain(p, { why: 'copy-gone', trigger: 'fallback', tries: 0 });
+  R.loadAgain(p, { kind: 'fallback', why: 'copy-gone' });
 }

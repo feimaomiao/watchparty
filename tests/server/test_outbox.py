@@ -136,4 +136,4 @@ def test_a_socket_past_its_send_cap_is_dropped_and_cleaned_up(monkeypatch: pytes
 
 
 def test_the_send_cap_holds_every_photo_a_viewer_may_have_open() -> None:
-    assert hub.OUTBOX_MAX_BYTES > calls.PHOTO_OPEN_MAX * calls.PHOTO_TOTAL_MAX + 2 * calls.PHOTO_PART_MAX
+    assert hub.OUTBOX_MAX_BYTES > calls.PHOTO_OPEN_MAX * calls.PHOTO_TOTAL_MAX + 2 * calls.PHOTO_PART_MAX_CHARS

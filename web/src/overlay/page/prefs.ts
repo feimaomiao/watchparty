@@ -24,7 +24,7 @@ export function layoutPrefs(): LayoutPrefs {
     chat: prefGet('wp_chat', '1') !== '0',
     self: prefGet('wp_selfview', '1') !== '0',
     view: prefGet('wp_video_view', 'everyone') === 'speaker' ? 'speaker' : 'everyone',
-    camMax: CAM_MAX.includes(mx) ? mx : 4,
+    camMax: CAM_MAX.find(n => n === mx) ?? 4,
     pick: camPicks(),
     pure: !!state.callSnap?.roomPure?.on
   };

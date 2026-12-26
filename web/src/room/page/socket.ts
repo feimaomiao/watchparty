@@ -1,12 +1,12 @@
 import { parseJson } from '../../shared/json.ts';
 import { isServerMessage } from '../../shared/message.ts';
 import { channelsClose, channelsHear, channelsStart } from './channel.ts';
-import { BASE, R } from './core.ts';
+import { R } from './core.ts';
 import { hear } from './heard.ts';
 import { LIVE_CONNECT_CHECKS, LIVE_MS, backNote, liveCheck, lostNote, playNote } from '../socket-health.ts';
 import type { Lost } from '../socket-health.ts';
 import { status } from './stage.ts';
-import { clockPing, sNow, send, wire } from './wire.ts';
+import { clockPing, clockProbe, sNow, send, wire } from './wire.ts';
 
 const RETRY_MAX_MS = 15000;
 let backoff = 1000;
@@ -16,7 +16,7 @@ const live = { asked: 0, heard: false, connecting: 0 };
 
 export function connect(): void {
   if (wire.ws) return;
-  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + BASE + '/ws',
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + R.BASE + '/ws',
     ws = new WebSocket(url),
     mine = { openAt: 0, heardAt: 0 };
   wire.ws = ws;
@@ -76,7 +76,7 @@ function liveTick(): void {
   else if (ws.readyState === 1) {
     const act = liveCheck(live, live.heard);
     live.heard = false;
-    if (act === 'ask' && !send({ type: 'clock', c: 0 })) live.asked = 0;
+    if (act === 'ask' && !clockProbe()) live.asked = 0;
     dead = act === 'dead';
   }
   if (!dead) return;

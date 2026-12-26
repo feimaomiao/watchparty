@@ -257,7 +257,7 @@ try {
   L.ck('5 she cannot remove it', notHis === 404, notHis);
   await A.click('.wp-panel [data-wp="emotebtn"]');
 
-  await L.sleep(1200);
+  await L.sleep(L.PAST_HISTORY_SAVE_MS);
   await srv.restart();
   await enter(A);
   const back = await L.until(async () => (await drawn(A, '.wp-msg--gif img.wp-gif'))[0], 20000);

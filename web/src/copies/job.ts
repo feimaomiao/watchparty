@@ -8,7 +8,7 @@ export interface Booking {
   auto: boolean;
   file?: string;
   ver?: string | null;
-  source?: string;
+  fileFrom?: string;
   lease?: string | null;
   renewT?: number;
   rec?: CopyRecord;
@@ -16,10 +16,10 @@ export interface Booking {
 
 export interface Feeding {
   ctrl: AbortController;
-  reading?: boolean;
+  awaitingNetwork?: boolean;
   lastByteAt?: number;
-  lim?: number;
-  paced?: boolean;
+  limitBytesPerS?: number;
+  wasPaced?: boolean;
 }
 
 export interface Attempt {
@@ -31,7 +31,7 @@ export interface Attempt {
 export interface Job extends Booking, Feeding {
   state: 'planning' | 'downloading' | 'retrying' | 'verifying';
   samples: [at: number, bytes: number][];
-  speed: number;
+  bytesPerS: number;
   t0: number;
   hidden0: boolean;
   root?: FileSystemDirectoryHandle;
@@ -40,9 +40,9 @@ export interface Job extends Booking, Feeding {
   from?: number;
   share?: boolean;
   shareBytes?: number;
-  linkOk?: boolean;
-  linkAt?: number;
-  held?: boolean;
+  speedMeasuresLink?: boolean;
+  linkSampledAt?: number;
+  pacedNow?: boolean;
   callToast?: boolean;
   lastEmit?: number;
   stopBy?: string;

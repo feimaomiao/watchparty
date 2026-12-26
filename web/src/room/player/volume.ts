@@ -3,7 +3,7 @@
 import { clipCurve } from '../../shared/clip-curve.ts';
 import { needsGraph } from '../../shared/volume-lock.ts';
 import { clamp } from '../numbers.ts';
-import { duckSetting } from '../settings.ts';
+import { VOL_DEFAULT, duckSetting } from '../settings.ts';
 import { say } from '../shown.ts';
 import { duckGain } from '../tracks.ts';
 import { R } from '../page/core.ts';
@@ -17,8 +17,7 @@ export interface Boost {
   lim: WaveShaperNode;
   g: number;
 }
-const VOL_MAX = 1.5,
-  VOL_DEFAULT = 0.6;
+const VOL_MAX = 1.5;
 let ctx: AudioContext | null = null,
   volNow: number | null = null,
   asked = false;

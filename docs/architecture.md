@@ -124,7 +124,7 @@ looked at it; one marked `Sent` is as unchecked, but `tsc` stops a page that lea
    room broadcast.
 5. The server disables `aiohttp` autoping and sends its own WebSocket pings: every 10 s for RTT
    measurement (`chatRttMs` / `chatJitterMs`), and every 3 s for active room players so a silent
-   drop is detected in ~9 s (`PLAYER_PINGS_UNANSWERED = 2`). On server shutdown, `_close_sockets`
+   drop is detected in ~9 s (`PLAYER_CLOSE_AT_UNANSWERED_PINGS = 2`). On server shutdown, `_close_sockets`
    sends `1001` immediately so Docker does not wait on heartbeat timeouts before flushing state.
 
 ### Frame groups

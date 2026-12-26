@@ -26,7 +26,7 @@ export function resumeDue(
   );
 }
 const SEEK_FLAG_MS = 1000;
-export function seekStuck(flag: boolean, elSeeking: boolean, ms: number): boolean {
+export function seekFlagStale(flag: boolean, elSeeking: boolean, ms: number): boolean {
   return flag && !elSeeking && ms >= SEEK_FLAG_MS;
 }
 export function reachable(pos: number, end: number): number {

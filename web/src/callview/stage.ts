@@ -9,7 +9,7 @@ import { setIcon } from '../overlay/page/notices.ts';
 import { currentLayout, prefGet } from '../overlay/page/prefs.ts';
 import { FLOAT_MARGIN, floatPlace } from '../overlay/places.ts';
 import { host } from '../room/host.ts';
-import { movieVideo } from '../shared/movie-video.ts';
+import { NOT_THE_MOVIE, movieVideo } from '../shared/movie-video.ts';
 import { byId, named, setText } from './page.ts';
 import { readSpot, spotKey, spotWidth } from './spots.ts';
 import type { Spot } from './spots.ts';
@@ -22,7 +22,7 @@ import { isSpeaking, nameOf } from './words.ts';
 export function ensureCamCol(): HTMLElement {
   if (state.camcol) return state.camcol;
   const c = document.createElement('div');
-  c.className = 'wp-float wp-camcol wp-dark';
+  c.className = `${NOT_THE_MOVIE} wp-camcol wp-dark`;
   c.setAttribute('data-wp', 'camcol');
   contain(c);
   document.body.appendChild(c);
@@ -33,7 +33,7 @@ export function ensureCamCol(): HTMLElement {
 export function ensureStage(): HTMLElement {
   if (V.stage) return V.stage;
   const s = document.createElement('div');
-  s.className = 'wp-float wp-stage wp-dark';
+  s.className = `${NOT_THE_MOVIE} wp-stage wp-dark`;
   s.setAttribute('data-wp', 'stage');
   s.innerHTML =
     '<div class="wp-stage-people" data-wp="stagepeople"></div>' +
@@ -74,7 +74,7 @@ export function ensureSlotStage(slot: HTMLElement): HTMLElement {
 }
 function makeSlotStage(): HTMLElement {
   const s = (V.slotStage = document.createElement('div'));
-  s.className = 'wp-float wp-stage wp-slotstage';
+  s.className = `${NOT_THE_MOVIE} wp-stage wp-slotstage`;
   s.setAttribute('data-wp', 'slotstage');
   s.innerHTML = '<div class="wp-stage-people" data-wp="stagepeople"></div>';
   contain(s);

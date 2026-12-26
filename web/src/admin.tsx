@@ -5,6 +5,7 @@ import { adminPath } from './admin/path.ts';
 import { createSession, type Session } from './admin/session.ts';
 import { pageData } from './admin/settings.ts';
 import { watchCalls } from './admin/watch-calls.ts';
+import { ADMIN_SESSION_S } from './shared/limits.gen.ts';
 
 declare global {
   interface Window {
@@ -21,7 +22,8 @@ try {
 
 const session = createSession(adminPath());
 window.__wpAdminFetch = session.fetch;
-setInterval(() => void session.renew(), 300000);
+const RENEW_MS = (ADMIN_SESSION_S * 1000) / 3;
+setInterval(() => void session.renew(), RENEW_MS);
 
 function Unreadable(): never {
   throw new Error('/admin came without its settings');

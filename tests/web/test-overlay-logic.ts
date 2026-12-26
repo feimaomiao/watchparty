@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import fs from 'node:fs';
 import type { Box, CallMembers, Cam, EmoteMap, LinkLook, TileLook, Token } from '../../web/src/overlay/app.ts';
 import {
   callButtonView,
@@ -64,6 +65,7 @@ import {
 import { cleanNick, displayName, validColor } from '../../web/src/shared/person.ts';
 import type { EmoteGroup } from '../../web/src/overlay/emotes.ts';
 import { dict, lookUp } from '../../web/src/shared/dict.ts';
+import { everyOf, shape, text } from '../../web/src/shared/shape.ts';
 import type { Gif, KlipyAttached, MemberView, MineAttached } from '../../web/src/shared/protocol.gen.ts';
 import { loosely, there } from './typed.ts';
 
@@ -265,25 +267,22 @@ const _m = function (names: string[]) {
   return o;
 };
 assert.deepStrictEqual(emoteChangeLines(_m(['A']), _m(['A'])), []);
-assert.deepStrictEqual(emoteChangeLines(_m(['A']), _m(['A', 'B'])), ['— emotes added: B —']);
-assert.deepStrictEqual(emoteChangeLines(_m(['A', 'B']), _m(['A'])), ['— emotes removed: B —']);
-assert.deepStrictEqual(emoteChangeLines(_m(['A', 'B']), _m(['A', 'C'])), [
-  '— emotes added: C —',
-  '— emotes removed: B —'
-]);
-assert.deepStrictEqual(emoteChangeLines(none(), _m(['B', 'A'])), ['— emotes added: A, B —']);
-assert.deepStrictEqual(emoteChangeLines(_m(['A']), none()), ['— emotes removed: A —']);
+assert.deepStrictEqual(emoteChangeLines(_m(['A']), _m(['A', 'B'])), ['emotes added: B']);
+assert.deepStrictEqual(emoteChangeLines(_m(['A', 'B']), _m(['A'])), ['emotes removed: B']);
+assert.deepStrictEqual(emoteChangeLines(_m(['A', 'B']), _m(['A', 'C'])), ['emotes added: C', 'emotes removed: B']);
+assert.deepStrictEqual(emoteChangeLines(none(), _m(['B', 'A'])), ['emotes added: A, B']);
+assert.deepStrictEqual(emoteChangeLines(_m(['A']), none()), ['emotes removed: A']);
 assert.deepStrictEqual(emoteChangeLines(none(), _m(['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8'])), [
-  '— emotes added: a1, a2, a3, a4, a5, a6 (+2 more) —'
+  'emotes added: a1, a2, a3, a4, a5, a6 (+2 more)'
 ]);
 assert.deepStrictEqual(emoteChangeLines(_m(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7']), none()), [
-  '— emotes removed: b1, b2, b3, b4, b5, b6 (+1 more) —'
+  'emotes removed: b1, b2, b3, b4, b5, b6 (+1 more)'
 ]);
-assert.deepStrictEqual(emoteChangeLines(none(), _m(['x1', 'x2', 'x3']), 2), ['— emotes added: x1, x2 (+1 more) —']);
+assert.deepStrictEqual(emoteChangeLines(none(), _m(['x1', 'x2', 'x3']), 2), ['emotes added: x1, x2 (+1 more)']);
 assert.deepStrictEqual(emoteChangeLines(_m(['toString']), _m(['toString'])), []);
-assert.deepStrictEqual(emoteChangeLines(none(), _m(['toString'])), ['— emotes added: toString —']);
+assert.deepStrictEqual(emoteChangeLines(none(), _m(['toString'])), ['emotes added: toString']);
 assert.deepStrictEqual(emoteChangeLines(null, null), []);
-assert.deepStrictEqual(emoteChangeLines(null, _m(['A'])), ['— emotes added: A —']);
+assert.deepStrictEqual(emoteChangeLines(null, _m(['A'])), ['emotes added: A']);
 
 assert.strictEqual(mentionsMe('hey Alice look', ['Alice']), true);
 assert.strictEqual(mentionsMe('hey @alice look', ['Alice']), true);
@@ -462,19 +461,14 @@ for (const [q, want] of completed) assert.deepStrictEqual(names(emoticonAcItems(
 assert.strictEqual(emoticonAcItems(':', 3).length, 3);
 assert.strictEqual(emoticonAcItems('<', 8)[0]?.char, '❤️');
 
-assert.strictEqual(replyExcerpt('  hello\n\nworld  '), 'hello world');
-assert.strictEqual(replyExcerpt('a\x01b'), 'a b');
-const _long = replyExcerpt('a'.repeat(200));
-assert.strictEqual(_long.length, 120);
-assert.ok(_long.endsWith('…'));
-const _emoji = replyExcerpt('😀'.repeat(130));
-assert.strictEqual(Array.from(_emoji).length, 120);
-assert.ok(_emoji.endsWith('…') && !/[\uD800-\uDBFF]$/.test(_emoji.slice(0, -1)));
-assert.strictEqual(replyExcerpt(null), '');
-assert.strictEqual(replyExcerpt(12), '12');
-const _wsBoundary = replyExcerpt('a'.repeat(118) + ' ' + 'b'.repeat(10));
-assert.strictEqual(_wsBoundary, 'a'.repeat(118) + '…');
-assert.strictEqual(_wsBoundary.length, 119);
+const readExcerpt = shape(
+  { text: x => (typeof x === 'string' || typeof x === 'number' || x === null ? x : undefined), excerpt: text },
+  {}
+);
+const excerpts = everyOf(readExcerpt)(
+  JSON.parse(fs.readFileSync(new URL('../fixtures/reply_excerpt.json', import.meta.url), 'utf8'))
+);
+for (const c of there(excerpts)) assert.strictEqual(replyExcerpt(c.text), c.excerpt, String(c.text));
 
 const _prev = { user: 'bob', name: 'Bob', ts: 100 };
 assert.strictEqual(shouldGroupMessage(_prev, { user: 'bob', name: 'Bob', ts: 120 }, 300), true);
@@ -756,8 +750,8 @@ const member = (id: string, user: string, more?: Partial<MemberView>): MemberVie
   assert.deepStrictEqual(T({ srcOk: false }), ['no-stream']);
   assert.deepStrictEqual(T({ paused: true }), ['paused']);
   assert.deepStrictEqual(T({ frames: 60, lastFrames: 60 }), ['stuck']);
-  assert.deepStrictEqual(T({ frames: null, lastFrames: null }), []);
-  assert.deepStrictEqual(T({ frames: 5, lastFrames: null }), []);
+  assert.deepStrictEqual(T({ frames: 'uncounted', lastFrames: 'uncounted' }), []);
+  assert.deepStrictEqual(T({ frames: 5, lastFrames: 'uncounted' }), []);
 }
 
 {
@@ -913,16 +907,16 @@ console.log('review 2026-10-10 overlay helpers ok');
     hasOwnProperty: 'hasOwnProperty'
   });
   const seen = callRoster([member('a', 'bob'), member('b', 'cara')], null, '');
-  let st = rosterStep(seen, callRoster([member('b', 'cara'), member('d', 'dan')], null, ''), true);
+  let st = rosterStep(seen, { live: callRoster([member('b', 'cara'), member('d', 'dan')], null, '') });
   assert.deepStrictEqual(st.joined, ['dan']);
   assert.deepStrictEqual(st.left, ['bob']);
   assert.deepStrictEqual(plain(st.seen), { cara: 'cara', dan: 'dan' });
-  st = rosterStep(seen, callRoster([member('d', 'dan')], null, ''), false);
+  st = rosterStep(seen, { replayed: callRoster([member('d', 'dan')], null, '') });
   assert.deepStrictEqual([st.joined, st.left], [[], []]);
   assert.deepStrictEqual(plain(st.seen), { bob: 'bob', cara: 'cara', dan: 'dan' });
-  st = rosterStep(st.seen, callRoster([member('d', 'dan'), member('b2', 'cara')], null, ''), true);
+  st = rosterStep(st.seen, { live: callRoster([member('d', 'dan'), member('b2', 'cara')], null, '') });
   assert.deepStrictEqual([st.joined, st.left], [[], ['bob']]);
-  st = rosterStep(seen, callRoster([member('a', 'bob', { nick: 'B' }), member('b', 'cara')], null, ''), true);
+  st = rosterStep(seen, { live: callRoster([member('a', 'bob', { nick: 'B' }), member('b', 'cara')], null, '') });
   assert.deepStrictEqual([st.joined, st.left, st.seen.bob], [[], [], 'B']);
   console.log('call roster pop-ups ok');
 }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
@@ -11,7 +12,8 @@ import re
 import secrets
 import time
 from collections import deque
-from typing import TYPE_CHECKING, Literal, TypedDict
+from collections.abc import Generator
+from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict
 
 from aiohttp import web
 
@@ -19,6 +21,7 @@ from watchparty import config as cfgmod
 from watchparty import identity, keys, wire
 from watchparty.call import calls as callsmod
 from watchparty.chat.emotepoll import refresh_emotes
+from watchparty.identity import Refused
 from watchparty.room import gifsearch
 from watchparty.room.rooms import PAGE_HEADERS
 
@@ -56,14 +59,6 @@ class AddressFails(TypedDict):
     until: float
 
 
-class AdminFails(TypedDict):
-    by: dict[str, AddressFails]
-    all: deque[float]
-    until: float
-    good: set[str]
-    flying: dict[str, int]
-
-
 class AdminLogins(TypedDict):
     key: bytes
     ok: dict[str, list[float]]
@@ -76,6 +71,19 @@ class AdminSession(TypedDict):
     seen: float
 
 
+type SignIn = Literal["ok", "disabled", "locked", "unavailable", "unauth"]
+
+
+class JellyfinAnswer(NamedTuple):
+    admin: bool | None
+    fresh: bool
+
+
+class Ways(NamedTuple):
+    password: str
+    jellyfin: AdminLogin | None
+
+
 class Auth(TypedDict):
     login: AdminLogin | None
     pw: str
@@ -84,10 +92,6 @@ class Auth(TypedDict):
 
 def _now() -> float:
     return time.monotonic()
-
-
-def new_admin_fails() -> AdminFails:
-    return {"by": {}, "all": deque(), "until": 0.0, "good": set(), "flying": {}}
 
 
 def new_admin_logins() -> AdminLogins:
@@ -136,14 +140,14 @@ def _login_key(logins: AdminLogins, name: str, word: str) -> str:
     return hmac.new(logins["key"], (name + "\0" + word).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-async def _jellyfin_login(app: web.Application, login: AdminLogin, name: str, word: str) -> tuple[bool | None, bool]:
+async def _jellyfin_login(app: web.Application, login: AdminLogin, name: str, word: str) -> JellyfinAnswer:
     logins, now = app[keys.ADMIN_LOGINS], _now()
     key = _login_key(logins, name, word)
     hit = logins["ok"].get(key)
     if hit is not None:
         if now - hit[1] <= ADMIN_LOGIN_IDLE_S and now - hit[0] <= ADMIN_LOGIN_MAX_S:
             hit[1] = now
-            return True, False
+            return JellyfinAnswer(admin=True, fresh=False)
         del logins["ok"][key]
     task = logins["pending"].get(key)
     if task is None:
@@ -152,18 +156,18 @@ async def _jellyfin_login(app: web.Application, login: AdminLogin, name: str, wo
     try:
         verdict = await asyncio.shield(task)
     except Exception:
-        return None, True
+        return JellyfinAnswer(admin=None, fresh=True)
     fresh = key not in logins["ok"]
     if verdict is True and fresh:
         if len(logins["ok"]) >= ADMIN_LOGINS_MAX:
             logins["ok"].clear()
         logins["ok"][key] = [now, now]
-    return (verdict if verdict is None else bool(verdict)), fresh
+    return JellyfinAnswer(admin=verdict if verdict is None else bool(verdict), fresh=fresh)
 
 
-def _ways(app: web.Application) -> tuple[str, AdminLogin | None]:
+def _ways(app: web.Application) -> Ways:
     login = app[keys.AUTH]["login"]
-    return (app[keys.AUTH]["pw"] if login is None else ""), login
+    return Ways(password=app[keys.AUTH]["pw"] if login is None else "", jellyfin=login)
 
 
 _SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
@@ -196,10 +200,10 @@ def password_ok(stored: str, word: str) -> bool:
     return ok
 
 
-async def _admin_state(request: web.Request) -> str:
+async def _admin_state(request: web.Request) -> SignIn:
     app = request.app
-    pw, login = _ways(app)
-    if not pw and login is None:
+    ways = _ways(app)
+    if not ways.password and ways.jellyfin is None:
         return "disabled"
     if _session_live(app, request.cookies.get(ADMIN_COOKIE, "")):
         return "ok"
@@ -214,87 +218,117 @@ async def _admin_state(request: web.Request) -> str:
     return "unauth"
 
 
-async def _password_state(app: web.Application, ip: str, name: str, word: str) -> str:
+class LoginThrottle:
+    def __init__(self) -> None:
+        self.by: dict[str, AddressFails] = {}
+        self.recent: deque[float] = deque()
+        self.until = 0.0
+        self.good: set[str] = set()
+        self.flying: dict[str, int] = {}
+
+    def locked(self, ip: str, now: float) -> bool:
+        fails = self.by.get(ip)
+        if fails is not None and now < fails["until"]:
+            return True
+        return now < self.until and ip not in self.good
+
+    def lock_left(self, ip: str, now: float) -> float:
+        f = self.by.get(ip)
+        return max(f["until"] if f is not None else 0.0, self.until) - now
+
+    @contextlib.contextmanager
+    def guess(self, ip: str, now: float) -> Generator[bool]:
+        """Holds one of the address's guesses in flight; False when none is left to take."""
+        fails = self.by.get(ip)
+        if self.flying.get(ip, 0) >= max(1, ADMIN_FREE_TRIES - (fails["n"] if fails is not None else 0)):
+            yield False
+            return
+        while self.recent and now - self.recent[0] > ADMIN_ALL_WINDOW_S:
+            self.recent.popleft()
+        if ip not in self.good and len(self.recent) + sum(self.flying.values()) > ADMIN_ALL_FAILS:
+            yield False
+            return
+        self.flying[ip] = self.flying.get(ip, 0) + 1
+        try:
+            yield True
+        finally:
+            left = self.flying.get(ip, 1) - 1
+            if left > 0:
+                self.flying[ip] = left
+            else:
+                self.flying.pop(ip, None)
+
+    def passed(self, ip: str) -> None:
+        self.by.pop(ip, None)
+        if len(self.good) < ADMIN_ADDRS_MAX:
+            self.good.add(ip)
+
+    def failed(self, ip: str, now: float) -> None:
+        fails = self.by.get(ip)
+        if fails is None or now - fails["last"] > ADMIN_FAIL_FORGET_S:
+            fails = AddressFails(n=0, last=now, until=0.0)
+        if ip not in self.by and len(self.by) >= ADMIN_ADDRS_MAX:
+            self._forget_addrs(now)
+        self.by[ip] = fails
+        fails["n"] += 1
+        fails["last"] = now
+        if fails["n"] > ADMIN_FREE_TRIES:
+            lock = min(ADMIN_LOCK_MAX_S, 2 ** min(fails["n"] - ADMIN_FREE_TRIES - 1, 9))
+            fails["until"] = now + lock
+            log.warning("admin: %d wrong sign-ins in a row from %s; locked for %d s", fails["n"], ip, lock)
+        recent = self.recent
+        recent.append(now)
+        while recent and now - recent[0] > ADMIN_ALL_WINDOW_S:
+            recent.popleft()
+        if len(recent) > ADMIN_ALL_FAILS and now >= self.until:
+            self.until = now + ADMIN_ALL_LOCK_S
+            recent.clear()
+            log.warning(
+                "admin: more than %d wrong passwords in %d s from %d addresses; locked for %d s "
+                "(except addresses that signed in)",
+                ADMIN_ALL_FAILS,
+                ADMIN_ALL_WINDOW_S,
+                len(self.by),
+                ADMIN_ALL_LOCK_S,
+            )
+
+    def _forget_addrs(self, now: float) -> None:
+        by = self.by
+        stale = [a for a, f in by.items() if f["until"] <= now and now - f["last"] > ADMIN_FAIL_FORGET_S]
+        for a in stale:
+            del by[a]
+        if len(by) >= ADMIN_ADDRS_MAX:
+            for a in sorted(by, key=lambda a: by[a]["last"])[: len(by) // 2]:
+                del by[a]
+
+
+async def _password_state(app: web.Application, ip: str, name: str, word: str) -> SignIn:
     pw, login = _ways(app)
-    state, logins, now = app[keys.ADMIN_FAILS], app[keys.ADMIN_LOGINS], _now()
-    fails = state["by"].get(ip)
-    if fails is not None and now < fails["until"]:
-        return "locked"
-    if now < state["until"] and ip not in state["good"]:
+    throttle, logins, now = app[keys.ADMIN_THROTTLE], app[keys.ADMIN_LOGINS], _now()
+    if throttle.locked(ip, now):
         return "locked"
     ok = bool(pw) and await asyncio.to_thread(password_ok, pw, word)
     key = _login_key(logins, name, word) if login is not None and name and word else ""
     if not ok and login is not None and key:
         asks = key not in logins["ok"] and key not in logins["pending"]
-        if asks:
-            if state["flying"].get(ip, 0) >= max(1, ADMIN_FREE_TRIES - (fails["n"] if fails is not None else 0)):
+        with throttle.guess(ip, now) if asks else contextlib.nullcontext(True) as allowed:
+            if not allowed:
                 return "locked"
-            while state["all"] and now - state["all"][0] > ADMIN_ALL_WINDOW_S:
-                state["all"].popleft()
-            if ip not in state["good"] and len(state["all"]) + sum(state["flying"].values()) > ADMIN_ALL_FAILS:
-                return "locked"
-            state["flying"][ip] = state["flying"].get(ip, 0) + 1
-        try:
-            ok, fresh = await _jellyfin_login(app, login, name, word)
-        finally:
-            if asks:
-                left = state["flying"].get(ip, 1) - 1
-                if left > 0:
-                    state["flying"][ip] = left
-                else:
-                    state["flying"].pop(ip, None)
-        if ok is None:
+            answer = await _jellyfin_login(app, login, name, word)
+        if answer.admin is None:
             return "unavailable"
-        if ok and fresh:
+        ok = answer.admin
+        if ok and answer.fresh:
             log.info("admin: Jellyfin administrator %s signed in from %s", wire._clean_field(name, 64), ip)
-        fails = state["by"].get(ip)
     if ok:
-        state["by"].pop(ip, None)
-        if len(state["good"]) < ADMIN_ADDRS_MAX:
-            state["good"].add(ip)
+        throttle.passed(ip)
         return "ok"
-    if fails is None or now - fails["last"] > ADMIN_FAIL_FORGET_S:
-        fails = AddressFails(n=0, last=now, until=0.0)
-    if ip not in state["by"] and len(state["by"]) >= ADMIN_ADDRS_MAX:
-        _forget_addrs(state["by"], now)
-    state["by"][ip] = fails
-    fails["n"] += 1
-    fails["last"] = now
-    if fails["n"] > ADMIN_FREE_TRIES:
-        lock = min(ADMIN_LOCK_MAX_S, 2 ** min(fails["n"] - ADMIN_FREE_TRIES - 1, 9))
-        fails["until"] = now + lock
-        log.warning("admin: %d wrong sign-ins in a row from %s; locked for %d s", fails["n"], ip, lock)
-    recent = state["all"]
-    recent.append(now)
-    while recent and now - recent[0] > ADMIN_ALL_WINDOW_S:
-        recent.popleft()
-    if len(recent) > ADMIN_ALL_FAILS and now >= state["until"]:
-        state["until"] = now + ADMIN_ALL_LOCK_S
-        recent.clear()
-        log.warning(
-            "admin: more than %d wrong passwords in %d s from %d addresses; locked for %d s "
-            "(except addresses that signed in)",
-            ADMIN_ALL_FAILS,
-            ADMIN_ALL_WINDOW_S,
-            len(state["by"]),
-            ADMIN_ALL_LOCK_S,
-        )
+    throttle.failed(ip, now)
     return "unauth"
 
 
-def _forget_addrs(by: dict[str, AddressFails], now: float) -> None:
-    stale = [a for a, f in by.items() if f["until"] <= now and now - f["last"] > ADMIN_FAIL_FORGET_S]
-    for a in stale:
-        del by[a]
-    if len(by) >= ADMIN_ADDRS_MAX:
-        for a in sorted(by, key=lambda a: by[a]["last"])[: len(by) // 2]:
-            del by[a]
-
-
 def _lock_left(request: web.Request) -> float:
-    state, now = request.app[keys.ADMIN_FAILS], _now()
-    f = state["by"].get(wire.client_ip(request))
-    return max(f["until"] if f is not None else 0.0, state["until"]) - now
+    return request.app[keys.ADMIN_THROTTLE].lock_left(wire.client_ip(request), _now())
 
 
 def _who(app: web.Application) -> str:
@@ -308,7 +342,7 @@ _DISABLED = (
 _NO_JELLYFIN = "Jellyfin can't be reached to check this sign-in. Try again in a moment."
 
 
-def _refusal(request: web.Request, state: str) -> web.Response:
+def _refusal(request: web.Request, state: SignIn) -> web.Response:
     if state == "disabled":
         return web.Response(status=503, text=_DISABLED)
     if state == "locked":
@@ -383,8 +417,13 @@ async def admin_session_post(request: web.Request) -> web.Response:
             if out is not None and _now() - out <= ADMIN_SESSION_S:
                 ended = True
             elif ident.on:
-                who = await ident.whoami(token)
-                ok, ended = (None if who is None else False), who == ""
+                got = await ident.whoami(token)
+                if not isinstance(got, Refused):
+                    who = got
+                elif got.why == "jellyfin":
+                    ok = None
+                else:
+                    ended = True
             if not ended and ok is not None:
                 ok = await identity.check_admin_token(app, token)
         if ok is None:
@@ -523,6 +562,13 @@ def apply_settings(app: web.Application, before: Config, saver: str = "") -> Non
         cache.evict(0)
 
 
+def _write_config(app: web.Application, cfg: Config) -> None:
+    cfgmod.save_config(app[keys.CONFIG_PATH], cfg)
+    state = app[keys.CONFIG_STATE]
+    state["on_disk_ok"] = True
+    state["warned_unpersisted"] = False
+
+
 async def admin_post(request: web.Request) -> web.Response:
     guard = await _admin_guard(request)
     if guard is not None:
@@ -587,13 +633,10 @@ async def _save(request: web.Request, app: web.Application, data: dict[str, Json
                 status=400,
             )
     try:
-        cfgmod.save_config(app[keys.CONFIG_PATH], cfg)
+        _write_config(app, cfg)
     except OSError as e:
         log.warning("admin save: cannot write config (%s); nothing applied", e)
         return web.json_response({"error": f"could not save config: {e.strerror or e}"}, status=500)
-    state = app[keys.CONFIG_STATE]
-    state["on_disk_ok"] = True
-    state["warned_unpersisted"] = False
     before = before.copy()
     app[keys.CONFIG].update(cfg)
     apply_settings(app, before, saver=request.cookies.get(ADMIN_COOKIE, ""))
@@ -654,6 +697,10 @@ def _emote_status(cache: EmoteCache) -> str:
     return " · ".join(parts)
 
 
+def _fill(page: str, **values: str) -> str:
+    return re.sub(r"\{(%s)\}" % "|".join(values), lambda m: values[m[1]], page)
+
+
 def _page(name: str) -> str:
     with open(os.path.join(os.path.dirname(__file__), "pages", name), encoding="utf-8") as f:
         return f.read()
@@ -665,7 +712,8 @@ _SIGNIN_HTML = _page("signin.html")
 
 def render_signin(app: web.Application) -> str:
     jellyfin = app[keys.AUTH]["login"] is not None
-    return _SIGNIN_HTML.format(
+    return _fill(
+        _SIGNIN_HTML,
         name=_esc(app[keys.CONFIG]["instanceName"]),
         mode="jellyfin" if jellyfin else "password",
         qc="1" if jellyfin and app[keys.CONFIG].get("jellyfinPublicUrl") else "",
@@ -704,4 +752,4 @@ def admin_page(cfg: Config, cache: EmoteCache, ice_status: str = "", jellyfin_st
 def render_admin(cfg: Config, cache: EmoteCache, ice_status: str = "", jellyfin_status: str = "") -> str:
     data = json.dumps(admin_page(cfg, cache, ice_status, jellyfin_status))
     # (in a <script>, only "<" could end it or open a comment, and in JSON it is always inside a string)
-    return _ADMIN_HTML.format(name=_esc(cfg["instanceName"]), data=data.replace("<", "\\u003c"))
+    return _fill(_ADMIN_HTML, name=_esc(cfg["instanceName"]), data=data.replace("<", "\\u003c"))

@@ -9,23 +9,28 @@ import { linkSample, wantWhole } from '../settings.ts';
 import { askIndex } from '../slot.ts';
 import { err } from '../state.ts';
 import { freeSpace, saveIndex } from '../store.ts';
-import { READ_QUIET_MS, quietRead } from '../quiet-read.ts';
+import { READ_QUIET_MS, quietRead, quietWatch } from '../quiet-read.ts';
 import { ROLL_BACK_S, rollGo, rollPace, rollPlan } from '../roll-plan.ts';
 import type { RollPlan } from '../roll-plan.ts';
 import { close } from './end.ts';
 import { isLive, partName, pieces, rangeUrl, shareOf } from './state.ts';
 import type { Live, PartFetch, Placed, Session } from './state.ts';
 
-export function refreshIx(s: Placed): Promise<void> {
+function sharedAsk(s: Placed, quietMs: number, ask: (signal: AbortSignal) => Promise<void>): Promise<void> {
   if (s.ixP) return s.ixP;
-  const n = s.ix ? s.ix.frags.length : 0;
   const ctrl = new AbortController(),
-    quietT = setTimeout(() => ctrl.abort(), READ_QUIET_MS);
-  const over = () => {
+    quietT = setTimeout(() => ctrl.abort(), quietMs);
+  return (s.ixP = ask(ctrl.signal).finally(() => {
     clearTimeout(quietT);
     s.ixP = null;
-  };
-  const p = (s.ixP = askIndex(s.job.file ?? '', n, ctrl.signal)
+  }));
+}
+export function refreshIx(s: Placed): Promise<void> {
+  return sharedAsk(s, READ_QUIET_MS, signal => readIx(s, signal));
+}
+function readIx(s: Placed, signal: AbortSignal): Promise<void> {
+  const n = s.ix ? s.ix.frags.length : 0;
+  return askIndex(s.job.file ?? '', n, signal)
     .then(r => {
       if (r.status === 403 || r.status === 404) throw err('gone');
       return r.json();
@@ -56,12 +61,7 @@ export function refreshIx(s: Placed): Promise<void> {
         close(s, code);
         throw e;
       }
-    })
-    .then(over, (e: unknown) => {
-      over();
-      throw e;
-    }));
-  return p;
+    });
 }
 
 export function at(s: Session, t: number, seek?: boolean): void {
@@ -79,10 +79,10 @@ export function plan(s: Live): RollPlan {
       backS: ROLL_BACK_S,
       budget: share,
       whole: wantWhole(s.itemId),
+      fittedWholeIn: s.fittedWholeIn,
       estimate: s.plan ? s.plan.estimate : 0
     });
-  if (p.whole) s.wholeAt = share;
-  else if (s.wholeAt && share >= s.wholeAt && wantWhole(s.itemId)) p.drop = [];
+  if (p.whole) s.fittedWholeIn = share;
   return p;
 }
 export function loop(s: Session, seeked?: boolean): void {
@@ -92,11 +92,12 @@ export function loop(s: Session, seeked?: boolean): void {
   for (const i of p.drop) if (s.fetch?.i !== i) dropPart(s, i);
   if (s.fetch) {
     const f = s.fetch.i;
-    if (f >= 0 && held(s)) {
+    if (f === 'init') return;
+    if (held(s)) {
       s.fetch.ctrl.abort();
       return;
     }
-    if (f >= 0 && (!p.want.includes(f) || (seeked && first !== undefined && first !== f && first <= p.at + 1)))
+    if (!p.want.includes(f) || (seeked && first !== undefined && first !== f && first <= p.at + 1))
       s.fetch.ctrl.abort();
     return;
   }
@@ -123,7 +124,7 @@ function dropPart(s: Live, i: number): void {
 }
 function fetchInit(s: Live, size: number): void {
   const ctrl = new AbortController();
-  s.fetch = { i: -1, ctrl: ctrl };
+  s.fetch = { i: 'init', ctrl: ctrl };
   void quietRead(rangeUrl(s, s.rec, 0, size), ctrl.signal)
     .then(b =>
       writeFile(s, 'init', [new Uint8Array(b)]).then(() => {
@@ -153,28 +154,17 @@ function fetchPart(s: Live, i: number): void {
     ctrl: ctrl,
     got: 0,
     t0: Date.now(),
-    paced: false,
-    ahead0: s.last ? s.last.aheadS : 0
+    wasPaced: false,
+    aheadAtStartS: s.last ? s.last.aheadS : 0
   };
   s.fetch = job;
   let w: FileSystemWritableFileStream | null = null;
   s.samples = [];
-  let quietT: number | undefined,
-    late = false;
-  function arm() {
-    clearTimeout(quietT);
-    quietT = setTimeout(() => {
-      late = true;
-      ctrl.abort();
-    }, ROLL_PART_QUIET_MS);
-  }
-  function calm() {
-    clearTimeout(quietT);
-  }
+  const quiet = quietWatch(ROLL_PART_QUIET_MS, ctrl);
   const bytes: FeedOptions = {
     from: a,
     to: b,
-    limit: () => rollPace(job.ahead0, callOn(), paceRate()),
+    limit: () => rollPace(job.aheadAtStartS, callOn(), paceRate()),
     ask: (x, y) =>
       fetch(rangeUrl(s, s.rec, x, y ?? b), { signal: ctrl.signal, cache: 'no-store' }).then(r => {
         if (r.status === 409 || r.status === 403 || r.status === 404) throw err('gone');
@@ -201,9 +191,9 @@ function fetchPart(s: Live, i: number): void {
         return out.write(bl);
       }
       function step(): Promise<void> {
-        arm();
+        quiet.arm();
         return reader.read().then(x => {
-          calm();
+          quiet.calm();
           if (x.done) return flush();
           buf.push(x.value);
           bufN += x.value.length;
@@ -222,30 +212,34 @@ function fetchPart(s: Live, i: number): void {
       s.rec.parts[i] = job.got;
       s.files.delete(i);
       const rate = (job.got / Math.max(1, Date.now() - job.t0)) * 1000;
-      if (!job.paced && rate > 0 && Date.now() - (s.linkAt || 0) >= 30000) {
-        s.linkAt = Date.now();
+      if (!job.wasPaced && rate > 0 && Date.now() - (s.linkSampledAt || 0) >= 30000) {
+        s.linkSampledAt = Date.now();
         linkSample(rate * 8, 'pieces');
       }
       s.lastPart = {
         i: i,
         bytes: job.got,
         ms: Date.now() - job.t0,
-        paced: !!job.paced,
-        lim: job.lim || 0,
+        paced: !!job.wasPaced,
+        lim: job.limitBytesPerS || 0,
         link: Math.round(brings.now),
-        ahead0: Math.floor(job.ahead0)
+        ahead0: Math.floor(job.aheadAtStartS)
       };
       s.fails = 0;
       void saveIndex();
       emit();
     })
     .then(null, (e: unknown) => {
-      calm();
-      if (late || !ctrl.signal.aborted) failed(s, late ? err('stall') : e);
+      quiet.calm();
+      const stalled = quiet.wentQuiet();
+      if (stalled || !ctrl.signal.aborted) failed(s, stalled ? err('stall') : e);
       // (its file is there from the moment it is opened, empty until it is closed; a closed session's
       // folder may be another tab's by now)
       return (w ? w.abort() : Promise.resolve())
-        .then(() => (s.closed || s.rec.parts[i] ? undefined : s.dir.removeEntry(partName(i))))
+        .then(() => {
+          const emptyAndStillOurs = !s.closed && !s.rec.parts[i];
+          return emptyAndStillOurs ? s.dir.removeEntry(partName(i)) : undefined;
+        })
         .catch(() => {});
     })
     .then(() => {
@@ -295,5 +289,5 @@ function speed(s: Session, n: number): void {
   const since = s.samples[0]?.[0] ?? now;
   let t = 0;
   for (const [, bytes] of s.samples) t += bytes;
-  if (now > since + 500) s.speed = t / ((now - since) / 1000);
+  if (now > since + 500) s.bytesPerS = t / ((now - since) / 1000);
 }

@@ -4,9 +4,9 @@ import { movieVideo } from '../../web/src/shared/movie-video.ts';
 import {
   bufferShape,
   classifyStall,
-  deltaRate,
+  frontierRateBetween,
   inStartup,
-  ingestRate,
+  frontierRate,
   reachesEnd,
   srcKind,
   stallPhase,
@@ -65,7 +65,7 @@ const rates: [name: string, looks: string[], want: number | null][] = [
 for (const [name, ss, want] of rates)
   eq(
     `rate: ${name}`,
-    ingestRate(
+    frontierRate(
       ss.map(x => {
         const [tt = NaN, pos = NaN, ahead = NaN] = x.split(' ').map(Number);
         return { t: tt, pos, ahead };
@@ -85,11 +85,11 @@ eq('strip: no query unchanged', stripQuery('blob:http://x/abc'), 'blob:http://x/
 eq('strip: null -> empty', stripQuery(null), '');
 eq('strip: caps length', stripQuery('a'.repeat(300)).length, 200);
 
-eq('drate: keeping up exactly', deltaRate(0, 20, 20000, 40), 1);
-eq('drate: banking hard', deltaRate(0, 0, 10000, 300), 30);
-eq('drate: frontier regressed (seek flush)', deltaRate(0, 100, 20000, 90), -0.5);
-eq('drate: no prev sample -> null', loosely(deltaRate, null, null, 10000, 5), null);
-eq('drate: zero wall time -> null', deltaRate(5000, 1, 5000, 2), null);
+eq('drate: keeping up exactly', frontierRateBetween(0, 20, 20000, 40), 1);
+eq('drate: banking hard', frontierRateBetween(0, 0, 10000, 300), 30);
+eq('drate: frontier regressed (seek flush)', frontierRateBetween(0, 100, 20000, 90), -0.5);
+eq('drate: no prev sample -> null', loosely(frontierRateBetween, null, null, 10000, 5), null);
+eq('drate: zero wall time -> null', frontierRateBetween(5000, 1, 5000, 2), null);
 
 eq('kind: blob is MSE/hls.js', srcKind('blob:http://x/abc'), 'mse-hls');
 eq('kind: plain url is progressive', srcKind('http://x/v/stream.mp4'), 'progressive');
@@ -174,20 +174,24 @@ const marks: [path: string, want: string | null][] = [
 for (const [p, want] of marks) eq(`resMark ${p}`, resMark(p), want);
 eq('addMark: first occurrence wins', addMark(addMark({}, 'pbinfo_e', 900.4), 'pbinfo_e', 2000), { pbinfo_e: 900 });
 eq('addMark: negative/NaN ignored', addMark(addMark({}, 'vload', -1), 'vmeta', NaN), {});
-eq('traceDone: waits for playing', traceDone({ t0: 0, marks: { pbinfo_s: 1 } }, 5000), '');
-eq('traceDone: done on vplay', traceDone({ t0: 0, marks: { vplay: 900 } }, 5000), 'done');
-eq('traceDone: wedge posts at the cap', traceDone({ t0: 1000, marks: { tlready: 1 } }, 61001), 'timeout');
+eq('traceDone: waits for playing', traceDone({ t0Perf: 0, marks: { pbinfo_s: 1 } }, 5000), '');
+eq('traceDone: done on vplay', traceDone({ t0Perf: 0, marks: { vplay: 900 } }, 5000), 'done');
+eq('traceDone: wedge posts at the cap', traceDone({ t0Perf: 1000, marks: { tlready: 1 } }, 61001), 'timeout');
 eq(
   'traceDone: held and able to play -> paused',
-  traceDone({ t0: 0, held: true, marks: { vcan: 900 } }, 5000),
+  traceDone({ t0Perf: 0, held: true, marks: { vcan: 900 } }, 5000),
   'paused'
 );
-eq('traceDone: held, not able yet', traceDone({ t0: 0, held: true, marks: { vmeta: 900 } }, 5000), '');
-eq('traceDone: held never able -> the cap', traceDone({ t0: 0, held: true, marks: { vmeta: 900 } }, 60001), 'timeout');
-eq('traceDone: without held, canplay alone is not the end', traceDone({ t0: 0, marks: { vcan: 900 } }, 5000), '');
+eq('traceDone: held, not able yet', traceDone({ t0Perf: 0, held: true, marks: { vmeta: 900 } }, 5000), '');
+eq(
+  'traceDone: held never able -> the cap',
+  traceDone({ t0Perf: 0, held: true, marks: { vmeta: 900 } }, 60001),
+  'timeout'
+);
+eq('traceDone: without held, canplay alone is not the end', traceDone({ t0Perf: 0, marks: { vcan: 900 } }, 5000), '');
 eq(
   'traceDone: without held, playing is done as before',
-  traceDone({ t0: 0, marks: { vcan: 900, vplay: 950 } }, 5000),
+  traceDone({ t0Perf: 0, marks: { vcan: 900, vplay: 950 } }, 5000),
   'done'
 );
 eq(

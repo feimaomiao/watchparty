@@ -35,8 +35,8 @@ const OTHER = 'b'.repeat(32),
   const locks = new TabLocks();
   const p = await page({
     locks,
-    index: indexOf([]),
-    files: [['Orphan [cccccccc]', 'part-000.bin', 'left']],
+    savedIndex: indexOf([]),
+    savedFiles: [['Orphan [cccccccc]', 'part-000.bin', 'left']],
     async afterFirstLook(disk) {
       void locks.request('wp-lc-job:' + ID, () => new Promise(() => {}));
       await disk.getDirectoryHandle(DIR, { create: true });
@@ -47,7 +47,11 @@ const OTHER = 'b'.repeat(32),
   eq('start-up: the folder of a download that begins in another tab meanwhile stays', p.folders(), [DIR]);
 }
 {
-  const p = await page({ kind: 'original', index: indexOf([whole]), files: [[whole.dir, 'part-000.bin', 'here']] });
+  const p = await page({
+    kind: 'original',
+    savedIndex: indexOf([whole]),
+    savedFiles: [[whole.dir, 'part-000.bin', 'here']]
+  });
   p.hold = 'retry';
   p.cut = true;
   const ends = p.lc.downloadNow();
@@ -67,8 +71,8 @@ const OTHER = 'b'.repeat(32),
   );
 }
 {
-  const p = await page({ kind: 'cached', type: 'Movie', index: indexOf([whole]) });
-  p.ix = { ...p.ix, frags: [], done: false };
+  const p = await page({ kind: 'cached', type: 'Movie', savedIndex: indexOf([whole]) });
+  p.serverIndex = { ...p.serverIndex, frags: [], done: false };
   const roll = there(await p.T.openPieces(ID, { pos: 0 }));
   await until('its record', async () => ID in (await p.index()).rolls);
   await turns();
@@ -76,9 +80,9 @@ const OTHER = 'b'.repeat(32),
   p.T.markWatched(OTHER, true);
   await until('the save', async () => 'watched' in there((await p.index()).copies[OTHER]));
   await turns();
-  p.ix = { ...p.ix, frags: [[9, 3 * MB - 9, 0, 9]], done: true };
+  p.serverIndex = { ...p.serverIndex, frags: [[9, 3 * MB - 9, 0, 9]], done: true };
   for (let i = 0; i < 8; i++) {
-    p.skew += 6000;
+    p.clockAheadMs += 6000;
     await p.tick();
   }
   roll.close();
@@ -90,7 +94,7 @@ const OTHER = 'b'.repeat(32),
   );
 }
 {
-  const p = await page({ kind: 'cached', type: 'Movie', index: indexOf([]) });
+  const p = await page({ kind: 'cached', type: 'Movie', savedIndex: indexOf([]) });
   p.hold = 'dir';
   const opening = p.T.openPieces(ID, { pos: 0 });
   await p.reached('dir');
@@ -101,7 +105,7 @@ const OTHER = 'b'.repeat(32),
   eq("a movie's folder is in the saved index by the time it is made", [there(rolls[ID]).dir], made);
 }
 {
-  const p = await page({ kind: 'cached', type: 'Movie', index: indexOf([whole]) });
+  const p = await page({ kind: 'cached', type: 'Movie', savedIndex: indexOf([whole]) });
   p.hold = 'save';
   p.T.markWatched(OTHER, true);
   await p.reached('save');

@@ -7,7 +7,7 @@ import { parseSegments, skipAction, upNextArm, upNextStart, upNextView } from '.
 import type { NextView, Span } from '../up-next.ts';
 import { R } from '../page/core.ts';
 import { jf } from '../page/jellyfin.ts';
-import { sNow, send } from '../page/wire.ts';
+import { sNow, send, sendOnce } from '../page/wire.ts';
 import { itemEnd, seekRoom } from './player.ts';
 
 type Raw = NonNullable<Shaped<typeof readSegments>['Items']>;
@@ -64,7 +64,7 @@ export function upNextTick(tl: Timeline): void {
   const end = itemEnd(),
     now = sNow(),
     dl = answered === tl.item && R.sentNextRev !== tl.rev ? upNextArm(tl, now, segments(tl.item, end), end) : null;
-  if (dl !== null && sayNext(tl, 'arm', dl)) R.sentNextRev = tl.rev;
+  if (dl !== null) sendOnce('sentNextRev', { type: 'tl-next', op: 'arm', item: tl.item, rev: tl.rev, pos: dl });
   if (upNextView(tl, now, end, null)?.auto && Date.now() >= autoAt && sayNext(tl, 'auto')) autoAt = Date.now() + 1000;
 }
 export function nextStart(): number | null {

@@ -1,9 +1,9 @@
+import { mayBeMovie } from '../shared/movie-video.ts';
 import { st } from './state.ts';
 
-const notOurs = (v: Element): boolean => !v.closest('.wp-panel, .wp-float');
 export function playerVideo(): HTMLVideoElement | null {
   for (const v of document.querySelectorAll('video'))
-    if (!v.srcObject && (v.currentSrc || v.src) && notOurs(v)) return v;
+    if (!v.srcObject && (v.currentSrc || v.src) && mayBeMovie(v)) return v;
   return null;
 }
 export function isCopyUrl(u: string | null | undefined): boolean {
@@ -19,7 +19,7 @@ export function roomStreaming(): boolean {
 const isVideo = (x: EventTarget | null): x is HTMLVideoElement => !!x && 'tagName' in x && x.tagName === 'VIDEO';
 export function movieOf(e: Event): HTMLVideoElement | null {
   const v = e.target;
-  return isVideo(v) && (v.currentSrc || v.src) && notOurs(v) ? v : null;
+  return isVideo(v) && (v.currentSrc || v.src) && mayBeMovie(v) ? v : null;
 }
 export function videoOn(url: string): HTMLVideoElement | null {
   for (const v of document.querySelectorAll('video')) if ((v.currentSrc || v.src || '').split('#')[0] === url) return v;
@@ -32,14 +32,17 @@ export function onChange(heard: () => void): () => void {
   listeners.add(once);
   return () => void listeners.delete(once);
 }
+export function throwLater(e: unknown): void {
+  setTimeout(() => {
+    throw e;
+  }, 0);
+}
 export function emit(): void {
   for (const f of [...listeners]) {
     try {
       f();
     } catch (e) {
-      setTimeout(() => {
-        throw e;
-      }, 0);
+      throwLater(e);
     }
   }
 }

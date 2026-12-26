@@ -39,13 +39,15 @@ export interface Box extends At {
 export type SavedPos = [fx: string, fy: string, ...more: string[]];
 
 export type Mode = 'sidebar' | 'float';
+export const ALL_CAMS = 0;
+export type CamMax = typeof ALL_CAMS | 1 | 2 | 3 | 4 | 6;
 export interface LayoutPrefs {
   chatMode: string;
   videoMode: string;
   chat: boolean;
   self: boolean;
   view: 'speaker' | 'everyone';
-  camMax: number;
+  camMax: CamMax;
   pick: Record<string, string>;
   pure: boolean;
 }
@@ -81,11 +83,14 @@ export interface CallButton {
 }
 export type CallMembers = Pick<Snapshot, 'inCall' | 'members'>;
 export type Roster = Record<string, string>;
+export type RosterNews = { readonly live: Roster } | { readonly replayed: Roster };
 export interface RosterStep {
   seen: Roster;
   joined: string[];
   left: string[];
 }
+export type TileTrouble = 'detached' | 'hidden' | 'zero-size' | 'offscreen' | 'no-stream' | 'paused' | 'stuck';
+export type FrameCount = number | 'uncounted';
 export interface TileLook {
   connected: boolean;
   hidden: boolean;
@@ -99,8 +104,8 @@ export interface TileLook {
   vh: number;
   srcOk: boolean;
   paused: boolean;
-  frames: number | null;
-  lastFrames: number | null;
+  frames: FrameCount;
+  lastFrames: FrameCount;
 }
 export interface TileNote {
   text: string;
@@ -116,7 +121,7 @@ export interface Cam {
   speaking: boolean;
 }
 export interface CamPrefs {
-  max?: number;
+  max?: CamMax;
   pick?: Record<string, string>;
   spot?: string | null;
   speaker?: boolean;

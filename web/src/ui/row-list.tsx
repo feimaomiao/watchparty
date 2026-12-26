@@ -2,12 +2,12 @@ import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
 export function RowList({
   id,
-  none,
+  focusWhenEmpty,
   className,
   children
 }: {
   id?: string;
-  none: RefObject<HTMLElement | null>;
+  focusWhenEmpty: RefObject<HTMLElement | null>;
   className?: string;
   children: ReactNode;
 }) {
@@ -23,7 +23,7 @@ export function RowList({
     if (next instanceof HTMLElement) {
       next.tabIndex = -1;
       next.focus({ preventScroll: true });
-    } else none.current?.focus({ preventScroll: true });
+    } else focusWhenEmpty.current?.focus({ preventScroll: true });
   });
   return (
     <div

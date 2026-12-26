@@ -1,6 +1,5 @@
 import { draw } from '../../ui/draw.ts';
 import { createStore } from '../../ui/store.ts';
-import { sysDisplayText } from '../words.ts';
 
 const NOTICE_MS = 5000,
   OUT_MS = 400,
@@ -18,8 +17,7 @@ let made = 0;
 const put = (all: readonly Notice[]): boolean => draw(notices, { all });
 const others = (key: string): Notice[] => notices.get().all.filter(n => n.key !== key);
 
-export function notice(said: string | null | undefined, wanted?: string | null, icon = ''): string | null {
-  const text = sysDisplayText(said);
+export function notice(text: string | null | undefined, wanted?: string | null, icon = ''): string | null {
   if (!text) return null;
   const { all } = notices.get(),
     key = wanted ?? 'n' + ++made,

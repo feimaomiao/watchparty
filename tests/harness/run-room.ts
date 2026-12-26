@@ -5,30 +5,31 @@ import { keptColors, themeColors, themeVars } from '../../web/src/colors/math.ts
 import { dict } from '../../web/src/shared/dict.ts';
 import { parseJson } from '../../web/src/shared/json.ts';
 import { shape, text } from '../../web/src/shared/shape.ts';
-import toolchain, { Missing } from '../toolchain.ts';
+import toolchain from '../toolchain.ts';
+import { browserNamed, serve } from './serve.ts';
 
 declare global {
   interface Window {
     did: [name: string, ...args: unknown[]][];
   }
 }
-const harness = await import('./serve.ts').catch((e: unknown) => {
-  if (!(e instanceof Missing)) throw e;
-  console.log('SKIP room page: playwright not installed (npm install)');
-  process.exit(2);
-});
-const { WEB_DIST } = toolchain,
-  { serve, launch, BROWSER } = harness;
+const { launch, BROWSER } = browserNamed(process.argv[2], 'room page'),
+  { WEB_DIST } = toolchain;
 
 type Kept = [key: string, value: string][];
 interface Opened {
-  kept?: Kept;
-  device?: 'dark' | 'light';
-  slow?: ReadonlyMap<string, number | null>;
-  joined?: object;
-  size?: [width: number, height: number];
-  phone?: boolean;
-  items?: object[];
+  stored?: Kept;
+  colorScheme?: 'dark' | 'light';
+  answerDelaysMs?: ReadonlyMap<string, number | 'never'>;
+  joinedFields?: object;
+  viewport?: { width: number; height: number };
+  asPhone?: boolean;
+  libraryItems?: object[];
+}
+interface ModeShown {
+  scheme: string;
+  marked: string;
+  kept: string | null;
 }
 const readMessage = shape({ type: text }, {});
 const ROOM = 'k3x9q2m7pa',
@@ -46,12 +47,20 @@ const ok = (what: string, good: boolean, got?: unknown) => {
 };
 async function open(
   at: string,
-  { kept = [], device = 'dark', slow, joined = {}, size = [1280, 800], phone = false, items = [] }: Opened = {}
+  {
+    stored = [],
+    colorScheme = 'dark',
+    answerDelaysMs,
+    joinedFields = {},
+    viewport = { width: 1280, height: 800 },
+    asPhone = false,
+    libraryItems = []
+  }: Opened = {}
 ) {
   const ctx = await browser.newContext({
-    viewport: { width: size[0], height: size[1] },
-    colorScheme: device,
-    ...(phone && { isMobile: true, hasTouch: true })
+    viewport,
+    colorScheme,
+    ...(asPhone && { isMobile: true, hasTouch: true })
   });
   const asked: string[] = [],
     sent: object[] = [];
@@ -60,8 +69,8 @@ async function open(
     const { pathname, search } = new URL(route.request().url()),
       name = path.basename(pathname);
     asked.push(pathname + search);
-    const ms = slow?.get(name);
-    if (ms === null) return;
+    const ms = answerDelaysMs?.get(name);
+    if (ms === 'never') return;
     if (ms) await new Promise(r => setTimeout(r, ms));
     if (/\/room\/\w+$/.test(pathname) || pathname.endsWith('/'))
       return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(WEB_DIST, 'room.html')) });
@@ -72,7 +81,7 @@ async function open(
     if (name === 'rooms' && route.request().method() === 'POST') return json(route, { id: ROOM });
     if (search.includes('searchTerm=')) return json(route, { Items: [{ Id: 'm1', Type: 'Movie', Name: 'Harbor' }] });
     if (name === 'Me') return json(route, { Id: 'u1', Name: 'alice' });
-    if (/^\/jf\/|\/telemetry$/.test(pathname)) return json(route, { Items: items });
+    if (/^\/jf\/|\/telemetry$/.test(pathname)) return json(route, { Items: libraryItems });
     return route.continue();
   });
   await ctx.routeWebSocket(/\/ws$/, ws => {
@@ -89,7 +98,7 @@ async function open(
           ...{ emoteRev: 1, build: '', suboffsets: dict(), subfiles: dict(), streamOnly: false, call: { members: [] } },
           meta: { name: 'Test room', by: 'alice', created: 1, access: 'anyone', allowed: [], theme: null },
           timeline: { type: 'timeline', item: null, phase: 'idle', pos: 0, at: 0, rev: 1, waitingFor: [] },
-          ...joined
+          ...joinedFields
         })
       );
     });
@@ -100,20 +109,20 @@ async function open(
     if (sessionStorage.getItem('begun')) return;
     sessionStorage.setItem('begun', '1');
     for (const [k, v] of all) localStorage.setItem(k, v);
-  }, kept);
-  if (phone) await p.addInitScript(() => void Reflect.deleteProperty(Element.prototype, 'requestFullscreen'));
+  }, stored);
+  if (asPhone) await p.addInitScript(() => void Reflect.deleteProperty(Element.prototype, 'requestFullscreen'));
   await p.goto(srv.url + at, { waitUntil: 'commit' });
   return { p, asked, sent, close: () => ctx.close() };
 }
 
 async function first(at: string, o: Opened = {}) {
-  const slow = new Map<string, number | null>([
-    ['ui-base.js', null],
-    ['room.js', null],
+  const answerDelaysMs = new Map<string, number | 'never'>([
+    ['ui-base.js', 'never'],
+    ['room.js', 'never'],
     ['room.css', 400],
     ['ui-base.css', 700]
   ]);
-  const { p, asked, close } = await open(at, { ...o, slow });
+  const { p, asked, close } = await open(at, { ...o, answerDelaysMs });
   // (WebKit tells of a paint only once it has something on it, and has no frames before: it is asked with both sheets in)
   if (BROWSER === 'webkit')
     await p.waitForFunction(() => [...document.styleSheets].filter(s => s.href).length === 2, null, { polling: 50 });
@@ -153,7 +162,7 @@ try {
     ['/wp/help.html', 'light', 'dark', 'light'],
     ['/wp/help.html', 'auto', 'light', 'light']
   ] as const) {
-    const got = await first(at, { kept: kept ? [['wp_mode', kept]] : [], device });
+    const got = await first(at, { stored: kept ? [['wp_mode', kept]] : [], colorScheme: device });
     ok(
       `${at}, ${kept ?? 'nothing'} on a ${device} device`,
       got.mode === mode && got.base === (mode ? light : dark),
@@ -161,7 +170,7 @@ try {
     );
     ok(`${at}: nothing is painted before its stylesheets`, got.sheets === 2 && !got.early, got);
   }
-  const themed = await first(room, { kept: [...SIGNED_IN, ...WITH_COLORS] });
+  const themed = await first(room, { stored: [...SIGNED_IN, ...WITH_COLORS] });
   ok('the room’s colors, all of them', same(themed.colors, Object.entries(themeVars(THEME))), themed.colors);
   ok('...and the page is drawn in them', themed.base === themeColors(THEME).base, themed.base);
   ok(
@@ -169,40 +178,39 @@ try {
     same(themed.asked.slice().sort(), [ROOM, 'config.json', `emotes.json?room=${ROOM}`, 'room.css', 'room.js', 'ui-base.css', 'ui-base.js', 'material-icons.woff2'].sort()), // prettier-ignore
     themed.asked
   );
-  ok('signed out: the default ones', same((await first(room, { kept: WITH_COLORS })).colors, []));
+  ok('signed out: the default ones', same((await first(room, { stored: WITH_COLORS })).colors, []));
   const broken: Kept = [...SIGNED_IN, [`wp_room_set:${ROOM}`, '{"v":{"wp_room_theme":"{\\"--wp-w\\":5}"}}']];
-  ok('something else kept there: the default ones', same((await first(room, { kept: broken })).colors, []));
+  ok('something else kept there: the default ones', same((await first(room, { stored: broken })).colors, []));
 
-  const { p, sent, close } = await open('/room/' + ROOM, { kept: SIGNED_IN, device: 'light' });
+  const { p, sent, close } = await open('/room/' + ROOM, { stored: SIGNED_IN, colorScheme: 'light' });
   await p.waitForFunction(() => window.__wpRoomApp?.joined);
   const ink = () => p.$eval('#wp-mename', e => getComputedStyle(e).color),
       bright = () => p.evaluate(() => (getComputedStyle(document.body).color.match(/[\d.]+/g) ?? ['NaN']).slice(0, 3).reduce((a, b) => a + +b, 0)); // prettier-ignore
-  const mode = () =>
-    p.evaluate(() =>
-      [
-        getComputedStyle(document.documentElement).getPropertyValue('--wp-scheme').trim(),
-        [...document.querySelectorAll('#wp-mode :checked')].map(b => b.getAttribute('data-mode')).join('+'),
-        localStorage.getItem('wp_mode')
-      ].join()
-    );
-  const is = async (what: string, want: string) => {
+  const mode = (): Promise<ModeShown> =>
+    p.evaluate(() => ({
+      scheme: getComputedStyle(document.documentElement).getPropertyValue('--wp-scheme').trim(),
+      marked: [...document.querySelectorAll('#wp-mode :checked')].map(b => b.getAttribute('data-mode')).join('+'),
+      kept: localStorage.getItem('wp_mode')
+    }));
+  const is = async (what: string, want: ModeShown) => {
     await p
       .waitForFunction(
         w => getComputedStyle(document.documentElement).getPropertyValue('--wp-scheme').trim() === w,
-        want.split(',')[0]
+        want.scheme
       )
       .catch(() => {});
-    ok('mode: ' + what, (await mode()) === want, await mode());
+    const got = await mode();
+    ok('mode: ' + what, same(got, want), got);
   };
   const pick = (m: string) => p.click(`#wp-mode [data-mode="${m}"]`);
   await p.evaluate(() => window.__wpHost.openSettings('you'));
   await p.click('#wp-set-jump [data-for="wp-set-appearance"]');
   await p.waitForSelector('#wp-mode [data-mode="light"]');
-  await is('no choice: dark, on a light device too', 'dark,dark,');
+  await is('no choice: dark, on a light device too', { scheme: 'dark', marked: 'dark', kept: null });
   const nameColor = () => p.$eval('#wp-mename', e => e.style.getPropertyValue('--wp-name'));
   const was = { ink: await ink(), text: await bright(), sent: sent.length, name: await nameColor() };
   await pick('light');
-  await is('Light: at once, and kept', 'light,light,light');
+  await is('Light: at once, and kept', { scheme: 'light', marked: 'light', kept: 'light' });
   ok('mode: ...the text is dark', was.text > 600 && (await bright()) < 120, [was.text, await bright()]);
   ok(
     'mode: ...a name in its color is darkened, the color itself is left alone',
@@ -216,20 +224,20 @@ try {
   ok('mode: ...the room’s background is shown as this page has it', swatch === `rgb(${themeColors(null).light.base})`, swatch); // prettier-ignore
   ok('mode: ...nobody is told', sent.length === was.sent, sent.slice(was.sent));
   await pick('auto');
-  await is('Match my device: a light one', 'light,auto,auto');
+  await is('Match my device: a light one', { scheme: 'light', marked: 'auto', kept: 'auto' });
   await p.emulateMedia({ colorScheme: 'dark' });
-  await is('...turns dark with it', 'dark,auto,auto');
+  await is('...turns dark with it', { scheme: 'dark', marked: 'auto', kept: 'auto' });
   await p.emulateMedia({ colorScheme: 'light' });
-  await is('...and light again', 'light,auto,auto');
+  await is('...and light again', { scheme: 'light', marked: 'auto', kept: 'auto' });
   await p.emulateMedia({ colorScheme: 'dark' });
-  await is('(dark)', 'dark,auto,auto');
+  await is('(dark)', { scheme: 'dark', marked: 'auto', kept: 'auto' });
   const other = await p.context().newPage();
   await other.goto(srv.url + '/help.html');
   await other.evaluate(() => localStorage.setItem('wp_mode', 'light'));
-  await is('picked in another tab: here too', 'light,light,light');
+  await is('picked in another tab: here too', { scheme: 'light', marked: 'light', kept: 'light' });
   await other.close();
   await pick('dark');
-  await is('Dark again: nothing kept', 'dark,dark,');
+  await is('Dark again: nothing kept', { scheme: 'dark', marked: 'dark', kept: null });
   ok('mode: ...the name in its color', (await ink()) === was.ink, await ink());
   await p.keyboard.press('Escape');
 
@@ -257,13 +265,16 @@ try {
   await close();
 
   const inRoom = async (o: Opened = {}) => {
-    const page = await open('/room/' + ROOM, { kept: SIGNED_IN, ...o });
+    const page = await open('/room/' + ROOM, { stored: SIGNED_IN, ...o });
     await page.p.waitForFunction(() => window.__wpRoomApp?.joined);
     return page;
   };
   for (const name of ['Test room', 'The very long name of a room that somebody made for the holidays'])
     for (const width of [320, 390, 430, 640, 700]) {
-      const room = await inRoom({ size: [width, 800], joined: { meta: { name, by: 'alice', created: 1 } } });
+      const room = await inRoom({
+        viewport: { width, height: 800 },
+        joinedFields: { meta: { name, by: 'alice', created: 1 } }
+      });
       await room.p.evaluate(() => {
         const title = document.getElementById('wp-title');
         if (!title) throw new Error('no title');
@@ -311,7 +322,7 @@ try {
   await at.close();
 
   if (BROWSER !== 'firefox') {
-    const phone: Opened = { size: [390, 700], phone: true },
+    const phone: Opened = { viewport: { width: 390, height: 700 }, asPhone: true },
       mob = await inRoom(phone);
     await mob.p.fill('#wp-search', 'harbor');
     await mob.p.waitForSelector('#wp-results .wp-res');
@@ -334,7 +345,7 @@ try {
       Name: 'Movie ' + n,
       ProductionYear: 2001
     }));
-    const many = await open('/', { ...phone, kept: SIGNED_IN, items });
+    const many = await open('/', { ...phone, stored: SIGNED_IN, libraryItems: items });
     await many.p.waitForSelector('.wp-card-pic');
     const wide = await many.p.evaluate(() =>
       [...document.querySelectorAll('.wp-card')].map(c => {
@@ -346,7 +357,7 @@ try {
     await many.close();
   }
 
-  const start = await open('/', { kept: SIGNED_IN }),
+  const start = await open('/', { stored: SIGNED_IN }),
     made = () => start.asked.filter(a => a === '/rooms').length;
   // (an address that answers with nothing leaves the page as it is on its way there)
   await start.p.context().route('**/room/' + ROOM, async route => {

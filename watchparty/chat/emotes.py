@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, TypedDict
 
 import aiohttp
 
+from watchparty.config import EMOTE_REV_MAX
+
 if TYPE_CHECKING:
     from watchparty.jsonfile import Json
 
@@ -96,7 +98,7 @@ class EmoteCache:
         self.last_ok: float | None = None
         self.last_error: str | None = None
         self.fail_streak = 0
-        self._lock: asyncio.Lock | None = None
+        self._lock = asyncio.Lock()
         self.rooms: dict[str, RoomEmotes] = {}
         self.room_per_set: dict[str, EmoteMap] = {}
         self._bodies: dict[tuple[str, int], bytes] = {}
@@ -120,8 +122,6 @@ class EmoteCache:
         return {"rev": rev, "emotes": merged}
 
     async def refresh(self, fetcher: Fetcher, set_ids: list[str], enabled: bool = True) -> bool:
-        if self._lock is None:
-            self._lock = asyncio.Lock()
         async with self._lock:
             ids = list(set_ids or [])
             maps: list[EmoteMap] = []
@@ -154,14 +154,12 @@ class EmoteCache:
             if h == self.hash:
                 return False
             self.merged, self.hash = merged, h
-            self.rev = min(self.rev + 1, 1_000_000_000)
+            self.rev = min(self.rev + 1, EMOTE_REV_MAX)
             return True
 
     async def refresh_rooms(
         self, fetcher: Fetcher, room_sets: dict[str, list[str]], enabled: bool = True, only: str | None = None
     ) -> list[str]:
-        if self._lock is None:
-            self._lock = asyncio.Lock()
         async with self._lock:
             before = {g: r["hash"] for g, r in self.rooms.items()}
             if not enabled:

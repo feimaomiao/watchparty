@@ -7,6 +7,7 @@ import { Select } from '../../ui/select.tsx';
 import { useStore } from '../../ui/use-store.ts';
 import { kindOn, type Track } from '../bar-view.ts';
 import { SUB_FONTS, isFont, type Look } from '../settings.ts';
+import { SUB_RANGES } from '../../shared/limits.gen.ts';
 import { R, shown } from '../page/core.ts';
 import { IconButton } from './icon-button.tsx';
 
@@ -205,14 +206,22 @@ function Style() {
             </option>
           ))}
         </Select>
-        <AmountRow id="wp-ss-size" of="size" as={size => ({ size })} name="Size" min={50} max={250} step={10} />
+        <AmountRow
+          id="wp-ss-size"
+          of="size"
+          as={size => ({ size })}
+          name="Size"
+          min={SUB_RANGES.size[0]}
+          max={SUB_RANGES.size[1]}
+          step={10}
+        />
         <AmountRow
           id="wp-ss-pos"
           of="pos"
           as={pos => ({ pos })}
           name="Height"
-          min={0}
-          max={85}
+          min={SUB_RANGES.pos[0]}
+          max={SUB_RANGES.pos[1]}
           step={1}
           title="How far up the picture"
         />
@@ -223,8 +232,8 @@ function Style() {
           of="opacity"
           as={opacity => ({ opacity })}
           name="Opacity"
-          min={0}
-          max={100}
+          min={SUB_RANGES.opacity[0]}
+          max={SUB_RANGES.opacity[1]}
           step={5}
           title="The background's: 0% is none"
         />

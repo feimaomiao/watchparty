@@ -61,12 +61,12 @@ function refused(me: Player, code: number | undefined): void {
     if (code === MediaError.MEDIA_ERR_DECODE) window.__wpLocalCopy?.copyBad(me.item);
     playDone('failed');
     const noCopy = !copyGone(me);
-    R.loadAgain(me, { noCopy, why: 'copy-failed', trigger: 'fallback' });
+    R.loadAgain(me, { kind: 'fallback', noCopy, why: 'copy-failed', tries: me.tries });
     return;
   }
   if (me.method === 'DirectPlay' && !me.noDirect) {
     playDone('failed');
-    R.loadAgain(me, { noDirect: true, trigger: 'fallback', tries: 0 });
+    R.loadAgain(me, { kind: 'fallback', noDirect: true });
     return;
   }
   failed('Playback failed (error ' + code + ').');

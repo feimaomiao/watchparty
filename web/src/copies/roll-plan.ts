@@ -100,6 +100,7 @@ interface Holding {
   budget: number;
   backS: number;
   whole?: boolean;
+  fittedWholeIn?: number;
   estimate?: number | null;
 }
 export function rollPlan(o: Holding) {
@@ -137,7 +138,8 @@ export function rollPlan(o: Holding) {
       missing++;
       want.push(i);
     }
-  if (!whole)
+  const cameOutTooBig = !!o.whole && !!o.fittedWholeIn && o.budget >= o.fittedWholeIn;
+  if (!whole && !cameOutTooBig)
     Object.keys(o.held).forEach(s => {
       const j = +s;
       if (j < from || j > to) drop.push(j);

@@ -17,7 +17,7 @@ export interface Left {
 type On = Pick<Timeline, 'item' | 'phase' | 'pos' | 'at'> | null | undefined;
 
 const WATCHED_PCT = 0.9; // Jellyfin's own "played" line (MaxResumePct, 90 by default)
-export function leftShow(
+export function leftNextWatched(
   left: Left | null | undefined,
   now: Item | null | undefined,
   show: ShowWire | null | undefined
@@ -38,7 +38,7 @@ export function playedSince(ep: Item | undefined, atMs: number | undefined): boo
     t = u && u.Played && u.LastPlayedDate ? Date.parse(u.LastPlayedDate.replace(/(\.\d{3})\d+/, '$1')) : NaN;
   return isFinite(t) && t > (atMs || 0);
 }
-export function healNext(
+export function healPlayedNext(
   eps: readonly Item[] | null | undefined,
   show: ShowWire | null | undefined,
   onItem: string | null | undefined

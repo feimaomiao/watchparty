@@ -8,7 +8,7 @@ import { goOn } from './job.ts';
 import type { Attempt, Job, Running, Writing } from './job.ts';
 import { emit, toast } from './page.ts';
 import { canResume, fetchFrom } from './record.ts';
-import { partSize, pref } from './settings.ts';
+import { TEST_PREFS, partSize, pref } from './settings.ts';
 import { PartSink } from './sink.ts';
 import { BASE, err, jfAuth, resolved } from './state.ts';
 import { saveIndex } from './store.ts';
@@ -20,15 +20,15 @@ function tally(job: Job, n: number): void {
       job.callToast = true;
       toast("Downloading ahead more slowly while you're in the call.");
     }
-    job.held = true;
-  } else if (job.held) {
-    job.held = false;
+    job.pacedNow = true;
+  } else if (job.pacedNow) {
+    job.pacedNow = false;
     job.samples = [];
   } else linkFrom(job);
 }
 function pump(reader: Feed, sink: PartSink, job: Writing, att: Attempt): Promise<void> {
   return reader.read().then(r => {
-    job.reading = false;
+    job.awaitingNetwork = false;
     if (r.done) return;
     const n = r.value.length;
     att.phase = 'write';
@@ -45,7 +45,7 @@ function tickSpeed(job: Job, bytes: number): void {
   job.samples.push([now, bytes]);
   while (job.samples.length > 2 && now - (job.samples[0]?.[0] ?? now) > 8000) job.samples.shift();
   const [at, had] = job.samples[0] ?? [now, bytes];
-  if (now > at + 500) job.speed = (bytes - had) / ((now - at) / 1000);
+  if (now > at + 500) job.bytesPerS = (bytes - had) / ((now - at) / 1000);
   if (now - (job.lastEmit || 0) > 500) {
     job.lastEmit = now;
     emit();
@@ -82,10 +82,10 @@ export async function transfer(job: Writing): Promise<unknown> {
     tc.abort();
   }
   outer.addEventListener('abort', onStop);
-  job.reading = true;
+  job.awaitingNetwork = true;
   job.lastByteAt = Date.now();
   const watch = setInterval(() => {
-    if (watched && job.reading && Date.now() - (job.lastByteAt ?? 0) > stallMs()) {
+    if (watched && job.awaitingNetwork && Date.now() - (job.lastByteAt ?? 0) > stallMs()) {
       stalled = true;
       tc.abort();
     }
@@ -93,7 +93,7 @@ export async function transfer(job: Writing): Promise<unknown> {
   function over() {
     clearInterval(watch);
     outer.removeEventListener('abort', onStop);
-    job.reading = false;
+    job.awaitingNetwork = false;
   }
   let asked = false,
     noFile = false;
@@ -156,7 +156,7 @@ export async function transfer(job: Writing): Promise<unknown> {
 }
 const STALL_MS = 45000;
 function stallMs(): number {
-  const n = +pref('wp_lc_stall_ms', '0');
+  const n = +pref(TEST_PREFS.stallMs, '0');
   return n >= 1000 ? n : STALL_MS;
 }
 

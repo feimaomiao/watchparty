@@ -9,7 +9,7 @@ import aiohttp
 import pytest
 import websockets
 from aiohttp import web
-from helpers import chat_ws, default_cfg, own_scripts, scratch_path, serve
+from helpers import chat_ws, default_cfg, scratch_path, serve
 from helpers import recv_type as _recv_type
 
 from watchparty import keys
@@ -370,14 +370,8 @@ def test_a_body_sent_in_pieces_is_read_whole_and_a_huge_one_refused() -> None:
     asyncio.run(scenario())
 
 
-def test_the_room_id_alphabets_agree() -> None:
-    import re
-
-    found = re.findall(r"\bID_CHARS = '([^']+)'", "".join(p.read_text(encoding="utf-8") for p in own_scripts()))
-    assert len(found) == 1
-    js = found[0]
-    assert js == rooms._ROOM_ID_CHARS
-    assert all(rooms._ROOM_ID_RE.match(c * 10) for c in js)
+def test_every_character_of_a_room_id_makes_a_link() -> None:
+    assert all(rooms._ROOM_ID_RE.match(c * rooms.ROOM_ID_LEN) for c in rooms.ROOM_ID_CHARS)
 
 
 def test_a_link_to_no_room_says_so_and_leaves_nothing_in_the_list() -> None:

@@ -1,9 +1,9 @@
+import type { DeviceKind } from '../shared/devices.ts';
 import { thrown } from '../shared/errors.ts';
 import { lsSet } from '../shared/storage.ts';
 import { noMedia } from './errors.ts';
 import { applySink } from './sound.ts';
 import { S, log, mediaFrame, pairs, reportError, setAudioSend, track, wsSend } from './state.ts';
-import type { DeviceKind } from './types.ts';
 import { emit } from './view.ts';
 import { rebindVoiceIso } from './voice-iso.ts';
 
@@ -168,23 +168,6 @@ export function setMicProcessing(p: Partial<typeof S.proc>): Promise<void> {
   emit();
   return Promise.resolve();
 }
-/** What there is to choose from. A browser that hasn't been asked for a camera or a mic yet gives no labels. */
-export type DeviceList = Record<DeviceKind, { id: string; label: string }[]> & { labeled: boolean };
-export function listDevices(): Promise<DeviceList> {
-  const out: DeviceList = { mic: [], cam: [], spk: [], labeled: false };
-  if (!canAsk('enumerateDevices')) return Promise.resolve(out);
-  return navigator.mediaDevices.enumerateDevices().then(function (ds) {
-    ds.forEach(function (d) {
-      const k =
-        d.kind === 'audioinput' ? 'mic' : d.kind === 'videoinput' ? 'cam' : d.kind === 'audiooutput' ? 'spk' : null;
-      if (!k || !d.deviceId) return;
-      if (d.label) out.labeled = true;
-      out[k].push({ id: d.deviceId, label: d.label || '' });
-    });
-    return out;
-  });
-}
-
 export function setMic(on: boolean): void {
   S.mic = on;
   const t = track('audio');

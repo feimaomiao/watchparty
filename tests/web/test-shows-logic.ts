@@ -1,6 +1,11 @@
 import assert from 'node:assert';
 import { mock } from 'node:test';
+import { setRoom } from '../../web/src/room/page/core.ts';
+import { aheadN, advanceShow, episodesOf, lookUp, nameOf } from '../../web/src/room/shows/ahead.ts';
+import { feedCopies, sendCopyState } from '../../web/src/room/shows/feed.ts';
 import { createShowList, rowKeys } from '../../web/src/room/shows/list.ts';
+import { createShowsView } from '../../web/src/room/shows/view.ts';
+import { badgeOf, holdersLine, nowSays } from '../../web/src/room/shows/words.ts';
 import type { Item } from '../../web/src/shared/jellyfin.ts';
 import type { CopyUser, ShowWire } from '../../web/src/shared/protocol.gen.ts';
 import { number, shape, text } from '../../web/src/shared/shape.ts';
@@ -439,12 +444,7 @@ const ids = (l: readonly ShowWire[]) => l.map(x => x.series ?? x.movie).join();
   };
   const win: { __wpLocalCopy?: object } = {};
   Object.assign(globalThis, { window: win });
-  const { setRoom } = await import('../../web/src/room/page/core.ts');
   loosely(setRoom, R);
-  const { createShowsView } = await import('../../web/src/room/shows/view.ts');
-  const { aheadN, advanceShow, episodesOf, lookUp, nameOf } = await import('../../web/src/room/shows/ahead.ts');
-  const { feedCopies, sendCopyState } = await import('../../web/src/room/shows/feed.ts');
-  const { badgeOf, holdersLine, nowSays } = await import('../../web/src/room/shows/words.ts');
   const list = createShowList({ send: () => true, now: () => 1, changed: l => (R.SHOWS = [...l]) });
   const by = 'x',
     ep = (n: number, more?: Partial<Item>): Item => ({

@@ -13,13 +13,14 @@ import type { Item } from '../../shared/jellyfin.ts';
 export const FAKE_URL = 'https://wp-copy.invalid/movie.mp4';
 
 export interface Fetching {
-  i: number;
+  i: number | 'init';
   ctrl: AbortController;
 }
 export interface PartFetch extends Fetching, Feeding {
+  i: number;
   got: number;
   t0: number;
-  ahead0: number;
+  aheadAtStartS: number;
 }
 export interface Index extends Pieces {
   frontS: number;
@@ -36,7 +37,7 @@ export interface Session {
   fetch: Fetching | null;
   bursting: boolean;
   samples: [at: number, bytes: number][];
-  speed: number;
+  bytesPerS: number;
   item?: Item;
   plan?: ConversionPlan;
   dir?: FileSystemDirectoryHandle;
@@ -51,14 +52,14 @@ export interface Session {
   lastPart?: RollInfo['last'];
   tick?: number;
   ixT?: number;
-  linger?: number;
+  askDoneT?: number;
   error?: unknown;
   late?: boolean;
   full?: boolean;
   fails?: number;
   retryAt?: number;
-  linkAt?: number;
-  wholeAt?: number;
+  linkSampledAt?: number;
+  fittedWholeIn?: number;
 }
 export type Placed = Session & { dir: FileSystemDirectoryHandle; rec: RollRecord };
 export type Live = Placed & { ix: Index };

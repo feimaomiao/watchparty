@@ -53,11 +53,11 @@ export function explain(e: unknown): string {
   if (thrown(e).name === 'QuotaExceededError') return 'out of storage space.';
   return message || String(c) || 'unknown error';
 }
-export function jobProgress(job: Pick<Job, 'rec' | 'sink' | 'speed' | 'state' | 'waitShown'>) {
+export function jobProgress(job: Pick<Job, 'rec' | 'sink' | 'bytesPerS' | 'state' | 'waitShown'>) {
   const target = job.rec ? job.rec.expected || job.rec.estimate : 0,
     got = job.sink ? job.sink.bytes() : job.rec ? job.rec.bytes : 0;
   const pct = target ? Math.min(99, Math.floor((got / target) * 100)) : null;
-  const eta = job.speed > 0 && target ? fmtEta((target - got) / job.speed) : '';
+  const eta = job.bytesPerS > 0 && target ? fmtEta((target - got) / job.bytesPerS) : '';
   return {
     pct: pct,
     text:
@@ -72,7 +72,7 @@ export function jobProgress(job: Pick<Job, 'rec' | 'sink' | 'speed' | 'state' | 
             : (pct != null ? pct + '% · ' : '') +
               sizeText(got) +
               (target ? ' of ' + (job.rec?.expected ? '' : '~') + sizeText(target) : '') +
-              (job.speed > 0 ? ' · ' + sizeText(job.speed) + '/s' : '') +
+              (job.bytesPerS > 0 ? ' · ' + sizeText(job.bytesPerS) + '/s' : '') +
               (eta ? ' · ' + eta + ' left' : '')
   };
 }

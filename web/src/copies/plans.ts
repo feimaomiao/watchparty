@@ -88,7 +88,7 @@ export function getPlan(itemId: string, wanted?: number | null): Promise<Plan> {
     };
     return ask(true)
       .then(how =>
-        how.how === 'original' && (how.mixed || (want != null && how.audio && how.audio.index !== want))
+        how.how === 'original' && (how.soundUnknown || (want != null && how.audio && how.audio.index !== want))
           ? ask(false)
           : how
       )

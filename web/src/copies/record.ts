@@ -22,6 +22,10 @@ function cleanName(n: string | undefined): string {
     .replace(/\s+/g, ' ')
     .replace(/^[.\s]+|[.\s]+$/g, '');
 }
+const FOLDER_TAG = / \[([0-9a-f]{8})\]$/;
+export const folderTag = (itemId: string): string => itemId.slice(0, 8);
+export const ourFolderTag = (name: string): string | undefined => FOLDER_TAG.exec(name)?.[1];
+export const dirNameWith = (dir: string, words: string): string => dir.replace(FOLDER_TAG, ' (' + words + ') [$1]');
 type Named = Pick<Item, 'Id' | 'Type' | 'Name' | 'SeriesName' | 'ParentIndexNumber' | 'IndexNumber' | 'ProductionYear'>;
 export function dirName(item: Named): string {
   let n =
@@ -35,7 +39,7 @@ export function dirName(item: Named): string {
         (item.Name || '')
       : (item.Name || 'Item') + (item.ProductionYear ? ' (' + item.ProductionYear + ')' : '');
   n = cleanName(n).slice(0, 110);
-  return (n || 'Item') + ' [' + item.Id.slice(0, 8) + ']';
+  return (n || 'Item') + ' [' + folderTag(item.Id) + ']';
 }
 export type CopyMeta =
   | { kind: 'episode'; seriesId: string | null; series: string; season: number; episode: number; title: string }

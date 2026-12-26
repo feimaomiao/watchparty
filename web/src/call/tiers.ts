@@ -1,15 +1,15 @@
 import { parseJson } from '../shared/json.ts';
 import { number, shape, text } from '../shared/shape.ts';
 
-export const VIDEO = [
-  { name: 'off', h: 0, fps: 0, bps: 0 },
-  { name: 'low', h: 360, fps: 15, bps: 150000 },
-  { name: 'med', h: 540, fps: 24, bps: 500000 },
-  { name: 'high', h: 720, fps: 30, bps: 1200000 },
-  { name: 'full', h: 1080, fps: 30, bps: 3500000 }
+export const VIDEO_TIERS = [
+  { name: 'off', height: 0, fps: 0, bps: 0 },
+  { name: 'low', height: 360, fps: 15, bps: 150000 },
+  { name: 'med', height: 540, fps: 24, bps: 500000 },
+  { name: 'high', height: 720, fps: 30, bps: 1200000 },
+  { name: 'full', height: 1080, fps: 30, bps: 3500000 }
 ] as const;
-export const AUDIO = [24000, 32000, 64000] as const;
-export const MAX = { v: VIDEO.length - 1, a: AUDIO.length - 1 };
+export const AUDIO_TIER_BPS = [24000, 32000, 64000] as const;
+export const MAX = { v: VIDEO_TIERS.length - 1, a: AUDIO_TIER_BPS.length - 1 };
 export const MOVIE_V = 3;
 
 export interface Tier {
@@ -17,8 +17,8 @@ export interface Tier {
   a: number;
 }
 export interface Cap {
-  v: (typeof VIDEO)[number]['name'];
-  a: (typeof AUDIO)[number];
+  v: (typeof VIDEO_TIERS)[number]['name'];
+  a: (typeof AUDIO_TIER_BPS)[number];
 }
 export interface Caps {
   up: Cap;
@@ -26,18 +26,18 @@ export interface Caps {
 }
 
 export function tierIndex(kind: 'v' | 'a', value: unknown): number {
-  return kind === 'v' ? VIDEO.findIndex(t => t.name === value) : AUDIO.findIndex(a => a === value);
+  return kind === 'v' ? VIDEO_TIERS.findIndex(t => t.name === value) : AUDIO_TIER_BPS.findIndex(a => a === value);
 }
 
 export type Encoding =
   | { active: false }
   | { active: true; maxBitrate: number | undefined; maxFramerate?: number; scaleResolutionDownBy?: number };
 export function encodingFor(kind: 'v' | 'a', idx: number, srcHeight = 0): Encoding {
-  if (kind === 'a') return { active: true, maxBitrate: AUDIO[idx] };
-  const t = VIDEO[idx];
+  if (kind === 'a') return { active: true, maxBitrate: AUDIO_TIER_BPS[idx] };
+  const t = VIDEO_TIERS[idx];
   if (!t || !t.bps) return { active: false };
   const src = srcHeight > 0 ? srcHeight : 720;
-  return { active: true, maxBitrate: t.bps, maxFramerate: t.fps, scaleResolutionDownBy: Math.max(1, src / t.h) };
+  return { active: true, maxBitrate: t.bps, maxFramerate: t.fps, scaleResolutionDownBy: Math.max(1, src / t.height) };
 }
 
 export function effectiveCap(myUp: Tier, peerDown: Tier, adapt: Tier): Tier {
@@ -59,7 +59,7 @@ export function askLimit(down: number, display: number): Limit {
   return lowest({ v: down, why: 'my-setting' }, { v: display, why: 'my-screen' });
 }
 export function pureLine(user: string, send: Limit, ask: Limit, camH: number): string {
-  const held = (l: Limit) => `${VIDEO[l.v]?.name}/${l.why}`;
+  const held = (l: Limit) => `${VIDEO_TIERS[l.v]?.name}/${l.why}`;
   return `with ${user}: send=${held(send)} ask=${held(ask)} cam=${camH || 0}`;
 }
 export const PURE_LOG_HOLD_MS = 10000;
@@ -105,8 +105,8 @@ const readCaps = shape({}, { up: readCap, down: readCap });
 export function parseCaps(json: string | null): Caps {
   const raw = readCaps(parseJson(json));
   const valid = (dir: 'up' | 'down'): Cap => ({
-    v: VIDEO[tierIndex('v', raw?.[dir]?.v)]?.name ?? DEFAULT_CAPS[dir].v,
-    a: AUDIO[tierIndex('a', raw?.[dir]?.a)] ?? DEFAULT_CAPS[dir].a
+    v: VIDEO_TIERS[tierIndex('v', raw?.[dir]?.v)]?.name ?? DEFAULT_CAPS[dir].v,
+    a: AUDIO_TIER_BPS[tierIndex('a', raw?.[dir]?.a)] ?? DEFAULT_CAPS[dir].a
   });
   return { up: valid('up'), down: valid('down') };
 }

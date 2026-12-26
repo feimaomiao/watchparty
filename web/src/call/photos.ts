@@ -1,7 +1,8 @@
+import { PHOTO_PART_MAX_CHARS } from '../shared/limits.gen.ts';
 import type { PhotoEndIn, PhotoReqIn, PhotoReqOut } from '../shared/protocol.gen.ts';
 import type { PhotoFrame } from './app.ts';
 import { reapplyVideo, sizeConstraints } from './devices.ts';
-import { PhotoError } from './errors.ts';
+import { photoError } from './errors.ts';
 import { newCallId } from './pairing.ts';
 import { P2P_MAX, blobBase64, readPhotoNote, sendPhotoP2P } from './photo-channel.ts';
 import { photoSize, photosAllOn } from './picture.ts';
@@ -13,7 +14,7 @@ import type { Peer, Photo, PhotoOfMe } from './types.ts';
 import { emit, photoPending } from './view.ts';
 
 const PHOTO_MAX: Size = { w: 3840, h: 2160 };
-const PHOTO_PART = 192 * 1024;
+const PHOTO_PART_CHARS = (PHOTO_PART_MAX_CHARS * 3) / 4;
 const PHOTO_WAIT_MS = 20000;
 
 function photoEvent(ev: PhotoOfMe): void {
@@ -27,9 +28,9 @@ function photoEvent(ev: PhotoOfMe): void {
 }
 export function takePhoto(id: string): Promise<Photo> {
   const peer = S.peers[id];
-  if (!S.inCall || !peer) return Promise.reject(new PhotoError('not-in-call'));
-  if (!photosAllOn(S.members)) return Promise.reject(new PhotoError('not-everyone'));
-  if (photoPending(id)) return Promise.reject(new PhotoError('busy'));
+  if (!S.inCall || !peer) return Promise.reject(photoError('not-in-call'));
+  if (!photosAllOn(S.members)) return Promise.reject(photoError('not-everyone'));
+  if (photoPending(id)) return Promise.reject(photoError('busy'));
   const rid = 'ph-' + newCallId().slice(1, 24);
   return new Promise(function (resolve, reject) {
     const timer = setTimeout(function () {
@@ -48,7 +49,7 @@ export function endPhotoReq(rid: string, shot: Photo | null, reason = 'failed'):
   delete S.photoReq[rid];
   clearTimeout(rq.timer);
   if (shot) rq.resolve(shot);
-  else rq.reject(new PhotoError(reason));
+  else rq.reject(photoError(reason));
   wsSend({
     type: 'call-event',
     data: {
@@ -126,8 +127,8 @@ function answerPhoto(f: PhotoReqOut): void {
       const sent = p2p
         ? sendPhotoP2P(ch, rid, shot)
         : blobBase64(shot.blob).then(function (b64) {
-            for (let i = 0, seq = 0; i < b64.length; i += PHOTO_PART, seq++)
-              wsSend({ type: 'call-photo-part', rid, seq, data: b64.slice(i, i + PHOTO_PART) });
+            for (let i = 0, seq = 0; i < b64.length; i += PHOTO_PART_CHARS, seq++)
+              wsSend({ type: 'call-photo-part', rid, seq, data: b64.slice(i, i + PHOTO_PART_CHARS) });
           });
       return sent.then(function () {
         const end: PhotoEndIn = { type: 'call-photo-end', rid, w: shot.w, h: shot.h };

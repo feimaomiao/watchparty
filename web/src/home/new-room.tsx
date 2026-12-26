@@ -62,7 +62,7 @@ function Editor({ form }: { form: Form }) {
         onChange={e => form.rename(e.target.value)}
       />
       <div className="wp-ed-lbl">Shows and movies</div>
-      <RowList none={field}>
+      <RowList focusWhenEmpty={field}>
         {rows.map(row => (
           <Row key={row.id} row={row} form={form} />
         ))}

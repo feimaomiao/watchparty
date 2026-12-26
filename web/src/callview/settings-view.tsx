@@ -1,11 +1,12 @@
 import { memo, type ReactNode } from 'react';
-import type { DeviceKind } from '../call/types.ts';
+import { ALL_CAMS } from '../overlay/app.ts';
 import { CAM_MAX } from '../overlay/cams.ts';
 import { Button, PlainButton } from '../ui/button.tsx';
 import { PickInput } from '../ui/pick-input.tsx';
 import { Segmented } from '../ui/segmented.tsx';
 import { Choose, Setting, SettingTick } from '../ui/setting.tsx';
 import { useStore } from '../ui/use-store.ts';
+import type { DeviceKind } from '../shared/devices.ts';
 import type { Person, SettingsShown } from './settings-shown.ts';
 import { settingsStore } from './settings-draw.ts';
 import { call, chat, devices } from './settings.ts';
@@ -211,7 +212,7 @@ function People() {
   );
 }
 
-const CAMERAS = CAM_MAX.map(n => [String(n), n ? String(n) : 'All'] as const);
+const CAMERAS = CAM_MAX.map(n => [String(n), n === ALL_CAMS ? 'All' : String(n)] as const);
 const VIDEO = Object.entries(VIDEO_LABELS);
 const SOUND = Object.entries(AUDIO_LABELS);
 const Quality = () => (

@@ -37,13 +37,14 @@ export function paceLimit(job: Pick<Job, 'auto' | 'share'>): number {
   return call && mid ? Math.min(call, mid) : call || mid;
 }
 const LINK_FROM_MS = 30000;
-export function linkFrom(job: Pick<Job, 'linkOk' | 'speed' | 'linkAt' | 't0' | 'samples'>): void {
+export function linkFrom(job: Pick<Job, 'speedMeasuresLink' | 'bytesPerS' | 'linkSampledAt' | 't0' | 'samples'>): void {
   const now = Date.now(),
     first = job.samples[0];
-  if (!job.linkOk || !(job.speed > 0) || now - (job.linkAt || job.t0 || now) < LINK_FROM_MS) return;
+  if (!job.speedMeasuresLink || !(job.bytesPerS > 0) || now - (job.linkSampledAt || job.t0 || now) < LINK_FROM_MS)
+    return;
   if (!first || job.samples.length < 2 || now - first[0] < 5000) return;
-  job.linkAt = now;
-  linkSample(job.speed * 8, 'copy');
+  job.linkSampledAt = now;
+  linkSample(job.bytesPerS * 8, 'copy');
 }
 // Chrome goes on receiving a response nobody reads until it holds ~60 MB, so under a pace it is a small request each
 // time the pace has room: one only read slowly came at full speed all the same.
@@ -74,7 +75,7 @@ export function feed(job: Feeding, o: FeedOptions): Feed {
   function wait(): Promise<void> {
     const ms = o.limit() ? due - Date.now() : 0;
     if (ms <= 20 || job.ctrl.signal.aborted) return resolved();
-    job.reading = false;
+    job.awaitingNetwork = false;
     return new Promise<void>(r => {
       setTimeout(r, Math.min(ms, 1000));
     }).then(wait);
@@ -102,7 +103,7 @@ export function feed(job: Feeding, o: FeedOptions): Feed {
     }
     return (rd && !whole ? resolved() : wait())
       .then(() => {
-        job.reading = true;
+        job.awaitingNetwork = true;
         job.lastByteAt = Date.now();
         return rd ?? ask();
       })
@@ -133,8 +134,8 @@ export function feed(job: Feeding, o: FeedOptions): Feed {
         mark = now;
         if (lim) {
           due = (due < now - LATE_MS ? now : due) + (n / lim) * 1000;
-          job.lim = lim;
-          job.paced = true;
+          job.limitBytesPerS = lim;
+          job.wasPaced = true;
         }
         return x;
       });

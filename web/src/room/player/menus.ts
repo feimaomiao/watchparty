@@ -1,7 +1,6 @@
 import type { ItemSource } from '../../shared/jellyfin.ts';
 import type { Player } from '../app.ts';
 import { tracksOf } from '../bar-view.ts';
-import { AFRESH } from '../loading.ts';
 import { say } from '../shown.ts';
 import { ownSub, roomSoundSave, roomSubPick, roomSubSave, subtitleChoices } from '../tracks.ts';
 import type { SubtitleChoices } from '../tracks.ts';
@@ -29,7 +28,7 @@ export function pickSound(index: number): void {
   if (!of) return;
   setPref('wp_room_audio_' + of.show, roomSoundSave(of.ms, index));
   window.__wpLocalCopy?.soundPick(of.show, of.ms, index);
-  R.loadAgain(p, { ...AFRESH, audio: index, trigger: 'track' });
+  R.loadAgain(p, { kind: 'pick', audio: index });
 }
 export function pickSub(index: number): void {
   const p = R.P,

@@ -1,16 +1,6 @@
-export function popupContainer(anchor: Element): HTMLElement {
-  const { body, fullscreenElement } = anchor.ownerDocument;
-  const full = fullscreenElement?.closest<HTMLElement>('*');
-  return full && !full.contains(body) ? full : body;
-}
+const isHtml = (e: Element | null): e is HTMLElement => e?.namespaceURI === 'http://www.w3.org/1999/xhtml';
 
-export function placeOf(anchor: { readonly current: Element | null }) {
-  return {
-    container: {
-      get current() {
-        return anchor.current && popupContainer(anchor.current);
-      }
-    },
-    ref: (portal: Element | null) => void portal?.classList.toggle('wp-dark', !!anchor.current?.closest('.wp-dark'))
-  };
+export function popupContainer(anchor: Element): HTMLElement {
+  const { body, fullscreenElement: full } = anchor.ownerDocument;
+  return isHtml(full) && !full.contains(body) ? full : body;
 }

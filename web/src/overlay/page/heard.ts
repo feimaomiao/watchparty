@@ -23,8 +23,8 @@ function applyProfile(m: Pick<ProfileOut, 'nick' | 'color'>, announce: boolean):
   if (typeof m.nick === 'string') state.nick = m.nick;
   if (typeof m.color === 'string') state.color = m.color;
   if (!announce) return;
-  if (state.nick !== prevNick) say(state.nick ? "— you're now " + state.nick + ' —' : '— nickname reset —');
-  if (state.color !== prevColor) say(state.color ? '— color set —' : '— color reset —');
+  if (state.nick !== prevNick) say(state.nick ? "you're now " + state.nick : 'nickname reset');
+  if (state.color !== prevColor) say(state.color ? 'color set' : 'color reset');
 }
 const AUTH_TEXT: ReadonlyMap<ErrorOut['reason'], string> = new Map([
   ['not-invited', 'This room is invite-only.'],
@@ -38,7 +38,7 @@ export function connStatus(otherwise: string): string {
 function onAuthError(reason: ErrorOut['reason']): void {
   const said = AUTH_TEXT.get(reason);
   if (!said) return;
-  if (state.authFail !== reason) say('— ' + said + ' —');
+  if (state.authFail !== reason) say(said);
   state.authFail = reason;
   state.backoff = Math.max(state.backoff, 8000);
 }

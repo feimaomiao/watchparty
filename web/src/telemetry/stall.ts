@@ -1,5 +1,5 @@
 import { rangeAt } from '../shared/buffer.ts';
-import type { SrcKind, StallHint } from './health.ts';
+import type { RealTimeRate, SrcKind, StallHint } from './health.ts';
 
 export interface Look {
   t: number;
@@ -7,28 +7,26 @@ export interface Look {
   ahead: number;
 }
 
-export function ingestRate(looks: Look[] | null | undefined): number | null {
-  const a = looks?.[0],
-    b = looks?.at(-1);
-  if (!a || !b || a === b) return null;
-  const wall = (b.t - a.t) / 1000;
-  if (wall <= 0) return null;
-  return Math.round(((b.pos + b.ahead - (a.pos + a.ahead)) / wall) * 100) / 100;
-}
-
-export function deltaRate(
+export function frontierRateBetween(
   prevT: number | null,
   prevFrontier: number,
   nowT: number | null,
   nowFrontier: number
-): number | null {
+): RealTimeRate | null {
   if (prevT == null || nowT == null) return null;
   const wall = (nowT - prevT) / 1000;
   if (wall <= 0) return null;
   return Math.round(((nowFrontier - prevFrontier) / wall) * 100) / 100;
 }
 
-export function classifyStall(ahead: number, rate: number | null): StallHint {
+export function frontierRate(looks: Look[] | null | undefined): RealTimeRate | null {
+  const a = looks?.[0],
+    b = looks?.at(-1);
+  if (!a || !b || a === b) return null;
+  return frontierRateBetween(a.t, a.pos + a.ahead, b.t, b.pos + b.ahead);
+}
+
+export function classifyStall(ahead: number, rate: RealTimeRate | null): StallHint {
   if (ahead >= 2) return 'not-network';
   if (rate !== null && rate < 0.9) return 'network-starved';
   if (rate === null) return 'unknown';

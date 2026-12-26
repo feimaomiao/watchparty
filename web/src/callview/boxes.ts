@@ -3,6 +3,7 @@ import { state } from '../overlay/page/core.ts';
 import { NO_DRAG, contain, dragBox, floatView, savePos, savedPos } from '../overlay/page/float.ts';
 import { FLOAT_MARGIN, floatPlace, floatWidth } from '../overlay/places.ts';
 import { dict } from '../shared/dict.ts';
+import { NOT_THE_MOVIE } from '../shared/movie-video.ts';
 import { reportDisplaySize } from './display-size.ts';
 import { hit } from './page.ts';
 import { SELF, SPK } from './types.ts';
@@ -16,7 +17,7 @@ interface BoxOptions {
 }
 function makeBox(key: string, o: BoxOptions): CamBox {
   const el = document.createElement('div');
-  el.className = 'wp-float wp-vbox wp-dark';
+  el.className = `${NOT_THE_MOVIE} wp-vbox wp-dark`;
   el.setAttribute('data-box', key);
   const grip = document.createElement('div');
   grip.className = 'wp-box-size';

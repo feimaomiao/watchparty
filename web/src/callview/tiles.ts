@@ -35,7 +35,7 @@ export function makeTile(key: string, self: boolean): Tile {
     pip: false,
     user: null,
     shownAt: 0,
-    frames: null,
+    frames: 'uncounted',
     rvfc: 0,
     popZ: 0,
     fly: null,
@@ -111,14 +111,14 @@ function addButtons(t: Tile): Tile['buttons'] {
 export function armFrames(t: Tile): void {
   const v = t.video;
   if (!('requestVideoFrameCallback' in v)) {
-    t.frames = null;
+    t.frames = 'uncounted';
     return;
   }
-  t.frames ??= 0;
+  if (t.frames === 'uncounted') t.frames = 0;
   if (t.rvfc) v.cancelVideoFrameCallback(t.rvfc);
   t.rvfc = v.requestVideoFrameCallback(function () {
     t.rvfc = 0;
-    t.frames = (t.frames ?? 0) + 1;
+    t.frames = t.frames === 'uncounted' ? 1 : t.frames + 1;
   });
 }
 export function dropTile(key: string): void {

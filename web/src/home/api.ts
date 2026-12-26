@@ -9,6 +9,8 @@ export class HttpError extends CodedError {
     this.res = res;
   }
 }
+const responseOf = (e: unknown): Response | null =>
+  typeof e === 'object' && e !== null && 'res' in e && e.res instanceof Response ? e.res : null;
 export type Api = (method: string, path: string, body?: object) => Promise<unknown>;
 
 export function apiOf(R: { readonly BASE: string; readonly A: SignIn | null }): Api {
@@ -29,8 +31,8 @@ export function apiOf(R: { readonly BASE: string; readonly A: SignIn | null }): 
 
 export async function whyNot(e: unknown): Promise<string> {
   if (codeOf(e) === 'auth') return 'You are signed out. Reload the page to sign in again.';
-  const res = typeof e === 'object' && e !== null && 'res' in e ? e.res : null;
-  if (!(res instanceof Response)) return "Can't reach the server. Try again in a moment.";
+  const res = responseOf(e);
+  if (!res) return "Can't reach the server. Try again in a moment.";
   const { status, headers } = res;
   // (a proxy in between answers a big file with a page of its own; aiohttp's own text is "404: Not Found", or "500 Internal ...")
   const text = /^text\/plain/.test(headers.get('Content-Type') ?? '') ? (await res.text()).trim() : '';

@@ -1,3 +1,4 @@
+import type { DeviceKind } from '../shared/devices.ts';
 import type { MemberView, PageMessage } from '../shared/protocol.gen.ts';
 import type { Adapt } from './pressure.ts';
 import type { AvWatch, Flow, Sample } from './stats.ts';
@@ -60,7 +61,7 @@ export interface Peer {
   duckRtp?: number;
   duckRtpAt?: number;
   boost?: Boost | null;
-  boostMuted?: boolean;
+  mutedByUs?: boolean;
   boostFail?: string | null;
   photoIn?: { rid: string; w: number; h: number; size: number; chunks: ArrayBuffer[]; got: number } | null;
 }
@@ -89,8 +90,6 @@ export interface PhotoRequest {
   t0: number;
   timer: number;
 }
-
-export type DeviceKind = 'mic' | 'cam' | 'spk';
 
 export interface Volume {
   v?: number;

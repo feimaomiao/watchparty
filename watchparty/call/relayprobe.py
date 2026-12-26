@@ -9,6 +9,7 @@ from aiohttp import WSMsgType, web
 from watchparty import keys
 
 PROBE_PATH = "/probe/ws"
+PROBE_BAD_TICKET_CODE = 4401
 PROBE_TICKET_TTL_S = 12 * 3600
 PROBE_TICKETS_PER_USER = 8
 PROBE_HELLO_S = 5
@@ -61,7 +62,7 @@ async def probe_ws(request: web.Request) -> web.StreamResponse:
             user = probe.user(first.data)
         if user is None or probe.open.get(user, 0) >= PROBE_SOCKETS_PER_USER:
             user = None
-            await ws.close(code=4401, message=b"ticket")
+            await ws.close(code=PROBE_BAD_TICKET_CODE, message=b"ticket")
             return ws
         probe.open[user] = probe.open.get(user, 0) + 1
         allowance, last = float(PROBE_RATE), time.monotonic()

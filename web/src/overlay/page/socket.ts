@@ -15,7 +15,7 @@ export function connect(): void {
     ws.send(
       JSON.stringify({
         type: 'hello',
-        groupId: state.groupId,
+        groupId: host().group(),
         user: state.user || 'guest',
         token: accessToken()
       })

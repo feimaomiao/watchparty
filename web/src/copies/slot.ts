@@ -1,5 +1,6 @@
 import { host } from '../room/host.ts';
 import { CodedError } from '../shared/errors.ts';
+import { COPY_SLOT_TTL_S } from '../shared/limits.gen.ts';
 import { flag, shape, text } from '../shared/shape.ts';
 import type { Shaped } from '../shared/shape.ts';
 import { readIndexAnswer } from './index-file.ts';
@@ -14,6 +15,7 @@ import { saveIndex } from './store.ts';
 import { readBusy } from './words.ts';
 import type { Busy } from './words.ts';
 
+const RENEW_MS = (COPY_SLOT_TTL_S * 1000) / 3;
 const readSlot = shape({}, { ok: flag, lease: text, file: text, ver: text, source: text, error: text, busy: readBusy });
 type SlotAnswer = Shaped<typeof readSlot> & { status: number };
 type Outcome = 'done' | 'stopped' | 'failed';
@@ -58,14 +60,14 @@ export function bookSlot(job: Booking, plan: Conversion & Pick<Asked, 'item'>): 
       if (j.ok && j.file) {
         job.file = j.file;
         job.ver = j.ver ?? null;
-        job.source = j.source || 'jellyfin';
+        job.fileFrom = j.source || 'jellyfin';
       }
       if (j.ok && !j.lease && j.file) return;
       if (j.ok && j.lease) {
         job.lease = j.lease;
         job.renewT = setInterval(() => {
           renew(0);
-        }, 30000);
+        }, RENEW_MS);
         return;
       }
       if (j.status === 409 && j.busy) {
@@ -103,10 +105,14 @@ export function bookSlot(job: Booking, plan: Conversion & Pick<Asked, 'item'>): 
     );
   }
 }
-export function releaseSlot(job: Booking, outcome: Outcome, why?: string): void {
+export function forgetSlot(job: Booking): string | null | undefined {
   clearInterval(job.renewT);
   const lease = job.lease;
   job.lease = null;
+  return lease;
+}
+export function releaseSlot(job: Booking, outcome: Outcome, why?: string): void {
+  const lease = forgetSlot(job);
   if (job.rec?.lease) {
     delete job.rec.lease;
     void saveIndex();

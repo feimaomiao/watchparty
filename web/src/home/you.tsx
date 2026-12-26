@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { AnyColor, Swatch } from '../colors/swatch.tsx';
 import { colorSwatches } from '../room/home.ts';
+import { NICK_MAX } from '../shared/limits.gen.ts';
 import { colorForUser, displayName, validColor } from '../shared/person.ts';
 import { isIme } from '../ui/keys.ts';
 import { PickInput } from '../ui/pick-input.tsx';
@@ -225,7 +226,7 @@ export function You({ profile, placer, base }: { profile: Profile; placer: Place
         <TextSetting
           className="wp-set-sel"
           data-wp="setnick"
-          maxLength={64}
+          maxLength={NICK_MAX}
           spellCheck={false}
           aria-label="Your name in the chat"
           placeholder={user || 'Your Jellyfin name'}

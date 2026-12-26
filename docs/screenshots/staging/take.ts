@@ -145,9 +145,9 @@ const react = (x: Person, match: string, emoji: string) =>
     },
     [match, emoji] as const
   );
-const clickIn = (x: Person, sel: string) => x.page.$eval(sel, (el: HTMLElement) => el.click());
+const clickCovered = (x: Person, sel: string) => x.page.$eval(sel, (el: HTMLElement) => el.click());
 const joinCall = (x: Person) => x.page.evaluate(() => window.__wpCall.join({ cam: true }));
-const paused = (x: Person) => x.page.evaluate(() => window.__wpRoomApp.TL?.phase === 'paused');
+const roomPaused = (x: Person) => x.page.evaluate(() => window.__wpRoomApp.TL?.phase === 'paused');
 const copyState = (x: Person, id: string) => x.page.evaluate(i => window.__wpLocalCopy.status(i).state, id);
 
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -242,7 +242,7 @@ for (const x of all) {
   await joinCall(x);
   await sleep(2000);
 }
-if (await paused(sam)) await sam.page.evaluate(() => window.__wpRoomApp.togglePlay());
+if (await roomPaused(sam)) await sam.page.evaluate(() => window.__wpRoomApp.togglePlay());
 
 for (const x of all) await openChat(x);
 await sleep(1500);
@@ -288,15 +288,15 @@ await shot(sam, 'watching');
 await sam.page.click('#wp-showsbtn');
 await sleep(4500);
 await shot(sam, 'downloads');
-await clickIn(sam, '#wp-settings-close');
+await clickCovered(sam, '#wp-settings-close');
 await sleep(500);
 
-await clickIn(sam, '[data-wp="callpure"]');
+await clickCovered(sam, '[data-wp="callpure"]');
 await sleep(5000);
 await moveMouse(sam, 60, 400);
 await sleep(4500);
 await shot(sam, 'call');
-await clickIn(sam, '[data-wp="callpure"]');
+await clickCovered(sam, '[data-wp="callpure"]');
 await sleep(2500);
 
 // home: Sam steps out to the homepage while June and Theo keep watching. A new tab, because a
@@ -305,7 +305,7 @@ const home = await sam.ctx.newPage();
 await sam.page.close();
 sam.page = home;
 await sleep(3000);
-if (await paused(june)) await june.page.evaluate(() => window.__wpRoomApp.togglePlay());
+if (await roomPaused(june)) await june.page.evaluate(() => window.__wpRoomApp.togglePlay());
 await go(sam, '/');
 await sleep(6000);
 await moveMouse(sam, 700, 300);

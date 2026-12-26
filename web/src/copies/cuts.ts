@@ -1,4 +1,4 @@
-import { codeOf, thrown } from '../shared/errors.ts';
+import { CodedError, codeOf, thrown } from '../shared/errors.ts';
 
 export const RETRY_TRIES = 8,
   RETRY_MAX_MS = 30000;
@@ -13,6 +13,8 @@ export function netFailure(e: unknown): boolean {
 export function noRoom(e: unknown): boolean {
   return codeOf(e) === 'space' || thrown(e).name === 'QuotaExceededError';
 }
+
+export const outOfSpace = (): CodedError => new CodedError('space', 'out of storage space');
 
 export type CutPhase = 'connect' | 'body' | 'write';
 export interface Cut {

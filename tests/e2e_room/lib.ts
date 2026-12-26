@@ -43,6 +43,7 @@ export const launch = (...args: string[]) =>
 export const AUTOPLAY = '--autoplay-policy=no-user-gesture-required';
 export const FAKE_CAMERA = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
 
+export const PAST_HISTORY_SAVE_MS = 1200;
 export const NO_SHARE = { wp_lc_stream_share: 'off' };
 export async function signIn(page: Page, token: string, url: string, seeds?: object): Promise<void> {
   await page.goto(url);

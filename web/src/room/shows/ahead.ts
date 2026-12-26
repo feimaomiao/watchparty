@@ -1,6 +1,6 @@
 import { readItems, type Item } from '../../shared/jellyfin.ts';
 import type { ShowWire } from '../../shared/protocol.gen.ts';
-import { healNext, keyOf } from '../shows.ts';
+import { healPlayedNext, keyOf } from '../shows.ts';
 import { R } from '../page/core.ts';
 
 const OLD_MS = 600000;
@@ -48,7 +48,7 @@ function heal(x: ShowWire & { series: string }, episodes: readonly Item[]) {
   const show = R.showOf(x.series),
     key = `${x.series}:${x.next}`;
   if (show?.next !== x.next || healed.has(key)) return;
-  const to = healNext(episodes, show, R.TL?.item);
+  const to = healPlayedNext(episodes, show, R.TL?.item);
   if (!to) return;
   healed.add(key);
   if ('id' in to) nextIs(x.series, to.id);

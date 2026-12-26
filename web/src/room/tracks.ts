@@ -2,6 +2,7 @@ import type { Player } from './app.ts';
 import { directSound, fallbackProfile } from '../shared/jellyfin.ts';
 import { parseJson } from '../shared/json.ts';
 import { flag, number, shape, text } from '../shared/shape.ts';
+import type { Shaped } from '../shared/shape.ts';
 import type { Can, DeviceProfile, ItemSource, ItemStream } from '../shared/jellyfin.ts';
 
 type Source = ItemSource | null | undefined;
@@ -89,16 +90,20 @@ export function streamSoundOk(ms: ItemSource, profile: Sounds): boolean {
     out = src && list.includes(src) ? src : list[0];
   return !out || profileSounds(profile).has(out);
 }
+type SavedSound = { index: number } | { language: string };
+const readSavedSound = (saved: string): SavedSound => (/^\d+$/.test(saved) ? { index: +saved } : { language: saved });
 export function roomSoundPick(ms: Source, saved: string | null | undefined): number | null {
   if (!saved) return null;
-  const byIndex = /^\d+$/.test(saved);
-  return soundsOf(ms).find(s => (byIndex ? s.Index === +saved : s.Language === saved))?.Index ?? null;
+  const want = readSavedSound(saved);
+  return (
+    soundsOf(ms).find(s => ('index' in want ? s.Index === want.index : s.Language === want.language))?.Index ?? null
+  );
 }
 export function roomSoundSave(ms: Source, index: number): string {
   const t = streamsOf(ms, 'Audio').find(s => s.Index === index);
   return t?.Language && t.Language !== 'und' ? t.Language : String(index);
 }
-const readSubPick = shape({}, { l: text, x: flag, h: flag, f: flag, t: text, i: number });
+const readSubLike = shape({}, { l: text, x: flag, h: flag, f: flag, t: text, i: number });
 export function roomSubSave(ms: Source, index: number): string {
   const t = streamsOf(ms, 'Subtitle').find(s => s.Index === index);
   if (!t?.Language || t.Language === 'und') return String(index);
@@ -111,12 +116,19 @@ export function roomSubSave(ms: Source, index: number): string {
     i: index
   });
 }
+type SavedSub = 'off' | { index: number } | { like: Shaped<typeof readSubLike> };
+function readSavedSub(saved: string): SavedSub {
+  if (saved === '-1') return 'off';
+  const like = readSubLike(parseJson(saved));
+  return like ? { like } : { index: +saved };
+}
 export function roomSubPick(ms: Source, saved: string | null | undefined): number | null {
   if (!saved) return null;
-  if (saved === '-1') return -1;
-  const w = readSubPick(parseJson(saved)),
+  const want = readSavedSub(saved),
     a = streamsOf(ms, 'Subtitle');
-  if (!w) return a.some(s => s.Index === +saved) ? +saved : null;
+  if (want === 'off') return -1;
+  if ('index' in want) return a.some(s => s.Index === want.index) ? want.index : null;
+  const w = want.like;
   let best: number | null = null,
     most = -1;
   for (const s of a) {

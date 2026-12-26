@@ -1,3 +1,5 @@
+import { NICK_MAX } from './limits.gen.ts';
+
 export function validColor(s: unknown): string {
   return typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s) ? s : '';
 }
@@ -19,5 +21,5 @@ export function picPath(id: string | null | undefined): string {
 
 export function cleanNick(s: string | number | null | undefined): string {
   const plain = String(s || '').replace(/[\x00-\x1f\x7f]/g, '');
-  return Array.from(plain.trim()).slice(0, 64).join('');
+  return Array.from(plain.trim()).slice(0, NICK_MAX).join('');
 }

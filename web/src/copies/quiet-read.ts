@@ -3,39 +3,46 @@ import { CodedError } from '../shared/errors.ts';
 // A fetch has no timeout of its own: one that went quiet (a connection dead on a link that roamed or slept) left
 // the player stalled with no end.
 export const READ_QUIET_MS = 15000;
+export function quietWatch(ms: number, ctrl: AbortController) {
+  let t: number | undefined,
+    late = false;
+  return {
+    arm(): void {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        late = true;
+        ctrl.abort();
+      }, ms);
+    },
+    calm: (): void => clearTimeout(t),
+    wentQuiet: (): boolean => late
+  };
+}
 export function quietRead(
   url: string,
   signal?: AbortSignal | null,
   quietMs?: number,
   fetchFn?: (url: string, init: RequestInit) => Promise<Response>
 ): Promise<ArrayBuffer> {
-  const ctrl = new AbortController();
-  let late = false,
-    t: number | undefined;
-  function arm() {
-    clearTimeout(t);
-    t = setTimeout(function () {
-      late = true;
-      ctrl.abort();
-    }, quietMs || READ_QUIET_MS);
-  }
+  const ctrl = new AbortController(),
+    quiet = quietWatch(quietMs || READ_QUIET_MS, ctrl);
   function stop() {
     ctrl.abort();
   }
   function over() {
-    clearTimeout(t);
+    quiet.calm();
     if (signal) signal.removeEventListener('abort', stop);
   }
   if (signal) {
     if (signal.aborted) ctrl.abort();
     else signal.addEventListener('abort', stop);
   }
-  arm();
+  quiet.arm();
   return (fetchFn || fetch)(url, { signal: ctrl.signal, cache: 'no-store' })
     .then(function (r) {
       if (r.status === 409 || r.status === 403 || r.status === 404) throw new CodedError('gone');
       if (r.status !== 206) throw new CodedError('http' + r.status);
-      arm();
+      quiet.arm();
       if (!r.body?.getReader) return r.arrayBuffer();
       const reader = r.body.getReader(),
         chunks: Uint8Array[] = [];
@@ -43,7 +50,7 @@ export function quietRead(
       function step(): Promise<void> {
         return reader.read().then(function (x) {
           if (x.done) return;
-          arm();
+          quiet.arm();
           chunks.push(x.value);
           n += x.value.length;
           return step();
@@ -66,7 +73,7 @@ export function quietRead(
       },
       function (e) {
         over();
-        throw late ? new CodedError('timeout') : e;
+        throw quiet.wentQuiet() ? new CodedError('timeout') : e;
       }
     );
 }

@@ -30,6 +30,7 @@
   (function () {
     'use strict';
     var fails = [];
+    var PAST_MIN_GAP_MS = 1600;
     function ck(name, cond) { if (!cond) fails.push(name); }
     function done() { document.title = fails.length ? 'TELROOM_FAIL: ' + fails.join('; ') : 'TELROOM_OK'; }
     function tel(op, trigger) { window.dispatchEvent(new CustomEvent('wp-tel', { detail: { op: op, trigger: trigger } })); }
@@ -129,7 +130,7 @@
           ck('a stall on pieces', r2.srcKind === 'pieces' && r2.hereS === 340 && r2.user === 'alice' && r2.endedBy === 'playing');
           step4();
         }, 400);
-      }, 1600);
+      }, PAST_MIN_GAP_MS);
     }
     function step4() {
       var stalls = rows('stall').length;
@@ -154,7 +155,7 @@
             step5();
           }, 2000);
         }, 400);
-      }, 1600);
+      }, PAST_MIN_GAP_MS);
     }
     function step5() {
       ['wp-panel', 'wp-float wp-vbox'].forEach(function (cls) {
@@ -171,7 +172,7 @@
           function (x) { return !x.dataset.wpTelHooked; }));
         var h = window.__wpPlayHealth;
         ck('health idle shape', h.playing === false && h.stalled === false && h.stalledAt === 0 && typeof h.ahead === 'number');
-        setTimeout(function () { step6(w); }, 1600);
+        setTimeout(function () { step6(w); }, PAST_MIN_GAP_MS);
       }, 1200);
     }
     function step6(w) {

@@ -4,6 +4,7 @@ import { CodedError } from '../shared/errors.ts';
 import type { Item } from '../shared/jellyfin.ts';
 import { serverPath } from '../shared/page.ts';
 import type { ListItem } from './app.ts';
+import { isDeleted } from './index-file.ts';
 import type { CopyIndex } from './index-file.ts';
 import type { Job } from './job.ts';
 import type { Plan } from './plans.ts';
@@ -58,7 +59,7 @@ export const st: State = {
 };
 
 export const jobNow = (): Job | null => st.job;
-export const deletedHere = (id: string): boolean => (st.idx?.done[id] ?? 0) > 0;
+export const deletedHere = (id: string): boolean => isDeleted(st.idx?.done, id);
 
 export const { promise: ready, resolve: readyResolve } = later();
 function later(): { promise: Promise<void>; resolve: () => void } {

@@ -74,8 +74,8 @@
          (function () { var b = [].slice.call(dock.querySelectorAll(':scope > button, :scope > span > button')).filter(vis);
            return b[0] === T.state.btn && b[1] === btn && b[b.length - 1] === $('[data-wp="settings"]'); })());
       ck('1 idle: voice/video choice hidden until Call is clicked', !vis(menu()) && !vis(menuItem('callbtncam')));
-      var GLYPH = /[\u2190-\u21FF\u22EE\u2300-\u23FF\u25A0-\u27BF\u2900-\u2BFF]|[\uD83C-\uD83E][\uDC00-\uDFFF]/;
-      ck('1 no emoji or symbol characters in the dock: its faces are named icons', !GLYPH.test(dock.textContent) &&
+      var EMOJI_OR_SYMBOL = /[\u2190-\u21FF\u22EE\u2300-\u23FF\u25A0-\u27BF\u2900-\u2BFF]|[\uD83C-\uD83E][\uDC00-\uDFFF]/;
+      ck('1 no emoji or symbol characters in the dock: its faces are named icons', !EMOJI_OR_SYMBOL.test(dock.textContent) &&
          ['settings', 'stickbtn', 'callmic', 'callcam', 'callpure', 'callpop'].every(function (k) { return !!dock.querySelector('[data-wp="' + k + '"]').getAttribute('data-wp-icon'); }),
          dock.textContent);
       ck('1 idle: video area hidden, in-call controls hidden', !vis(area) && !vis($('[data-wp="dkcall"]')));
@@ -87,7 +87,7 @@
       btn.click();
       ck('4 Join opens the voice/video menu (no join yet)', vis(menu()) && calls.join.length === 0 && btn.getAttribute('aria-expanded') === 'true' &&
          /Join with voice only/.test(menuItem('callbtnvoice').textContent) && /Join with video/.test(menuItem('callbtncam').textContent));
-      ck('4 no emoji or symbol characters in the menu either: its faces are named icons', !GLYPH.test(menu().textContent) &&
+      ck('4 no emoji or symbol characters in the menu either: its faces are named icons', !EMOJI_OR_SYMBOL.test(menu().textContent) &&
          ['callbtnvoice', 'callbtncam'].every(function (k) { return !!menuItem(k).getAttribute('data-wp-icon'); }), menu().textContent);
       var mr = menu().getBoundingClientRect();
       ck('4 the menu stays on screen', mr.left >= 0 && mr.right <= innerWidth, Math.round(mr.left) + '..' + Math.round(mr.right) + ' / ' + innerWidth);
@@ -237,7 +237,8 @@
       openSettings(true);
       ck('13 open: the ⚙ lit, the microphone there', $('[data-wp="settings"]').classList.contains('wp-cb--on') && vis($('[data-wp="devmic"]')));
     } catch (e) { fails.push('exception (13a): ' + e.message); return done(); }
-    setTimeout(function () { try {
+    function devicesListed() { return /Desk mic/.test($('[data-wp="devmic"]').textContent); }
+    whenReadyOrLate(devicesListed, function () { try {
       var T = window.__WATCHPARTY_TEST__, p = T.state.panel, dock = $('.wp-dock'), btn = $('[data-wp="callbtn"]'),
           area = $('[data-wp="call"]', p), grid = $('[data-wp="callgrid"]', p);
       var mic = $('[data-wp="devmic"]'), opts = [].map.call(mic.options, function (o) { return o.textContent; });
@@ -312,7 +313,7 @@
         done();
       } catch (e) { fails.push('exception (16): ' + e.message); done(); }
     }, 50);
-    }, 100);
+    });
   }, 1500);
 })();
 </script>

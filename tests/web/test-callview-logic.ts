@@ -1,8 +1,9 @@
 import assert from 'node:assert';
-import { PhotoError, joinCancelled, joinFailure, noMedia, photoFailure } from '../../web/src/call/errors.ts';
+import { joinCancelled, joinFailure, noMedia, photoError, photoFailure } from '../../web/src/call/errors.ts';
 import { moreChips } from '../../web/src/callview/chips.ts';
 import { FLY_MS, onScreen, setOff, step } from '../../web/src/callview/flight.ts';
 import { readSpot, spotKey, spotText, spotWidth } from '../../web/src/callview/spots.ts';
+import type { TileTrouble } from '../../web/src/overlay/app.ts';
 import { isLive, judged, sayAgain, videoArriving, type Look } from '../../web/src/callview/watch.ts';
 import * as words from '../../web/src/callview/words.ts';
 import { dict } from '../../web/src/shared/dict.ts';
@@ -37,7 +38,7 @@ assert.deepStrictEqual([joinCancelled(), { name: 'constructor' }, null].map(join
   'other'
 ]);
 assert.deepStrictEqual([noMedia(true), noMedia(false)].map(joinFailure), ['unsupported', 'insecure']);
-assert.deepStrictEqual([new PhotoError('busy'), { reason: 'off' }, new Error('x'), null].map(photoFailure), [
+assert.deepStrictEqual([photoError('busy'), { reason: 'off' }, new Error('x'), null].map(photoFailure), [
   'busy',
   'off',
   '',
@@ -130,8 +131,9 @@ assert.strictEqual(spotWidth(2000, 900, 12), 876);
 assert.strictEqual(spotWidth(NaN, 900, 12), 320);
 assert.strictEqual(spotWidth(300, 100, 12), 160, 'a tiny window');
 
-let look: Look = { frames: null, n: 0 };
-const heals = [['stuck'], [], ['stuck'], ['stuck'], ['stuck'], ['stuck']].map((flags, i) => {
+let look: Look = { frames: 'uncounted', n: 0 };
+const rounds: TileTrouble[][] = [['stuck'], [], ['stuck'], ['stuck'], ['stuck'], ['stuck']];
+const heals = rounds.map((flags, i) => {
   const j = judged(look, i, flags);
   look = j.look;
   return j.heal;

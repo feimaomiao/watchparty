@@ -7,6 +7,12 @@
 <script src="room-host-stub.js"></script>
 <script>
   fakeSocket();
+  var heldCallJs = null, append = document.head.appendChild.bind(document.head);
+  document.head.appendChild = function (el) {
+    if (!/\/call\.js$/.test(el.src)) return append(el);
+    heldCallJs = el;
+    return el;
+  };
 </script>
 <script src="../../web/dist/ui-base.js"></script>
 <script src="../../web/dist/chat-overlay.js"></script>
@@ -16,11 +22,14 @@
     function ck(n, c) { if (!c) fails.push(n); }
     function deliver(obj) { window.__wpSocket.onmessage({ data: JSON.stringify(obj) }); }
     var MEM = { id: 'cbbbb-2222', user: 'Bob', nick: 'Bobby', cam: true, mic: true, grace: false };
-    setTimeout(function () {
-      ck('socket opened', !!window.__wpSocket && window.__wpSocket.readyState === 1);
+    function socketOpen() { return !!window.__wpSocket && window.__wpSocket.readyState === 1; }
+    whenReadyOrLate(function () { return socketOpen() && !!heldCallJs; }, function () {
+      ck('socket opened', socketOpen());
+      ck('joined arrives before call.js is up', !window.__wpCall && !!heldCallJs);
       deliver({ type: 'joined', room: 'room:harness1', you: 'Alice', nick: '', color: '', history: [], present: ['Alice', 'Bobby'],
                 reactionSet: [], emoteRev: 0, call: { members: [MEM] } });
-      setTimeout(function () {
+      append(heldCallJs);
+      whenReadyOrLate(function () { return !!window.__wpCall; }, function () {
         var C = window.__wpCall;
         ck('call.js loaded', !!C);
         if (!C) return done();
@@ -44,8 +53,8 @@
         deliver({ type: 'msg', id: '1', user: 'Bob', nick: 'Bobby', text: 'hi', ts: 1, reactions: {} });
         ck('chat msg still rendered', /hi/.test((document.querySelector('[data-wp="msgs"]') || {}).textContent || ''));
         done();
-      }, 1500);
-    }, 1000);
+      });
+    });
     function done() { document.title = fails.length ? 'CALLWIRE_FAIL: ' + fails.join('; ') : 'CALLWIRE_OK'; }
   })();
 </script>

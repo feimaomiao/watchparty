@@ -1,7 +1,7 @@
 import { dict, own } from '../shared/dict.ts';
 import type { MemberView } from '../shared/protocol.gen.ts';
 import type { Snapshot } from '../call/view.ts';
-import type { CallButton, CallMembers, Roster, RosterStep } from './app.ts';
+import type { CallButton, CallMembers, Roster, RosterNews, RosterStep } from './app.ts';
 
 export function moviePlaying(v: Pick<HTMLVideoElement, 'paused' | 'ended'> | null): boolean {
   return !!v && !v.paused && !v.ended;
@@ -55,8 +55,9 @@ export function callRoster(members: MemberView[] | null, selfId: string | null, 
     if (m?.user && m.id !== selfId && (!selfUser || m.user !== selfUser)) out[m.user] = m.nick || m.user;
   return out;
 }
-export function rosterStep(seen: Roster, now: Roster, live: boolean): RosterStep {
-  if (!live) return { seen: Object.assign(dict<string>(), seen, now), joined: [], left: [] };
+export function rosterStep(seen: Roster, news: RosterNews): RosterStep {
+  if ('replayed' in news) return { seen: Object.assign(dict<string>(), seen, news.replayed), joined: [], left: [] };
+  const now = news.live;
   const only = (a: Roster, b: Roster): string[] =>
     Object.keys(a)
       .filter(k => !own(b, k))

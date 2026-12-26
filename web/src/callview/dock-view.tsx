@@ -18,7 +18,7 @@ import { PlainButton } from '../ui/button.tsx';
 const useShown = <K extends keyof DockShown>(key: K): DockShown[K] => useStore(dockStore, s => s[key]);
 
 function Chat() {
-  const open = useShown('chat'),
+  const open = useShown('chatOpen'),
     unread = useShown('unread');
   return (
     <PlainButton
@@ -46,9 +46,9 @@ function Call() {
     words = menuWords(call === 'live');
   return (
     <Menu
-      open={useShown('menu')}
+      open={useShown('callMenuOpen')}
       onOpen={toggleCallMenu}
-      side={useShown('menuUp') ? 'top' : 'bottom'}
+      side={useShown('callMenuUp') ? 'top' : 'bottom'}
       offset={11}
       className="wp-callmenu min-w-47 bg-linear-to-b from-raised to-(--wp-bg-2) rounded-[10px]"
       data-wp="callmenu"
@@ -91,7 +91,7 @@ function InCall() {
   const mic = useShown('mic'),
     cam = useShown('cam'),
     pure = useShown('pure'),
-    tab = useShown('tab');
+    tab = useShown('videoInTab');
   return (
     <span className="wp-dk-incall" data-wp="dkcall" hidden={!useShown('inCall')}>
       <PlainButton
@@ -183,7 +183,7 @@ function Chips() {
 }
 
 function Stickers() {
-  const open = useShown('tray'),
+  const open = useShown('stickerTrayOpen'),
     cool = useShown('cool');
   return (
     <PlainButton

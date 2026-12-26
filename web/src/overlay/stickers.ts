@@ -1,10 +1,7 @@
+import { STICKER_S_MAX, STICKER_S_MIN, STICKER_S_STEP } from '../shared/limits.gen.ts';
 import type { At, Box } from './app.ts';
 import type { ChatMessage } from './messages.ts';
 
-export const STICKER_BUDGET = 5,
-  STICKER_S_MIN = 0.5,
-  STICKER_S_MAX = 2,
-  STICKER_S_STEP = 0.25;
 export const STICKER_BASE = 0.1;
 export function snapScale(s: unknown): number {
   let v = Number(s);

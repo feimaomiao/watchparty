@@ -1,3 +1,4 @@
+import { NOT_THE_MOVIE } from '../shared/movie-video.ts';
 import { STILL, stillPick } from './picture.ts';
 import type { Looking, Size } from './picture.ts';
 
@@ -32,7 +33,7 @@ export function grabStill(vt: MediaStreamTrack, want: Size | null): Promise<Shot
   };
   const viaVideo = function (): Promise<Shot> {
     const box = document.createElement('div');
-    box.className = 'wp-float';
+    box.className = NOT_THE_MOVIE;
     box.style.cssText =
       'position:fixed;left:-10000px;top:0;width:4px;height:4px;overflow:hidden;opacity:0;pointer-events:none';
     const v = document.createElement('video');

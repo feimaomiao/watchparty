@@ -1,4 +1,4 @@
-import { BASE } from '../page/core.ts';
+import { R } from '../page/core.ts';
 import { loadScriptOnce } from '../page/scripts.ts';
 
 interface Renderer {
@@ -39,7 +39,7 @@ declare global {
 }
 
 /** This server's files, whole addresses: a worker has no page to be relative to. */
-export const here = (file: string): string => location.origin + BASE + '/' + file;
+export const here = (file: string): string => location.origin + R.BASE + '/' + file;
 
 export async function loadOctopus(): Promise<NonNullable<Window['SubtitlesOctopus']>> {
   await loadScriptOnce('subtitles-octopus.js');

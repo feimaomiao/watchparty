@@ -1,4 +1,5 @@
 import type { Locator, Page } from 'playwright';
+import { VOL_DEFAULT } from '../../web/src/room/settings.ts';
 import { readItem } from '../../web/src/shared/jellyfin.ts';
 import { flag, number, shape, text } from '../../web/src/shared/shape.ts';
 import * as L from './lib.ts';
@@ -461,7 +462,7 @@ try {
   );
   await A.click('#wp-pp');
   await playing(15000);
-  const press = async (p: Page, name: string, did: string) => {
+  const pressPastDockGuard = async (p: Page, name: string, did: string) => {
     const done = () => p.locator(did).isVisible();
     await L.until(async () => {
       if (await done()) return true;
@@ -470,7 +471,7 @@ try {
     }, 10000);
   };
   for (const p of [A, B]) {
-    await press(p, 'callbtn', '[data-wp="callbtnvoice"]');
+    await pressPastDockGuard(p, 'callbtn', '[data-wp="callbtnvoice"]');
     await p.click('[data-wp="callbtnvoice"]');
   }
   const call = await L.until(
@@ -505,34 +506,37 @@ try {
         pref: localStorage.getItem('wp_room_vol')
       };
     });
-  const VOL0 = 0.6;
   const dip = await L.until(
     async () => {
       const x = await duckB();
-      return x.vol !== null && x.vol < VOL0 * 0.4 ? x : null;
+      return x.vol !== null && x.vol < VOL_DEFAULT * 0.4 ? x : null;
     },
     8000,
     200
   );
   L.ck("6e A's voice lowers B's movie: .volume dips", !!dip, dip || (await duckB()));
-  L.ck("6e the slider and wp_room_vol don't see it", !!dip && dip.slider === '60' && dip.pref === null, dip);
+  L.ck(
+    "6e the slider and wp_room_vol don't see it",
+    !!dip && dip.slider === String(VOL_DEFAULT * 100) && dip.pref === null,
+    dip
+  );
   await A.fill('#wp-search', 'WP Test A');
   await A.waitForSelector('#wp-results button', { timeout: 8000 });
   await A.click('#wp-results button');
   const dip2 = await L.until(
     async () => {
       const x = await duckB();
-      return dip && x.item !== dip.item && x.vol !== null && x.vol < VOL0 * 0.4 ? x : null;
+      return dip && x.item !== dip.item && x.vol !== null && x.vol < VOL_DEFAULT * 0.4 ? x : null;
     },
     30000,
     200
   );
   L.ck('6e the duck survives an item change (the new <video> starts lowered)', !!dip2, dip2 || (await duckB()));
-  for (const p of [A, B]) await press(p, 'callleave', '[data-wp="callbtn"]');
+  for (const p of [A, B]) await pressPastDockGuard(p, 'callleave', '[data-wp="callbtn"]');
   const undip = await L.until(
     async () => {
       const x = await duckB();
-      return x.vol !== null && Math.abs(x.vol - VOL0) < 0.01 ? x : null;
+      return x.vol !== null && Math.abs(x.vol - VOL_DEFAULT) < 0.01 ? x : null;
     },
     5000,
     200

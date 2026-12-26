@@ -108,9 +108,11 @@ The layers, individually:
   `node_modules/.cache/`, so a type that something exported of `web/src/` uses is exported as well. TypeScript stays on 6.0 until
   typescript-eslint takes a newer one.
 - **The messages of `/ws`** (`web/src/shared/protocol.gen.ts`) are written from `watchparty/messages.py`:
-  `node tests/toolchain.ts run tests/gen_protocol.py` after a change there. `tests/server/test_protocol.py` fails on an
-  old one, and shows that a renamed field or phase, or a message no `switch` names, fails `tsc`. That holds for what the
-  server sends. In what a page sends (`PageMessage`) every field is optional, so `tsc` passes a frame that lacks one.
+  `node tests/toolchain.ts run tests/gen_protocol.py` after a change there. The same run writes `limits.gen.ts`: the
+  server's constants that the pages use too, named in the table in `gen_protocol.py`. `tests/server/test_protocol.py`
+  fails on an old one of either, and shows that a renamed field or phase, or a message no `switch` names, fails `tsc`.
+  That holds for what the server sends. In what a page sends (`PageMessage`) every field is optional, so `tsc` passes a
+  frame that lacks one.
 - **ty** (every Python file, config `[tool.ty]` in `pyproject.toml`) — the type check. `.venv/bin/ty check`.
   What `json.loads` and a few `aiohttp` calls return is `Any` in their own types: give the variable a type
   (`Json`, or the shape you checked), or nothing after it is checked.
@@ -636,7 +638,7 @@ web/                            # what the browser loads; nothing else lives her
     colors/                     # its colors, and light or dark (room/parts/colors.tsx): math.ts (the colors made readable), block.ts and colors.tsx (the Colors block,
                                 #   New room's too), swatch.tsx, paint.ts (sets them on <html>), mode.ts, mode-view.tsx
     shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
-                                #   protocol.gen.ts (the messages of /ws, made by tests/gen_protocol.py)
+                                #   protocol.gen.ts (the messages of /ws) and limits.gen.ts (the server's constants), made by tests/gen_protocol.py
     call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's
                                 #   messages), pairs.ts (one connection each), ctl.ts (what they say on it), links.ts
                                 #   (what a link carries, once a second), report.ts (its stats), devices.ts, voice-iso.ts, sound.ts, duck.ts, view.ts
@@ -724,14 +726,14 @@ tests/
     run-room.ts                 #   the real room.html and help.html, with a server played to them
     run-safari.ts               #   the render-*.html in the Mac's own Safari, through safaridriver
     serve.ts                    #   the server of all of these, and the browser they ask for
-  fixtures/                     # frag.mp4 (a real fMP4 fragment)
+  fixtures/                     # frag.mp4 (a real fMP4 fragment); black-60s.mp4 and make_black_movie.sh
   e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
   e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server
   e2e_room/                     # the party room end to end against a throwaway Jellyfin (lib.ts: what its scripts share)
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh, instance.ts) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
   deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
-  gen_protocol.py               # writes web/src/shared/protocol.gen.ts from watchparty/messages.py
+  gen_protocol.py               # writes web/src/shared/protocol.gen.ts and limits.gen.ts from watchparty/
 run-tests.sh                    # every automated check (see above); --browsers, --coverage
 pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
 .python-version                 # 3.13, as in the Docker image

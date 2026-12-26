@@ -81,7 +81,7 @@ export const S: State = {
     track: null,
     err: null
   },
-  duck: { timer: null, st: { armMs: 0, holdMs: 0, depth: 0 }, at: 0, sent: 0, onMs: 0, allMs: 0 }
+  duck: { timer: null, st: { loudMs: 0, holdLeftMs: 0, depth: 0 }, at: 0, sent: 0, onMs: 0, allMs: 0 }
 };
 
 function parseVol(json: string | null): Record<string, Volume> {

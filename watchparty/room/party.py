@@ -201,15 +201,18 @@ def room_meta(d: object) -> RoomMeta:
     return m
 
 
+_SET_BY_ANYONE = ("dropPause", "duck", "emoteSets", "gifFilter", "subStyle", "theme")
+
+
 def edit_meta(meta: RoomMeta, user: str, m: RoomMetaIn) -> RoomMeta:
     new: dict[str, object] = {**meta}
-    creator = meta.get("by", "")
-    if "name" in m and (room_name(m["name"]) or user == creator):
+    is_creator = user == meta.get("by", "")
+    if "name" in m and (is_creator or room_name(m["name"])):
         new["name"] = m["name"]
-    for k in ("dropPause", "duck", "emoteSets", "gifFilter", "subStyle", "theme"):
+    for k in _SET_BY_ANYONE:
         if k in m:
             new[k] = m[k]
-    if "access" in m and user == creator:
+    if "access" in m and is_creator:
         new["access"], new["allowed"] = m["access"], m.get("allowed")
     return room_meta(new)
 
@@ -236,13 +239,16 @@ def clean_shows(v: object) -> list[Listed]:
     return out[:SHOWS_MAX]
 
 
+type ShowsOp = Literal["add", "next"]
+
+
 class PartyRoom:
     def __init__(self) -> None:
         self.timeline = tlmod.Timeline()
         self.meta: RoomMeta = {}
         self.shows: list[Listed] = []
         self.stream_only: set[str] = set()
-        self.next_at: dict[str, int] = {}
+        self.next_changed_ms: dict[str, int] = {}
         self.gifs: list[Gif] = []
 
     @property
@@ -263,34 +269,35 @@ class PartyRoom:
         m = self.meta
         return m.get("access") != "list" or user == m.get("by") or user in m.get("allowed", [])
 
+    def set_shows(self, shows: object, who: str, now: int | None = None) -> bool:
+        now = wire.now_ms() if now is None else now
+        if not isinstance(shows, list):
+            return False
+        old = {show_key(x): x["by"] for x in self.shows}
+        new = clean_shows([dict(x, by=old.get(show_key(x), who)) if isinstance(x, dict) else x for x in shows])
+        for x in new:
+            x["by"] = x["by"] or str(who or "")[:64]
+        if new == self.shows:
+            return False
+        was = {x["series"]: x["next"] for x in self.shows if "series" in x}
+        self.next_changed_ms = {
+            x["series"]: (now if was.get(x["series"], 0) != x["next"] else self.next_changed_ms[x["series"]])
+            for x in new
+            if "series" in x
+        }
+        self.shows = new
+        return True
+
     def shows_edit(
         self,
-        op: object,
+        op: ShowsOp,
         series: object = None,
         next_ep: object = None,
         who: str = "",
-        shows: object = None,
         movie: object = None,
         now: int | None = None,
     ) -> bool:
         now = wire.now_ms() if now is None else now
-        if op == "set":
-            if not isinstance(shows, list):
-                return False
-            old = {show_key(x): x["by"] for x in self.shows}
-            new = clean_shows([dict(x, by=old.get(show_key(x), who)) if isinstance(x, dict) else x for x in shows])
-            for x in new:
-                x["by"] = x["by"] or str(who or "")[:64]
-            if new == self.shows:
-                return False
-            was = {x["series"]: x["next"] for x in self.shows if "series" in x}
-            self.next_at = {
-                x["series"]: (now if was.get(x["series"], 0) != x["next"] else self.next_at[x["series"]])
-                for x in new
-                if "series" in x
-            }
-            self.shows = new
-            return True
         is_movie = series is None and movie is not None
         key = tlmod.clean_item(movie if is_movie else series)
         if key is None:
@@ -304,14 +311,14 @@ class PartyRoom:
                 {"movie": key, "by": by} if is_movie else {"series": key, "next": tlmod.clean_item(next_ep), "by": by}
             )
             if not is_movie:
-                self.next_at[key] = now
+                self.next_changed_ms[key] = now
             return True
         if op == "next" and at is not None:
             n = tlmod.clean_item(next_ep)
             if n is None or "series" not in self.shows[at] or self.shows[at]["next"] == n:
                 return False
             self.shows[at]["next"] = n
-            self.next_at[key] = now
+            self.next_changed_ms[key] = now
             return True
         return False
 
@@ -327,7 +334,10 @@ class PartyRoom:
         return True
 
     def shows_wire(self) -> list[ShowWire]:
-        return [ShowWire(**x, nextAt=self.next_at[x["series"]]) if "series" in x else ShowWire(**x) for x in self.shows]
+        return [
+            ShowWire(**x, nextAt=self.next_changed_ms[x["series"]]) if "series" in x else ShowWire(**x)
+            for x in self.shows
+        ]
 
     def to_json(self, now: int, active: float) -> SavedParty | None:
         tl = self.timeline.to_json(now)
@@ -361,7 +371,9 @@ class PartyRoom:
         for x in p.shows:
             if "series" in x:
                 at = stamps.get(x["series"])
-                p.next_at[x["series"]] = at if isinstance(at, int) and not isinstance(at, bool) and at > 0 else 0
+                p.next_changed_ms[x["series"]] = (
+                    at if isinstance(at, int) and not isinstance(at, bool) and at > 0 else 0
+                )
         p.stream_only = set(user_names(d.get("streamOnly"), STREAM_ONLY_MAX))
         p.gifs = gifrules.clean_gifs(gifrules.ROOM, d.get("gifs"))
         return p

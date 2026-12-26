@@ -81,7 +81,7 @@ export function createShowsView(list: ShowList): ShowsView {
         series,
         library,
         where: e => epWhere(e, R.TL, R.sNow()),
-        onPick: id => !!id && list.pickNext(series, id)
+        onPick: episode => episode !== null && list.pickNext(series, episode)
       });
       pickers.set(series, picker);
     }

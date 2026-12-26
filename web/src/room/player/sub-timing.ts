@@ -4,7 +4,7 @@ import { readSyncAnswer, syncView, toRoomOffset } from '../subtitles.ts';
 import type { SyncView } from '../subtitles.ts';
 import { audioPos, soundOf } from '../tracks.ts';
 import type { SubtitleKind } from '../tracks.ts';
-import { BASE, R } from '../page/core.ts';
+import { R } from '../page/core.ts';
 import { send } from '../page/wire.ts';
 
 const SYNC_AFTER_MS = 20000,
@@ -37,7 +37,7 @@ export function scheduleSync(p: Player, index: number | null, kind: SubtitleKind
   const pos = audioPos(p.ms, soundOf(p)),
     fmt = syncFmt(kind),
     want = R.subsyncOn && index !== null && index >= 0 && fmt && pos >= 0 ? { sub: index, pos, fmt } : null,
-    key = want && index + ':' + pos + ':' + fmt;
+    key = want ? index + ':' + pos + ':' + fmt : 'none';
   if (p.syncFor === key) return;
   clearTimeout(p.syncT);
   p.syncFor = key;
@@ -46,7 +46,7 @@ export function scheduleSync(p: Player, index: number | null, kind: SubtitleKind
   if (want) p.syncT = setTimeout(() => checkSync(p, want, key), SYNC_AFTER_MS);
   renderSync();
 }
-function checkSync(p: Player, want: Want, key: string | null): void {
+function checkSync(p: Player, want: Want, key: string): void {
   const over = (): boolean => R.P !== p || p.syncFor !== key;
   const again = (ms: number): void => {
     p.syncT = setTimeout(() => checkSync(p, want, key), ms);
@@ -56,7 +56,7 @@ function checkSync(p: Player, want: Want, key: string | null): void {
     again(NOT_YET_MS);
     return;
   }
-  fetch(BASE + '/subsync', {
+  fetch(R.BASE + '/subsync', {
     method: 'POST',
     cache: 'no-store',
     body: JSON.stringify({ token: R.A?.token, item: p.item, msid: p.ms?.Id, ...want })

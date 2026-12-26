@@ -1,7 +1,7 @@
 import type { Page } from 'playwright';
 import type { CallForTests } from '../../web/src/call/api.ts';
 import type { Snapshot } from '../../web/src/call/view.ts';
-import { Missing } from '../toolchain.ts';
+import { browserNamed, serve } from './serve.ts';
 
 declare global {
   interface Window {
@@ -15,12 +15,7 @@ declare global {
     __tapped: string[];
   }
 }
-const harness = await import('./serve.ts').catch((e: unknown) => {
-  if (!(e instanceof Missing)) throw e;
-  console.log('SKIP dock hover: playwright not installed (npm install)');
-  process.exit(2);
-});
-const { serve, launch, BROWSER, TAB } = harness;
+const { launch, BROWSER, TAB } = browserNamed(process.argv[2], 'dock hover');
 const srv = await serve(),
   base = srv.url + '/pw-dock-hover.html';
 const browser = await launch();

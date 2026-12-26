@@ -29,10 +29,11 @@ RTC_KINDS = ("offer", "answer", "ice", "restart")
 CALL_GRACE_S = 15
 # 1001 also comes from a proxy that restarts (Caddy does at every change of its settings).
 AWAY_GRACE_S = 5
-CALL_ID_RE = re.compile(r"^(?=.*-)[A-Za-z0-9-]{8,64}$")
+_UNLIKE_ANY_JS_BUILTIN_NAME = r"(?=.*-)"
+CALL_ID_RE = re.compile(r"^" + _UNLIKE_ANY_JS_BUILTIN_NAME + r"[A-Za-z0-9-]{8,64}$")
 PHOTO_RID_RE = re.compile(r"^[A-Za-z0-9-]{4,40}$")
 PHOTO_B64_RE = re.compile(r"^[A-Za-z0-9+/=]*$")
-PHOTO_PART_MAX = 262144
+PHOTO_PART_MAX_CHARS = 262144
 PHOTO_TOTAL_MAX = 12 << 20
 PHOTO_TTL_S = 30
 PHOTO_EVERY_S = 2
@@ -333,14 +334,19 @@ class CallRelay:
                 await self.send_state(room)
             return
         if m["type"] == "call-join":
-            rec = room.clients.get(ws)
-            turn = self.hub.turn
-            if rec is not None and turn is not None:
-                await turn.ice(rec["user"])
-            async with room.join_lock:
-                await self.join(room, ws, m)
+            await self.join(room, ws, m)
 
     async def join(self, room: Room, ws: web.WebSocketResponse, m: CallJoinIn) -> None:
+        await self._warm_turn_cache(room, ws)
+        async with room.join_lock:
+            await self._join_locked(room, ws, m)
+
+    async def _warm_turn_cache(self, room: Room, ws: web.WebSocketResponse) -> None:
+        rec = room.clients.get(ws)
+        if rec is not None and self.hub.turn is not None:
+            await self.hub.turn.ice(rec["user"])
+
+    async def _join_locked(self, room: Room, ws: web.WebSocketResponse, m: CallJoinIn) -> None:
         rec = room.clients.get(ws)
         if rec is None:
             return
@@ -456,7 +462,7 @@ class CallRelay:
                 type(seq) is not int
                 or seq != p["seq"]
                 or not isinstance(data, str)
-                or len(data) > PHOTO_PART_MAX
+                or len(data) > PHOTO_PART_MAX_CHARS
                 or p["bytes"] + len(data) > PHOTO_TOTAL_MAX
                 or not PHOTO_B64_RE.match(data)
             ):

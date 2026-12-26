@@ -2,12 +2,12 @@ import type { RoomApp, RoomState } from '../app.ts';
 import { dict } from '../../shared/dict.ts';
 import { createShown } from '../shown.ts';
 
-export const BASE = window.__WATCHPARTY_BASE || '';
-
 export const shown = createShown();
 
 export const state: RoomState = {
-  BASE,
+  get BASE(): string {
+    return window.__WATCHPARTY_BASE || '';
+  },
   JF: '',
   jfMin: '',
   subsyncOn: false,

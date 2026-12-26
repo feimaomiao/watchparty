@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import contextvars
 import hashlib
 import logging
 import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict
 
 import aiohttp
 from aiohttp import web
@@ -31,9 +30,6 @@ ADMIN_CACHE_OK_S = 60
 ADMIN_CACHE_BAD_S = 60
 ADMIN_CACHE_MAX = 64
 SESSION: aiohttp.ClientSession | None = None
-_ADMIN_SEEN: contextvars.ContextVar[Callable[[bool], None] | None] = contextvars.ContextVar(
-    "watchparty_admin_seen", default=None
-)
 
 
 class JellyfinInfo(TypedDict):
@@ -52,7 +48,20 @@ class JellyfinState(TypedDict, total=False):
     checked: float
 
 
-type Whoami = Callable[[str], Awaitable[str | None]]
+class Account(NamedTuple):
+    name: str
+    admin: bool
+
+
+class Refused(NamedTuple):
+    why: Literal["auth", "jellyfin"]
+
+    @property
+    def status(self) -> int:
+        return 503 if self.why == "jellyfin" else 403
+
+
+type Whoami = Callable[[str], Awaitable[str | Account | None]]
 type AdminCheck = Callable[[str], Awaitable[bool | None]]
 type AdminLogin = Callable[[str, str], Awaitable[bool | None]]
 type AskInfo = Callable[[str], Awaitable[JellyfinInfo | None]]
@@ -74,13 +83,7 @@ async def _client() -> AsyncGenerator[aiohttp.ClientSession]:
         yield s
 
 
-def _seen_admin(ok: bool) -> None:
-    sink = _ADMIN_SEEN.get()
-    if sink is not None:
-        sink(ok)
-
-
-async def jellyfin_whoami(token: str) -> str | None:
+async def jellyfin_whoami(token: str) -> str | Account | None:
     """The name of the Jellyfin account an access token belongs to.
 
     "" when Jellyfin refuses the token (401/403, or 400 for an API key), None when Jellyfin can't be asked.
@@ -91,8 +94,7 @@ async def jellyfin_whoami(token: str) -> str | None:
             hdr = {"Authorization": jellyfin_auth(token)}
             async with s.get(JELLYFIN_URL + "/Users/Me", headers=hdr, timeout=timeout) as r:
                 if r.status in (400, 401, 403):
-                    _seen_admin(False)
-                    return ""
+                    return Account("", False)
                 if r.status != 200:
                     return None
                 data = await r.json(content_type=None)
@@ -100,8 +102,7 @@ async def jellyfin_whoami(token: str) -> str | None:
         return None
     if not isinstance(data, dict):
         return ""
-    _seen_admin(bool((data.get("Policy") or {}).get("IsAdministrator")))
-    return str(data.get("Name") or "")
+    return Account(str(data.get("Name") or ""), bool((data.get("Policy") or {}).get("IsAdministrator")))
 
 
 async def jellyfin_is_admin(token: str) -> bool | None:
@@ -179,10 +180,6 @@ def remember_admin(cache: AdminVerdicts, key: str, ok: bool, now: float | None =
     cache[key] = (bool(ok), now + (ADMIN_CACHE_OK_S if ok else ADMIN_CACHE_BAD_S))
 
 
-def refusal_status(why: str | None) -> int:
-    return 503 if why == "jellyfin" else 403
-
-
 class Identity:
     def __init__(self, check: Whoami | None) -> None:
         self.check = check
@@ -200,7 +197,13 @@ class Identity:
         self._cache.clear()
         self._pending.clear()
 
-    async def whoami(self, token: object, fresh: bool = False) -> str | None:
+    async def whoami(self, token: object, fresh: bool = False) -> str | Refused:
+        name = await self._name(token, fresh)
+        if name is None:
+            return Refused("jellyfin")
+        return name or Refused("auth")
+
+    async def _name(self, token: object, fresh: bool) -> str | None:
         if not isinstance(token, str) or not _TOKEN_RE.match(token):
             return ""
         now = time.monotonic()
@@ -224,22 +227,17 @@ class Identity:
 
     async def _ask(self, token: str, key: str) -> str | None:
         gen, admin_cache = self._gen, self.admin_cache
-
-        def seen(ok: bool) -> None:
-            if admin_cache is not None and gen == self._gen:
-                remember_admin(admin_cache, key, ok)
-
         check = self.check
         if check is None:
             return None
-        mark = _ADMIN_SEEN.set(seen)
-        try:
-            name = await check(token)
-        finally:
-            _ADMIN_SEEN.reset(mark)
-        if name is None:
+        got = await check(token)
+        if got is None:
             return None
-        name = _clean_field(name, 64)
+        if isinstance(got, Account):
+            if admin_cache is not None and gen == self._gen:
+                remember_admin(admin_cache, key, got.admin)
+            got = got.name
+        name = _clean_field(got, 64)
         if gen != self._gen:
             return name
         now = time.monotonic()
@@ -252,15 +250,10 @@ class Identity:
         self._cache[key] = (name, now + (IDENTITY_CACHE_OK_S if name else IDENTITY_CACHE_BAD_S))
         return name
 
-    async def user(
-        self, token: object, claimed: object, unnamed: str, fresh: bool = False
-    ) -> tuple[str | None, str | None]:
+    async def user(self, token: object, claimed: object, unnamed: str, fresh: bool = False) -> str | Refused:
         if self.check is None:
-            return _clean_field(claimed, 64) or unnamed, None
-        name = await self.whoami(token, fresh)
-        if name is None:
-            return None, "jellyfin"
-        return (name, None) if name else (None, "auth")
+            return _clean_field(claimed, 64) or unnamed
+        return await self.whoami(token, fresh)
 
 
 LOCAL_GUESSES = ("http://host.docker.internal:8096", "http://127.0.0.1:8096")

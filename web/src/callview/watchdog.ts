@@ -1,4 +1,4 @@
-import type { PeerView } from '../call/view.ts';
+import type { PeerView, Snapshot } from '../call/view.ts';
 import { tileTrouble } from '../overlay/cams.ts';
 import { relayout } from '../overlay/page/asks.ts';
 import { state } from '../overlay/page/core.ts';
@@ -13,9 +13,12 @@ import { SELF } from './types.ts';
 import type { Tile } from './types.ts';
 import { popWin } from './video-tab.ts';
 import { isLive, judged, sayAgain, videoArriving } from './watch.ts';
+import type { FrameCount, TileTrouble } from '../overlay/app.ts';
+
+const freshSnapshot = (): Snapshot | null => (state.callSnap && window.__wpCall?.snapshot?.()) ?? state.callSnap;
 
 export function checkTiles(): void {
-  const snap = (state.callSnap && window.__wpCall?.snapshot?.()) ?? state.callSnap;
+  const snap = freshSnapshot();
   const hadPop = !!V.pop,
     popW = popWin();
   if (hadPop && !popW) relayout();
@@ -42,7 +45,7 @@ export function checkTiles(): void {
     if (t.pip) continue;
     if (!floatMode && !(t.el.isConnected && t.el.getClientRects().length)) continue;
     seen.add(id);
-    const prev = V.tileBad[id] ?? { frames: null, n: 0 },
+    const prev = V.tileBad[id] ?? { frames: 'uncounted', n: 0 },
       flags = troubleOf(t, pr, prev.frames),
       now = judged(prev, t.frames, flags);
     V.tileBad[id] = now.look;
@@ -73,7 +76,7 @@ function checkStage(nowMs: number): void {
     break;
   }
 }
-function troubleOf(t: Tile, pr: PeerView, lastFrames: number | null): string[] {
+function troubleOf(t: Tile, pr: PeerView, lastFrames: FrameCount): TileTrouble[] {
   const { width, height, left, top, right, bottom } = t.el.getBoundingClientRect(),
     win = t.el.ownerDocument.defaultView ?? window;
   return tileTrouble({

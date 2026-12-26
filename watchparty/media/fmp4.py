@@ -146,9 +146,9 @@ def parse_moof(b: bytes, defaults: dict[int, int] | None = None) -> dict[int, tu
 class FragIndex:
     def __init__(self) -> None:
         self.pos = 0
-        self.need = 0
+        self.next_box_at = 0
         self.head = bytearray()
-        self.want = 0
+        self.head_want = 0
         self.box: tuple[bytes, int, int] | None = None
         self.init_end: int | None = None
         self.tracks: dict[int, Track] = {}
@@ -158,8 +158,8 @@ class FragIndex:
         self.moof: tuple[int, dict[int, tuple[int, int]]] | None = None
         self.end = 0
         self.bad: str | None = None
-        self.done_n = 0
-        self.pos_at = 0
+        self.n_complete = 0
+        self.feed_start = 0
         self.mfra_end: int | None = None
 
     def feed(self, data: bytes) -> None:
@@ -170,15 +170,15 @@ class FragIndex:
             self._feed(data)
         except (struct.error, IndexError, ValueError, OverflowError) as e:
             self.bad = "parse: %s" % (type(e).__name__,)
-            self.pos = self.pos_at + len(data)
+            self.pos = self.feed_start + len(data)
 
     def _feed(self, data: bytes) -> None:
-        self.pos_at = self.pos
+        self.feed_start = self.pos
         mv, i = memoryview(data), 0
         while i < len(mv) and self.bad is None:
             at = self.pos + i
-            if self.box is None and not self.head and at < self.need:
-                i += min(len(mv) - i, self.need - at)
+            if self.box is None and not self.head and at < self.next_box_at:
+                i += min(len(mv) - i, self.next_box_at - at)
                 continue
             if self.box is None:
                 take = min(8 - len(self.head), len(mv) - i)
@@ -193,17 +193,17 @@ class FragIndex:
                         self.bad = "large box"
                         break
                     self.box = (b"mdat64", start, 16)
-                    self.want = 16
+                    self.head_want = 16
                     continue
                 if size < 8 and size != 0:
                     self.bad = "box size"
                     break
                 self._header(typ, start, size)
                 continue
-            take = min(self.want - len(self.head), len(mv) - i)
+            take = min(self.head_want - len(self.head), len(mv) - i)
             self.head += mv[i : i + take]
             i += take
-            if len(self.head) >= self.want:
+            if len(self.head) >= self.head_want:
                 typ, start, size = self.box
                 if typ == b"mdat64":
                     size = struct.unpack_from(">Q", bytes(self.head), 8)[0]
@@ -220,12 +220,12 @@ class FragIndex:
             self.mfra_end = start + (size or 8)
         if size == 0:  # to the end of the file
             size = 1 << 62
-        self.need = start + size
+        self.next_box_at = start + size
         if typ in (b"moov", b"moof"):
             if size > BOX_MAX:
                 self.bad = "box too big"
                 return
-            self.box, self.want = (typ, start, size), size  # (head keeps the 8 bytes read)
+            self.box, self.head_want = (typ, start, size), size  # (head keeps the 8 bytes read)
             return
         self.head = bytearray()
         if typ == b"mdat" and self.moof is not None:
@@ -255,22 +255,22 @@ class FragIndex:
             self.moof = (start, parse_moof(b, self.defaults))
 
     def _complete(self) -> None:
-        while self.done_n < len(self.frags):
-            f = self.frags[self.done_n]
+        while self.n_complete < len(self.frags):
+            f = self.frags[self.n_complete]
             if f.offset + f.length > self.pos:
                 break
             self.end = f.offset + f.length
-            self.done_n += 1
+            self.n_complete += 1
 
     def complete(self) -> list[Frag]:
-        return self.frags[: self.done_n]
+        return self.frags[: self.n_complete]
 
     def whole(self) -> bool:
         """Whether the file's closing mfra has all been fed: without it, ffmpeg's output was cut off."""
         return self.mfra_end is not None and self.pos >= self.mfra_end
 
     def end_s(self) -> float:
-        last = self.frags[self.done_n - 1] if self.done_n else None
+        last = self.frags[self.n_complete - 1] if self.n_complete else None
         return last.start + last.dur if last else 0
 
     def view(self, done: bool, since: int = 0) -> IndexView:
@@ -293,12 +293,12 @@ def scan_file(path: str) -> FragIndex:
     with open(path, "rb") as f:
         size = f.seek(0, 2)
         while ix.pos < size and ix.bad is None:
-            if ix.box is None and not ix.head and ix.pos < ix.need:
-                ix.pos = min(size, ix.need)
+            if ix.box is None and not ix.head and ix.pos < ix.next_box_at:
+                ix.pos = min(size, ix.next_box_at)
                 ix._complete()
                 continue
             f.seek(ix.pos)
-            data = f.read((ix.want if ix.box is not None else 8) - len(ix.head))
+            data = f.read((ix.head_want if ix.box is not None else 8) - len(ix.head))
             if not data:
                 break
             ix.feed(data)

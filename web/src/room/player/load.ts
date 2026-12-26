@@ -66,7 +66,6 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
   const again = R.P?.item === id,
     ready = again ? null : takeAhead(id, o);
   drop();
-  window.__wpLocalCopy?.makeWay(id);
   R.tel('trace', again ? 'room-reload' : 'room-item');
   if (R.waitOn && R.TL) send({ type: 'tl-wait', rev: R.TL.rev, on: false });
   forgetSaid(R);
@@ -75,6 +74,7 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
     item: id,
     loading: true,
     meta: false,
+    placed: false,
     kind: 'hls',
     audioPick: o.audio,
     subPick: o.sub,
@@ -109,9 +109,22 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
     else failed("Can't play this here: " + jellyfinWhy(e) + '.');
   });
 }
-export function loadAgain(p: Player, changes: Reload): void {
-  const { audioPick: audio, subPick: sub, h264, burn, noDirect, noCopy, why, tries } = p;
-  loadItem(p.item, { audio, sub, start: R.curPos(), h264, burn, noDirect, noCopy, why, tries, ...changes });
+export function loadAgain(p: Player, { kind, ...changes }: Reload): void {
+  const { audioPick: audio, subPick: sub, h264, burn, noDirect, noCopy, why, tries } = p,
+    asBefore = { audio, sub, start: R.curPos(), h264, burn, noDirect, noCopy, why, tries };
+  loadItem(p.item, { ...asBefore, ...startingOver(kind, tries), ...changes });
+}
+function startingOver(kind: Reload['kind'], tries: number): LoadOptions {
+  switch (kind) {
+    case 'pick':
+      return { noDirect: false, noCopy: false, why: '', tries: 0, trigger: 'track' };
+    case 'fallback':
+      return { tries: 0, trigger: 'fallback' };
+    case 'retry':
+      return { tries: tries + 1, trigger: 'retry' };
+    case 'again':
+      return {};
+  }
 }
 function late(me: Player): void {
   if (R.P !== me || R.failed) return;
@@ -123,7 +136,7 @@ function late(me: Player): void {
   }
   const noCopy = me.noCopy || me.stage === 'copy';
   const why = noCopy ? me.why || 'load-timeout' : '';
-  loadAgain(me, { noCopy, why, trigger: 'retry', tries: me.tries + 1 });
+  loadAgain(me, { kind: 'retry', noCopy, why });
 }
 export function reloadAt(t: number, action: string): void {
   const p = R.P;
@@ -134,10 +147,11 @@ export function reloadAt(t: number, action: string): void {
     failed("This didn't get ready to play.");
     return;
   }
-  loadAgain(p, { start: Math.max(0, t), trigger: action, tries: p.tries + (stuck ? 1 : 0) });
+  loadAgain(p, { kind: 'again', trigger: action, start: Math.max(0, t), tries: p.tries + (stuck ? 1 : 0) });
 }
 
 async function open(me: Player, o: LoadOptions, ready: ReturnType<typeof takeAhead>): Promise<void> {
+  window.__wpLocalCopy?.makeWay(me.item);
   const [it, bitrate] = await Promise.all([ready ? ready.info : R.item(me.item), measureBitrate()]);
   if (R.P !== me) return;
   const picks = picksOf(it, me.audioPick, me.subPick);
@@ -185,7 +199,9 @@ async function begin(me: Player, it: Item, play: PlayAnswer, v: HTMLVideoElement
   R.tel('bind');
   wireVideo(me, v);
   applyVolume();
-  const { copy, roll } = await choose(me, it, play);
+  putOn(me, v, play, await choose(me, it, play));
+}
+function putOn(me: Player, v: HTMLVideoElement, play: PlayAnswer, { copy, roll }: Choice): void {
   if (R.P !== me) {
     roll?.close();
     return;

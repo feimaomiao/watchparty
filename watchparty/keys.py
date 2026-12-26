@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     import asyncio
     from collections import OrderedDict
 
-    from watchparty.admin import AdminFails, AdminLogins, AdminSession, Auth
+    from watchparty.admin import AdminLogins, AdminSession, Auth, LoginThrottle
     from watchparty.call.relayprobe import RelayProbe
     from watchparty.chat.emotes import EmoteCache, Fetcher
     from watchparty.chat.hub import Hub
@@ -38,7 +38,7 @@ EMOTE_POLL: web.AppKey[bool] = web.AppKey("emote_poll")
 AUTH: web.AppKey[Auth] = web.AppKey("auth")
 ADMIN_CACHE: web.AppKey[AdminVerdicts] = web.AppKey("admin_cache")
 ADMIN_CHECK: web.AppKey[AdminCheck] = web.AppKey("admin_check")
-ADMIN_FAILS: web.AppKey[AdminFails] = web.AppKey("admin_fails")
+ADMIN_THROTTLE: web.AppKey[LoginThrottle] = web.AppKey("admin_throttle")
 ADMIN_LOGINS: web.AppKey[AdminLogins] = web.AppKey("admin_logins")
 ADMIN_SAVE_LOCK: web.AppKey[asyncio.Lock] = web.AppKey("admin_save_lock")
 ADMIN_SESSIONS: web.AppKey[dict[str, AdminSession]] = web.AppKey("admin_sessions")

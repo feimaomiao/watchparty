@@ -51,9 +51,7 @@ export function emoteChangeLines(oldMap: EmoteMap | null, newMap: EmoteMap | nul
   function line(verb: string, names: string[]): string | null {
     if (!names.length) return null;
     const extra = names.length - lim;
-    return (
-      '— emotes ' + verb + ': ' + names.slice(0, lim).join(', ') + (extra > 0 ? ' (+' + extra + ' more)' : '') + ' —'
-    );
+    return 'emotes ' + verb + ': ' + names.slice(0, lim).join(', ') + (extra > 0 ? ' (+' + extra + ' more)' : '');
   }
   const out: string[] = [];
   const added = line('added', missingFrom(o, n));

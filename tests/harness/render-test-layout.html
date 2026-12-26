@@ -140,7 +140,8 @@
       var grip = $('.wp-chat-size', p), gr = R(grip), gl = p.classList.contains('wp-chat--grip-left');
       drag(p, [gr.left + 8, gr.top + 8], [gr.left + 8 + (gl ? -30 : 30), gr.top + 48], grip);
       var c2 = R(p);
-      var capW = Math.max(260, Math.min(640, Math.round((innerWidth - 330) * 0.5)));
+      var DOCKED_W = 330, CHAT_MIN_W = 260, CHAT_MAX_W = 640, overMovie = innerWidth - DOCKED_W;
+      var capW = Math.max(CHAT_MIN_W, Math.min(CHAT_MAX_W, Math.round(overMovie / 2)));
       ck('3 grip resizes: height grows, width within its cap', Math.abs(c2.height - (c1.height + 40)) <= 2 && c2.width <= capW + 1 && c2.width >= Math.min(c1.width + 30, capW) - 1,
          JSON.stringify([c2.width, c2.height, c1.width, c1.height, capW]));
       window.dispatchEvent(new Event('resize'));

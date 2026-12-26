@@ -75,7 +75,7 @@ function Suggestions({ box }: { box: RefObject<HTMLTextAreaElement | null> }) {
           ) : (
             <img className="wp-emote" srcSet={it.srcset} src={it.url} alt={it.name} />
           )}
-          <span>{it.name}</span>
+          <span className="wp-ac-name">{it.name}</span>
         </div>
       ))}
     </div>

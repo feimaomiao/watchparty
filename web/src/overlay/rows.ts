@@ -7,7 +7,6 @@ import { isEmoteOnly, tokenizeEmotes } from './emotes.ts';
 import { gifKey, gifTokens, onlyGif } from './gifs.ts';
 import { mentions, messageLine, nameColor, reactionChips } from './messages.ts';
 import type { ChatMessage, Chip, LineMeta, Me } from './messages.ts';
-import { sysDisplayText } from './words.ts';
 
 export interface Said {
   tokens: Token[];
@@ -57,7 +56,7 @@ export interface Look extends Me {
   base: string;
 }
 
-const MAX_ROWS = 400;
+const MAX_ENTRIES = 400;
 
 let keys = 0;
 
@@ -89,9 +88,10 @@ const read = (m: ChatMessage, look: Look): Pick<MessageRow, 'said' | 'quote' | '
   mention: mentions(m, look)
 });
 
-function kept(rows: Rows): Rows {
-  let over = rows.filter(r => r.kind !== 'divider').length - MAX_ROWS;
-  return over > 0 ? rows.filter(r => r.kind === 'divider' || over-- <= 0) : rows;
+const isEntry = (r: Row): boolean => r.kind !== 'divider';
+function capped(rows: Rows): Rows {
+  let over = rows.filter(isEntry).length - MAX_ENTRIES;
+  return over > 0 ? rows.filter(r => !isEntry(r) || over-- <= 0) : rows;
 }
 export function withMessage(rows: Rows, m: ChatMessage, look: Look, first = false): Rows {
   const last = rows.at(-1),
@@ -110,10 +110,10 @@ export function withMessage(rows: Rows, m: ChatMessage, look: Look, first = fals
     chips: reactionChips(m.reactions ?? dict(), look.user),
     pic: picUrl(m.user, look)
   };
-  return kept(first ? [...rows, { kind: 'divider', key: ++keys }, row] : [...rows, row]);
+  return capped(first ? [...rows, { kind: 'divider', key: ++keys }, row] : [...rows, row]);
 }
 export const withLine = (rows: Rows, text: string, more: SystemRow['more'] = ''): Rows =>
-  kept([...rows, { kind: 'system', key: ++keys, text: sysDisplayText(text), more }]);
+  capped([...rows, { kind: 'system', key: ++keys, text, more }]);
 
 const without = (rows: Rows, kind: Row['kind']): Rows =>
   rows.some(r => r.kind === kind) ? rows.filter(r => r.kind !== kind) : rows;

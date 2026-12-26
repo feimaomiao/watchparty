@@ -190,6 +190,10 @@ const base = { ix: movie, part: P, backS: 120, budget: 10 * P };
     [no.whole, no.from, no.to, no.drop, no.need],
     [false, 64, 73, [60, 61, 62, 63], size]
   );
+  const over = { ...W, pos: 3600, held: held(60, 70), budget: 10 * P, fittedWholeIn: 10 * P };
+  eq('whole: it fitted, then came out too big: what is here stays', rollPlan(over).drop, []);
+  eq('whole: ...the storage made smaller drops it', rollPlan({ ...over, budget: 9 * P }).drop.length > 0, true);
+  eq('whole: ...and so does In parts', rollPlan({ ...over, whole: false }).drop.length > 0, true);
   const conv = { ...movie, done: false, frags: movie.frags.slice(0, 200), end: 1300 + 200 * FR, size: 0 };
   const c = rollPlan({ ...W, ix: conv, pos: 100, held: dict(), estimate: size });
   eq('whole: converting: what the server has', [c.whole, c.want], [true, [1, 2, 3, 4, 5, 6, 0]]);

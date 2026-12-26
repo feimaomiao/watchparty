@@ -93,7 +93,7 @@
       ck('1 the same streams', st.every(function (t) { var v = $('video', t); return v.muted && [STREAMS.p0, STREAMS.p1, STREAMS.p2].indexOf(v.srcObject) !== -1; }));
       ck('1 ↗ pressed', btn.getAttribute('aria-pressed') === 'true' && btn.classList.contains('wp-cb--on'));
     } catch (e) { fails.push('A threw: ' + e.message); done(); return; }
-    setTimeout(function () {
+    d.querySelector('link[rel="stylesheet"]').addEventListener('load', function () {
       try {
         var sr = R(stage), rs = remoteTiles(stage).map(R);
         ck('2 the stage fills the tab', vis(stage) && Math.abs(sr.width - 960) <= 1 && Math.abs(sr.height - 540) <= 1, sr.width + 'x' + sr.height);
@@ -198,7 +198,7 @@
           done();
         }, 200);
       }, 200);
-    }, 300);
+    });
   }, 5000);
 })();
 </script></body></html>

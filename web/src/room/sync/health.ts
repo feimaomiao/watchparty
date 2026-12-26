@@ -1,7 +1,7 @@
 import { READY_AHEAD_S, needAhead, startAhead } from '../loading.ts';
 import type { Player, Timeline } from '../app.ts';
 import { RATE_WINDOW_MS, fillRate, playerState, stateDue, stateOf } from '../player-health.ts';
-import type { Health, Piece, TheirHealth } from '../player-health.ts';
+import type { Health, Piece, TheirHealth, TheirState } from '../player-health.ts';
 import { statusLine, troubleLine } from '../status-line.ts';
 import { gated } from '../timeline.ts';
 import { R } from '../page/core.ts';
@@ -14,7 +14,7 @@ let sent: (Health & { at: number }) | null = null,
   mine = fine;
 let seen: { t: number; end: number }[] = [],
   seenOf: Player | null = null;
-let others = new Map<string, { state: string; at: number }>();
+let others = new Map<string, { state: TheirState; at: number }>();
 let waitOf = '',
   waitAt = 0,
   linesAt = 0;

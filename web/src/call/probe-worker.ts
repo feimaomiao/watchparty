@@ -1,3 +1,5 @@
+import { PROBE_BAD_TICKET_CODE } from '../shared/limits.gen.ts';
+
 export const PROBE = {
   everyMs: 20,
   bytes: 160,
@@ -8,7 +10,8 @@ export const PROBE = {
   retryMs: [0, 500, 1000, 2000, 5000, 10000],
   giveUp: 30,
   minWindowMs: 5000,
-  maxWindowMs: 120000
+  maxWindowMs: 120000,
+  badTicketCode: PROBE_BAD_TICKET_CODE
 };
 
 export interface RelayStats {
@@ -117,7 +120,7 @@ function probeWorker(probe: typeof PROBE, summary: typeof summarize) {
     lost += seq - gotSeq;
     gotSeq = seq;
     if (!on) return;
-    if (ev && ev.code === 4401) return end('ticket');
+    if (ev && ev.code === probe.badTicketCode) return end('ticket');
     if (++fails > probe.giveUp) return end('unreachable');
     reopens++;
     retryTimer = setTimeout(open, probe.retryMs[Math.min(fails, probe.retryMs.length) - 1]);

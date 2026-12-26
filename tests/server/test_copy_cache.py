@@ -752,6 +752,23 @@ def test_one_account_cant_push_everyone_elses_copy_tickets_out(monkeypatch: pyte
         assert [k for k, t in c.tickets.items() if t["user"] == "mallory"] == mallory[-2:]
 
 
+def test_a_change_made_while_a_reader_is_looking_still_wakes_it() -> None:
+    async def scenario() -> None:
+        fill = copies.CopyFill("k", "/src", "alice", "tok", "lease", DL)
+        looks: list[int] = []
+
+        async def look() -> str | None:
+            looks.append(len(looks))
+            if len(looks) > 1:
+                return "there"
+            fill.poke()
+            return None
+
+        assert await asyncio.wait_for(fill.until(look, 30), 2) == "there"
+
+    asyncio.run(scenario())
+
+
 def test_a_reader_waits_for_the_part_to_exist_and_follows_it_to_the_whole_file() -> None:
     async def scenario() -> None:
         d = tempfile.mkdtemp(dir=os.path.dirname(scratch_path()))

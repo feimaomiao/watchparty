@@ -1,17 +1,17 @@
-import type { DeviceList } from '../call/devices.ts';
-import type { DeviceKind } from '../call/types.ts';
 import type { Snapshot } from '../call/view.ts';
 import type { LayoutPrefs } from '../overlay/app.ts';
 import { photoStatus } from '../overlay/call.ts';
+import type { DeviceKind, DeviceList } from '../shared/devices.ts';
 import type { Choice } from '../ui/setting.tsx';
 import { deviceOptions } from './words.ts';
 
+export type CamChoice = 'pin' | 'hide' | '';
 export interface Person {
   readonly key: string;
   readonly name: string;
   readonly volume: number;
   readonly muted: boolean;
-  readonly camera: string;
+  readonly camera: CamChoice;
 }
 export interface SettingsShown {
   chatSits: string;
@@ -95,6 +95,8 @@ export function settingsShown(from: SettingsFrom): SettingsShown {
   };
 }
 
+const camChoice = (pick: string | undefined): CamChoice => (pick === 'pin' || pick === 'hide' ? pick : '');
+
 function peopleShown(snap: Snapshot, picks: Record<string, string>): Person[] {
   const rows = new Map<string, Person>();
   for (const [id, pr] of Object.entries(snap.peers)) {
@@ -104,7 +106,7 @@ function peopleShown(snap: Snapshot, picks: Record<string, string>): Person[] {
       name: pr.name || key,
       volume: Math.round((pr.vol ?? 1) * 100),
       muted: !!pr.localMute,
-      camera: picks[key] ?? ''
+      camera: camChoice(picks[key])
     });
   }
   return [...rows.values()];

@@ -1,14 +1,12 @@
 // RTCPeerConnections never settle under --virtual-time-budget, and --dump-dom dumps at the load event.
 import fs from 'node:fs';
 import path from 'node:path';
-import { Missing } from '../toolchain.ts';
+import { browserNamed, serve } from './serve.ts';
 
-const harness = await import('./serve.ts').catch((e: unknown) => {
-  if (!(e instanceof Missing)) throw e;
-  console.log('SKIP realtime harnesses: playwright not installed (npm install)');
-  process.exit(2);
-});
-const { serve, launch } = harness;
+const { launch } = browserNamed(
+  process.argv.slice(2).find(a => !a.endsWith('.html')),
+  'realtime harnesses'
+);
 const dir = import.meta.dirname,
   asked = process.argv.slice(2).filter(a => a.endsWith('.html'));
 const files = asked.length

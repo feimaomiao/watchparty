@@ -136,6 +136,19 @@ class Timeline:
         if phase != "waiting":
             self.waiters = set()
 
+    def _reposition(self, phase: Phase, who: Who, why: str) -> None:
+        self._set(phase, who, why)
+        self.pos_rev = self.rev
+
+    def _wait_for_dropped(self, now: int, who: Who) -> None:
+        self.pos = self.position(now)
+        self._set("waiting", who, "dropped")
+        self.waiters.add(DROP_KEY + who[0])
+
+    def take_note(self) -> str:
+        note, self.note = self.note, ""
+        return note
+
     @staticmethod
     def _users(players: Players) -> Mapping[int, str]:
         return players if isinstance(players, Mapping) else {k: str(k) for k in players}
@@ -186,8 +199,7 @@ class Timeline:
         self.queue = [i for i in (self.queue if queue is None else clean_queue(queue)) if i != item]
         self.next_at, self.stay, self.again = None, "", False
         self.good = set()
-        self._set("starting" if play else "loading", who, "load")
-        self.pos_rev = self.rev
+        self._reposition("starting" if play else "loading", who, "load")
         self._gate(now, players)
         return True
 
@@ -216,11 +228,11 @@ class Timeline:
             self.again = self.why == "ended" and pos < AGAIN_S and bool(self.queue)
             self.pos, self.next_at = pos, None
             if self._drop_held():
-                self._set("waiting", (self.by, self.by_nick), "dropped")
-                self.pos_rev = self.rev
+                self._reposition("waiting", (self.by, self.by_nick), "dropped")
                 return True
-            self._set("starting" if moving else ("loading" if self.phase == "loading" else "paused"), who, "seek")
-            self.pos_rev = self.rev
+            self._reposition(
+                "starting" if moving else ("loading" if self.phase == "loading" else "paused"), who, "seek"
+            )
             self._gate(now, players)
             return True
         return False
@@ -335,9 +347,7 @@ class Timeline:
             }
             if soft:
                 return False
-            self.pos = self.position(now)
-            self._set("waiting", dropped, "dropped")
-            self.waiters.add(DROP_KEY + dropped[0])
+            self._wait_for_dropped(now, dropped)
             return True
         if changed and self._resume_if_clear(now, players):
             return True
@@ -353,9 +363,7 @@ class Timeline:
             del self.drops[user]
             self.note = "grace over: room %s, nothing to hold" % self.phase
             return False
-        self.pos = self.position(now)
-        self._set("waiting", (user, d["nick"]), "dropped")
-        self.waiters.add(DROP_KEY + user)
+        self._wait_for_dropped(now, (user, d["nick"]))
         self.note = "grace over: held at %.1f" % self.pos
         return True
 
@@ -385,8 +393,7 @@ class Timeline:
                 return False
             self.note = "back in grace: behind, lined up at %.1f (room %.1f)" % (to, self.position(now))
             self.pos = to
-            self._set("starting", (user, d["nick"]), "recon")
-            self.pos_rev = self.rev
+            self._reposition("starting", (user, d["nick"]), "recon")
             self._gate(now, players)
             return True
         self.waiters.discard(key)
@@ -394,8 +401,7 @@ class Timeline:
         if to is not None and to < self.pos:
             self.note = "back: behind, lined up at %.1f (held %.1f)" % (to, self.pos)
             self.pos = to
-            self._set(self.phase, (self.by, self.by_nick), self.why)
-            self.pos_rev = self.rev
+            self._reposition(self.phase, (self.by, self.by_nick), self.why)
         else:
             self.note = "back: held at %.1f" % self.pos
         if self._resume_if_clear(now, players):

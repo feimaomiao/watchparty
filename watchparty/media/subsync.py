@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, NotRequired, TypedDict
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 from watchparty import identity, keys
-from watchparty.identity import _TOKEN_RE
+from watchparty.identity import _TOKEN_RE, Refused
 from watchparty.jsonfile import write_json
 from watchparty.wire import _ITEM_ID_RE, BadBody, read_json_object
 
@@ -38,8 +38,9 @@ DECODE_TIMEOUT_S = 600
 WAV_BYTES_S = 32000
 SYNC_TIMEOUT_S = 300
 MAX_OFFSET_S = 60  # ffsubsync's default and Bazarr's guard; two-part files can need more
-FIT_MIN = 0.16
-FIT_MOVE_S = 3
+FIT_MIN_PER_FRAME = 0.16
+MISMATCH_MIN_OFFSET_S = 3
+MISMATCH_MIN_SCALE_CHANGE = 0.0005
 FMTS = ("srt", "ass")
 _KEY_RE = re.compile(r"^[A-Za-z0-9_-]{24}$")
 _FILE_RE = re.compile(r"^([A-Za-z0-9_-]{24})\.(srt|ass)$")
@@ -90,7 +91,15 @@ class Job(TypedDict):
     at: NotRequired[float]
 
 
-type SyncArgs = tuple[str, str, str, int, int, str]
+class SyncArgs(NamedTuple):
+    token: str
+    item: str
+    msid: str
+    sub: int
+    pos: int
+    fmt: str
+
+
 type Runner = Callable[[str, str, str, int, int, str], Awaitable[Synced]]
 
 
@@ -249,7 +258,12 @@ def parse_fit(text: str, seconds: float) -> float | None:
 
 
 def mismatch(offset: float, scale: float, fit: float | None) -> bool:
-    return fit is not None and fit < FIT_MIN and abs(offset) >= FIT_MOVE_S and abs(scale - 1) >= 0.0005
+    return (
+        fit is not None
+        and fit < FIT_MIN_PER_FRAME
+        and abs(offset) >= MISMATCH_MIN_OFFSET_S
+        and abs(scale - 1) >= MISMATCH_MIN_SCALE_CHANGE
+    )
 
 
 async def _run_proc(cmd: list[str], timeout: float, why: str) -> str:
@@ -423,14 +437,14 @@ async def _job(app: web.Application, sync: Sync, src: str, job: Job, args: SyncA
         job["state"], t0 = "running", time.monotonic()
         try:
             got = await sync.run(*args)
-            rec = sync.store.put(src, float(got["offset"]), float(got["scale"]), args[5], got["data"], got.get("fit"))
+            rec = sync.store.put(src, float(got["offset"]), float(got["scale"]), args.fmt, got["data"], got.get("fit"))
             ss["jobs"].pop(src, None)
             log.info(
                 "subsync user=%s item=%s sub=%d a=%d -> %+.2f s x%.4f fit=%s in %.0f s",
                 job["user"],
-                args[1],
-                args[3],
-                args[4],
+                args.item,
+                args.sub,
+                args.pos,
                 rec["offset"],
                 rec["scale"],
                 rec["fit"],
@@ -441,15 +455,15 @@ async def _job(app: web.Application, sync: Sync, src: str, job: Job, args: SyncA
             log.warning(
                 "subsync user=%s item=%s sub=%d a=%d failed (%s): %s",
                 job["user"],
-                args[1],
-                args[3],
-                args[4],
+                args.item,
+                args.sub,
+                args.pos,
                 e.why,
                 (e.detail or "").strip()[-300:],
             )
         except Exception as e:
             job.update(state="failed", why="error", at=time.monotonic())
-            log.exception("subsync item=%s: %s", args[1], e)
+            log.exception("subsync item=%s: %s", args.item, e)
 
 
 async def subsync_post(request: web.Request) -> web.Response:
@@ -482,9 +496,9 @@ async def subsync_post(request: web.Request) -> web.Response:
         return _json({"ok": False, "error": "body"}, 400)
     if not (isinstance(token, str) and _TOKEN_RE.match(token)):
         return _json({"ok": False, "error": "auth"}, 400)
-    user, why = await app[keys.HUB].ident.user(token, data.get("user"), "someone")
-    if user is None:
-        return _json({"ok": False, "error": why}, identity.refusal_status(why))
+    user = await app[keys.HUB].ident.user(token, data.get("user"), "someone")
+    if isinstance(user, Refused):
+        return _json({"ok": False, "error": user.why}, user.status)
     src = "%s:%s:%d:%d:%s" % (item, msid, sub, pos, fmt)
     rec = sync.store.get(src)
     if rec:
@@ -496,7 +510,7 @@ async def subsync_post(request: web.Request) -> web.Response:
         if sum(1 for j in ss["jobs"].values() if j["state"] == "queued") >= SUBSYNC_QUEUE_MAX:
             return _json({"ok": False, "state": "failed", "error": "busy"}, 503)
         job = ss["jobs"][src] = Job(state="queued", user=user)
-        task = asyncio.ensure_future(_job(app, sync, src, job, (token, item, msid, sub, pos, fmt)))
+        task = asyncio.ensure_future(_job(app, sync, src, job, SyncArgs(token, item, msid, sub, pos, fmt)))
         ss["tasks"].add(task)
         task.add_done_callback(ss["tasks"].discard)
     if job["state"] == "failed":
@@ -587,9 +601,9 @@ async def subs_file(request: web.Request) -> web.Response:
     token = request.headers.get("X-WP-Token", "")
     if not _TOKEN_RE.match(token):
         return web.Response(status=401)
-    user, why = await request.app[keys.HUB].ident.user(token, None, "someone")
-    if why:
-        return web.Response(status=identity.refusal_status(why))
+    user = await request.app[keys.HUB].ident.user(token, None, "someone")
+    if isinstance(user, Refused):
+        return web.Response(status=user.status)
     url = "%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s" % (identity.JELLYFIN_URL, item, msid, int(sub), fmt)
     try:
         async with ClientSession(timeout=ClientTimeout(total=60)) as s:

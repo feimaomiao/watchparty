@@ -2,25 +2,23 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 from typing import TYPE_CHECKING
 
 import websockets
 from aiohttp import web
-from helpers import chat_ws, default_cfg, own_scripts, scratch_path, serve, until_mark
+from helpers import chat_ws, default_cfg, scratch_path, serve, until_mark
 from helpers import join as _join
 from helpers import recv_type as _recv_type
 
 from watchparty import keys
 from watchparty.app import create_app
 from watchparty.chat.stickers import (
-    EMOTICON_GLYPHS,
     STICKER_COOLDOWN_S,
     STICKER_TTL_S,
     plan_sticker,
     prune_stickers,
     snap_scale,
-    sticker_gate,
+    sticker_wait_ms,
     sticker_note,
     sticker_ok,
 )
@@ -108,18 +106,18 @@ def test_prune_drops_expired() -> None:
 def test_gate_three_per_window_then_cooldown() -> None:
     r: StickerRate = {"times": [], "until": 0.0}
     for t in (0.0, 1.0, 2.0):
-        assert sticker_gate(r, t) == 0
+        assert sticker_wait_ms(r, t) == 0
         sticker_note(r, t)
-    wait = sticker_gate(r, 3.0)
+    wait = sticker_wait_ms(r, 3.0)
     assert wait == int(STICKER_COOLDOWN_S * 1000)
-    assert sticker_gate(r, 12.0) > 0
-    assert sticker_gate(r, 13.5) == 0
+    assert sticker_wait_ms(r, 12.0) > 0
+    assert sticker_wait_ms(r, 13.5) == 0
 
 
 def test_gate_refusal_for_full_is_free() -> None:
     r: StickerRate = {"times": [], "until": 0.0}
     for _ in range(10):
-        assert sticker_gate(r, 0.0) == 0
+        assert sticker_wait_ms(r, 0.0) == 0
 
 
 async def _start(cfg: Config | None = None, names: Iterable[str] = ()) -> tuple[web.AppRunner, str, web.Application]:
@@ -221,11 +219,3 @@ def test_unsticker_owner_only_and_board_on_join_not_history() -> None:
         await runner.cleanup()
 
     asyncio.run(scenario())
-
-
-def test_emoticon_glyphs_match_the_overlay() -> None:
-    page = "".join(p.read_text(encoding="utf-8") for p in own_scripts())
-    tables = re.findall(r"\bEMOTICONS(?:: [^=\n]+)? = \[\n(.*?)^ *\]", page, re.S | re.M)
-    assert len(tables) == 1
-    js = {m.group(2) for m in re.finditer(r"\[(\"[^\"]*\"|'[^']*'),\s*'([^']+)'", tables[0])}
-    assert js == set(EMOTICON_GLYPHS)

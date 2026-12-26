@@ -60,7 +60,7 @@ export function createThisRoom({
   return {
     store,
     follow(meta, me, gifSearch, opened) {
-      const mine = !!meta.by && meta.by === me;
+      const mine = me !== '' && meta.by === me;
       const had = store.get().guests,
         its = mine ? (had ?? guests()) : had;
       if (mine && its) {

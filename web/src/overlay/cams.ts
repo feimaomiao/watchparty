@@ -1,17 +1,18 @@
 import { dict } from '../shared/dict.ts';
-import type { Cam, CamPrefs, CamRotation, CamState, LinkLook, TileLook, TileNote } from './app.ts';
+import { ALL_CAMS } from './app.ts';
+import type { Cam, CamMax, CamPrefs, CamRotation, CamState, LinkLook, TileLook, TileNote, TileTrouble } from './app.ts';
 
-export const CAM_MAX: readonly number[] = [1, 2, 3, 4, 6, 0];
+export const CAM_MAX: readonly CamMax[] = [1, 2, 3, 4, 6, ALL_CAMS];
 
-export function tileTrouble(i: TileLook): string[] {
-  const out: string[] = [];
+export function tileTrouble(i: TileLook): TileTrouble[] {
+  const out: TileTrouble[] = [];
   if (!i.connected) out.push('detached');
   else if (i.hidden) out.push('hidden');
   else if (!(i.w > 0 && i.h > 0)) out.push('zero-size');
   else if (i.right <= 0 || i.bottom <= 0 || i.left >= i.vw || i.top >= i.vh) out.push('offscreen');
   if (!i.srcOk) out.push('no-stream');
   if (i.paused) out.push('paused');
-  else if (i.frames !== null && i.lastFrames !== null && i.frames === i.lastFrames) out.push('stuck');
+  else if (i.frames !== 'uncounted' && i.frames === i.lastFrames) out.push('stuck');
   return out;
 }
 export function linkNote(p: LinkLook, shownMs: number): TileNote {
@@ -44,50 +45,87 @@ export function gridLayout(n: number): { cols: number; rows: number; scroll: boo
 const ROT_TALK_MS = 1500,
   ROT_MIN_ON_MS = 10000,
   ROT_LARGE_MS = 3000;
-export function rotateCams(cams: Cam[], prefs: CamPrefs, prev: Partial<CamState> | null, now: number): CamRotation {
-  const max = prefs.max && prefs.max > 0 ? prefs.max : Infinity,
-    pick = prefs.pick;
-  const pTalk = prev?.talk,
-    pLast = prev?.last,
-    pOn = prev?.on;
+type Spoke = (id: string) => number;
+type Order = (a: string, b: string) => number;
+
+function speechSoFar(cams: Cam[], prev: Partial<CamState> | null, now: number): Pick<CamState, 'talk' | 'last'> {
   const talk = dict<number>(),
-    last = dict<number>(),
-    on = dict<number>(),
-    ids = cams.map(c => c.id),
-    pinned: string[] = [],
-    rest: string[] = [];
-  const started = new Set<string>();
-  for (const c of cams) {
-    const id = c.id,
-      choice = pick?.[c.user || id];
-    last[id] = pLast?.[id] ?? 0;
-    if (c.speaking) {
-      const since = pTalk?.[id] ?? now;
-      talk[id] = since;
-      if (now - since >= ROT_TALK_MS) last[id] = now;
-    }
-    if (choice === 'hide') continue;
-    (choice === 'pin' ? pinned : rest).push(id);
+    last = dict<number>();
+  for (const { id, speaking } of cams) {
+    last[id] = prev?.last?.[id] ?? 0;
+    if (!speaking) continue;
+    const since = prev?.talk?.[id] ?? now;
+    talk[id] = since;
+    if (now - since >= ROT_TALK_MS) last[id] = now;
   }
-  const spoke = (id: string): number => last[id] ?? 0;
-  const recent = (a: string, b: string): number => spoke(b) - spoke(a) || ids.indexOf(a) - ids.indexOf(b);
-  const slots = Math.max(0, max - pinned.length);
-  let inc = rest.filter(x => pOn?.[x] !== undefined);
+  return { talk, last };
+}
+function pinnedAndRest(cams: Cam[], pick: CamPrefs['pick']): { pinned: string[]; rest: string[] } {
+  const pinned: string[] = [],
+    rest: string[] = [];
+  for (const { id, user } of cams) {
+    const choice = pick?.[user || id];
+    if (choice !== 'hide') (choice === 'pin' ? pinned : rest).push(id);
+  }
+  return { pinned, rest };
+}
+function keepOrFill(
+  rest: string[],
+  slots: number,
+  on: CamState['on'] | undefined,
+  recent: Order
+): { inc: string[]; waiting: string[] } {
+  let inc = rest.filter(x => on?.[x] !== undefined);
   if (inc.length > slots) inc = inc.sort(recent).slice(0, slots);
-  const out = rest.filter(x => !inc.includes(x)).sort(recent);
-  inc.push(...out.splice(0, slots - inc.length));
-  for (const ch of out) {
+  const waiting = rest.filter(x => !inc.includes(x)).sort(recent);
+  inc.push(...waiting.splice(0, slots - inc.length));
+  return { inc, waiting };
+}
+function giveWay(
+  inc: string[],
+  waiting: string[],
+  on: CamState['on'] | undefined,
+  spoke: Spoke,
+  recent: Order,
+  now: number
+): ReadonlySet<string> {
+  const started = new Set<string>();
+  for (const ch of waiting) {
     if (!spoke(ch)) break;
     let weak: string | null = null;
     for (const x of inc) {
-      if (spoke(x) >= spoke(ch) || started.has(x) || now - (pOn?.[x] ?? now) < ROT_MIN_ON_MS) continue;
+      if (spoke(x) >= spoke(ch) || started.has(x) || now - (on?.[x] ?? now) < ROT_MIN_ON_MS) continue;
       if (weak === null || recent(x, weak) > 0) weak = x;
     }
     if (weak === null) continue;
     inc[inc.indexOf(weak)] = ch;
     started.add(ch);
   }
-  const shownSet = new Set([...pinned, ...inc]);
+  return started;
+}
+function largeOf(
+  spot: string | null,
+  cur: string | null,
+  best: string | null,
+  spoke: Spoke,
+  largeMs: number
+): string | null {
+  if (spot) return spot;
+  if (!cur || !best) return best;
+  return best !== cur && spoke(best) > spoke(cur) && (!spoke(cur) || largeMs >= ROT_LARGE_MS) ? best : cur;
+}
+export function rotateCams(cams: Cam[], prefs: CamPrefs, prev: Partial<CamState> | null, now: number): CamRotation {
+  const max = prefs.max === undefined || prefs.max === ALL_CAMS ? Infinity : prefs.max,
+    pOn = prev?.on,
+    ids = cams.map(c => c.id);
+  const { talk, last } = speechSoFar(cams, prev, now);
+  const spoke: Spoke = id => last[id] ?? 0;
+  const recent: Order = (a, b) => spoke(b) - spoke(a) || ids.indexOf(a) - ids.indexOf(b);
+  const { pinned, rest } = pinnedAndRest(cams, prefs.pick);
+  const { inc, waiting } = keepOrFill(rest, Math.max(0, max - pinned.length), pOn, recent);
+  const started = giveWay(inc, waiting, pOn, spoke, recent, now);
+  const on = dict<number>(),
+    shownSet = new Set([...pinned, ...inc]);
   for (const x of shownSet) on[x] = started.has(x) ? now : (pOn?.[x] ?? now);
   const shown = ids.filter(x => shownSet.has(x));
   const extra = ids.filter(x => !shownSet.has(x));
@@ -97,12 +135,7 @@ export function rotateCams(cams: Cam[], prefs: CamPrefs, prev: Partial<CamState>
     let spot: string | null = null;
     for (const c of cams) if (prefs.spot && (c.user || c.id) === prefs.spot && shownSet.has(c.id)) spot = c.id;
     const cur = prev?.large && shownSet.has(prev.large) ? prev.large : null;
-    const best = shown.slice().sort(recent)[0] ?? null;
-    if (spot) large = spot;
-    else if (!cur || !best) large = best;
-    else if (best !== cur && spoke(best) > spoke(cur) && (!spoke(cur) || now - largeSince >= ROT_LARGE_MS))
-      large = best;
-    else large = cur;
+    large = largeOf(spot, cur, shown.slice().sort(recent)[0] ?? null, spoke, now - largeSince);
     if (large !== prev?.large) largeSince = now;
   }
   return { shown, extra, large, st: { talk, last, on, large, largeSince } };

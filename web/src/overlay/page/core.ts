@@ -12,7 +12,6 @@ import { chat } from './chat.ts';
 export const BASE = serverUrl();
 
 export interface State {
-  groupId: string | null;
   user: string | null;
   nick: string;
   color: string;
@@ -32,9 +31,6 @@ export interface State {
   emoteMap: EmoteMap;
   emotes7: EmoteMap;
   emoteRev: number;
-  emoteMapLoaded: boolean;
-  emoteFetching: boolean;
-  emotePending: boolean;
   recentEmotes: string[];
   warmed: Set<string>;
   gifs: Gif[];
@@ -65,7 +61,6 @@ export interface State {
   viewSig: string | null;
 }
 export const state: State = {
-  groupId: null,
   ws: null,
   user: null,
   nick: '',
@@ -75,9 +70,6 @@ export const state: State = {
   open: false,
   unread: 0,
   emoteRev: 0,
-  emoteMapLoaded: false,
-  emoteFetching: false,
-  emotePending: false,
   reactionSet: [],
   authFail: null,
   backoff: 1000,

@@ -1,22 +1,107 @@
 from __future__ import annotations
 
+import json
 import types
 import typing
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from watchparty import messages
+from watchparty import admin, messages, profiles, wire
+from watchparty.call import calls, relayprobe
+from watchparty.chat import gifs, hub, stickers
+from watchparty.media import copies
+from watchparty.room import party, rooms
 
-OUT = Path(__file__).resolve().parents[1] / "web/src/shared/protocol.gen.ts"
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "web/src/shared/protocol.gen.ts"
+LIMITS_OUT = ROOT / "web/src/shared/limits.gen.ts"
 HEAD = """\
 // Made by tests/gen_protocol.py from watchparty/messages.py. Not edited: change the server's file, then run
 //   node tests/toolchain.ts run tests/gen_protocol.py
 """
-WIDTH = 120
+WIDTH: int = json.loads((ROOT / ".prettierrc.json").read_text(encoding="utf-8"))["printWidth"]
 SIMPLE = {str: "string", int: "number", float: "number", bool: "boolean", type(None): "null", object: "unknown"}
 
 
 def is_shape(t: object) -> typing.TypeGuard[type]:
     return isinstance(t, type) and typing.is_typeddict(t)
+
+
+LIMITS_HEAD = """\
+// Made by tests/gen_protocol.py from the server's modules. Not edited: change the server's file, then run
+//   node tests/toolchain.ts run tests/gen_protocol.py
+"""
+type Limit = str | int | float | Sequence[Limit] | Mapping[str, Limit]
+
+
+def limit_table() -> dict[str, Limit]:
+    numbers = party.SUB_NUMBERS
+    return {
+        "ACCENT": party.ACCENT,
+        "ADMIN_SESSION_S": admin.ADMIN_SESSION_S,
+        "CMD_VIA": hub.CMD_VIA,
+        "COPY_SLOT_TTL_S": copies.COPY_SLOT_TTL_S,
+        "DUCK_DB": party.DUCK_DB,
+        "DUCK_DB_MAX": party.DUCK_DB_MAX,
+        "DUCK_DB_MIN": party.DUCK_DB_MIN,
+        "EMOTICON_GLYPHS": sorted(stickers.EMOTICON_GLYPHS),
+        "GIF_FILTER": party.GIF_FILTER,
+        "GIF_FILTERS": party.GIF_FILTERS,
+        "GIF_MAX": gifs.GIF_MAX,
+        "GIF_SIDE_MAX": gifs.GIF_SIDE_MAX,
+        "NICK_MAX": profiles.NICK_MAX,
+        "PHOTO_PART_MAX_CHARS": calls.PHOTO_PART_MAX_CHARS,
+        "PLAYER_STATES": hub.PLAYER_STATES,
+        "PROBE_BAD_TICKET_CODE": relayprobe.PROBE_BAD_TICKET_CODE,
+        "REPLY_EXCERPT_MAX": wire.REPLY_EXCERPT_MAX,
+        "ROOM_ID_CHARS": rooms.ROOM_ID_CHARS,
+        "ROOM_ID_LEN": rooms.ROOM_ID_LEN,
+        "SHOWS_MAX": party.SHOWS_MAX,
+        "STICKER_BUDGET": stickers.STICKER_BUDGET,
+        "STICKER_RATE_N": stickers.STICKER_RATE_N,
+        "STICKER_RATE_WIN_MS": int(stickers.STICKER_RATE_WIN_S * 1000),
+        "STICKER_S_MAX": stickers.STICKER_S_MAX,
+        "STICKER_S_MIN": stickers.STICKER_S_MIN,
+        "STICKER_S_STEP": stickers.STICKER_S_STEP,
+        "SUB_DEFAULTS": {
+            "font": party.SUB_FONTS[0],
+            "size": numbers["size"][0],
+            "color": party.SUB_COLORS["color"],
+            "bg": party.SUB_COLORS["bg"],
+            "opacity": numbers["opacity"][0],
+            "pos": numbers["pos"][0],
+        },
+        "SUB_FONT_NAMES": party.SUB_FONTS,
+        "SUB_RANGES": {name: (least, most) for name, (_, least, most) in numbers.items()},
+    }
+
+
+def literal(value: Limit, room: int, indent: str) -> str:
+    """The value as prettier writes it: a list on one line when that fits in `room`, an object never."""
+    if isinstance(value, str):
+        return "'%s'" % value.replace("\\", "\\\\").replace("'", "\\'")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, (int, float)):
+        return str(value)
+    inner = indent + "  "
+    if isinstance(value, Mapping):
+        lines = ["%s%s: %s" % (inner, k, literal(v, WIDTH - len(inner) - len(k) - 3, inner)) for k, v in value.items()]
+        return "{\n%s\n%s}" % (",\n".join(lines), indent)
+    items = [literal(v, WIDTH - len(inner) - 1, inner) for v in value]
+    line = "[%s]" % ", ".join(items)
+    if len(line) <= room:
+        return line
+    return "[\n%s\n%s]" % (",\n".join(inner + item for item in items), indent)
+
+
+def limits() -> str:
+    out = [LIMITS_HEAD]
+    for name, value in limit_table().items():
+        fixed = "" if isinstance(value, (str, int, float)) else " as const"
+        start = "export const %s = " % name
+        out.append("%s%s%s;\n" % (start, literal(value, WIDTH - len(start) - len(fixed) - 1, ""), fixed))
+    return "".join(out)
 
 
 class Writer:
@@ -109,5 +194,6 @@ def protocol() -> str:
 
 
 if __name__ == "__main__":
-    OUT.write_text(protocol(), encoding="utf-8", newline="\n")
-    print(OUT)
+    for out, text in ((OUT, protocol()), (LIMITS_OUT, limits())):
+        out.write_text(text, encoding="utf-8", newline="\n")
+        print(out)

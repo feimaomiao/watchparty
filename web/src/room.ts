@@ -3,12 +3,12 @@ import { codeOf } from './shared/errors.ts';
 import { shape, text } from './shared/shape.ts';
 import type { RoomCore } from './room/app.ts';
 import { wireUi } from './room/page/controls.ts';
-import { BASE, R, setRoom, state } from './room/page/core.ts';
+import { R, setRoom, state } from './room/page/core.ts';
 import { helpers } from './room/helpers.ts';
 import { newRoomId, roomIdFrom } from './room/home.ts';
 import { err, item, jf } from './room/page/jellyfin.ts';
 import { pageHost, roomDebug, stream } from './room/page/page-host.ts';
-import { freshRoom, link, linkSample, pref, setPref, setPrefOf, standIn } from './room/page/prefs.ts';
+import { link, linkSample, pref, setPref, setPrefOf, standIn, startSettingsEmpty } from './room/page/prefs.ts';
 import { pickQuality, qualityMenu } from './room/page/quality.ts';
 import { loadScriptOnce, tel, telReady } from './room/page/scripts.ts';
 import { search } from './room/page/search.ts';
@@ -36,8 +36,8 @@ function start(): void {
   started = true;
   if (!R.roomId) {
     R.roomId = newRoomId();
-    freshRoom(R.roomId);
-    history.replaceState(null, '', BASE + '/room/' + R.roomId + location.search);
+    startSettingsEmpty(R.roomId);
+    history.replaceState(null, '', R.BASE + '/room/' + R.roomId + location.search);
   }
   R.startRoomNav();
   window.__wpRoom = { _debug: roomDebug };
@@ -63,7 +63,7 @@ function start(): void {
 }
 
 function config(): Promise<unknown> {
-  window.__wpConfigP ??= fetch(BASE + '/config.json', { cache: 'no-store' }).then((r): Promise<unknown> => {
+  window.__wpConfigP ??= fetch(R.BASE + '/config.json', { cache: 'no-store' }).then((r): Promise<unknown> => {
     if (!r.ok) throw new Error(String(r.status));
     return r.json();
   });
@@ -131,7 +131,7 @@ const own: RoomCore = {
   pref,
   setPref,
   setPrefOf,
-  freshRoom,
+  startSettingsEmpty,
   link,
   linkSample,
   linkStandIn: standIn,

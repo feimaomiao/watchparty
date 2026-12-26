@@ -16,6 +16,7 @@ from helpers import recv_type as _recv_type
 from watchparty import identity, keys
 from watchparty.app import create_app
 from watchparty.media import subsync
+from watchparty.media.subsync import SyncArgs
 from watchparty.messages import JoinedOut, SubfileOut
 
 if TYPE_CHECKING:
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 
     from websockets.asyncio.client import ClientConnection
 
-    from watchparty.media.subsync import JobReply, SyncArgs, Synced, Tools
+    from watchparty.media.subsync import JobReply, Synced, Tools
 
 ITEM, MS = "fcf3c324f4291930596c5898f52c4779", "fcf3c324f4291930596c5898f52c4779"
 ROOM = "room:k3x9q2m7pa"
@@ -148,7 +149,7 @@ class FakeRun:
         self.answer: Synced | Exception = {"offset": -46.58, "scale": 1.0, "fit": None, "data": SRT}
 
     async def __call__(self, token: str, item: str, msid: str, sub: int, pos: int, fmt: str) -> Synced:
-        self.calls.append((token, item, msid, sub, pos, fmt))
+        self.calls.append(SyncArgs(token, item, msid, sub, pos, fmt))
         await self.gate.wait()
         if isinstance(self.answer, Exception):
             raise self.answer

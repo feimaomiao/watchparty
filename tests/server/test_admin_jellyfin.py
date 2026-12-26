@@ -244,7 +244,7 @@ def test_a_jellyfin_that_cannot_be_asked_is_not_a_wrong_sign_in() -> None:
         assert (await get(_as("boom", "x")))[0] == 503
         st, h, body, _ = await _session(base, body={"name": "alice", "password": "hunter2"})
         assert st == 503 and h["Retry-After"] == "5" and "Jellyfin can't be reached" in json.loads(body)["error"]
-        assert app[keys.ADMIN_FAILS]["by"] == {}
+        assert app[keys.ADMIN_THROTTLE].by == {}
         assert (await get(_as("admin", "s3cret")))[0] == 401
         assert (await get({"Cookie": _cookie(held)}))[0] == 200
         users[("alice", "hunter2")] = True
@@ -334,7 +334,7 @@ def test_a_viewers_token_opens_nothing_and_is_never_counted_as_a_wrong_sign_in()
         for _ in range(admin.ADMIN_FREE_TRIES + 3):
             st, _, body, set_cookie = await _session(base, token=VIEWER_TOKEN)
             assert st == 403 and set_cookie == "" and "administrator" in json.loads(body)["error"]
-        assert app[keys.ADMIN_FAILS]["by"] == {} and app[keys.ADMIN_SESSIONS] == {}
+        assert app[keys.ADMIN_THROTTLE].by == {} and app[keys.ADMIN_SESSIONS] == {}
         assert (await _session(base, token="tok-unknown-01"))[0] == 403
         n = len(asked)
         assert (await _session(base, token="not a token!"))[0] == 403 and len(asked) == n
@@ -565,7 +565,7 @@ def test_a_sign_in_that_has_ended_is_told_apart_from_one_that_is_no_administrato
         assert st == 403 and "administrator" in json.loads(body)["error"] and set_cookie == ""
         st, _, body, set_cookie = await _session(base, token="tok-ended-0001")
         assert st == 401 and "ended" in json.loads(body)["error"] and set_cookie == ""
-        assert app[keys.ADMIN_FAILS]["by"] == {}
+        assert app[keys.ADMIN_THROTTLE].by == {}
         assert (await _session(base, token=ADMIN_TOKEN))[0] == 200
         await runner.cleanup()
 
@@ -673,14 +673,16 @@ def test_guesses_sent_at_once_are_held_to_the_lock_like_guesses_sent_in_turn(mon
 
         got = await burst(30, "a", expect=admin.ADMIN_FREE_TRIES)
         assert got == [401] * admin.ADMIN_FREE_TRIES + [429] * (30 - admin.ADMIN_FREE_TRIES)
-        assert len(asked) == admin.ADMIN_FREE_TRIES and app[keys.ADMIN_FAILS]["flying"] == {}
-        assert app[keys.ADMIN_FAILS]["by"]["127.0.0.1"]["n"] == admin.ADMIN_FREE_TRIES
+        assert len(asked) == admin.ADMIN_FREE_TRIES and app[keys.ADMIN_THROTTLE].flying == {}
+        assert app[keys.ADMIN_THROTTLE].by["127.0.0.1"]["n"] == admin.ADMIN_FREE_TRIES
         got = await burst(30, "b", expect=admin.ADMIN_FREE_TRIES + 1)
         assert got == [401] + [429] * 29 and len(asked) == admin.ADMIN_FREE_TRIES + 1
         clock[0] += 0.5
         assert (await _session(base, body={"name": "alice", "password": "c"}))[0] == 429
         assert len(asked) == admin.ADMIN_FREE_TRIES + 1
-        assert len(app[keys.ADMIN_FAILS]["all"]) <= admin.ADMIN_FREE_TRIES + 1 and app[keys.ADMIN_FAILS]["until"] == 0.0
+        assert (
+            len(app[keys.ADMIN_THROTTLE].recent) <= admin.ADMIN_FREE_TRIES + 1 and app[keys.ADMIN_THROTTLE].until == 0.0
+        )
         clock[0] += admin.ADMIN_LOCK_MAX_S
         me = _as("alice", "hunter2")
         loop = asyncio.get_running_loop()
@@ -716,8 +718,8 @@ def test_guesses_sent_at_once_from_many_addresses_are_held_to_the_backstop() -> 
         assert len(asked) == admin.ADMIN_ALL_FAILS + 1
         gate.set()
         got = await asyncio.gather(*states)
-        assert got.count("locked") == n - len(asked) and app[keys.ADMIN_FAILS]["until"] > 0
-        assert app[keys.ADMIN_FAILS]["flying"] == {}
+        assert got.count("locked") == n - len(asked) and app[keys.ADMIN_THROTTLE].until > 0
+        assert app[keys.ADMIN_THROTTLE].flying == {}
 
     asyncio.run(scenario())
 

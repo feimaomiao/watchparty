@@ -26,38 +26,38 @@
   var n0 = 0;
   function fresh() { var s = said().slice(n0); n0 = said().length; return s.join(' | '); }
   var steps = [
-    function () { roster(false, [M('c1', 'bob', 'Bob')]); },
-    function () { ck('1 the roster found on load says nothing', fresh() === '', said().join(' | ')); roster(true, [M('c1', 'bob', 'Bob'), M('c2', 'cara', 'Cara')]); },
-    function () { ck('2 Cara joined', fresh() === '[call] Cara joined the call', said().join(' | ')); roster(true, [M('c2', 'cara', 'Cara')]); },
-    function () { ck('3 a leave waits', fresh() === '', said().join(' | ')); },
-    function () { ck('3 Bob left (after the wait)', fresh() === '[call_end] Bob left the call', said().join(' | ')); roster(true, []); },
-    function () { roster(true, [M('c3', 'cara', 'Cara')]); },
-    function () { ck('4 back in time: nothing said', fresh() === '', said().join(' | ')); roster(false, []); },
-    function () { roster(true, [M('c4', 'cara', 'Cara')]); },
-    function () { ck('5 a restarted server rebuilding the call: nothing said', fresh() === '', said().join(' | ')); roster(true, []); },
-    function () { },
-    function () { ck('6 Cara left', fresh() === '[call_end] Cara left the call', said().join(' | ')); roster(true, [M('c5', 'dan', 'Dan')]); },
-    function () { ck('7 the first into an empty call started it', fresh() === '[call] Dan started a call', said().join(' | '));
-                  emit({ inCall: true, id: 'me' }); roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice')]); },
-    function () { ck('8 my own join says nothing', fresh() === '', said().join(' | ')); roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), M('c6', 'eve', '')]); },
-    function () { ck('9 someone joining my call (no nick: the user name)', fresh() === '[call] eve joined the call', said().join(' | '));
-                  roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), G(M('c6', 'eve', ''))]); },
-    function () { roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice')]); },
-    function () { ck('10 a dropped socket back 30 s later: nothing said', fresh() === '', said().join(' | '));
-                  roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), M('c7', 'eve', '')]); },
-    function () { ck('10 ...not on her return either', fresh() === '', said().join(' | '));
-                  emit({ peers: { c7: EVE } }); roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), G(M('c7', 'eve', ''))]); },
-    function () { roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice')]); },
-    function () { ck('11 off the roster but still connected to me: nothing said', fresh() === '', said().join(' | ')); emit({ peers: {} }); },
-    function () { ck('11 the link closes: eve left', fresh() === '[call_end] eve left the call', said().join(' | ')); }
+    [0, function () { roster(false, [M('c1', 'bob', 'Bob')]); }],
+    [6000, function () { ck('1 the roster found on load says nothing', fresh() === '', said().join(' | ')); roster(true, [M('c1', 'bob', 'Bob'), M('c2', 'cara', 'Cara')]); }],
+    [6000, function () { ck('2 Cara joined', fresh() === '[call] Cara joined the call', said().join(' | ')); roster(true, [M('c2', 'cara', 'Cara')]); }],
+    [3000, function () { ck('3 a leave waits', fresh() === '', said().join(' | ')); }],
+    [8000, function () { ck('3 Bob left (after the wait)', fresh() === '[call_end] Bob left the call', said().join(' | ')); roster(true, []); }],
+    [6000, function () { roster(true, [M('c3', 'cara', 'Cara')]); }],
+    [4000, function () { ck('4 back in time: nothing said', fresh() === '', said().join(' | ')); roster(false, []); }],
+    [6000, function () { roster(true, [M('c4', 'cara', 'Cara')]); }],
+    [1000, function () { ck('5 a restarted server rebuilding the call: nothing said', fresh() === '', said().join(' | ')); roster(true, []); }],
+    [6000, function () { }],
+    [11000, function () { ck('6 Cara left', fresh() === '[call_end] Cara left the call', said().join(' | ')); roster(true, [M('c5', 'dan', 'Dan')]); }],
+    [6000, function () { ck('7 the first into an empty call started it', fresh() === '[call] Dan started a call', said().join(' | '));
+                  emit({ inCall: true, id: 'me' }); roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice')]); }],
+    [6000, function () { ck('8 my own join says nothing', fresh() === '', said().join(' | ')); roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), M('c6', 'eve', '')]); }],
+    [6000, function () { ck('9 someone joining my call (no nick: the user name)', fresh() === '[call] eve joined the call', said().join(' | '));
+                  roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), G(M('c6', 'eve', ''))]); }],
+    [15000, function () { roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice')]); }],
+    [30000, function () { ck('10 a dropped socket back 30 s later: nothing said', fresh() === '', said().join(' | '));
+                  roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), M('c7', 'eve', '')]); }],
+    [6000, function () { ck('10 ...not on her return either', fresh() === '', said().join(' | '));
+                  emit({ peers: { c7: EVE } }); roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice'), G(M('c7', 'eve', ''))]); }],
+    [15000, function () { roster(true, [M('c5', 'dan', 'Dan'), M('me', 'alice', 'Alice')]); }],
+    [50000, function () { ck('11 off the roster but still connected to me: nothing said', fresh() === '', said().join(' | ')); emit({ peers: {} }); }],
+    [11000, function () { ck('11 the link closes: eve left', fresh() === '[call_end] eve left the call', said().join(' | ')); }]
   ];
-  var waits = [0, 6000, 6000, 3000, 8000, 6000, 4000, 6000, 1000, 6000, 11000, 6000, 6000, 6000, 15000, 30000, 6000, 15000, 50000, 11000];
   function run(i) {
     if (i >= steps.length) return done();
+    var waitMs = steps[i][0], step = steps[i][1];
     setTimeout(function () {
-      try { steps[i](); } catch (e) { fails.push('step ' + i + ' threw: ' + e.message); return done(); }
+      try { step(); } catch (e) { fails.push('step ' + i + ' threw: ' + e.message); return done(); }
       run(i + 1);
-    }, waits[i]);
+    }, waitMs);
   }
   setTimeout(function () { run(0); }, 5000);
 })();

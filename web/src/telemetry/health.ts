@@ -1,18 +1,22 @@
 export type StallHint = 'not-network' | 'network-starved' | 'unknown' | 'transient';
 export type SrcKind = 'copy' | 'pieces' | 'mse-hls' | 'progressive' | 'none';
 
+export type Seconds = number;
+export type EpochMs = number;
+export type RealTimeRate = number;
+
 export interface PlayHealth {
-  ahead: number;
+  ahead: Seconds;
   toEnd: boolean;
-  ingestRate: number | null;
+  ingestRate: RealTimeRate | null;
   stalled: boolean;
-  stalledAt: number;
+  stalledAt: EpochMs;
   stallKind: StallHint | 'seek' | 'startup' | '';
   starting: boolean;
   playing: boolean;
   srcKind: SrcKind;
-  hereS?: number;
-  t: number;
+  hereS?: Seconds;
+  t: EpochMs;
 }
 
 declare global {

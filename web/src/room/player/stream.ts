@@ -73,7 +73,7 @@ async function converted(me: Player, v: HTMLVideoElement, url: string): Promise<
     // bufferAppendError: the browser refused this stream's video (HEVC in fMP4)
     if (d.details === 'bufferAppendError' && !me.h264) {
       playDone('failed');
-      R.loadAgain(me, { h264: true, trigger: 'fallback', tries: 0 });
+      R.loadAgain(me, { kind: 'fallback', h264: true });
       return;
     }
     // (hls.js can't fetch a playlist again by loading on: only a fresh load can)
@@ -114,10 +114,6 @@ function giveUp(me: Player, text: string, why: string): void {
   msg('Reconnecting to the stream…');
   me.retryT = setTimeout(() => {
     if (R.P !== me || R.failed) return;
-    R.loadAgain(me, {
-      noCopy: me.noCopy && !(me.why === 'copy-failed' && !copyHere(me.item)),
-      trigger: 'retry',
-      tries: me.tries + 1
-    });
+    R.loadAgain(me, { kind: 'retry', noCopy: me.noCopy && !(me.why === 'copy-failed' && !copyHere(me.item)) });
   }, RELOAD_WAIT_MS);
 }

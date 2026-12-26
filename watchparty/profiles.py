@@ -99,18 +99,28 @@ class ProfileStore:
     def load(self) -> ProfileStore:
         if not self.path:
             return self
+        on_disk = self._read(self.path)
+        if on_disk is None:
+            return self
+        self.profiles.update(on_disk)
+        self._evict()
+        self._sweep_files(on_disk)
+        return self
+
+    def _read(self, path: str) -> dict[str, StoredProfile] | None:
         try:
-            with open(self.path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 raw = json.load(f)
         except FileNotFoundError:
-            return self
+            return None
         except (ValueError, OSError):
-            self._quarantine(self.path)
-            return self
+            self._quarantine(path)
+            return None
         profiles = raw.get("profiles") if isinstance(raw, dict) else None
         if not isinstance(profiles, dict):
-            self._quarantine(self.path)
-            return self
+            self._quarantine(path)
+            return None
+        read: dict[str, StoredProfile] = {}
         for user, rec in profiles.items():
             if not isinstance(user, str) or not user or len(user) > NICK_MAX:
                 self.dropped += 1
@@ -119,11 +129,12 @@ class ProfileStore:
             if clean is None:
                 self.dropped += 1
                 continue
-            self.profiles[user] = clean
-        self.pictures.sweep({rec["pic"] for rec in self.profiles.values() if rec.get("pic")})
-        self.gif_files.sweep({g["id"] for rec in self.profiles.values() for g in rec.get("gifs", ())})
-        self._evict()
-        return self
+            read[user] = clean
+        return read
+
+    def _sweep_files(self, on_disk: dict[str, StoredProfile]) -> None:
+        self.pictures.sweep({rec["pic"] for rec in on_disk.values() if rec.get("pic")})
+        self.gif_files.sweep({g["id"] for rec in on_disk.values() for g in rec.get("gifs", ())})
 
     def _quarantine(self, path: str) -> None:
         bad = path + ".bad"

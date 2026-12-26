@@ -1,12 +1,12 @@
 import type { Item } from '../../shared/jellyfin.ts';
 import { el } from '../dom.ts';
+import { SHOWS_MAX } from '../../shared/limits.gen.ts';
 import { advanceShow, feedN, lookUp, nameOf } from './ahead.ts';
 import { feedCopies } from './feed.ts';
 import { R } from '../page/core.ts';
 import { createShowList } from './list.ts';
 import { createShowsView } from './view.ts';
 
-const SHOWS_MAX = 30;
 const DRAW_MS = 2000;
 
 const list = createShowList({

@@ -23,12 +23,12 @@ from watchparty.chat.stickers import (
     plan_sticker,
     prune_stickers,
     snap_scale,
-    sticker_gate,
     sticker_note,
     sticker_ok,
+    sticker_wait_ms,
     sticker_wire,
 )
-from watchparty.identity import Identity
+from watchparty.identity import Identity, Refused
 from watchparty.jsonfile import write_json
 from watchparty.messages import (
     CopyStatesOut,
@@ -104,7 +104,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("watchparty")
 HISTORY_SAVE_DELAY_S = 1.0
 GROUP_ID_MAX = 128
-WS_FRAME_MAX = 512 * 1024
+WS_FRAME_MAX_BYTES = 2 * calls.PHOTO_PART_MAX_CHARS
 HELLO_MAX = 16384
 HELLO_WAIT_S = 20
 OUTBOX_MAX_BYTES = calls.PHOTO_OPEN_MAX * calls.PHOTO_TOTAL_MAX + (8 << 20)
@@ -114,7 +114,7 @@ PROFILE_SAVE_DELAY_S = 1.0
 WS_RTT_PING_S = 10
 WS_FIRST_PING_S = 1
 PLAYER_PING_S = 3
-PLAYER_PINGS_UNANSWERED = 2
+PLAYER_CLOSE_AT_UNANSWERED_PINGS = 2
 CMD_VIA = ("button", "picture", "refocus", "key", "media")
 PLAYER_STATES = ("ok", "loading", "click", "stalled", "low", "failed")
 LOGGED_STATES = ("stalled", "failed")
@@ -202,23 +202,19 @@ class HistoryStore:
     def __init__(self, path: str | None) -> None:
         self.path = path
         self._warned = False
-        self.was_read = False
 
-    def load(self) -> dict[str, Json]:
+    def load(self) -> dict[str, Json] | None:
         if not self.path:
-            return {}
+            return None
         try:
             with open(self.path, encoding="utf-8") as f:
                 data: Json = json.load(f)
         except FileNotFoundError:
-            return {}
+            return None
         except Exception as e:
             log.warning("history.json unreadable (%s); starting with empty chat", e)
-            return {}
-        if not isinstance(data, dict):
-            return {}
-        self.was_read = True
-        return data
+            return None
+        return data if isinstance(data, dict) else None
 
     def write(self, rooms: dict[str, Room]) -> bool:
         if not self.path:
@@ -448,7 +444,10 @@ class Hub:
             await self._send(ws, data)
 
     def restore_history(self) -> None:
-        for group, d in self.history.load().items():
+        saved = self.history.load()
+        if saved is None:
+            return
+        for group, d in saved.items():
             if not isinstance(d, dict) or not tlmod.is_room(group):
                 continue
             r = self.room(str(group))
@@ -464,8 +463,7 @@ class Hub:
             if isinstance(active, (int, float)) and not isinstance(active, bool):
                 r.active_at = float(active)
             self._arm_expire(r.group, r)
-        if self.history.was_read:
-            self.gifs.sweep()
+        self.gifs.sweep()
 
     def save_history(self) -> None:
         if self._save_timer is None:
@@ -572,9 +570,9 @@ class Hub:
         if scale is None or e is None:
             return await no("bad")
         rate = self.sticker_rate.setdefault(user, {"times": [], "until": 0.0})
-        wait = sticker_gate(rate, now)
-        if wait:
-            return await no("cooldown", wait)
+        wait_ms = sticker_wait_ms(rate, now)
+        if wait_ms:
+            return await no("cooldown", wait_ms)
         ok, evict = plan_sticker(room.stickers, user, scale * scale)
         if not ok:
             return await no("full")
@@ -657,9 +655,9 @@ class Hub:
         heard_at = now - int((time.monotonic() - pong) * 1000) if pong is not None else None
         grace = dropped is not None and getattr(ws, "close_code", None) not in (1000, 1001)
         changed = tl.leave(now, self._players(room), id(ws), dropped, grace=grace, heard_at=heard_at)
-        if tl.note:
-            log.info("timeline group=%s %s", room.group, tl.note)
-            tl.note = ""
+        note = tl.take_note()
+        if note:
+            log.info("timeline group=%s %s", room.group, note)
         if changed:
             await self._send_timeline(room)
         else:
@@ -685,9 +683,9 @@ class Hub:
             return
         tl = room.party.timeline
         held = tl.grace_over(wire.now_ms(), self._players(room), user)
-        if tl.note:
-            log.info("drop %s group=%s user=%s", tl.note, room.group, user)
-            tl.note = ""
+        note = tl.take_note()
+        if note:
+            log.info("drop %s group=%s user=%s", note, room.group, user)
         if held:
             await self._send_timeline(room)
         await self._broadcast(room, self._copy_states(room))
@@ -708,7 +706,7 @@ class Hub:
 
     async def _shows_frame(self, c: Conn, m: ShowsIn) -> None:
         op = m.get("op")
-        if c.rec is None or op not in ("add", "next"):
+        if c.rec is None or not isinstance(op, str) or op not in ("add", "next"):
             return
         was = c.room.party.shows_wire()
         if c.room.party.shows_edit(op, m.get("series"), m.get("next"), c.user, movie=m.get("movie")):
@@ -926,7 +924,7 @@ class Hub:
         while not ws.closed:
             rec = room.clients.get(ws)
             player = rec is not None and rec.get("player")
-            if player and lat["unanswered"] >= PLAYER_PINGS_UNANSWERED:
+            if player and lat["unanswered"] >= PLAYER_CLOSE_AT_UNANSWERED_PINGS:
                 log.info(
                     "closing a silent player socket user=%s group=%s %s",
                     rec["user"],
@@ -1028,7 +1026,7 @@ class Hub:
         )
 
     def set_nick(self, user: str, nick: object) -> None:
-        self.profiles.set_nick(user, _clean_field(nick, 64))
+        self.profiles.set_nick(user, _clean_field(nick, profilesmod.NICK_MAX))
         self.save_profiles()
 
     def set_color(self, user: str, color: object) -> None:
@@ -1104,6 +1102,50 @@ class Hub:
         if isinstance(t, (int, float)) and not isinstance(t, bool):
             await self._send(c.ws, dump({"type": "clock", "c": t, "s": wire.now_ms()}))
 
+    def _admit(
+        self, room: Room, ws: web.WebSocketResponse, client: Client, abort: Callable[[], object], fresh: bool
+    ) -> Outbox:
+        user = client["user"]
+        room.clients[ws] = client
+        joined = dump(
+            {
+                "type": "joined",
+                "room": room.group,
+                "you": user,
+                "nick": client["nick"],
+                "color": client["color"],
+                "history": [hist_wire(e) for e in room.history],
+                "present": self._present(room),
+                "who": self.who(room),
+                "pics": self._history_pics(room),
+                "reactionSet": list(self.config.get("reactionSet", [])),
+                "emoteRev": self.emotes.view(room.group)[2]
+                if self.emotes is not None
+                else self.config.get("emoteRev", 0),
+                "build": self.build,
+                "call": self.calls.view(room),
+                "stickers": [
+                    sticker_wire(st, time.monotonic()) for st in prune_stickers(room.stickers, time.monotonic())
+                ],
+                "suboffsets": dict(room.suboffsets),
+                "subfiles": dict(room.subfiles),
+                "timeline": JoinedTimeline(**room.party.timeline.wire(), waitingFor=self._waiting_for(room)),
+                "meta": room.party.meta.copy(),
+                "shows": room.party.shows_wire(),
+                "gifs": room.party.gifs,
+                "myGifs": self.profiles.gifs(user),
+                "goneGifs": self.my_gifs.gone(room),
+                "gifSearch": self.gif_search.id,
+                "streamOnly": user in room.party.stream_only,
+                "fresh": fresh,
+                "now": wire.now_ms(),
+            }
+        )
+        box = Outbox(ws, abort, "user=%s group=%s" % (user, room.group))
+        box.put(joined)
+        self.outboxes[ws] = box
+        return box
+
     async def handle(self, ws: web.WebSocketResponse, ip: str = "", abort: Callable[[], object] | None = None) -> None:
         group = user = None
         room = None
@@ -1125,12 +1167,13 @@ class Hub:
             if hello is None or not tlmod.is_room(group):
                 await ws.send_str(dump({"type": "error", "reason": "bad-hello"}))
                 return
-            user, why = await self.ident.user(hello.get("token"), hello.get("user"), "guest")
-            if user is None:
-                reason = "auth" if why == "auth" else "auth-unavailable"
+            signed = await self.ident.user(hello.get("token"), hello.get("user"), "guest")
+            if isinstance(signed, Refused):
+                reason = "auth" if signed.why == "auth" else "auth-unavailable"
                 self._log_refusal(reason, group, ip)
                 await ws.send_str(dump({"type": "error", "reason": reason}))
                 return
+            user = signed
             no = self.parties.refuse(group, user)
             if no is not None:
                 if no["reason"] == "not-invited":
@@ -1147,9 +1190,8 @@ class Hub:
             if room.expire is not None:
                 room.expire.cancel()
                 room.expire = None
-            box = self.outboxes[ws] = Outbox(ws, abort or (lambda: None), "user=%s group=%s" % (user, group))
             room.active_at = time.time()
-            room.clients[ws] = {
+            client: Client = {
                 "user": user,
                 "nick": nick,
                 "color": color,
@@ -1157,42 +1199,7 @@ class Hub:
                 "lat": lat,
                 "player": hello.get("player") is True,
             }
-            box.put(
-                dump(
-                    {
-                        "type": "joined",
-                        "room": group,
-                        "you": user,
-                        "nick": nick,
-                        "color": color,
-                        "history": [hist_wire(e) for e in room.history],
-                        "present": self._present(room),
-                        "who": self.who(room),
-                        "pics": self._history_pics(room),
-                        "reactionSet": list(self.config.get("reactionSet", [])),
-                        "emoteRev": self.emotes.view(group)[2]
-                        if self.emotes is not None
-                        else self.config.get("emoteRev", 0),
-                        "build": self.build,
-                        "call": self.calls.view(room),
-                        "stickers": [
-                            sticker_wire(st, time.monotonic()) for st in prune_stickers(room.stickers, time.monotonic())
-                        ],
-                        "suboffsets": dict(room.suboffsets),
-                        "subfiles": dict(room.subfiles),
-                        "timeline": JoinedTimeline(**room.party.timeline.wire(), waitingFor=self._waiting_for(room)),
-                        "meta": room.party.meta.copy(),
-                        "shows": room.party.shows_wire(),
-                        "gifs": room.party.gifs,
-                        "myGifs": self.profiles.gifs(user),
-                        "goneGifs": self.my_gifs.gone(room),
-                        "gifSearch": self.gif_search.id,
-                        "streamOnly": user in room.party.stream_only,
-                        "fresh": fresh,
-                        "now": wire.now_ms(),
-                    }
-                )
-            )
+            box = self._admit(room, ws, client, abort or (lambda: None), fresh)
             if room.typing:
                 box.put(dump(self._typing_payload(room)))
             await self._broadcast(room, self._present_frame(room), exclude=ws)
@@ -1204,9 +1211,9 @@ class Hub:
             moved = tl.back(wire.now_ms(), self._players(room), user, wire.clean_play(hello.get("play")))
             if away:
                 await self._broadcast(room, self._copy_states(room))
-            if tl.note:
-                log.info("drop back group=%s user=%s %s", group, user, tl.note)
-                tl.note = ""
+            note = tl.take_note()
+            if note:
+                log.info("drop back group=%s user=%s %s", group, user, note)
             if moved:
                 await self._send_timeline(room)
             else:
@@ -1273,7 +1280,7 @@ async def ws_handler(request: web.Request) -> web.StreamResponse:
         )
         return web.Response(status=403, text="another site's page")
     # autoping off so Hub.handle sees the pongs it times; it answers pings itself.
-    ws = web.WebSocketResponse(heartbeat=20, autoping=False, max_msg_size=WS_FRAME_MAX)
+    ws = web.WebSocketResponse(heartbeat=20, autoping=False, max_msg_size=WS_FRAME_MAX_BYTES)
     await ws.prepare(request)
     ip = wire.client_ip(request)
 

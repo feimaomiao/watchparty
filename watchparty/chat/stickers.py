@@ -117,7 +117,7 @@ def plan_sticker(
     return True, evict
 
 
-def sticker_gate(rate: StickerRate, now: float) -> int:
+def sticker_wait_ms(rate: StickerRate, now: float) -> int:
     if now < rate["until"]:
         return int((rate["until"] - now) * 1000) + 1
     rate["times"] = [t for t in rate["times"] if now - t < STICKER_RATE_WIN_S]

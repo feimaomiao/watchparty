@@ -3,7 +3,8 @@ import type { Host, Link } from '../room/host.ts';
 import { valuesOf } from '../shared/dict.ts';
 import { GB } from '../shared/size.ts';
 import { lsGet, lsSet } from '../shared/storage.ts';
-import { SMALL_BPS, qualityPref } from './profile.ts';
+import { SMALL_BPS } from '../shared/small-quality.ts';
+import { qualityPref } from './profile.ts';
 import type { Level, Quality } from './profile.ts';
 import { rollBytes } from './record.ts';
 import { PART } from './sink.ts';
@@ -24,6 +25,13 @@ export function setPref(k: string, v: string): void {
   if (h) h.setPref(k, v);
   else lsSet(k, v);
 }
+export const TEST_PREFS = {
+  partSize: 'wp_lc_partsize',
+  levelCap: 'wp_lc_cap',
+  stallMs: 'wp_lc_stall_ms',
+  shareCalmMs: 'wp_lc_share_calm_ms',
+  roomQuietMs: 'wp_lc_room_quiet_ms'
+} as const;
 export type StoreKind = 'folder' | 'browser';
 export function storeKind(): StoreKind {
   return pref('wp_lc_store', 'browser') === 'folder' ? 'folder' : 'browser';
@@ -38,7 +46,7 @@ export function playCopies(): boolean {
   return !streamOnly() && pref('wp_lc_play', 'copy') !== 'stream';
 }
 export function partSize(): number {
-  const n = prefNumber('wp_lc_partsize');
+  const n = prefNumber(TEST_PREFS.partSize);
   return n >= 1048576 ? n : PART;
 }
 export function levelPick(): Level {
@@ -97,7 +105,7 @@ export function movieMs(): number {
   return d > 0 ? d * 86400000 : 0;
 }
 export function smallBps(itemId: string): number {
-  const n = prefNumber('wp_lc_cap');
+  const n = prefNumber(TEST_PREFS.levelCap);
   if (n >= 1e5) return n;
   const p = levelPick();
   if (p !== 'auto') return p || SMALL_BPS;
@@ -141,7 +149,7 @@ const SHARE: ShareParams = {
   maxBps: 1e7
 };
 export function shareParams(): ShareParams {
-  const calmMs = prefNumber('wp_lc_share_calm_ms');
+  const calmMs = prefNumber(TEST_PREFS.shareCalmMs);
   return { ...SHARE, calmMs: calmMs > 0 ? calmMs : SHARE.calmMs };
 }
 export function cleanOn(): boolean {

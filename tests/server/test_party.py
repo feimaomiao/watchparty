@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, cast
 
-from helpers import own_scripts
-
 from watchparty.room.party import (
-    SHOWS_MAX,
     PartyRoom,
     clean_duck,
     clean_shows,
@@ -20,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from watchparty.messages import RoomMetaIn
-    from watchparty.room.party import RoomMeta
+    from watchparty.room.party import RoomMeta, ShowsOp
 
 S1, S2, E1, E2 = "1" * 32, "2" * 32, "e" * 32, "f" * 32
 
@@ -41,20 +37,18 @@ def test_the_rooms_shows_are_edited_without_touching_playback() -> None:
     assert not p.shows_edit("next", S1, "junk")
     assert not p.shows_edit("next", "9" * 32, E2)
     for bad in (("add", "nope"), ("jump", S1), ("remove", S2)):
-        assert not p.shows_edit(*bad)
+        assert not p.shows_edit(cast("ShowsOp", bad[0]), bad[1])
     assert p.timeline.rev == rev
 
 
 def test_edit_room_saves_the_whole_list_at_once_keeping_who_added_each() -> None:
     p = PartyRoom()
     p.shows_edit("add", S1, E1, who="alice")
-    assert p.shows_edit(
-        "set", who="bob", shows=[{"series": S2, "next": E2}, {"series": S1, "next": E2}, {"series": "junk"}]
-    )
+    assert p.set_shows(who="bob", shows=[{"series": S2, "next": E2}, {"series": S1, "next": E2}, {"series": "junk"}])
     assert p.shows == [{"series": S2, "next": E2, "by": "bob"}, {"series": S1, "next": E2, "by": "alice"}]
-    assert not p.shows_edit("set", who="bob", shows=[{"series": S2, "next": E2}, {"series": S1, "next": E2}])
-    assert p.shows_edit("set", who="bob", shows=[]) and p.shows == []
-    assert not p.shows_edit("set", who="bob", shows="nope")
+    assert not p.set_shows(who="bob", shows=[{"series": S2, "next": E2}, {"series": S1, "next": E2}])
+    assert p.set_shows(who="bob", shows=[]) and p.shows == []
+    assert not p.set_shows(who="bob", shows="nope")
     assert clean_shows([{"series": S1}, {"series": S1}, {"series": "x"}, "junk"]) == [
         {"series": S1, "next": None, "by": ""}
     ]
@@ -109,9 +103,7 @@ def test_movies_go_on_the_rooms_list_beside_shows() -> None:
     assert not p.shows_edit("next", movie=M1, next_ep=E2)
     assert not p.shows_edit("add", movie="junk")
     p.shows_edit("add", movie=M2, who="cara")
-    assert p.shows_edit(
-        "set", who="dan", shows=[{"movie": M2}, {"series": S1, "next": E1}, {"movie": M1}, {"movie": M2}]
-    )
+    assert p.set_shows(who="dan", shows=[{"movie": M2}, {"series": S1, "next": E1}, {"movie": M1}, {"movie": M2}])
     assert p.shows == [
         {"movie": M2, "by": "cara"},
         {"series": S1, "next": E1, "by": "alice"},
@@ -259,17 +251,17 @@ def test_room_settings_survive_a_save_and_restore() -> None:
 def test_a_shows_next_is_stamped_when_it_changes_and_only_then() -> None:
     M1 = "a" * 32
     p = PartyRoom()
-    assert p.shows_edit("add", S1, E1, who="a", now=100) and p.next_at == {S1: 100}
-    assert p.shows_edit("add", movie=M1, who="a", now=110) and p.next_at == {S1: 100}
-    assert p.shows_edit("next", S1, E2, now=130) and p.next_at == {S1: 130}
-    assert not p.shows_edit("next", S1, E2, now=140) and p.next_at == {S1: 130}
-    assert p.shows_edit("set", who="b", shows=[{"series": S1, "next": E2}, {"series": S2, "next": E1}], now=150)
-    assert p.next_at == {S1: 130, S2: 150}
-    assert p.shows_edit("set", who="b", shows=[{"series": S1, "next": E1}, {"series": S2, "next": E1}], now=160)
-    assert p.next_at == {S1: 160, S2: 150}
+    assert p.shows_edit("add", S1, E1, who="a", now=100) and p.next_changed_ms == {S1: 100}
+    assert p.shows_edit("add", movie=M1, who="a", now=110) and p.next_changed_ms == {S1: 100}
+    assert p.shows_edit("next", S1, E2, now=130) and p.next_changed_ms == {S1: 130}
+    assert not p.shows_edit("next", S1, E2, now=140) and p.next_changed_ms == {S1: 130}
+    assert p.set_shows(who="b", shows=[{"series": S1, "next": E2}, {"series": S2, "next": E1}], now=150)
+    assert p.next_changed_ms == {S1: 130, S2: 150}
+    assert p.set_shows(who="b", shows=[{"series": S1, "next": E1}, {"series": S2, "next": E1}], now=160)
+    assert p.next_changed_ms == {S1: 160, S2: 150}
     assert p.shows_wire()[0] == {"series": S1, "next": E1, "by": "a", "nextAt": 160}
     q = PartyRoom.from_json(p.to_json(0, 1))
-    assert q.shows == p.shows and q.next_at == {S1: 160, S2: 150}
+    assert q.shows == p.shows and q.next_changed_ms == {S1: 160, S2: 150}
     bad = PartyRoom.from_json({"shows": [{"series": S1, "next": E1, "by": "a", "nextAt": "x"}]})
     assert bad.shows_wire() == [{"series": S1, "next": E1, "by": "a", "nextAt": 0}]
 
@@ -310,8 +302,3 @@ def test_rooms_settings_are_their_own() -> None:
     b.meta = saved(b.meta, "bob", {"name": "B", "dropPause": True})
     assert back.meta == a.meta and a.meta["dropPause"] is False and "dropPause" not in b.meta
     assert back.stream_only == {"bob"} and "duck" not in b.meta and "emoteSets" not in b.meta
-
-
-def test_the_page_knows_how_long_the_list_can_get() -> None:
-    page = "".join(p.read_text(encoding="utf-8") for p in own_scripts())
-    assert re.findall(r"\bSHOWS_MAX(?:: \w+)? = (\w+)", page) == [str(SHOWS_MAX)]

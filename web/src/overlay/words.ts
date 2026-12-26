@@ -1,3 +1,6 @@
+import { GRAY, NAMED_COLORS } from '../shared/colors.ts';
+import { REPLY_EXCERPT_MAX } from '../shared/limits.gen.ts';
+
 export function newMsgLabel(n: number): string {
   return n + ' new message' + (n === 1 ? '' : 's');
 }
@@ -17,26 +20,7 @@ export function parseCommand(text: string | null | undefined): Command | null {
   return null;
 }
 
-const COLOR_NAMES: ReadonlyMap<string, string> = new Map(
-  Object.entries({
-    red: '#ff4d4d',
-    orange: '#ff9f40',
-    yellow: '#ffd93d',
-    green: '#4caf50',
-    teal: '#1abc9c',
-    cyan: '#33d6e0',
-    blue: '#5b9cff',
-    purple: '#b07cff',
-    magenta: '#ff5cc8',
-    pink: '#ff8fc7',
-    brown: '#c08457',
-    white: '#ffffff',
-    gray: '#b0b4ba',
-    grey: '#b0b4ba',
-    lime: '#9ccc65',
-    gold: '#ffca28'
-  })
-);
+const COLOR_NAMES: ReadonlyMap<string, string> = new Map([...NAMED_COLORS, ['grey', GRAY]]);
 export function parseColor(input: string | null | undefined): string | null {
   const s = (input ?? '').trim().toLowerCase();
   if (!s) return null;
@@ -106,7 +90,6 @@ export function mentionToken(word: string | null | undefined, names: string[] | 
   return (names ?? []).some(name => name.trim().toLowerCase() === core);
 }
 
-const REPLY_EXCERPT_MAX = 120;
 export function replyExcerpt(text: string | number | null | undefined): string {
   const s = String(text ?? '')
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
@@ -122,7 +105,9 @@ export function replyExcerpt(text: string | number | null | undefined): string {
   );
 }
 
-export function splitLink(word: string | null | undefined): { pre: string; url: string; post: string } | null {
+export type WebUrl = string & { readonly __web: true };
+const isWebUrl = (s: string): s is WebUrl => /^https?:\/\/[^\s]+$/i.test(s);
+export function splitLink(word: string | null | undefined): { pre: string; url: WebUrl; post: string } | null {
   const w = word ?? '';
   const m = /https?:\/\/[^\s]+/i.exec(w);
   if (!m) return null;
@@ -138,9 +123,6 @@ export function splitLink(word: string | null | undefined): { pre: string; url: 
     post = ')' + post;
     url = url.slice(0, -1);
   }
-  if (!/^https?:\/\/[^\s]+$/i.test(url)) return null;
+  if (!isWebUrl(url)) return null;
   return { pre, url, post };
-}
-export function sysDisplayText(text: string | null | undefined): string {
-  return (text ?? '').replace(/^—\s*/, '').replace(/\s*—$/, '');
 }

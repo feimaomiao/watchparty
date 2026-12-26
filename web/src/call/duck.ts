@@ -52,7 +52,7 @@ function duckBeat(): void {
     if (d.timer) clearInterval(d.timer);
     d.timer = null;
     d.at = 0;
-    d.st = { armMs: 0, holdMs: 0, depth: 0 };
+    d.st = { loudMs: 0, holdLeftMs: 0, depth: 0 };
   }
 }
 export function duckWake(): void {

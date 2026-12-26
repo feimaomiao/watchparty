@@ -1,5 +1,5 @@
 import type { CopyJob } from '../../copies/app.ts';
-import { BASE, R } from './core.ts';
+import { R } from './core.ts';
 import { el, onClick, setIcon } from '../dom.ts';
 import { wireFullscreen } from './fullscreen.ts';
 import { wireKeys } from './keys.ts';
@@ -30,7 +30,7 @@ export function wireUi(): void {
 }
 
 function copyLink(): void {
-  const link = location.origin + BASE + '/room/' + R.roomId,
+  const link = location.origin + R.BASE + '/room/' + R.roomId,
     b = el('wp-copy');
   (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject(new Error('no clipboard'))).then(
     () => {
@@ -48,7 +48,7 @@ function copyLink(): void {
 }
 
 function wireHome(): void {
-  el('wp-homelink').setAttribute('href', BASE + '/');
+  el('wp-homelink').setAttribute('href', R.BASE + '/');
   onClick('wp-homelink', e => {
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     if (R.goHome()) e.preventDefault();

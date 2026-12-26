@@ -14,13 +14,13 @@ import sys
 import time
 import urllib.parse
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, NotRequired, TypedDict
+from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict
 
 import aiohttp
 from aiohttp import web
 
 from watchparty import identity, keys
-from watchparty.identity import _TOKEN_RE
+from watchparty.identity import _TOKEN_RE, Refused
 from watchparty.media import fmp4
 from watchparty.wire import _ITEM_ID_RE, BadBody, _clean_field, read_json_object
 
@@ -83,7 +83,13 @@ class Ticket(TypedDict):
     exp: float
 
 
-type Notice = tuple[str, str, int, list[str]]
+class Notice(NamedTuple):
+    title: str
+    message: str
+    priority: int
+    tags: list[str]
+
+
 type Notify = Callable[[str, str, int, list[str]], Awaitable[object]]
 type StopEncoding = Callable[[str, str, str], Awaitable[object]]
 type CanSee = Callable[[str, str], Awaitable[bool | None]]
@@ -241,13 +247,13 @@ def copy_notice(
     about_size = _fmt_size(size or lease.get("size"))
     if event == "taken":
         if again:
-            return who + " is converting a party copy again", name, 2, ["repeat"]
+            return Notice(who + " is converting a party copy again", name, 2, ["repeat"])
         about = " (about %s)" % about_size if about_size else ""
         if lease.get("auto"):
-            return who + " is downloading the next episode", name + about, 2, ["arrow_down"]
-        return who + " started a party copy", name + about, 2, ["arrow_down"]
+            return Notice(who + " is downloading the next episode", name + about, 2, ["arrow_down"])
+        return Notice(who + " started a party copy", name + about, 2, ["arrow_down"])
     if event == "lapsed":
-        return (
+        return Notice(
             who + "'s party copy stopped checking in",
             "%s: no word from the tab for %d s, after %s (closed, reloaded or asleep)." % (name, COPY_SLOT_TTL_S, took),
             3,
@@ -256,20 +262,20 @@ def copy_notice(
     if event != "freed":
         return None
     if outcome == "done":
-        return (
+        return Notice(
             who + "'s party copy is ready",
             "%s (%s in %s)" % (name, about_size or "?", took),
             3,
             ["white_check_mark"],
         )
     if outcome == "failed":
-        return (
+        return Notice(
             who + "'s party copy failed",
             "%s%s, after %s" % (name, ": " + detail if detail else "", took),
             3,
             ["x"],
         )
-    return who + " stopped a party copy", "%s, after %s" % (name, took), 2, ["stop_button"]
+    return Notice(who + " stopped a party copy", "%s, after %s" % (name, took), 2, ["stop_button"])
 
 
 def _copy_notify(
@@ -370,9 +376,9 @@ async def copies_rooms_post(request: web.Request) -> web.Response:
     token = data.get("token")
     token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
     hub = request.app[keys.HUB]
-    user, why = await hub.ident.user(token, data.get("user"), "someone")
-    if user is None:
-        return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
+    user = await hub.ident.user(token, data.get("user"), "someone")
+    if isinstance(user, Refused):
+        return _slot_json({"ok": False, "error": user.why}, user.status)
     items = sorted(
         {r.party.timeline.item for r in hub.rooms.values() if r.party.timeline.item and r.party.lets_in(user)}
     )
@@ -431,13 +437,13 @@ async def copies_slot_post(request: web.Request) -> web.Response:
     token = data.get("token")
     token = token if isinstance(token, str) and _TOKEN_RE.match(token) else None
     hub = app[keys.HUB]
-    user, why = await hub.ident.user(token, data.get("user"), "someone")
-    if user is None:
-        return _slot_json({"ok": False, "error": why}, identity.refusal_status(why))
+    user = await hub.ident.user(token, data.get("user"), "someone")
+    if isinstance(user, Refused):
+        return _slot_json({"ok": False, "error": user.why}, user.status)
     name = _clean_field(data.get("name"), 120) or item
     cache = app[keys.COPY_CACHE]
     src = copy_src(data.get("src"), item) if cache is not None else None
-    ent = cache.entries.get(src[1]) if cache is not None and src is not None else None
+    ent = cache.entries.get(src.key) if cache is not None and src is not None else None
     if cache is not None and ent is not None:
         if hub.ident.on:
             seen = await app[keys.COPY_ACCESS](token, item) if token else False
@@ -504,12 +510,12 @@ async def copies_slot_post(request: web.Request) -> web.Response:
     out = {"ok": True, "lease": got["id"], "ttl": slot.ttl}
     if cache is not None and src is not None:
         need = size or _copy_size(data.get("sourceSize")) or 0
-        refused = cache.refused_now(src[1])
+        refused = cache.refused_now(src.key)
         if not refused and token and await cache.can_start(need):
             ticks = _copy_size(data.get("runTicks"))
             fill = cache.start(
-                src[0],
-                src[1],
+                src.path,
+                src.key,
                 item,
                 name,
                 user,
@@ -574,7 +580,12 @@ _COPY_SRC_IDS = {"deviceid", "playsessionid"}
 _COPY_SRC_AUTH = {"api_key", "apikey"}
 
 
-def copy_src(src: object, item: str | None = None) -> tuple[str, str] | None:
+class CopySource(NamedTuple):
+    path: str
+    key: str
+
+
+def copy_src(src: object, item: str | None = None) -> CopySource | None:
     if not isinstance(src, str) or len(src) > 8192:
         return None
     u = urllib.parse.urlsplit(src)
@@ -586,7 +597,7 @@ def copy_src(src: object, item: str | None = None) -> tuple[str, str] | None:
     what = sorted((k.lower(), v) for k, v in fetch if k.lower() not in _COPY_SRC_IDS)
     path = "/videos/%s/stream%s" % (m.group(1).replace("-", "").lower(), (m.group(2) or "").lower())
     key = hashlib.sha256((path + "?" + urllib.parse.urlencode(what)).encode()).hexdigest()[:32]
-    return u.path + "?" + urllib.parse.urlencode(fetch), key
+    return CopySource(u.path + "?" + urllib.parse.urlencode(fetch), key)
 
 
 class CopyFill:
@@ -598,11 +609,30 @@ class CopyFill:
         self.size, self.done = 0, False
         self.error: str | None = None
         self.task: asyncio.Future[None] | None = None
-        self.changed = asyncio.Event()
+        self._changed = asyncio.Event()
 
     def poke(self) -> None:
-        ev, self.changed = self.changed, asyncio.Event()
+        ev, self._changed = self._changed, asyncio.Event()
         ev.set()
+
+    async def until[T](self, look: Callable[[], Awaitable[T | None]], timeout: float) -> T | None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            changed = self._changed
+            found = await look()
+            if found is not None or loop.time() >= deadline:
+                return found
+            try:
+                await asyncio.wait_for(changed.wait(), max(0.05, deadline - loop.time()))
+            except asyncio.TimeoutError:
+                pass
+
+    async def wait_past(self, pos: int, timeout: float) -> None:
+        async def more() -> bool | None:
+            return True if pos < self.size or self.done or self.error else None
+
+        await self.until(more, timeout)
 
 
 class CopyEntry:
@@ -902,19 +932,19 @@ def _open_read(path: str) -> io.BufferedReader:
 async def _open_copy(ent: CopyEntry, fill: CopyFill | None, loop: asyncio.AbstractEventLoop) -> io.BufferedReader:
     if fill is None:
         return await loop.run_in_executor(None, _open_read, ent.path)
-    deadline = loop.time() + 30
-    while True:
-        ev = fill.changed
-        name = ent.path if fill.done else ent.path + ".part"
+
+    async def opened() -> io.BufferedReader | None:
         try:
-            return await loop.run_in_executor(None, _open_read, name)
+            return await loop.run_in_executor(None, _open_read, ent.path if fill.done else ent.path + ".part")
         except FileNotFoundError:
-            if fill.error or loop.time() >= deadline:
+            if fill.error:
                 raise
-        try:
-            await asyncio.wait_for(ev.wait(), max(0.05, deadline - loop.time()))
-        except asyncio.TimeoutError:
-            pass
+            return None
+
+    f = await fill.until(opened, 30)
+    if f is None:
+        raise FileNotFoundError(ent.path + ".part")
+    return f
 
 
 def _read_meta(path: str) -> dict[str, str]:
@@ -1055,13 +1085,7 @@ async def copies_file(request: web.Request) -> web.StreamResponse:
             if fill.error:
                 broken = fill.error
                 break
-            ev = fill.changed
-            if pos < fill.size or fill.done or fill.error:
-                continue
-            try:
-                await asyncio.wait_for(ev.wait(), 30)
-            except asyncio.TimeoutError:
-                pass
+            await fill.wait_past(pos, 30)
         if broken is None:
             await resp.write_eof()
     except (ConnectionResetError, ConnectionError):

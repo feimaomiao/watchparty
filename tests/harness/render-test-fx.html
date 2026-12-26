@@ -31,7 +31,7 @@
       .filter(function (m) { return m.type === type; });
   }
   function near(a, b) { return Math.abs(a - b) < 1.5; }
-  function box(el) {
+  function layoutBox(el) {
     var f = document.querySelector('.wp-fx').getBoundingClientRect();
     return { left: f.left + el.offsetLeft, top: f.top + el.offsetTop, width: el.offsetWidth };
   }
@@ -67,7 +67,7 @@
         check('layer fits the movie', r && near(r.left, 0) && near(r.top, 0) && near(r.width, 1000) && near(r.height, 500));
         var s1 = stk('s1');
         check('joined sticker drawn', !!(s1 && s1.el.isConnected));
-        var b = s1 && box(s1.el);
+        var b = s1 && layoutBox(s1.el);
         res.s1 = b && [b.left, b.top, b.width];
         check('joined sticker placed', b && near(b.width, 50) && near(b.left, 475) && near(b.top, 225));
         check('no toast for history', !document.querySelector('.wp-toast'));
@@ -75,7 +75,7 @@
       function () {
         frame({ type: 'sticker', id: 's2', e: 'KEKW', x: 0.25, y: 0.2, s: 2, user: 'Bob', nick: 'Bob',
                 color: '#7fd1c0', ttl_ms: 15000, evicted: [] });
-        var s2 = stk('s2'), b = s2 && box(s2.el);
+        var s2 = stk('s2'), b = s2 && layoutBox(s2.el);
         res.s2 = b && [b.left, b.top, b.width];
         check('7TV sticker is an img', !!(s2 && s2.el.querySelector('img.wp-stk-img')));
         check('sticker placed relative', b && near(b.width, 100) && near(b.left, 200) && near(b.top, 50));
@@ -83,7 +83,7 @@
         var v = document.getElementById('movie');
         v.style.width = '800px'; v.style.height = '400px';
         window.dispatchEvent(new Event('resize'));
-        b = box(s2.el);
+        b = layoutBox(s2.el);
         res.s2resized = [b.left, b.top, b.width];
         check('re-placed on resize', near(b.width, 80) && near(b.left, 160) && near(b.top, 40));
       },

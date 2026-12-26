@@ -1,15 +1,18 @@
 import { dict } from '../../shared/dict.ts';
 import { neverHeard } from '../../shared/message.ts';
 import type {
+  CopyStatesOut,
   ErrorOut,
   JoinedOut,
+  PresentOut,
   RoomMetaOut,
   ServerMessage,
+  ShowsOut,
   SubfileOut,
   SuboffsetOut
 } from '../../shared/protocol.gen.ts';
 import { channelsClose } from './channel.ts';
-import { BASE, R } from './core.ts';
+import { R } from './core.ts';
 import { whoOf } from '../home.ts';
 import { SET_KEY, seedRoomSettings } from '../kept.ts';
 import { pref, setPref } from './prefs.ts';
@@ -19,7 +22,16 @@ import { forgetAuth, signIn } from './signin.ts';
 import { status } from './stage.ts';
 import { clockStart, onClock } from './wire.ts';
 
-export function hear(m: ServerMessage, ws: WebSocket, reconnect: () => void): void {
+type FromOlderServer<M, Later extends keyof M> = Omit<M, Later> & Partial<Pick<M, Later>>;
+type Joined = FromOlderServer<JoinedOut, 'suboffsets' | 'subfiles' | 'present' | 'who' | 'shows' | 'gifs' | 'myGifs'>;
+type Heard =
+  | Exclude<ServerMessage, JoinedOut | ShowsOut | PresentOut | CopyStatesOut>
+  | Joined
+  | FromOlderServer<ShowsOut, 'shows'>
+  | FromOlderServer<PresentOut, 'users' | 'who'>
+  | FromOlderServer<CopyStatesOut, 'users'>;
+
+export function hear(m: Heard, ws: WebSocket, reconnect: () => void): void {
   switch (m.type) {
     case 'joined':
       return joined(m);
@@ -46,7 +58,7 @@ export function hear(m: ServerMessage, ws: WebSocket, reconnect: () => void): vo
     case 'room-deleted':
       ws.onclose = null;
       setPref(SET_KEY + R.roomId, null);
-      location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
+      location.href = R.BASE + '/?deleted=' + encodeURIComponent(m.user || '');
       return;
     case 'gif-search':
       R.gifSearch = !!m.id;
@@ -88,7 +100,7 @@ export function hear(m: ServerMessage, ws: WebSocket, reconnect: () => void): vo
   }
 }
 
-function joined(m: JoinedOut): void {
+function joined(m: Joined): void {
   const on = R.P,
     file = on && R.subfiles[on.item]?.key;
   R.me = m.you;
@@ -138,7 +150,7 @@ function refused(m: ErrorOut, ws: WebSocket, reconnect: () => void): void {
   switch (m.reason) {
     case 'room-deleted':
       ws.onclose = null;
-      location.href = BASE + '/?deleted=';
+      location.href = R.BASE + '/?deleted=';
       return;
     case 'not-invited':
       return shutOut(m, ws);

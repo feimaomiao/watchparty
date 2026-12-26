@@ -34,9 +34,9 @@ import { readCandidate, readCtl, readDescription, readRtc } from '../../web/src/
 import { AV, avWatch, collectStats, flowStep, statsDelta } from '../../web/src/call/stats.ts';
 import type { AvWatch, Flow, Sample, Stat } from '../../web/src/call/stats.ts';
 import {
-  AUDIO,
+  AUDIO_TIER_BPS,
   PURE_LOG_HOLD_MS,
-  VIDEO,
+  VIDEO_TIERS,
   askLimit,
   capsIdx,
   capsJson,
@@ -95,14 +95,14 @@ const sent: [name: string, tier: number, srcHeight: number, scale: number][] = [
 for (const [name, i, h, scale] of sent)
   eq(`enc video ${name}`, encodingFor('v', i, h), {
     active: true,
-    maxBitrate: there(VIDEO[i]).bps,
-    maxFramerate: there(VIDEO[i]).fps,
+    maxBitrate: there(VIDEO_TIERS[i]).bps,
+    maxFramerate: there(VIDEO_TIERS[i]).fps,
     scaleResolutionDownBy: scale
   });
 eq(
   'enc audio',
   [0, 1, 2].map(i => encodingFor('a', i)),
-  AUDIO.map(b => ({ active: true, maxBitrate: b }))
+  AUDIO_TIER_BPS.map(b => ({ active: true, maxBitrate: b }))
 );
 
 eq('effectiveCap min per kind', effectiveCap({ v: 3, a: 2 }, { v: 1, a: 2 }, { v: 2, a: 0 }), { v: 1, a: 0 });
@@ -753,7 +753,7 @@ eq(
 eq('dtx: no sdp -> as is', [loosely(withDtx, undefined), withDtx('')], [undefined, '']);
 
 const D = DUCK,
-  DUCK0 = { armMs: 0, holdMs: 0, depth: 0 };
+  DUCK0 = { loudMs: 0, holdLeftMs: 0, depth: 0 };
 const feed = (st: Duck, db: number, ms: number, dt = 25) => {
   for (let t = 0; t < ms; t += dt) st = duckStep(st, db, dt, D);
   return st;
@@ -777,12 +777,12 @@ eq('duck: and is under way one poll after arming', feed(DUCK0, -20, 75).depth > 
 eq('duck: a gap shorter than hold keeps the depth', feed(talk, -127, D.holdMs - 25).depth, 1);
 const released = feed(talk, -127, D.holdMs + D.releaseMs / 2);
 eq('duck: half way down half a release after hold', near(released.depth, 0.5), true);
-eq('duck: full release to 0', feed(talk, -127, D.holdMs + D.releaseMs), { armMs: 0, holdMs: 0, depth: 0 });
+eq('duck: full release to 0', feed(talk, -127, D.holdMs + D.releaseMs), { loudMs: 0, holdLeftMs: 0, depth: 0 });
 eq('duck: a voice back during release goes down again', feed(released, -20, 25).depth > released.depth, true);
 const late = duckStep(talk, -127, 1000, D);
 eq(
   "duck: one 1000 ms step while silent spends hold and release (a throttled tab can't hold a duck)",
-  [late.holdMs, near(late.depth, 1 - 400 / D.releaseMs)],
+  [late.holdLeftMs, near(late.depth, 1 - 400 / D.releaseMs)],
   [0, true]
 );
 eq('duck: the next one lets go', duckStep(late, -127, 1000, D).depth, 0);
@@ -793,7 +793,7 @@ eq('duck: hysteresis: between keep and open does not open', feed(DUCK0, between,
 eq('duck: hysteresis: but it keeps a duck open', feed(talk, between, 5000).depth, 1);
 eq('duck: hysteresis: under keep lets go', feed(talk, D.keepDb - 1, D.holdMs + D.releaseMs).depth, 0);
 eq('duck: no time passing changes nothing', duckStep(talk, -127, 0, D).depth, 1);
-eq('duck: a clock stepping back changes nothing', duckStep(talk, -127, -5000, D).holdMs, talk.holdMs);
+eq('duck: a clock stepping back changes nothing', duckStep(talk, -127, -5000, D).holdLeftMs, talk.holdLeftMs);
 
 {
   const B = BOOST,
@@ -864,6 +864,10 @@ eq('duck: a clock stepping back changes nothing', duckStep(talk, -127, -5000, D)
     boostVerdict({ stallMs: 0, quietMs: 3000, db: -20 }, { dtMs: 4000, clockMs: 4000, db: -20, peak: 0 }, B),
     { st: { stallMs: 0, quietMs: 3000, db: -20 }, fail: null }
   );
+  const late = Array.from({ length: 1000 }, (_, i) => i * 100).filter(
+    dtMs => boostVerdict({ ...z, db: -20 }, { dtMs, clockMs: 0, db: -20, peak: 0 }, B).fail
+  );
+  eq('boost: no one tick fails a voice, however late it comes', late, []);
   const beat = (every: number, phase: number, dt: number, plays: boolean) => {
     const loud = (t: number) => ((t % every) + every) % every < 120,
       level = (t: number) => (loud(t) ? -20 : -127);

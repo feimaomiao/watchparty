@@ -85,19 +85,19 @@ eq('a call can be started', [now().call, now().callText, now().inCall], ['idle',
 eq('the microphone of a call that is over is no one’s', [now().mic, now().cam], [true, false]);
 
 D.toggleCallMenu();
-eq('open', [now().menu, now().menuUp], [true, false]);
+eq('open', [now().callMenuOpen, now().callMenuUp], [true, false]);
 D.toggleCallMenu(false);
 top = 700;
 D.toggleCallMenu();
-eq('upwards from the lower half', [now().menu, now().menuUp], [true, true]);
+eq('upwards from the lower half', [now().callMenuOpen, now().callMenuUp], [true, true]);
 D.join(true);
-eq('it closes, and the join is asked for in the same click', [now().menu, called], [false, ['join true']]);
+eq('it closes, and the join is asked for in the same click', [now().callMenuOpen, called], [false, ['join true']]);
 D.toggleCallMenu(true);
 const was = state.callSnap;
 say(null);
-eq('nothing to choose once there is no call to join', [now().menu, now().callOff], [false, true]);
+eq('nothing to choose once there is no call to join', [now().callMenuOpen, now().callOff], [false, true]);
 D.toggleCallMenu();
-eq('nor to open', now().menu, false);
+eq('nor to open', now().callMenuOpen, false);
 say(was);
 
 there(controls.get('callbtn')).focus();

@@ -12,15 +12,27 @@
   --wp-light-fill-rgb: 255, 180, 84;
   --wp-sans: ui-sans-serif, -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
   --wp-serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+  --wp-z-fx: 2147482990;
+  --wp-z-stage: 2147482999;
+  --wp-z-panel: 2147483000;
+  --wp-z-float: 2147483001;
+  --wp-z-dock: 2147483002;
+  --wp-z-tray: 2147483003;
+  --wp-z-drag: 2147483004;
   --wp-z-pop: 2147483050;
+  --wp-z-nav-scrim: 2147483060;
+  --wp-z-nav: 2147483061;
+  --wp-z-settings: 2147483062;
   --wp-z-ui: 2147483150;
+  --wp-z-toast: 2147483160;
+  --wp-z-signin: 2147483200;
 }
 /* A custom property is worked out where it is declared, so a dark area would otherwise inherit the light page's. */
 :root, .wp-dark {
   --wp-accent-rgb: var(--wp-dark-accent-rgb);
   --wp-base-rgb: var(--wp-dark-base-rgb);
   --wp-ink-rgb: 255, 255, 255;
-  --wp-tint-rgb: var(--wp-accent-rgb);
+  --wp-highlight-rgb: var(--wp-accent-rgb);
   --wp-paper-rgb: 0, 0, 0;
   --wp-text-rgb: 233, 233, 239;
   --wp-live-rgb: 110, 231, 168;
@@ -40,7 +52,8 @@
   --wp-dim: rgba(var(--wp-text-rgb), .55);
   --wp-faint: rgba(var(--wp-text-rgb), .50);
   --wp-accent: rgb(var(--wp-accent-rgb));
-  --wp-accent-soft: rgba(var(--wp-tint-rgb), .14);
+  --wp-accent-soft: rgba(var(--wp-highlight-rgb), .14);
+  --wp-accent-flash: rgba(var(--wp-highlight-rgb), .28);
   --wp-accent-hi: #ffc373;
   --wp-accent-text: #ffd7a1;
   --wp-fill: var(--wp-accent);
@@ -59,7 +72,7 @@
   --wp-accent-rgb: var(--wp-light-accent-rgb);
   --wp-base-rgb: var(--wp-light-base-rgb);
   --wp-ink-rgb: 0, 0, 0;
-  --wp-tint-rgb: var(--wp-light-fill-rgb);
+  --wp-highlight-rgb: var(--wp-light-fill-rgb);
   --wp-paper-rgb: 255, 255, 255;
   --wp-text-rgb: 28, 28, 34;
   --wp-live-rgb: 8, 107, 60;
@@ -76,7 +89,7 @@
   --wp-line-soft: rgba(var(--wp-ink-rgb), .09);
   --wp-dim: rgba(var(--wp-text-rgb), .72);
   --wp-faint: rgba(var(--wp-text-rgb), .66);
-  --wp-accent-soft: rgba(var(--wp-tint-rgb), .18);
+  --wp-accent-soft: rgba(var(--wp-highlight-rgb), .18);
   --wp-fill: rgb(var(--wp-light-fill-rgb));
   --wp-on-accent: rgb(20, 20, 26);
   --wp-accent-hi: rgb(var(--wp-light-fill-rgb));
@@ -197,13 +210,13 @@ body.wp-shut :is(#wp-find, #wp-showsbtn, #wp-copy, #wp-bar, .wp-dock) { display:
 #wp-info { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden;
   animation: wp-info-in .45s ease both; }
 @keyframes wp-info-in { from { opacity: 0; } }
-#wp-info::before { content: ''; position: absolute; inset: 0; transition: opacity .6s ease;
+#wp-info::before { content: ''; position: absolute; inset: 0; transition: opacity var(--wp-fade) ease;
   background: radial-gradient(ellipse at 30% 40%, var(--wp-elev) 0%, var(--wp-deep) 72%); }
 #wp-info[hidden] { display: none; }
 #wp-info.wp-info-out { pointer-events: none; }
-#wp-info-body, .wp-info-scrim, #wp-infocall { transition: opacity .6s ease; }
+#wp-info-body, .wp-info-scrim, #wp-infocall { transition: opacity var(--wp-fade) ease; }
 #wp-info.wp-info-out::before, #wp-info.wp-info-out > * { opacity: 0; }
-#wp-info.wp-info-out .wp-info-art { transition: opacity .6s ease; }
+#wp-info.wp-info-out .wp-info-art { transition: opacity var(--wp-fade) ease; }
 #wp-info.wp-info-out #wp-info-body, #wp-info.wp-info-out .wp-info-scrim { transition-delay: var(--wp-linger, 0s); }
 body.wp-info-on #wp-status { display: none; }
 .wp-info-art { position: absolute; inset: 0; background: center 28% / cover no-repeat; opacity: 0; transform: scale(1.035);
@@ -259,7 +272,7 @@ body.wp-fs:not(.wp-idle) #wp-skipbox { bottom: 74px; }
 body.wp-open #wp-room { width: calc(100vw - var(--wp-w)); }
 body.wp-open.wp-side-left #wp-room { margin-left: var(--wp-w); }
 
-#wp-signin { position: fixed; inset: 0; z-index: 2147483200; display: flex; flex-direction: column;
+#wp-signin { position: fixed; inset: 0; z-index: var(--wp-z-signin); display: flex; flex-direction: column;
   align-items: center; justify-content: center; text-align: center; padding: 16px;
   background: radial-gradient(ellipse at 50% 38%, var(--wp-elev) 0%, var(--bg) 66%); }
 #wp-signin[hidden] { display: none; }
@@ -291,9 +304,9 @@ body.wp-home-mode #wp-room { display: none; }
   background: rgba(var(--wp-base-rgb), .82); }
 
 #wp-navscrim, #wp-nav { color-scheme: var(--wp-scheme); }
-#wp-navscrim { position: fixed; inset: 0; z-index: 2147483060; background: rgba(5, 5, 8, calc(.6 * var(--wp-scrim))); opacity: 0; pointer-events: none;
+#wp-navscrim { position: fixed; inset: 0; z-index: var(--wp-z-nav-scrim); background: rgba(5, 5, 8, calc(.6 * var(--wp-scrim))); opacity: 0; pointer-events: none;
   transition: opacity .2s ease; }
-#wp-nav { position: fixed; z-index: 2147483061; top: 0; bottom: 0; left: 0; box-sizing: border-box; width: min(280px, 84vw);
+#wp-nav { position: fixed; z-index: var(--wp-z-nav); top: 0; bottom: 0; left: 0; box-sizing: border-box; width: min(280px, 84vw);
   display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; overflow-y: auto; background: var(--panel);
   border-right: 1px solid var(--line); box-shadow: 12px 0 32px rgba(0, 0, 0, calc(.5 * var(--wp-shadow)));
   transform: translateX(-100%); visibility: hidden; transition: transform .2s ease, visibility 0s .2s; }
@@ -315,7 +328,7 @@ body.wp-home-mode #wp-room { display: none; }
   #wp-nav, #wp-nav.wp-nav-in, #wp-navscrim { transition: none; }
 }
 
-#wp-settings { position: fixed; z-index: 2147483062; top: 0; bottom: 0; left: 0; box-sizing: border-box; width: min(740px, 100vw);
+#wp-settings { position: fixed; z-index: var(--wp-z-settings); top: 0; bottom: 0; left: 0; box-sizing: border-box; width: min(740px, 100vw);
   display: grid; grid-template: "top body" auto "side body" minmax(0, 1fr) / 212px minmax(0, 1fr);
   background: var(--panel); border-right: 1px solid var(--line);
   box-shadow: 12px 0 32px rgba(0, 0, 0, calc(.5 * var(--wp-shadow))); color: var(--text); color-scheme: var(--wp-scheme); accent-color: var(--accent); font-size: 14px; }
@@ -650,6 +663,6 @@ a.wp-hero-go:focus-visible, button.wp-hero-go:focus-visible { outline: 2px solid
 .wp-edit-box h2 { margin: 0 0 10px; font: 600 18px var(--wp-serif); }
 #wp-edit-note { margin: 0 0 14px; line-height: 1.5; }
 
-.wp-lc-toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 2147483160;
+.wp-lc-toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: var(--wp-z-toast);
   background: rgba(20, 21, 24, .92); color: #fff; padding: 8px 14px; border-radius: 18px; font: 13px system-ui, sans-serif;
   pointer-events: none; transition: opacity .4s; }

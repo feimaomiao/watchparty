@@ -11,6 +11,7 @@ from typing import (
     TYPE_CHECKING,
     Annotated,
     Literal,
+    NamedTuple,
     NotRequired,
     Required,
     TypedDict,
@@ -160,6 +161,17 @@ class CallRow(CallDetails):
     t: Required[float]
 
 
+class PairKey(NamedTuple):
+    group: str
+    user: str
+    peer: str
+
+
+class SocketPeer(NamedTuple):
+    ws_key: int
+    peer: str
+
+
 def _bounds(shape: type, of: type) -> dict[str, tuple[float, ...]]:
     hints = get_type_hints(shape, include_extras=True)
     return {k: t.__metadata__ for k, t in hints.items() if get_origin(t) is Annotated and t.__origin__ is of}
@@ -277,9 +289,9 @@ class CallLog:
         self.live: dict[str, Session] = {}
         self.done: deque[Session] = deque(maxlen=SESSION_KEEP)
         self.stats: deque[StatsRow] = deque(maxlen=STATS_KEEP)
-        self.latest: dict[tuple[str, str, str], StatsRow] = {}
+        self.latest: dict[PairKey, StatsRow] = {}
         self.events: deque[EventRow] = deque(maxlen=EVENTS_KEEP)
-        self._rate: dict[tuple[int, str], float] = {}
+        self._rate: dict[SocketPeer, float] = {}
         self._evrate: dict[int, deque[float]] = {}
         self.warned = False
 
@@ -401,7 +413,7 @@ class CallLog:
         if clean is None:
             return None
         now = self.now()
-        rk = (ws_key, clean["peer"])
+        rk = SocketPeer(ws_key, clean["peer"])
         if now - self._rate.get(rk, -1e9) < STATS_MIN_S:
             return None
         self._rate[rk] = now
@@ -413,7 +425,7 @@ class CallLog:
             if chat_rtt["jitterMs"] is not None:
                 row["chatJitterMs"] = chat_rtt["jitterMs"]
         self.stats.append(row)
-        self.latest[(group, user, clean["peer"])] = row
+        self.latest[PairKey(group, user, clean["peer"])] = row
         self._append(row)
         return row
 
@@ -439,14 +451,14 @@ class CallLog:
 
     def forget_socket(self, ws_key: int) -> None:
         self._evrate.pop(ws_key, None)
-        for k in [k for k in self._rate if k[0] == ws_key]:
+        for k in [k for k in self._rate if k.ws_key == ws_key]:
             self._rate.pop(k, None)
 
     def view(self, rosters: dict[str, list[RosterEntry]] | None = None) -> CallsView:
         now = self.now()
         live: list[LiveView] = []
         for g, s in self.live.items():
-            pairs = [r for (gg, _, _), r in self.latest.items() if gg == g and now - r["t"] < STATS_FRESH_S]
+            pairs = [r for k, r in self.latest.items() if k.group == g and now - r["t"] < STATS_FRESH_S]
             pairs.sort(key=lambda r: (r["user"], r["peer"]))
             live.append(LiveView(**_session_out(s, now), roster=(rosters or {}).get(g, []), pairs=pairs))
         done = [_session_out(s, now) for s in reversed(self.done)]

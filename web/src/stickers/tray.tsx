@@ -45,14 +45,15 @@ function ensureTray(): HTMLElement {
   mount(el, <Picker model={trayPicker} gifs={gifSearch} at={HERE} />);
   document.addEventListener('mousedown', function (e) {
     const at = e.target instanceof Node ? e.target : null;
-    if (dockStore.get().tray && !state.stkDrag && !el.contains(at) && !dockButton()?.contains(at)) toggleTray(false);
+    if (dockStore.get().stickerTrayOpen && !state.stkDrag && !el.contains(at) && !dockButton()?.contains(at))
+      toggleTray(false);
   });
   return el;
 }
-export function toggleTray(open = !dockStore.get().tray): void {
+export function toggleTray(open = !dockStore.get().stickerTrayOpen): void {
   const el = ensureTray();
   el.style.display = open ? '' : 'none';
-  drawDock({ tray: open });
+  drawDock({ stickerTrayOpen: open });
   if (open) {
     toggleCallMenu(false);
     openPicker(el, trayPicker);
@@ -62,7 +63,7 @@ export function toggleTray(open = !dockStore.get().tray): void {
 }
 export function placeTray(): void {
   const { dock } = state;
-  if (!tray || !dock || !dockStore.get().tray) return;
+  if (!tray || !dock || !dockStore.get().stickerTrayOpen) return;
   const { left, top } = placeBeside(
     dock.getBoundingClientRect(),
     { width: tray.offsetWidth, height: tray.offsetHeight },

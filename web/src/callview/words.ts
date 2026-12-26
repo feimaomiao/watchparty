@@ -1,8 +1,8 @@
 import type { JoinFailure } from '../call/errors.ts';
-import type { DeviceKind } from '../call/types.ts';
 import type { Cap } from '../call/tiers.ts';
 import type { PeerView, Snapshot } from '../call/view.ts';
 import type { CallButton } from '../overlay/app.ts';
+import type { DeviceKind } from '../shared/devices.ts';
 
 export const VIDEO_LABELS: Readonly<Record<Cap['v'], string>> = {
   off: 'Off',

@@ -1,10 +1,10 @@
 import { codeOf } from '../shared/errors.ts';
 import { emit } from './page.ts';
-import { canResume, reloadFree } from './record.ts';
+import { canResume, folderTag, ourFolderTag, reloadFree } from './record.ts';
 import { copyEvent, heldSoon } from './report.ts';
 import { freeServerCopy, slotCall } from './slot.ts';
 import { st } from './state.ts';
-import { OWN_DIR_RE, heldJobs, listDirs, readIndex, root, saveIndex, useIndex, withLock } from './store.ts';
+import { heldJobs, listDirs, readIndex, root, saveIndex, useIndex, withLock } from './store.ts';
 
 export function loadIndex(interactive: boolean): Promise<void> {
   return root(interactive)
@@ -16,11 +16,11 @@ export function loadIndex(interactive: boolean): Promise<void> {
     .then(emit);
 }
 function tidy(dir: FileSystemDirectoryHandle, names: string[], held: Set<string>): Promise<void> {
-  return withLock('wp-lc-index', () => readIndex(dir, true)).then(j => {
+  return withLock('wp-lc-index', () => readIndex(dir)).then(j => {
     useIndex(j);
     let changed = false;
     const used = new Set<string>(),
-      busy = new Set([...held].map(k => k.slice(0, 8)));
+      busy = new Set([...held].map(folderTag));
     const drop = (name: string) => {
       dir.removeEntry(name, { recursive: true }).catch(() => {});
     };
@@ -45,11 +45,13 @@ function tidy(dir: FileSystemDirectoryHandle, names: string[], held: Set<string>
       }
     }
     for (const r of Object.values(j.rolls)) used.add(r.dir);
-    for (const n of names)
-      if (OWN_DIR_RE.test(n) && !used.has(n) && !busy.has(n.slice(-9, -1))) {
+    for (const n of names) {
+      const ours = ourFolderTag(n);
+      if (ours && !used.has(n) && !busy.has(ours)) {
         drop(n);
         copyEvent('cleaned', { name: n.slice(0, 120) }, 'orphan', null, true);
       }
+    }
     if (changed) void saveIndex();
     heldSoon('start');
   });

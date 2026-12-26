@@ -11,7 +11,7 @@ export interface Voice {
   readonly muted: boolean;
 }
 export interface DockShown {
-  chat: boolean;
+  chatOpen: boolean;
   unread: string;
   call: CallButton['state'];
   callText: string;
@@ -21,20 +21,20 @@ export interface DockShown {
   mic: boolean;
   cam: boolean;
   pure: boolean;
-  tab: boolean;
+  videoInTab: boolean;
   voices: readonly Voice[];
   more: readonly MoreChip[];
   moreOpen: boolean;
   blocked: boolean;
   saving: boolean;
   settings: boolean;
-  menu: boolean;
-  menuUp: boolean;
-  tray: boolean;
+  callMenuOpen: boolean;
+  callMenuUp: boolean;
+  stickerTrayOpen: boolean;
   cool: number;
 }
 export const NOTHING: DockShown = {
-  chat: false,
+  chatOpen: false,
   unread: '',
   call: 'hidden',
   callText: '',
@@ -44,20 +44,20 @@ export const NOTHING: DockShown = {
   mic: true,
   cam: false,
   pure: false,
-  tab: false,
+  videoInTab: false,
   voices: [],
   more: [],
   moreOpen: false,
   blocked: false,
   saving: false,
   settings: false,
-  menu: false,
-  menuUp: false,
-  tray: false,
+  callMenuOpen: false,
+  callMenuUp: false,
+  stickerTrayOpen: false,
   cool: 0
 };
 
-export function callShown(snap: Snapshot | null, button: CallButton, pure: boolean, tab: boolean) {
+export function callShown(snap: Snapshot | null, button: CallButton, pure: boolean, videoInTab: boolean) {
   const inCall = !!snap?.inCall;
   return {
     call: button.state,
@@ -68,7 +68,7 @@ export function callShown(snap: Snapshot | null, button: CallButton, pure: boole
     mic: !inCall || snap.local.mic,
     cam: inCall && snap.local.cam,
     pure: inCall && pure,
-    tab,
+    videoInTab,
     voices: inCall ? voicesOf(snap.peers) : [],
     blocked: !!snap?.audioBlocked,
     saving: !!snap && snap.pressure >= 2

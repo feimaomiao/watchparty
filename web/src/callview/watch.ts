@@ -1,12 +1,13 @@
 import type { PeerView } from '../call/view.ts';
+import type { FrameCount, TileTrouble } from '../overlay/app.ts';
 
 export interface Look {
-  frames: number | null;
+  frames: FrameCount;
   n: number;
 }
 
 const HEAL_AFTER = 2;
-export function judged(prev: Look, frames: number | null, flags: string[]): { look: Look; heal: boolean } {
+export function judged(prev: Look, frames: FrameCount, flags: readonly TileTrouble[]): { look: Look; heal: boolean } {
   const n = flags.length ? prev.n + 1 : 0,
     heal = n >= HEAL_AFTER;
   return { look: { frames, n: heal ? 0 : n }, heal };

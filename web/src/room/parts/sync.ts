@@ -1,8 +1,8 @@
 import type { Item } from '../../shared/jellyfin.ts';
 import type { TlWaitingOut } from '../../shared/protocol.gen.ts';
-import type { RoomSync, Timeline } from '../app.ts';
+import type { CmdVia, RoomSync, Timeline } from '../app.ts';
 import { forgetSaid } from '../said.ts';
-import { leftShow } from '../shows.ts';
+import { leftNextWatched } from '../shows.ts';
 import { say } from '../shown.ts';
 import { timelineNote } from '../status-line.ts';
 import { dropHeld, hostPauses, targetPos } from '../timeline.ts';
@@ -99,7 +99,7 @@ function noteLeft(prev: Timeline | null, tl: Timeline | null, quiet: boolean): v
 function settleLeft(now: Item | null): void {
   const l = R.leftItem;
   R.leftItem = null;
-  if (l && leftShow(l, now, R.showOf(l.series))) R.advanceShow(l.series, l.item, 1);
+  if (l && leftNextWatched(l, now, R.showOf(l.series))) R.advanceShow(l.series, l.item, 1);
 }
 function onWaiting(m: TlWaitingOut): void {
   if (m.rev !== R.TL?.rev) return;
@@ -139,13 +139,13 @@ function tick(): void {
 
 const REFOCUS_MS = 500;
 let focusAt = 0;
-function cameBy(from: string | Event | undefined): string {
+function cameBy(from: CmdVia | Event | undefined): CmdVia {
   if (typeof from === 'string') return from;
   const on = from?.currentTarget;
   if (!on || !('tagName' in on) || on.tagName !== 'VIDEO') return 'button';
   return Date.now() - focusAt < REFOCUS_MS ? 'refocus' : 'picture';
 }
-function togglePlay(from?: string | Event): void {
+function togglePlay(from?: CmdVia | Event): void {
   const via = cameBy(from),
     tl = R.TL;
   if (!tl?.item || R.P?.needGesture) return;

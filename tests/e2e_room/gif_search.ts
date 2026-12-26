@@ -226,7 +226,7 @@ try {
     chat
   );
   await shot(A, 'chat.png');
-  await L.sleep(1200);
+  await L.sleep(L.PAST_HISTORY_SAVE_MS);
   await enter(A);
   const old = await inChat(A);
   L.ck('2 ...and in hers from the history', !!old && old.url === URL3, old);
@@ -336,7 +336,7 @@ try {
     { frames: told.frames.length, requests: told.requests.length, console: told.console.length }
   );
   await enter(B);
-  await L.sleep(1200);
+  await L.sleep(L.PAST_HISTORY_SAVE_MS);
   const files = fs
       .readdirSync(srv.dir, { recursive: true, encoding: 'utf8' })
       .filter(f => fs.statSync(path.join(srv.dir, f)).isFile()),

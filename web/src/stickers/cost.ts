@@ -1,4 +1,5 @@
-import { STICKER_BUDGET, stickerCost } from '../overlay/stickers.ts';
+import { stickerCost } from '../overlay/stickers.ts';
+import { STICKER_BUDGET } from '../shared/limits.gen.ts';
 
 export function costText(scale: number, used: number, coolMs: number): string {
   if (coolMs > 0) return 'wait ' + Math.ceil(coolMs / 1000) + ' s';

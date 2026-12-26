@@ -18,12 +18,12 @@ export function refreshNowPlaying(): void {
 }
 
 function applyNick(arg: string): void {
-  if (!sendControl({ type: 'nick', nick: cleanNick(arg) })) say('— not connected; nickname not changed —');
+  if (!sendControl({ type: 'nick', nick: cleanNick(arg) })) say('not connected; nickname not changed');
 }
 function applyColor(arg: string): void {
   const hex = arg ? parseColor(arg) : '';
-  if (hex === null) say('— unknown color —');
-  else if (!sendControl({ type: 'color', color: hex })) say('— not connected; color not changed —');
+  if (hex === null) say('unknown color');
+  else if (!sendControl({ type: 'color', color: hex })) say('not connected; color not changed');
 }
 export function sendMsg(what: { text: string } | { gif: GifAsk }): boolean {
   if (state.ws?.readyState !== 1) return false;
@@ -40,7 +40,7 @@ export function sendMsg(what: { text: string } | { gif: GifAsk }): boolean {
   return true;
 }
 export function sendGif(g: PickGif): void {
-  if (!sendMsg('kind' in g ? { gif: gifAsk(g) } : { text: g.name })) say('— not connected; GIF not sent —');
+  if (!sendMsg('kind' in g ? { gif: gifAsk(g) } : { text: g.name })) say('not connected; GIF not sent');
   show({ picker: false });
   focusBox();
 }
@@ -58,6 +58,6 @@ export function submit(written: string): boolean {
     stopTyping();
     return true;
   }
-  say('— not connected; message not sent —');
+  say('not connected; message not sent');
   return false;
 }

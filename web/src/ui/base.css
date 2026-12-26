@@ -49,6 +49,7 @@
 
   /* cn() takes a text-<name> that is not one of Tailwind's own for a color. */
   --spacing: 4px;
+  --breakpoint-wide: 841px;
   --text-*: initial;
   --text-xs: 12px;
   --text-sm: 13px;

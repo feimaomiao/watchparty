@@ -1,5 +1,5 @@
-import type { DeviceList } from '../call/devices.ts';
-import type { Box, CamState, Roster } from '../overlay/app.ts';
+import type { Box, CamState, FrameCount, Roster } from '../overlay/app.ts';
+import type { DeviceList } from '../shared/devices.ts';
 import type { CamPlace } from './flight.ts';
 import type { Look } from './watch.ts';
 
@@ -16,7 +16,7 @@ export interface Tile {
   pip: boolean;
   user: string | null;
   shownAt: number;
-  frames: number | null;
+  frames: FrameCount;
   rvfc: number;
   popZ: number;
   fly: Flight | null;

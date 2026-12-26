@@ -1,6 +1,7 @@
 import { codeOf } from '../../shared/errors.ts';
 import type { Item } from '../../shared/jellyfin.ts';
 import type { RollStatus } from '../app.ts';
+import { isDeleted, markDeleted } from '../index-file.ts';
 import { emit, toast } from '../page.ts';
 import { rollBytes } from '../record.ts';
 import { allHere } from '../roll-plan.ts';
@@ -23,7 +24,7 @@ export function prefetch(item: Item, pos: number): boolean {
   if (item?.Type !== 'Movie' || !playCopies() || streamOnly()) return false;
   const id = String(item.Id).toLowerCase(),
     now = Date.now();
-  if ((st.idx?.done?.[id] ?? 0) > 0) return false;
+  if (isDeleted(st.idx?.done, id)) return false;
   if (settle(id)) return true;
   if (filled(id)) return false;
   if (now - (tried.get(id) ?? 0) < PREFETCH_RETRY_MS) return false;
@@ -166,7 +167,7 @@ export function removePieces(itemId: string): Promise<void> {
     r = rolls()[id];
   if (pieces.cur?.itemId === id) close(pieces.cur, 'stopped');
   if (!r || !st.idx) return Promise.resolve();
-  st.idx.done[id] = Date.now();
+  markDeleted(st.idx.done, id);
   return root(false)
     .then(
       dir => dir.removeEntry(r.dir, { recursive: true }).catch(() => {}),

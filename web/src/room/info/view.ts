@@ -5,7 +5,7 @@ import { el } from '../dom.ts';
 import { titleLinger } from '../info.ts';
 import { keyOf } from '../shows.ts';
 import { targetPos } from '../timeline.ts';
-import { BASE, R } from '../page/core.ts';
+import { R } from '../page/core.ts';
 import { createItems } from './items.ts';
 import { createSlot } from './slot.ts';
 import type { Mode, Stage } from './stage.ts';
@@ -188,7 +188,7 @@ export function createInfoView(stage: Stage): InfoView {
           R.openSettings('shows');
           break;
         case 'rooms':
-          location.href = BASE + '/';
+          location.href = R.BASE + '/';
       }
     }
   };

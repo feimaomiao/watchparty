@@ -1,6 +1,5 @@
 import type { Player } from '../app.ts';
 import { el } from '../dom.ts';
-import { AFRESH } from '../loading.ts';
 import { subtitlePath } from '../jellyfin-address.ts';
 import { cuesAt, parseVtt } from '../subtitles.ts';
 import type { Cue } from '../subtitles.ts';
@@ -46,7 +45,7 @@ export function setSub(index: number): void {
   scheduleSync(p, s ? index : null, kind);
   const burn = kind === 'burn' ? index : undefined;
   if ((p.burn ?? undefined) !== burn) {
-    R.loadAgain(p, { ...AFRESH, sub: index, burn, trigger: 'track' });
+    R.loadAgain(p, { kind: 'pick', sub: index, burn });
     return;
   }
   if (!s || !kind || kind === 'burn') return;
