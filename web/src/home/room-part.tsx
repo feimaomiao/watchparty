@@ -1,45 +1,42 @@
 // Settings, This room. Its colors and GIFs are drawn by others, in the places they have here.
-import { useRef } from 'react';
+import { cn } from 'cn';
 import { useStore } from '../ui/use-store.ts';
 import { GuestPicker } from './guest-picker.tsx';
 import type { Guests } from './guests.ts';
 import { TextSetting } from './text-setting.tsx';
 import type { ThisRoom } from './this-room.ts';
 import { WatchSettings } from './watch-settings.tsx';
+import { Button } from '../ui/button.tsx';
 
 function WhoCanJoin({ guests, save }: { guests: Guests; save: () => void }) {
   const dirty = useStore(guests.store, s => s.dirty),
-    saved = useStore(guests.store, s => s.saved),
-    picker = useRef<HTMLDivElement>(null);
+    saved = useStore(guests.store, s => s.saved);
   return (
     <>
-      <div id="wp-roomguests" ref={picker}>
+      <div id="wp-roomguests">
         <GuestPicker guests={guests} />
       </div>
-      <div className="wp-guests-save">
+      {/* (the one setting here with a Save: it comes with the first change, and stays in sight until it is pressed) */}
+      <div className={cn('wp-guests-save', dirty && 'wp-guests-dirty')} hidden={!dirty && !saved}>
         <span id="wp-guests-note" role="status">
-          {dirty ? 'Not saved yet' : saved ? 'Saved' : ''}
+          {dirty ? 'Who can join is not saved yet' : saved ? 'Saved' : ''}
         </span>
-        <button
+        <Button
           id="wp-guests-save"
+          variant={dirty ? 'primary' : 'plain'}
           className="wp-set-btn"
-          type="button"
           disabled={!dirty}
-          onClick={() => {
-            save();
-            // (it is off now, and would lose the keyboard)
-            if (!guests.store.get().dirty) picker.current?.querySelector<HTMLElement>('input:checked')?.focus();
-          }}
+          onClick={save}
         >
           Save
-        </button>
+        </Button>
       </div>
     </>
   );
 }
 
-export function RoomPart({ room, remove }: { room: ThisRoom; remove: () => void }) {
-  const { name, watching, gifSearch, mine, guests } = useStore(room.store, s => s);
+export function RoomPart({ room }: { room: ThisRoom }) {
+  const { name, watching, gifSearch, mine, guests, deleting, note } = useStore(room.store, s => s);
   return (
     <>
       <div className="wp-set-item">
@@ -66,9 +63,17 @@ export function RoomPart({ room, remove }: { room: ThisRoom; remove: () => void 
           <span className="wp-set-name">
             Delete this room<small>Its chat, shows, GIFs and place go too, for everyone.</small>
           </span>
-          <button id="wp-delroom" className="wp-set-btn wp-danger" type="button" onClick={remove}>
+          <Button
+            id="wp-delroom"
+            className="wp-set-btn text-alert"
+            onClick={() => void room.remove()}
+            disabled={deleting}
+          >
             Delete room
-          </button>
+          </Button>
+        </div>
+        <div role="alert" className="wp-set-note wp-set-warn empty:hidden">
+          {note}
         </div>
       </div>
     </>

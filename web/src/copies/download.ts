@@ -15,7 +15,8 @@ import { BASE, err, resolved, st } from './state.ts';
 import { freeSpace, holdJob, readIndex, revoke, root, saveIndex, useIndex } from './store.ts';
 import { freshDir, netWait, noteCut, transfer } from './transfer.ts';
 import { verify } from './verify.ts';
-import { explain, fmtBytes } from './words.ts';
+import { sizeText } from '../shared/size.ts';
+import { explain } from './words.ts';
 
 /** What stopped a download: its error's code, or a word for why it didn't begin. Nothing: it's here. */
 export type Stopped = string | number | undefined;
@@ -90,7 +91,7 @@ async function run(job: Job, itemId: string, auto: boolean): Promise<Stopped> {
     const done = st.idx?.done;
     if (!auto && done?.[itemId] && done[itemId] > 0) done[itemId] = -Date.now(); // fetched by hand: ahead again
     st.job = null;
-    st.note = 'Saved ' + rec.name + ' (' + fmtBytes(rec.bytes) + ').';
+    st.note = 'Saved ' + rec.name + ' (' + sizeText(rec.bytes) + ').';
     copyReport(job, plan, 'done');
     await saveIndex();
     emit();
@@ -139,17 +140,17 @@ async function prepare(job: Job, plan: Plan, dir: FileSystemDirectoryHandle, aut
   const have = before && before.kind === plan.how && before.msId === plan.msId && !before.stale ? before.bytes : 0;
   const need = (plan.expected || plan.estimate || 0) - have;
   if (free != null && need > free * 0.95)
-    throw err('space', 'needs ' + fmtBytes(need) + ", this browser's storage has " + fmtBytes(free) + ' free');
+    throw err('space', 'needs ' + sizeText(need) + ", this browser's storage has " + sizeText(free) + ' free');
   // (episodes only once a size was picked: one set by default would stop what downloaded ahead before it existed)
   if (auto && (pref('wp_lc_budget_gb', '') !== '' || plan.item.Type === 'Movie') && usedBytes() + need > budget())
     throw err(
       'budget',
       'needs ' +
-        fmtBytes(need) +
+        sizeText(need) +
         ', and party copies here may use ' +
-        fmtBytes(budget()) +
+        sizeText(budget()) +
         ' (' +
-        fmtBytes(usedBytes()) +
+        sizeText(usedBytes()) +
         ' used)'
     );
   // (not waited for: Firefox asks the viewer, who may never answer)

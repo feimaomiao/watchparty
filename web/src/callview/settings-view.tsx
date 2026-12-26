@@ -3,12 +3,11 @@
 import { memo, type ReactNode } from 'react';
 import type { DeviceKind } from '../call/types.ts';
 import { CAM_MAX } from '../overlay/cams.ts';
-import { Button } from '../ui/button.tsx';
+import { Button, PlainButton } from '../ui/button.tsx';
 import { PickInput } from '../ui/pick-input.tsx';
 import { Segmented } from '../ui/segmented.tsx';
 import { Choose, Setting, SettingTick } from '../ui/setting.tsx';
 import { useStore } from '../ui/use-store.ts';
-import { Press } from './press.tsx';
 import type { Person, SettingsShown } from './settings-shown.ts';
 import { settingsStore } from './settings-draw.ts';
 import { call, chat, devices } from './settings.ts';
@@ -188,7 +187,7 @@ const InCall = memo(function InCall({ person: p }: { person: Person }) {
         onPick={nothing}
       />
       <span className="wp-person-pct">{loud}</span>
-      <Press
+      <PlainButton
         className="wp-cb wp-person-mute"
         data-wp-icon={p.muted ? 'volume_off' : 'volume_up'}
         title={p.muted ? 'Unmute (only for you)' : 'Mute (only for you)'}

@@ -45,7 +45,7 @@ function Row({ row, form }: { row: FormRow; form: Form }) {
 }
 
 function Editor({ form }: { form: Form }) {
-  const { name, rows, watching, saving } = useStore(form.store, s => s),
+  const { name, rows, watching, saving, note } = useStore(form.store, s => s),
     field = useRef<HTMLInputElement>(null);
   return (
     <div id="wp-editor">
@@ -84,6 +84,10 @@ function Editor({ form }: { form: Form }) {
         <GuestPicker guests={form.guests} />
       </details>
       <div className="wp-ed-foot">
+        {/* (in the foot, which stays in sight however far the options are scrolled) */}
+        <div role="alert" data-wp="ednote" className="mr-auto self-center text-sm text-alert">
+          {note}
+        </div>
         <DialogClose>Cancel</DialogClose>
         <Button
           variant="primary"

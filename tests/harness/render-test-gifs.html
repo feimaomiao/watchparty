@@ -53,10 +53,12 @@
     var emotes = /emotes\.json/.test(String(url));
     return Promise.resolve({ ok: true, json: function () { return Promise.resolve(emotes ? { rev: rev, emotes: MAP } : {}); } });
   };
+  // Chrome draws next to no frames under run-tests.sh's virtual time, and Base UI waits for one before a dialog goes
+  window.requestAnimationFrame = function (f) { return setTimeout(function () { f(performance.now()); }, 16); };
+  window.cancelAnimationFrame = clearTimeout;
   fakeSocket();
   window.__wpHost.gifForm = function (box, mine, done) { window.__wpRoomApp.gifForm(box, mine, done); };
   window.__wpHost.picture = function () { return document.getElementById('wp-stage'); };
-  window.confirm = function () { return true; };
 </script>
 <script src="../../web/dist/ui-base.js"></script>
 <script>
@@ -114,6 +116,14 @@
   }
   function refusal(status, type, text) {
     return Object.assign(new Error('http'), { code: 'http', res: new Response(text, { status: status, headers: { 'Content-Type': type } }) });
+  }
+  // "Are you sure?", answered: what was asked, and the page a moment later
+  function answer(yes) {
+    var said = one('#wp-ask').textContent;
+    one('#wp-ask [data-wp="' + (yes ? 'askyes' : 'askno') + '"]').click();
+    return (function gone(n) { // (it is on the page for a few frames more)
+      return !one('#wp-ask') || !n ? said : wait(50).then(function () { return gone(n - 1); });
+    })(60);
   }
   function off(b) { return b.disabled || b.getAttribute('aria-disabled') === 'true'; }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -271,18 +281,28 @@
     pickFile(f, 'mine.gif');
     var name = one('.wp-gifform-name', f);
     typeIn(name, 'half-typed');
-    all('.wp-gif-row button', box)[1].click();
-    ok('asked to remove it', asked[3].method === 'DELETE' && asked[3].path === '/rooms/harness1/gifs/' + DOG.id);
-    name.focus();
-    asked[3].yes(null);
-    list([WIDE, DANCE], 'remove', 'party_dog', 'Alice');
-    ok('the list follows, the form stays', all('.wp-gif-row', box).length === 2 && all('.wp-gif-row', box)[0] === rows[0] &&
-      document.activeElement === name && name.value === 'half-typed');
-    var heard = 0;
-    document.addEventListener('keydown', function () { heard++; }, { once: true });
-    var esc = key(name, 'Escape');
-    ok('Escape gives it up', esc.defaultPrevented && !one('.wp-gifform', box));
-    ok('and Settings, which hears keys on the document, stays', heard === 0);
+    var drop = all('.wp-gif-row button', box)[1];
+    drop.focus();
+    drop.click();
+    return Promise.resolve(answer(false)).then(function (said) {
+      ok('the viewer is asked first, and what it does', /^Remove the GIF party_dog\?It goes for everyone here\./.test(said), said);
+      ok('Cancel: nothing is, and the focus is back', asked.length === 3 && !one('#wp-ask') && document.activeElement === drop, [asked.length, document.activeElement.outerHTML]);
+      drop.click();
+      return answer(true);
+    }).then(function () {
+      ok('asked to remove it', asked[3].method === 'DELETE' && asked[3].path === '/rooms/harness1/gifs/' + DOG.id);
+      name.focus();
+      asked[3].yes(null);
+      list([WIDE, DANCE], 'remove', 'party_dog', 'Alice');
+      ok('the list follows, the form stays', all('.wp-gif-row', box).length === 2 && all('.wp-gif-row', box)[0] === rows[0] &&
+        document.activeElement === name && name.value === 'half-typed');
+      var heard = 0;
+      document.addEventListener('keydown', function () { heard++; }, { once: true });
+      var esc = key(name, 'Escape');
+      ok('Escape gives it up', esc.defaultPrevented && !one('.wp-gifform', box));
+      ok('and Settings, which hears keys on the document, stays', heard === 0);
+    });
+  }).then(function () {
     // -- your own --
     list([WIDE, CAT], 'add', 'cat', 'bob');
     myList([MYCAT, SNAIL]);
@@ -408,12 +428,14 @@
     var f2 = one('.wp-gifform', box), n = asked.length;
     pickFile(f2, 'new one.gif');
     all('.wp-gif-row button', box)[0].click();
-    ok('asked for by its id', asked[n].method === 'DELETE' && asked[n].path === '/profile/gifs/' + MYCAT.id);
-    asked[n].yes(null);
-    key(one('.wp-gifform-name', f2), 'Enter');
-    asked[n + 1].yes(own('new_one', '9', 5, 5));
-    ok('not before the answer', shown() === 'cat,snail');
-    return wait(50).then(function () {
+    return Promise.resolve(answer(true)).then(function () {
+      ok('asked for by its id', asked[n].method === 'DELETE' && asked[n].path === '/profile/gifs/' + MYCAT.id);
+      asked[n].yes(null);
+      key(one('.wp-gifform-name', f2), 'Enter');
+      asked[n + 1].yes(own('new_one', '9', 5, 5));
+      ok('not before the answer', shown() === 'cat,snail');
+      return wait(50);
+    }).then(function () {
       ok('removed and added, as answered', shown() === 'snail,new_one' && !one('.wp-gifform', box), shown());
       ok('...and the focus is back', document.activeElement === adds);
       R.renderMyGifs([SNAIL, own('new_one', '9', 5, 5)]);

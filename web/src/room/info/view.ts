@@ -7,11 +7,11 @@ import { el } from '../dom.ts';
 import { titleLinger } from '../info.ts';
 import { keyOf } from '../shows.ts';
 import { targetPos } from '../timeline.ts';
-import { R } from '../page/core.ts';
+import { BASE, R } from '../page/core.ts';
 import { createItems } from './items.ts';
 import { createSlot } from './slot.ts';
 import type { Mode, Stage } from './stage.ts';
-import { cardSays, doingNow, emptySays, showOn, showSays, type Act, type Drawn, type Says } from './words.ts';
+import { cardSays, doingNow, emptySays, showOn, showSays, shutSays, type Act, type Drawn, type Says } from './words.ts';
 
 export interface InfoState {
   /** null: Jellyfin hasn't said yet. */
@@ -59,7 +59,7 @@ export function createInfoView(stage: Stage): InfoView {
 
   function whichMode(): Mode {
     const tl = R.TL;
-    if (!R.joined) return null;
+    if (!R.joined && !R.shut) return null;
     if (!tl?.item) {
       card = null;
       home = false;
@@ -90,6 +90,7 @@ export function createInfoView(stage: Stage): InfoView {
   const showOf = (id: string | null): ShowWire | undefined => (id ? R.SHOWS.find(x => keyOf(x) === id) : undefined);
 
   function lobby(): Drawn {
+    if (R.shut) return shutSays(R.shut);
     items.ask(R.TL?.item);
     const x = showOf(featured) ?? R.SHOWS[0];
     if (!x) return emptySays(items, home);
@@ -120,6 +121,7 @@ export function createInfoView(stage: Stage): InfoView {
   }
   function draw(): void {
     const now = whichMode();
+    if (R.shut) stage.shut();
     setMode(now);
     stage.picture(now === 'lobby' && home, !!R.TL?.item);
     if (!now) return;
@@ -194,6 +196,9 @@ export function createInfoView(stage: Stage): InfoView {
           break;
         case 'shows':
           R.openSettings('shows');
+          break;
+        case 'rooms':
+          location.href = BASE + '/';
       }
     }
   };

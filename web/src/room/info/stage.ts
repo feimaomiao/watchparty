@@ -12,6 +12,8 @@ export interface Stage {
   /** `short`: a card of words only. */
   readonly look: (mode: 'lobby' | 'card', short: boolean) => void;
   readonly backdrop: (url: string | null) => void;
+  /** Nobody is let in here: only the words are left (room.css), and they are read out. */
+  readonly shut: () => void;
   /** `small`: the picture is in its small window; `on`: there is one. */
   readonly picture: (small: boolean, on: boolean) => void;
 }
@@ -55,6 +57,10 @@ export function createStage(): Stage {
         layers.forEach((l, i) => l.classList.toggle('wp-in', i === front));
       };
       picture.src = url;
+    },
+    shut() {
+      document.body.classList.add('wp-shut');
+      body.role = 'status';
     },
     picture(small, on) {
       const link = el('wp-homelink'),

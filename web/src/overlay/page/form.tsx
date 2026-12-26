@@ -14,6 +14,7 @@ import { autoGrow, focusBox } from './input.ts';
 import { cancelReply } from './reply.ts';
 import { hideAc, moveAc, suggestFor, suggesting, takeAc } from './suggest.ts';
 import { stopTyping, typedNow } from './wire.ts';
+import { PlainButton } from '../../ui/button.tsx';
 
 /** The suggestion marked, or the one pressed, in place of the word being typed. */
 function accept(ta: HTMLTextAreaElement, at?: number): void {
@@ -45,7 +46,7 @@ function onKey(e: KeyboardEvent<HTMLTextAreaElement>): void {
   e.preventDefault();
 }
 
-/** (The box is a combobox over it, and keeps the focus: aria-activedescendant says which one is marked.) */
+/** (The box keeps the focus: aria-activedescendant says which one is marked.) */
 function Suggestions({ box }: { box: RefObject<HTMLTextAreaElement | null> }) {
   const { items, at } = useStore(chat, s => s.suggested),
     marked = useRef<HTMLDivElement>(null);
@@ -93,8 +94,7 @@ function ReplyChip({ to }: { to: ReplyTo }) {
         {'Replying to ' + to.name}
       </span>
       <span className="wp-quote-text">{replyExcerpt(to.text)}</span>
-      <button
-        type="button"
+      <PlainButton
         className="wp-reply-x"
         data-wp-icon="close"
         title="Cancel reply"
@@ -146,7 +146,6 @@ export function Form() {
           aria-label="Message"
           aria-autocomplete="list"
           aria-controls="wp-ac-list"
-          aria-expanded={items.length > 0}
           aria-activedescendant={items.length ? 'wp-ac-opt-' + at : undefined}
           onInput={e => {
             const ta = e.currentTarget;
@@ -160,8 +159,7 @@ export function Form() {
           }}
           onKeyDown={onKey}
         />
-        <button
-          type="button"
+        <PlainButton
           className="wp-emote-btn"
           data-wp="emotebtn"
           data-wp-icon="mood"

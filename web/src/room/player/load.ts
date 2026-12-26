@@ -1,6 +1,6 @@
 // The room's player of an item: made, stopped, and loaded again.
 import type { RollSession } from '../../copies/app.ts';
-import { codeOf, thrown } from '../../shared/errors.ts';
+import { codeOf } from '../../shared/errors.ts';
 import type { Item } from '../../shared/jellyfin.ts';
 import { keepSignIn } from '../../shared/sign-in.ts';
 import type { LoadOptions, Player, Reload } from '../app.ts';
@@ -17,6 +17,7 @@ import { picksOf, playInfo } from './asks.ts';
 import type { PlayAnswer } from './asks.ts';
 import { holdFrame } from './frame.ts';
 import { R } from '../page/core.ts';
+import { jellyfinWhy } from '../page/jellyfin.ts';
 import { msg } from '../page/stage.ts';
 import { send } from '../page/wire.ts';
 import { setMediaSession } from './media-session.ts';
@@ -112,7 +113,7 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
       keepSignIn(null);
       location.reload();
     } else if (code === 'timeout') late(me);
-    else failed("Can't play this here: " + (thrown(e).message || String(e)) + '.');
+    else failed("Can't play this here: " + jellyfinWhy(e) + '.');
   });
 }
 /**

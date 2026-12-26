@@ -3495,6 +3495,7 @@ interface Around {
   audio?: object;
   locked?: boolean | null; // the volume is the device's alone
   late?: boolean;
+  down?: boolean;
   noMse?: boolean;
   said?: string[]; // what Jellyfin hears of what plays, if it is listened to
   stopped?: () => unknown;
@@ -3542,8 +3543,6 @@ function playerPage() {
     }
     if (/PlaybackInfo$/.test(path)) {
       pi.push(there(body));
-      // (not for ever: a player that never gives up ends too)
-      if (page.late && pi.length < 9) return Promise.reject(Object.assign(new Error('late'), { code: 'timeout' }));
       return { MediaSources: [page.ms], PlaySessionId: 'ps' };
     }
     if (/\/Items\//.test(path)) return page.item;
@@ -3551,10 +3550,16 @@ function playerPage() {
   };
   // Jellyfin's address and the key are on every URL: the tests look at the rest. A file (subtitles, the link's measure)
   // is the test's to give; the questions, which can be given up, are Jellyfin's.
-  const fetch = (url: string, { signal, body }: { signal?: object; body?: string } = {}) => {
+  const fetch = (url: string, { signal, body }: { signal?: AbortSignal; body?: string } = {}) => {
     const path = url.replace(/^http:\/\/jf/, '').replace(/[?&]ApiKey=tok$/, '');
     if (!signal || path.includes('BitrateTest')) return page.fetch(path);
-    return Promise.resolve(jellyfin(path, body === undefined ? undefined : fields(JSON.parse(body)))).then(x => ({
+    const said = jellyfin(path, body === undefined ? undefined : fields(JSON.parse(body)));
+    if (page.down) return Promise.reject(new TypeError('NetworkError when attempting to fetch resource.'));
+    if (page.late && /PlaybackInfo$/.test(path))
+      return new Promise((_, no) => {
+        signal.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))); // (no word, until it is given up)
+      });
+    return Promise.resolve(said).then(x => ({
       ok: true,
       status: 200,
       text: () => Promise.resolve(JSON.stringify(x))
@@ -3689,6 +3694,12 @@ function playerPage() {
 type PlayerPage = ReturnType<typeof playerPage>;
 /** The time of the first of them has come. */
 const ring = ([t]: Timer[]) => there(there(t).f)();
+/** The question that is out has had its 30 s. */
+async function tooLate(t: PlayerPage) {
+  await t.settle();
+  ring(t.due(30000));
+  await t.settle();
+}
 // Its second is over: whether this browser lets a page set a volume (shared/volume-lock.ts)
 async function volumeAsked({ page, due, settle }: PlayerPage, lockedAfter = 0) {
   for (let ms = 0; ms < 1000; ms += 50) {
@@ -3774,8 +3785,17 @@ const noCopyHere = (why: string, extra?: object) =>
     const t = playerPage();
     t.page.late = true;
     t.R.loadItem('i1', { trigger: 'item' });
-    await t.settle();
+    await tooLate(t);
+    await tooLate(t);
     eq('late twice: the player gives up', [t.pi.length, t.failed], [2, ["This didn't load in time."]]);
+  }
+  // no way to Jellyfin: said in our words, not in the browser's
+  {
+    const t = playerPage();
+    t.page.down = true;
+    t.R.loadItem('i1', { trigger: 'item' });
+    await t.settle();
+    eq('Jellyfin gone', t.failed, ["Can't play this here: Jellyfin can't be reached."]);
   }
   // another player has said nothing to the room yet
   {
@@ -4189,7 +4209,7 @@ const noCopyHere = (why: string, extra?: object) =>
     t = playerPage();
     t.page.late = true;
     t.R.loadItem('i1', { audio: 1, sub: 2, h264: true, trigger: 'item', ...STREAM });
-    await t.settle();
+    await tooLate(t);
     loadsAgain('a load that is late', t, { ...STREAM, trigger: 'retry', tries: 1 });
 
     t = await begin({ ...STREAM, h264: false });

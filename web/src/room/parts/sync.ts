@@ -58,6 +58,7 @@ function onTimeline(tl: (Timeline & { type?: string }) | null, quiet = false): v
   const prev = R.TL;
   R.TL = tl;
   if (tl) delete tl.type;
+  if (tl?.item) R.fresh = false;
   narrate(tl, quiet);
   renderStatus();
   R.renderInfo(); // (before loadItem: a title card stands for "Loading…")

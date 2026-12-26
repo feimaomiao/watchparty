@@ -6,6 +6,7 @@ import { Icon } from '../ui/icon.tsx';
 import { drawNow } from '../ui/draw.ts';
 import { isPlain, stepTo } from '../ui/walk.ts';
 import { fitOf, pagingOf, type Fit } from './rail.ts';
+import { PlainButton } from '../ui/button.tsx';
 
 const SWIPE_PX = 40;
 const ONE: Fit = { cols: 1, rows: 1 };
@@ -90,8 +91,7 @@ export function Rail({
     all[to]?.focus({ preventScroll: true });
   }
   const turner = (icon: string, label: string, by: number, off: boolean) => (
-    <button
-      type="button"
+    <PlainButton
       className="wp-pager-btn"
       aria-label={label}
       title={label}
@@ -99,7 +99,7 @@ export function Rail({
       onClick={() => turn(page + by)}
     >
       <Icon name={icon} />
-    </button>
+    </PlainButton>
   );
   return (
     <section className="wp-rail" aria-label={heading}>

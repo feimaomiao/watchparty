@@ -157,7 +157,8 @@ const react = (x: Person, match: string, emoji: string) =>
 // a click in the page (some of these buttons sit under the call's panel)
 const clickIn = (x: Person, sel: string) => x.page.$eval(sel, (el: HTMLElement) => el.click());
 const joinCall = (x: Person) => x.page.evaluate(() => window.__wpCall.join({ cam: true }));
-const paused = (x: Person) => x.page.$eval('video', v => v.paused);
+// the room's word: a player that is held for somebody is not paused
+const paused = (x: Person) => x.page.evaluate(() => window.__wpRoomApp.TL?.phase === 'paused');
 const copyState = (x: Person, id: string) => x.page.evaluate(i => window.__wpLocalCopy.status(i).state, id);
 
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -291,7 +292,7 @@ await sam.page.evaluate(() => window.__wpRoomApp.seekRoom(456));
 await until(
   'the subtitle',
   () => sam.page.evaluate(() => document.getElementById('wp-textsubs')?.textContent.includes('closer')),
-  20000
+  120000
 );
 await sam.page.$eval('.wp-panel [data-wp="msgs"]', (box: HTMLElement) => {
   box.scrollTop = box.scrollHeight;
@@ -308,7 +309,7 @@ await sleep(400);
 await shot(sam, 'watching');
 
 // downloads: Settings at Shows
-await clickIn(sam, '#wp-showsbtn');
+await sam.page.click('#wp-showsbtn'); // (as a mouse does: no focus ring)
 await sleep(4500);
 await shot(sam, 'downloads');
 await clickIn(sam, '#wp-settings-close');

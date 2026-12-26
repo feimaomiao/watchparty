@@ -298,8 +298,8 @@ try {
     20000
   );
   await shot(B, 'room-settings-you.png');
-  B.once('dialog', d => d.accept());
   await B.click('#wp-mygifs .wp-gif-row button');
+  await B.click('#wp-ask [data-wp=askyes]');
   const nameOnly = () =>
     A.evaluate(file => {
       const rows = [...document.querySelectorAll('.wp-msg')].filter(r =>
@@ -320,14 +320,14 @@ try {
 
   // 7. the room's removed
   await L.until(async () => (await two(A)) && true, 10000);
-  A.once('dialog', d => d.accept());
   await A.click('#wp-roomgifs .wp-gif-row:first-child button');
+  await A.click('#wp-ask [data-wp=askyes]');
   const words = await L.until(
     () =>
       A.evaluate(
         () =>
           !document.querySelector('.wp-msg img.wp-gif') &&
-          /xqcVibe/.test(document.querySelector<HTMLElement>('.wp-msgs')?.innerText ?? '')
+          /xqcVibe/.test(document.querySelector<HTMLElement>('.wp-msgs')?.textContent ?? '')
       ),
     8000
   );

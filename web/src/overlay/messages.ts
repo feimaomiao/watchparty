@@ -27,20 +27,20 @@ export interface Line {
   color: string;
   grouped: boolean; // goes on from the line before: no name
   time: string; // on this viewer's clock, '' for none
-  tip: string; // what was playing, or the time again
+  tip: string; // what was playing, or the time to the second
 }
 
 const GROUP_GAP_SEC = 300; // same author inside 5 min renders as one block
 
 export function messageLine(m: ChatMessage, last: LineMeta | null): Line {
   const meta = { user: m.user, name: displayName(m.nick, m.user), ts: Number(m.ts) || 0, reply: !!m.replyTo };
-  const time = m.ts ? new Date(m.ts * 1000).toLocaleTimeString() : '';
+  const at = m.ts ? new Date(m.ts * 1000) : null;
   return {
     meta,
     color: nameColor(m),
     grouped: shouldGroupMessage(last, meta, GROUP_GAP_SEC),
-    time,
-    tip: m.item || time // SxxExx · title
+    time: at?.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) ?? '',
+    tip: m.item || (at?.toLocaleTimeString() ?? '') // SxxExx · title
   };
 }
 /** It calls the viewer, or answers them. (A GIF's name calls nobody.) */

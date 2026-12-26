@@ -1,6 +1,7 @@
 import { host } from '../room/host.ts';
 import type { Host, Link } from '../room/host.ts';
 import { valuesOf } from '../shared/dict.ts';
+import { GB } from '../shared/size.ts';
 import { lsGet, lsSet } from '../shared/storage.ts';
 import { SMALL_BPS, qualityPref } from './profile.ts';
 import type { Level, Quality } from './profile.ts';
@@ -88,7 +89,7 @@ export function budgetSet(): number {
   return g > 0 && g <= 100000 ? g : BUDGET_GB_DEFAULT;
 }
 export function budget(): number {
-  const b = budgetSet() * 1073741824,
+  const b = budgetSet() * GB,
     now = Date.now();
   if (storeKind() === 'browser' && canEstimate() && now - quota.at > 60000) {
     quota.at = now;

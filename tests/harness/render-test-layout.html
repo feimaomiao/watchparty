@@ -201,6 +201,7 @@
           btn.click();
           var col = $('.wp-camcol');
           ck('7 chat closed: chat gone, cameras in their column', !vis(p) && vis(col) && area.parentNode === col);
+          ck('7 ...and out of the reach of Tab', getComputedStyle(p).visibility === 'hidden', getComputedStyle(p).visibility);
           T.addMessage(msg('you there?'));
           ck('7 unread badge on the pill\'s chat button', vis($('.wp-badge', btn)) && $('.wp-badge', btn).textContent === '1');
           settings(true);

@@ -10,7 +10,8 @@ import { contain } from './float.ts';
 import { Form } from './form.tsx';
 import { seatCameras } from './layout.ts';
 import { Messages, NewBar } from './list.tsx';
-import { toggle } from './toggle.ts';
+import { focusChatButton, toggle } from './toggle.ts';
+import { PlainButton } from '../../ui/button.tsx';
 
 /** (Floating, the chat is dragged by it.) */
 function Head() {
@@ -22,14 +23,17 @@ function Head() {
       <span className={cn('wp-status', !status.live && 'wp-status--off')} data-wp="status" title={status.tip}>
         {status.text}
       </span>
-      <button
-        type="button"
+      <PlainButton
         className="wp-close"
         data-wp="close"
         data-wp-icon="close"
         aria-label="Close chat"
         title="Close chat"
-        onClick={() => toggle()}
+        onClick={e => {
+          const keys = e.currentTarget.matches(':focus-visible');
+          toggle();
+          if (keys) focusChatButton(); // (this one goes with the panel)
+        }}
       />
     </div>
   );

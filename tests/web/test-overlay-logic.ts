@@ -32,7 +32,7 @@ import {
   mergeEmotes,
   onlyGif
 } from '../../web/src/overlay/gifs.ts';
-import { reactionView, shouldGroupMessage } from '../../web/src/overlay/messages.ts';
+import { messageLine, reactionView, shouldGroupMessage } from '../../web/src/overlay/messages.ts';
 import {
   chatHeight,
   chatWidth,
@@ -326,6 +326,26 @@ assert.strictEqual(mentionToken('malice', ['Alice']), false);
 assert.strictEqual(mentionToken('@', ['Alice']), false);
 assert.strictEqual(mentionToken('', ['Alice']), false);
 assert.strictEqual(mentionToken('Alice', []), false);
+
+// ---- messageLine: the time to the minute, and to the second in its tip ----
+{
+  const said = {
+    id: '1',
+    user: 'alice',
+    nick: '',
+    color: '',
+    text: 'hi',
+    item: '',
+    replyTo: null,
+    reactions: none<string[]>(),
+    ts: new Date(2026, 0, 2, 21, 4, 37).getTime() / 1000
+  };
+  const line = messageLine(said, null);
+  assert.ok(line.time.includes('04') && !line.time.includes('37'), line.time);
+  assert.ok(line.tip.includes('37'), line.tip);
+  assert.strictEqual(messageLine({ ...said, item: 'S1E1 · Pilot' }, null).tip, 'S1E1 · Pilot');
+  assert.strictEqual(messageLine({ ...said, ts: 0 }, null).time, '');
+}
 
 // ---- shouldGroupMessage ----
 const _p = { user: 'alice', name: 'Alice', ts: 1000 };

@@ -1349,6 +1349,7 @@ class Hub:
             prof = self.profiles.get(user)  # (the server's alone: the hello carries no name or color)
             nick, color = prof["nick"], prof["color"]
             self.profiles.touch(user)
+            fresh = group not in self.rooms
             room = self.room(group)
             if not room.party.meta.get("by"):
                 # a room made by a hello (a link to an unused id) is its first comer's: a guest's first
@@ -1400,6 +1401,7 @@ class Hub:
                         "goneGifs": self.my_gifs.gone(room),
                         "gifSearch": self.gif_search.id,
                         "streamOnly": user in room.party.stream_only,
+                        "fresh": fresh,
                         "now": wire.now_ms(),
                     }
                 )

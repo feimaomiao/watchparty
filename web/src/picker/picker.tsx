@@ -12,6 +12,7 @@ import { BAR, FIELD, GifSearchView, MoreGifs, SCROLL, TALLER } from './gif-searc
 import type { PickerModel } from './model.ts';
 import { howMany, type Cell } from './sections.ts';
 import { intoCells, walkCells } from './walk-cells.ts';
+import { PlainButton } from '../ui/button.tsx';
 
 /** Where it is, and what it does there. */
 export interface PickerPlace {
@@ -28,11 +29,7 @@ const NAMES = {
 } as const;
 
 function Head({ children }: { children: ReactNode }) {
-  return (
-    <div className="wp-emote-head px-0.5 pt-0.5 pb-1.25 text-[9.5px] tracking-[.11em] text-faint uppercase">
-      {children}
-    </div>
-  );
+  return <div className="wp-emote-head px-0.5 pt-0.5 pb-1.25 text-xs font-semibold text-dim">{children}</div>;
 }
 function GifSet({
   head,
@@ -54,8 +51,7 @@ function GifSet({
       <Grid label={head} gifs className="mb-2">
         <Cells cells={cells} q={q} hand={hand} />
         {add && (
-          <button
-            type="button"
+          <PlainButton
             data-slot="cell"
             data-wp-icon="add_photo_alternate"
             tabIndex={-1}
@@ -70,7 +66,7 @@ function GifSet({
             onClick={() => add(mine)}
           >
             Add a GIF
-          </button>
+          </PlainButton>
         )}
       </Grid>
     </div>

@@ -1,5 +1,6 @@
 import { host } from '../room/host.ts';
 import { codeOf, thrown } from '../shared/errors.ts';
+import { GB } from '../shared/size.ts';
 import { cutsNote } from './cuts.ts';
 import { heldSummary, storageRow } from './held.ts';
 import type { CopyRecord } from './index-file.ts';
@@ -143,7 +144,7 @@ function heldReport(reason: 'start' | 'change'): void {
             rolls: sum.rolls,
             mb: mb1(sum.bytes),
             held: sum.held,
-            budgetMb: mb(budgetSet() * 1073741824),
+            budgetMb: mb(budgetSet() * GB),
             usedMb: mb(est?.usage),
             quotaMb: mb(est?.quota),
             persisted: kept
@@ -175,7 +176,7 @@ export function storageReport(reason: 'start' | 'used' | 'full'): Promise<void> 
   }
   return Promise.all([navigator.storage.estimate(), persisted()])
     .then(([est, kept]) => {
-      const row = storageRow(est, usedBytes(), budgetSet() * 1073741824, storeKind());
+      const row = storageRow(est, usedBytes(), budgetSet() * GB, storeKind());
       if (
         reason === 'used' &&
         storageLast.used != null &&

@@ -2,6 +2,7 @@
 import { cn } from 'cn';
 import type { ReactNode, Ref } from 'react';
 import { PickInput } from '../ui/pick-input.tsx';
+import { PlainButton } from '../ui/button.tsx';
 
 export function Swatch({
   name,
@@ -15,8 +16,7 @@ export function Swatch({
   onPick: (hex: string) => void;
 }) {
   return (
-    <button
-      type="button"
+    <PlainButton
       data-slot="swatch"
       className="wp-swatch"
       style={{ background: hex }}

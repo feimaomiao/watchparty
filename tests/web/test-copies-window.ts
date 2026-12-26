@@ -17,13 +17,14 @@ import { there } from './typed.ts';
 Object.assign(globalThis, {
   window: { __wpHost: { roomSetting: () => true, pref: (_: string, otherwise: string) => otherwise } }
 });
+const GB = 1073741824;
 const { engine: real } = await import('../../web/src/copies/window/engine.ts');
 
 const MIN = 60000,
   DAY = 86400000,
   T0 = 1e12;
 const movie = (id: string, more?: Partial<CopyRecord>): CopyRecord => ({
-  ...{ itemId: id, dir: id, parts: [], type: 'Movie', name: id, bytes: 1e9, complete: true },
+  ...{ itemId: id, dir: id, parts: [], type: 'Movie', name: id, bytes: GB, complete: true },
   ...more
 });
 const episode = (season: number, n: number, more?: Partial<CopyRecord>) =>
@@ -89,11 +90,11 @@ function engine(over: Partial<Engine> = {}) {
     onScreen: () => false,
     cleanOn: () => prefs.wp_lc_clean !== 'off',
     movieMs: () => 0,
-    usedBytes: () => 3e9,
-    budget: () => 1e10,
+    usedBytes: () => 3 * GB,
+    budget: () => 10 * GB,
     budgetSet: () => +(prefs.wp_lc_budget_gb ?? 10),
     budgetChanged: note('budgetChanged'),
-    freeSpace: () => Promise.resolve(4e9),
+    freeSpace: () => Promise.resolve(4 * GB),
     levelPick: () => (prefs.wp_lc_quality === undefined ? 'auto' : +prefs.wp_lc_quality),
     autoLevel: () => 5e6,
     link: () => null,
@@ -183,16 +184,16 @@ test('a watched copy says when it goes', () => {
 
 test('movies in pieces, and the last line', () => {
   const rolls: RollRecord[] = [
-    { itemId: 'r', dir: 'r', name: 'R', init: 1e6, parts: { 0: 3e7, 4: 3e7 } },
+    { itemId: 'r', dir: 'r', name: 'R', init: 1048576, parts: { 0: 30 * 1048576, 4: 30 * 1048576 } },
     { itemId: 'q', dir: 'q', parts: dict() }
   ];
   assert.deepStrictEqual(rollRows(rolls), [
     { key: 'roll:r', id: 'r', name: 'R', about: 'in pieces: 61 MB' },
-    { key: 'roll:q', id: 'q', name: '', about: 'in pieces: 0 KB' }
+    { key: 'roll:q', id: 'q', name: '', about: 'in pieces: 0 MB' }
   ]);
-  assert.strictEqual(totalText(1, [], 1e9, 1e10), '1 copy, 1.0 GB (party copies may use 10.0 GB).');
+  assert.strictEqual(totalText(1, [], GB, 10 * GB), '1 copy, 1.0 GB (party copies may use 10.0 GB).');
   assert.strictEqual(
-    totalText(2, rolls, 2.061e9, 1e10),
+    totalText(2, rolls, 2 * GB + 61 * 1048576, 10 * GB),
     '2 copies, 2.0 GB; 2 movies in pieces, 61 MB (party copies may use 10.0 GB).'
   );
 });
@@ -214,7 +215,7 @@ test('the window follows the engine while it is open, and no longer', t => {
     [first, , part] = rows;
   LC.emit();
   assert.strictEqual(shown().rows, rows);
-  film.bytes = 2e9;
+  film.bytes = 2 * GB;
   LC.emit();
   assert.ok(shown().rows[0] !== first && shown().rows[0]?.about === '2.0 GB' && shown().rows[2] === part);
 
@@ -323,7 +324,7 @@ test('the settings: what each says', () => {
 test('the free space: asked for every five seconds at most, and none for a folder', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: T0 });
   let asked = 0;
-  const { LC, prefs } = engine({ freeSpace: () => (asked++, Promise.resolve(prefs.wp_lc_store ? null : 4e9)) }),
+  const { LC, prefs } = engine({ freeSpace: () => (asked++, Promise.resolve(prefs.wp_lc_store ? null : 4 * GB)) }),
     { store, show } = createDownloads(LC),
     look = () => show(true);
   assert.strictEqual(store.get().used, '3.0 GB used.');

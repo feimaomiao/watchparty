@@ -329,10 +329,15 @@ async function rooms() {
 
   const sent: unknown[] = [];
   let reached = true,
-    made = 0;
+    made = 0,
+    sure = false,
+    deleted: { ok: () => void; no: (e: Error) => void } | null = null;
+  const questions: string[] = [];
   const its = createThisRoom({
       send: m => reached && !!sent.push(parseJson(JSON.stringify(m))),
-      guests: () => (made++, createGuests({ me: 'alice', accounts }))
+      guests: () => (made++, createGuests({ me: 'alice', accounts })),
+      sure: q => (questions.push(q.title), Promise.resolve(sure)),
+      remove: () => new Promise((ok, no) => (deleted = { ok, no }))
     }),
     room = () => its.store.get();
   its.follow({ name: 'Film Night', by: 'bob' }, 'alice', true);
@@ -354,6 +359,21 @@ async function rooms() {
   eq('...saved', sent.at(-1), { type: 'room-meta', access: 'list', allowed: ['bob'] });
   its.rename('');
   eq('...its name taken away', sent.at(-1), { type: 'room-meta', name: '' });
+  const doomed = () => [room().deleting, room().note];
+  await its.remove();
+  eq('Delete: asked, and not done', [questions, deleted], [['Delete this room for everyone?'], null]);
+  sure = true;
+  void its.remove();
+  await settled();
+  eq('...done once it is sure', [!!deleted, ...doomed()], [true, true, '']);
+  await its.remove();
+  eq('...and asked no more while it goes', questions.length, 2);
+  there<{ no: (e: Error) => void } | null>(deleted).no(offline());
+  await settled();
+  eq('...or it says why not', doomed(), [false, "Couldn't delete it. Can't reach the server. Try again in a moment."]);
+  void its.remove();
+  await settled();
+  eq('...until the next try', doomed(), [true, '']);
 }
 
 // ---- the rooms ----
@@ -570,7 +590,6 @@ async function newRoom() {
   const s = server(),
     previews: (Theme | null | undefined)[] = [],
     made: [id: string, kept: readonly (readonly [string, unknown])[]][] = [],
-    sorry: string[] = [],
     next: ((episode: string) => void)[] = [];
   const room = createNewRoom({
     api: s.api,
@@ -585,8 +604,7 @@ async function newRoom() {
     guests: () => createGuests({ me: 'alice', accounts: () => Promise.resolve([]) }),
     rooms: () => [{ theme: null }], // (one has the colors a page starts with)
     preview: t => previews.push(t),
-    made: (...a) => made.push(a),
-    sorry: t => sorry.push(t)
+    made: (...a) => made.push(a)
   });
   room.open();
   const form = there(room.store.get().form);
@@ -626,10 +644,11 @@ async function newRoom() {
   await settled();
   eq(
     'not made: said, and to be sent again',
-    [sorry, made, form.store.get().saving],
-    [["Couldn't save: Failed to fetch"], [], false]
+    [form.store.get().note, made, form.store.get().saving],
+    ["Couldn't create the room. Can't reach the server. Try again in a moment.", [], false]
   );
   void form.save();
+  eq('...with nothing said of the last try', form.store.get().note, '');
   s.last().ok({ id: 'r9' });
   await settled();
   eq(

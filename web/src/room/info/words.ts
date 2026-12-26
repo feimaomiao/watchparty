@@ -12,7 +12,7 @@ import type { Items } from './items.ts';
 
 /** A button of the view's row of actions. `k` is its data-k. */
 export interface Act {
-  readonly k: 'play' | 'next' | 'again' | 'back' | 'find' | 'shows';
+  readonly k: 'play' | 'next' | 'again' | 'back' | 'find' | 'shows' | 'rooms';
   readonly label: string;
   readonly icon: string;
   readonly primary: boolean;
@@ -200,13 +200,15 @@ export function showSays(items: Items, x: ShowWire, beside: boolean): Drawn {
 /** Nothing on the room's list: how to start. `beside`: an item is on all the same. */
 export function emptySays(items: Items, beside: boolean): Drawn {
   const name = R.roomMeta.name,
-    how =
-      "Search for something to watch together, or choose the room's shows so everyone's next episodes download ahead of time.";
+    fresh = R.fresh && !name && !beside,
+    how = fresh
+      ? 'No room has this link, so it opened an empty one. If friends are waiting for you, ask them for their link again.'
+      : "Search for something to watch together, or choose the room's shows so everyone's next episodes download ahead of time.";
   return {
     art: null,
     says: {
       ...NOTHING,
-      title: { name: name || (beside ? 'This room' : 'Nothing on yet'), logo: null },
+      title: { name: name || (beside ? 'This room' : fresh ? 'A new room' : 'Nothing on yet'), logo: null },
       over: name && !beside ? 'Nothing on yet. ' + how : how,
       acts: [
         ...(beside ? [back(items, true)] : []),
@@ -214,6 +216,19 @@ export function emptySays(items: Items, beside: boolean): Drawn {
         { k: 'shows', label: 'Choose shows', icon: '', primary: false }
       ],
       ...people()
+    }
+  };
+}
+
+/** The room is invite-only, and this viewer isn't on its list (any more). */
+export function shutSays({ name, by }: NonNullable<typeof R.shut>): Drawn {
+  return {
+    art: null,
+    says: {
+      ...NOTHING,
+      title: { name: (name ? `“${name}”` : 'This room') + ' is invite-only', logo: null },
+      over: `Ask ${by || 'whoever sent you the link'} to add you, then open the link again.`,
+      acts: [{ k: 'rooms', label: 'All rooms', icon: 'arrow_back', primary: true }]
     }
   };
 }

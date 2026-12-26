@@ -1,5 +1,5 @@
 // Jellyfin, as this viewer: its requests, and the sign-in they carry.
-import { CodedError } from '../../shared/errors.ts';
+import { CodedError, codeOf, thrown } from '../../shared/errors.ts';
 import { readItem } from '../../shared/jellyfin.ts';
 import type { Item } from '../../shared/jellyfin.ts';
 import type { JellyfinAsk } from '../app.ts';
@@ -53,6 +53,20 @@ export class HttpError extends CodedError {
     this.status = status;
   }
 }
+/** Why Jellyfin didn't answer, to stand inside a sentence. Our own errors say it themselves. */
+export function jellyfinWhy(e: unknown): string {
+  if (e instanceof HttpError)
+    return e.status === 404 ? "Jellyfin doesn't have it" : `Jellyfin had a problem, ${e.status}`;
+  switch (codeOf(e)) {
+    case 'timeout':
+      return 'Jellyfin took too long to answer';
+    case 'unreachable':
+      return "Jellyfin can't be reached";
+    case 'auth':
+      return 'you are signed out: reload the page';
+  }
+  return thrown(e).message || String(e);
+}
 // A fetch has no timeout of its own: one that went quiet (a connection dead on a link that roamed
 // or slept) would leave a load on "Loading…", and the room waiting for this viewer. Past
 // JF_TIMEOUT_MS it's stopped and fails as 'timeout'.
@@ -77,6 +91,8 @@ export async function jf(
       body: body ? JSON.stringify(body) : undefined,
       keepalive,
       signal: ctrl.signal
+    }).catch(() => {
+      throw err('unreachable', plain + ' got nowhere'); // (each browser has words of its own for it)
     });
     if (r.status === 401) throw err('auth');
     if (!r.ok) throw new HttpError(r.status, plain);

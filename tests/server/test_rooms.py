@@ -16,7 +16,16 @@ from helpers import recv_type as _recv_type
 
 from watchparty import keys
 from watchparty.app import create_app
-from watchparty.messages import CopyPrefOut, CopyStatesOut, ErrorOut, JoinedOut, RoomDeletedOut, RoomMetaOut, ShowsOut
+from watchparty.messages import (
+    CopyPrefOut,
+    CopyStatesOut,
+    ErrorOut,
+    JoinedOut,
+    MsgOut,
+    RoomDeletedOut,
+    RoomMetaOut,
+    ShowsOut,
+)
 from watchparty.room import rooms
 
 if TYPE_CHECKING:
@@ -401,6 +410,46 @@ def test_the_room_id_alphabets_agree() -> None:
     js = found[0]
     assert js == rooms._ROOM_ID_CHARS
     assert all(rooms._ROOM_ID_RE.match(c * 10) for c in js)  # and every id made of it is one the server takes
+
+
+def test_a_link_to_no_room_says_so_and_leaves_nothing_in_the_list() -> None:
+    async def scenario() -> None:
+        runner, base, app = await _start()
+        H = {"X-Watchparty-User": "alice"}
+        ws_url = chat_ws(base)
+        async with aiohttp.ClientSession() as s:
+
+            async def listed() -> list[str]:
+                return [c["id"] for c in (await (await s.get(base + "/rooms.json", headers=H)).json())["rooms"]]
+
+            async def visit(rid: str, say: str = "", drop_pause: bool = True) -> bool:
+                """Into the room and out again: whether the server called it a fresh one."""
+                async with websockets.connect(ws_url) as w:
+                    await w.send(json.dumps({"type": "hello", "groupId": "room:" + rid, "user": "alice"}))
+                    fresh = (await _recv_type(w, JoinedOut))["fresh"]
+                    assert rid in await listed()  # (somebody is in it)
+                    if say:
+                        await w.send(json.dumps({"type": "msg", "text": say}))
+                        await _recv_type(w, MsgOut)
+                    if not drop_pause:
+                        await w.send(json.dumps({"type": "room-meta", "dropPause": False}))
+                        await _recv_type(w, RoomMetaOut)
+                async with asyncio.timeout(2):
+                    while app[keys.HUB].rooms["room:" + rid].clients:
+                        await asyncio.sleep(0.01)
+                return fresh
+
+            made = (await (await s.post(base + "/rooms", json={"name": "A"}, headers=H)).json())["id"]
+            assert await visit(made) is False
+            assert await visit("mistyped22") is True
+            assert await listed() == [made]
+            assert await visit("mistyped22", say="anyone?") is False  # a reload finds it there
+            assert sorted(await listed()) == sorted([made, "mistyped22"])  # now there is something to come back to
+            assert await visit("mistyped33", drop_pause=False) is True
+            assert "mistyped33" in await listed()  # a setting is something too
+        await runner.cleanup()
+
+    asyncio.run(scenario())
 
 
 def test_streaming_only_is_each_members_own_choice_for_each_room() -> None:

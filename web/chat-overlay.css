@@ -88,7 +88,9 @@
 
 .wp-panel {
   position: fixed; top: 0; right: 0; height: 100vh; height: 100dvh; width: var(--wp-w);
-  transform: translateX(100%); transition: transform .22s cubic-bezier(.22, .61, .36, 1);
+  /* closed, it is hidden too once it has slid out: Tab would go through every message of it, out of sight */
+  transform: translateX(100%); visibility: hidden;
+  transition: transform .22s cubic-bezier(.22, .61, .36, 1), visibility 0s .22s;
   background: linear-gradient(180deg, var(--wp-bg-2) 0%, var(--wp-bg) 42%);
   border-left: 1px solid var(--wp-line);
   color: var(--wp-text); z-index: 2147483000;
@@ -101,7 +103,7 @@ body.wp-side-left .wp-panel {
   right: auto; left: 0; transform: translateX(-100%);
   border-left: 0; border-right: 1px solid var(--wp-line); box-shadow: 14px 0 34px rgba(0, 0, 0, calc(.55 * var(--wp-shadow)));
 }
-body.wp-chat-docked .wp-panel { transform: translateX(0); }
+body.wp-chat-docked .wp-panel { transform: translateX(0); visibility: visible; transition-delay: 0s; }
 
 /* ---- header ---- */
 .wp-head {

@@ -10,6 +10,7 @@ import type {
   SubfileOut,
   SuboffsetOut
 } from '../../shared/protocol.gen.ts';
+import { channelsClose } from './channel.ts';
 import { BASE, R } from './core.ts';
 import { whoOf } from '../home.ts';
 import { SET_KEY, seedRoomSettings } from '../kept.ts';
@@ -17,7 +18,7 @@ import { pref, setPref } from './prefs.ts';
 import { qualityMenu } from './quality.ts';
 import { readRoomMeta, subStyle } from '../settings.ts';
 import { forgetAuth, signIn } from './signin.ts';
-import { msg, status } from './stage.ts';
+import { status } from './stage.ts';
 import { clockStart, onClock } from './wire.ts';
 
 /** `ws`: the socket it came on; `reconnect`: opens another. */
@@ -118,14 +119,27 @@ function joined(m: JoinedOut): void {
   clockStart(m.now);
   R.rejoined();
   R.onShows(m.shows ?? []); // before the timeline: an ended one moves a show on
+  const want = new URLSearchParams(location.search).get('item');
+  if (m.fresh && !want) R.fresh = true; // (a reconnect finds it there; ?item= is a new room by design: room.ts)
   R.joined = true; // (the info view waits for the timeline: no lobby flashes up first)
   R.onTimeline(m.timeline, true);
   // (and its subtitles been synced, or put back)
   if (on && R.P === on && on.subNow != null && R.subfiles[on.item]?.key !== file) R.setSub(on.subNow);
-  const want = new URLSearchParams(location.search).get('item');
   if (want && /^[0-9a-f]{32}$/.test(want) && !m.timeline?.item) R.startItem(want, true);
 }
 
+/** Not on the room's list. It may have been, until now: out of the call and the chat too, whose buttons go with the rest. */
+function shutOut({ name = '', by = '' }: ErrorOut, ws: WebSocket): void {
+  ws.onclose = null; // (nothing reconnects)
+  ws.close();
+  window.__wpCall?.leave('not-invited');
+  if (window.__wpOverlay?.view().chat) window.__wpOverlay.chat();
+  channelsClose();
+  R.shut = { name, by };
+  R.joined = R.offline = false;
+  R.onTimeline(null, true); // (the info view says so)
+  status('');
+}
 function refused(m: ErrorOut, ws: WebSocket, reconnect: () => void): void {
   switch (m.reason) {
     case 'room-deleted': // moments ago (review R5)
@@ -133,16 +147,7 @@ function refused(m: ErrorOut, ws: WebSocket, reconnect: () => void): void {
       location.href = BASE + '/?deleted=';
       return;
     case 'not-invited':
-      ws.onclose = null;
-      ws.close();
-      R.stopItem();
-      R.dropFrame();
-      msg('“' + (m.name || 'This room') + '” is invite-only' + (m.by ? ': ask ' + m.by + ' to add you.' : '.'), {
-        label: 'All rooms',
-        href: BASE + '/'
-      });
-      R.offline = false; // (closed on purpose: nothing reconnects)
-      return status('');
+      return shutOut(m, ws);
     case 'rooms-full':
       R.notice("This server keeps as many rooms as it can: the name wasn't saved. Delete a room first.");
       return R.renderRoomSet(); // (its field: no name again)

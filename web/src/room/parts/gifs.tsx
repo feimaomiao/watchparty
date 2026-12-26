@@ -10,19 +10,20 @@ import { mine, theRooms, type GifSet } from '../../gifs/sets.ts';
 import type { Part, RoomGifs, RoomHome, RoomState } from '../app.ts';
 import { el } from '../dom.ts';
 import type { OwnGif } from '../../shared/protocol.gen.ts';
+import type { Ask } from '../../ui/ask.ts';
 import { mount } from '../../ui/page.tsx';
 
-function listOf<G extends OwnGif>(set: GifSet<G>) {
-  const list = createList(set, text => window.confirm(text));
+function listOf<G extends OwnGif>(set: GifSet<G>, sure: Ask['sure']) {
+  const list = createList(set, sure);
   return { list, draw: () => void mount(el(set.box), <GifList set={set} list={list} />) };
 }
 
 /** `room`: R, as far as it goes without this part. Its lists go in Settings, which home.tsx draws. */
-export function createGifs(room: RoomState & Pick<RoomHome, 'roomsApi'>): Part<RoomGifs> {
+export function createGifs(room: RoomState & Pick<RoomHome, 'roomsApi' | 'sure'>): Part<RoomGifs> {
   const ROOM = theRooms(room),
     MINE = mine(room),
-    rooms = listOf(ROOM),
-    own = listOf(MINE);
+    rooms = listOf(ROOM, room.sure),
+    own = listOf(MINE, room.sure);
   return {
     on: {
       renderGifs: rooms.list.draw,

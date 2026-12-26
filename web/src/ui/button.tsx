@@ -1,6 +1,7 @@
 import { Button as BaseButton } from '@base-ui/react/button';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
+import type { ComponentProps, KeyboardEvent } from 'react';
 
 const button = cva(
   'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-solid whitespace-nowrap select-none ' +
@@ -27,10 +28,17 @@ const button = cva(
 
 export type ButtonProps = Omit<BaseButton.Props, 'className'> & VariantProps<typeof button> & { className?: string };
 
+/** Enter held down clicks once: a browser clicks at every repeat, which is also the second click of a button that asks to be sure. */
+const once =
+  <E extends KeyboardEvent>(also?: (e: E) => void) =>
+  (e: E): void => {
+    if (e.repeat && e.key === 'Enter') e.preventDefault();
+    also?.(e);
+  };
+
 /**
  * `disabled` leaves the focus where it is (aria-disabled, and no click comes through): a button that is off while it
- * works is the one a keyboard has just pressed. Not type="submit" unless it says so. Enter held down clicks once: a
- * browser clicks at every repeat, which is also the second click of a button that asks to be sure.
+ * works is the one a keyboard has just pressed. Not type="submit" unless it says so.
  */
 export function Button({ variant, size, className, onKeyDown, ...props }: ButtonProps) {
   return (
@@ -39,11 +47,16 @@ export function Button({ variant, size, className, onKeyDown, ...props }: Button
       data-slot="button"
       focusableWhenDisabled
       className={cn(button({ variant, size }), className)}
-      onKeyDown={e => {
-        if (e.repeat && e.key === 'Enter') e.preventDefault();
-        onKeyDown?.(e);
-      }}
+      onKeyDown={once(onKeyDown)}
       {...props}
     />
   );
+}
+
+/**
+ * One whose look is a class of room.css or chat-overlay.css (wp-...): of Button it has only that Enter held down clicks once.
+ * `disabled` is the browser's own, which those stylesheets go by.
+ */
+export function PlainButton({ onKeyDown, ...props }: ComponentProps<'button'>) {
+  return <button type="button" onKeyDown={once(onKeyDown)} {...props} />;
 }

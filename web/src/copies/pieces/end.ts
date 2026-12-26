@@ -7,7 +7,7 @@ import { wantWhole } from '../settings.ts';
 import { askDone, releaseSlot } from '../slot.ts';
 import { st } from '../state.ts';
 import { root, saveIndex, savedHere, withLockIfFree } from '../store.ts';
-import { fmtBytes } from '../words.ts';
+import { sizeText } from '../../shared/size.ts';
 import { openNow, partName, pieces, rollLock, rolls } from './state.ts';
 import type { Session } from './state.ts';
 
@@ -92,7 +92,7 @@ export function settle(itemId: string): boolean {
               copyEvent('saved', c, 'whole', null, true);
               return saveIndex().then(() => {
                 d.removeEntry('init').catch(() => {});
-                toast('Saved ' + c.name + ' (' + fmtBytes(c.bytes) + '): the whole movie is here.');
+                toast('Saved ' + c.name + ' (' + sizeText(c.bytes) + '): the whole movie is here.');
               });
             })
           )

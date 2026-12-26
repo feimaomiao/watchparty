@@ -299,7 +299,7 @@ try {
   const list = () =>
     p.$eval('[data-wp="input"]', box => {
       const on = document.getElementById(box.getAttribute('aria-activedescendant') ?? '');
-      return [box.getAttribute('aria-expanded'), on?.textContent, on?.getAttribute('aria-selected')].join();
+      return [!!document.querySelector('.wp-ac-item'), on?.textContent, on?.getAttribute('aria-selected')].join();
     });
   ok('suggestions', /^true,Em1\d?,true$/.test(await list()), await list());
   const first = await list();
@@ -342,6 +342,15 @@ try {
     (await p.evaluate(() => window.outside.join())) === '',
     await p.evaluate(() => window.outside)
   );
+
+  // its X goes with it: the focus is on what opens it again
+  await p.focus(wp('close'));
+  await p.keyboard.press('Enter');
+  ok('the chat is closed', !(await p.evaluate(() => window.__wpOverlay.view().chat)));
+  ok('and the focus at its button', await p.evaluate(() => !!document.activeElement?.matches('.wp-dock .wp-btn')));
+  await p.keyboard.press('Enter');
+  ok('which opens it', await p.evaluate(() => window.__wpOverlay.view().chat));
+  await p.evaluate(() => (window.outside.length = 0));
 
   // two suggestions of one name, and then others
   await p.fill(wp('input'), '>:');

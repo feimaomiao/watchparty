@@ -45,8 +45,8 @@ async function create(page: Page, name: string, movies: [title: string, whole: b
   await page.fill('#wp-editor .wp-ed-name', name);
   for (const [title, whole] of movies) {
     await page.fill('#wp-editor .wp-ed-find input', title);
-    await page.waitForSelector('#wp-editor .wp-ed-res button');
-    await page.click('#wp-editor .wp-ed-res button');
+    await page.waitForSelector('#wp-editor .wp-ed-res [role=option]');
+    await page.click('#wp-editor .wp-ed-res [role=option]');
     const row = page.locator('#wp-editor .wp-ed-movie').last();
     await row.waitFor();
     if (whole) await row.locator('select').selectOption('whole');

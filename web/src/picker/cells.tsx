@@ -2,6 +2,7 @@ import { cn } from 'cn';
 import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { finds, type Cell, type What } from './sections.ts';
 import { CELL_IS, keepStop } from './walk-cells.ts';
+import { PlainButton } from '../ui/button.tsx';
 
 /** What a picker's cells do where it is. */
 export interface Hand {
@@ -34,8 +35,7 @@ export const CellButton = memo(function CellButton({
     { drag } = hand,
     gif = 'gif' in what;
   return (
-    <button
-      type="button"
+    <PlainButton
       data-slot="cell"
       data-name={cell.named ? cell.title : undefined}
       title={cell.title}
@@ -60,7 +60,7 @@ export const CellButton = memo(function CellButton({
           src={cell.src}
         />
       )}
-    </button>
+    </PlainButton>
   );
 });
 

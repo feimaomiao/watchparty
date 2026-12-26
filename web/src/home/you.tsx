@@ -12,6 +12,7 @@ import { drawSquare, jpegOf } from './picture-file.ts';
 import { PIC_PX, PIC_ZOOM, type PicturePlacer } from './picture.ts';
 import { FIRST_COLOR, type Profile } from './profile.ts';
 import { TextSetting } from './text-setting.tsx';
+import { Button } from '../ui/button.tsx';
 
 export type Placer = PicturePlacer<HTMLCanvasElement>;
 const SWATCHES = colorSwatches();
@@ -133,9 +134,9 @@ function Placing({
           />
         </label>
         <div className="wp-pic-line">
-          <button
-            type="button"
-            className="wp-set-btn wp-primary"
+          <Button
+            variant="primary"
+            className="wp-set-btn"
             data-wp="setpicsave"
             disabled={busy}
             onClick={e => {
@@ -144,10 +145,10 @@ function Placing({
             }}
           >
             Use this picture
-          </button>
-          <button type="button" className="wp-set-btn" data-wp="setpiccancel" onClick={drop}>
+          </Button>
+          <Button className="wp-set-btn" data-wp="setpiccancel" onClick={drop}>
             Cancel
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -182,18 +183,16 @@ export function You({ profile, placer, base }: { profile: Profile; placer: Place
         <span data-wp="setpic" aria-hidden="true">
           <Face person={person} color={hue} className="wp-me-face wp-me-face--big" base={base} />
         </span>
-        <button
+        <Button
           ref={pick}
-          type="button"
           className="wp-set-btn"
           data-wp="setpicpick"
           disabled={busy}
           onClick={() => file.current?.click()}
         >
           {pic ? 'Change picture…' : 'Upload a picture…'}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           className="wp-set-btn"
           data-wp="setpic0"
           hidden={!pic}
@@ -204,7 +203,7 @@ export function You({ profile, placer, base }: { profile: Profile; placer: Place
           }}
         >
           Remove
-        </button>
+        </Button>
         <input
           ref={file}
           type="file"
@@ -272,8 +271,7 @@ export function You({ profile, placer, base }: { profile: Profile; placer: Place
             {name || 'you'}
           </b>
         </span>
-        <button
-          type="button"
+        <Button
           className="wp-set-btn"
           data-wp="setcolor0"
           title="Back to the color picked from your account name"
@@ -284,7 +282,7 @@ export function You({ profile, placer, base }: { profile: Profile; placer: Place
           }}
         >
           Default color
-        </button>
+        </Button>
       </div>
       <div className="wp-set-note wp-set-warn" data-wp="setmenote" role="status" hidden={!note}>
         {note}

@@ -1,39 +1,33 @@
 // Who can join: anyone signed in, or only the people ticked.
-import { useId, useState } from 'react';
+import { useState } from 'react';
+import { Checkbox } from '../ui/checkbox.tsx';
 import { isIme } from '../ui/keys.ts';
+import { Segmented } from '../ui/segmented.tsx';
 import { useStore } from '../ui/use-store.ts';
 import type { Guests } from './guests.ts';
 
+const CHOICES = [
+  ['anyone', 'Anyone signed in'],
+  ['list', 'Only these people']
+] as const;
+
 export function GuestPicker({ guests }: { guests: Guests }) {
   const { only, names, ticked } = useStore(guests.store, s => s),
-    [typed, type] = useState(''),
-    group = useId();
-  const choice = (list: boolean, text: string) => (
-    <label>
-      <input
-        type="radio"
-        name={group}
-        value={list ? 'list' : 'anyone'}
-        checked={only === list}
-        onChange={() => guests.pickOnly(list)}
-      />{' '}
-      {text}
-    </label>
-  );
+    [typed, type] = useState('');
   return (
     <div className="wp-ed-access">
       <b>Who can join</b>
-      {choice(false, 'Anyone signed in')}
-      {choice(true, 'Only these people:')}
+      <Segmented
+        label="Who can join"
+        choices={CHOICES}
+        value={only ? 'list' : 'anyone'}
+        onPick={who => guests.pickOnly(who === 'list')}
+        className="my-2"
+      />
       <div className="wp-ed-people" hidden={!only}>
         {names.map(name => (
           <label key={name}>
-            <input
-              type="checkbox"
-              value={name}
-              checked={ticked.has(name)}
-              onChange={e => guests.tick(name, e.target.checked)}
-            />{' '}
+            <Checkbox value={name} checked={ticked.has(name)} onChange={e => guests.tick(name, e.target.checked)} />
             {name}
           </label>
         ))}

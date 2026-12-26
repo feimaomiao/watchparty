@@ -1,7 +1,9 @@
 // What a room does while its people watch: in Settings, This room, each change saved at once, and in New room.
 import { useId, useState } from 'react';
 import { GIF_FILTERS, parseEmoteSets } from '../room/settings.ts';
+import { Checkbox } from '../ui/checkbox.tsx';
 import { PickInput } from '../ui/pick-input.tsx';
+import { Select } from '../ui/select.tsx';
 import { useHeld } from '../ui/use-held.ts';
 import { TextSetting } from './text-setting.tsx';
 import type { Watching } from './this-room.ts';
@@ -25,16 +27,12 @@ export function WatchSettings({
     <div className="wp-ed-set">
       <b>While you watch</b>
       <label>
-        <input type="checkbox" checked={dropPause} onChange={e => onChange({ dropPause: e.target.checked })} /> Pause
-        when someone drops
+        <Checkbox checked={dropPause} onChange={e => onChange({ dropPause: e.target.checked })} />
+        <span>Pause when someone drops</span>
       </label>
       <label>
-        <input
-          type="checkbox"
-          checked={duck.on}
-          onChange={e => onChange({ duck: { on: e.target.checked, db: duck.db } })}
-        />{' '}
-        Lower the movie while your partner talks
+        <Checkbox checked={duck.on} onChange={e => onChange({ duck: { on: e.target.checked, db: duck.db } })} />
+        <span>Lower the movie while your partner talks</span>
       </label>
       <div className="wp-ed-amount">
         <label htmlFor={id}>Lower it by</label>
@@ -69,7 +67,7 @@ export function WatchSettings({
       </div>
       <div hidden={!gifSearch}>
         <b className="wp-ed-sub">GIF search</b>
-        <select
+        <Select
           className="wp-ed-filter"
           aria-label="What GIF search finds in this room"
           aria-describedby={id + 'gifs'}
@@ -86,7 +84,7 @@ export function WatchSettings({
               {text}
             </option>
           ))}
-        </select>
+        </Select>
         <div id={id + 'gifs'} className="wp-ed-note">
           For everyone’s GIF searches in this room. KLIPY rates its GIFs itself, and one already posted stays.
         </div>

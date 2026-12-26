@@ -4,7 +4,8 @@ import type { NowState } from '../../copies/app.ts';
 import { createEpisodePicker, type EpisodePicker } from '../../shows/episode-picker.ts';
 import { libraryOf, type Library } from '../../shows/library.ts';
 import { createSearch, type Search } from '../../shows/search.ts';
-import { sizeText, wholeText } from '../../shows/words.ts';
+import { sizeText } from '../../shared/size.ts';
+import { wholeText } from '../../shows/words.ts';
 import type { ShowWire } from '../../shared/protocol.gen.ts';
 import { createStore, type Readable } from '../../ui/store.ts';
 import { epWhere, keyOf, movieLine } from '../shows.ts';
@@ -139,7 +140,7 @@ export function createShowsView(list: ShowList): ShowsView {
     store.set({
       rows,
       holders: holdersLine(R.HOLDERS, R.TL?.item),
-      used: lc ? `${sizeText(lc.usedBytes())} of ${lc.budgetSet()} GB used` : used,
+      used: lc ? `${sizeText(lc.usedBytes())} of ${sizeText(lc.budget())} used` : used,
       now: { can: nowState.can, ...nowSays(nowState, Date.now() < sureUntil) }
     });
     for (const x of all) if (x.series) pickerOf(x.series).follow(x.next, again);

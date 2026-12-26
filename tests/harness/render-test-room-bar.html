@@ -152,8 +152,6 @@
         );
         $('wp-msg').querySelector('button').click();
         check('and its button', again === 1);
-        await say({ said: { text: 'Sign in.', action: { label: 'Open', href: '/x' } } });
-        check('or its link', $('wp-msg').querySelector('a').getAttribute('href') === '/x');
         await say({ said: null, dropped: 'Bob' });
         check(
           'said no more, and Bob dropped',

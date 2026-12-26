@@ -20,6 +20,7 @@ import { epWhere } from '../shows.ts';
 import { readUsers } from '../../shared/jellyfin.ts';
 import { keepSignIn } from '../../shared/sign-in.ts';
 import { libraryOf } from '../../shows/library.ts';
+import { createAsk } from '../../ui/ask.ts';
 import { mount } from '../../ui/page.tsx';
 
 /** `core`: R, as far as it goes without the parts. What is called later asks R. */
@@ -46,18 +47,18 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
     return (readUsers(all) ?? []).map(u => u.Name);
   }
   const guests = () => createGuests({ me: R.A?.name ?? '', accounts });
-  const room = createThisRoom({ send: m => R.sendChange(m), guests });
+  const ask = createAsk();
+  const room = createThisRoom({
+    send: m => R.sendChange(m),
+    guests,
+    sure: ask.sure,
+    async remove() {
+      await api('DELETE', '/rooms/' + R.roomId);
+      location.href = BASE + '/';
+    }
+  });
   function renderRoomSet(fresh = false) {
     if (R.roomId && (fresh || sheets.store.get().settings)) room.follow(R.roomMeta, R.me, R.gifSearch, fresh);
-  }
-  function removeRoom() {
-    if (!confirm('Delete this room for everyone? Its chat, shows, GIFs and place go too.')) return;
-    api('DELETE', '/rooms/' + R.roomId).then(
-      () => {
-        location.href = BASE + '/';
-      },
-      (e: unknown) => alert("Couldn't delete it: " + (e instanceof Error ? e.message : String(e)))
-    );
   }
 
   const onPhone = matchMedia('(max-width: 640px)'); // (room.css)
@@ -70,6 +71,10 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
       if (!first) profile.load();
       if (sheets.store.get().inRoom) renderRoomSet(true);
     }
+  });
+  // What is asked is about something in Settings: the browser's Back closes both, and is a no.
+  sheets.store.subscribe(() => {
+    if (!sheets.store.get().settings) ask.answer(false);
   });
   /** The homepage hears it with every poll of the rooms; a room asks once. */
   function showAdmin(on: boolean) {
@@ -113,8 +118,7 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
         R.freshRoom(id);
         for (const [key, value] of prefs) R.setPrefOf(id, key, value);
         location.href = BASE + '/room/' + id;
-      },
-      sorry: text => alert(text)
+      }
     });
     let opener: HTMLElement | null = null;
     // Where the focus goes back to: the invitation's button may have gone meanwhile, with the invitation.
@@ -174,20 +178,13 @@ export function createHome(core: RoomState & RoomCore): Part<RoomHome> {
         renderRoomSet(); // (Settings, if it is up: what someone else set)
       },
       isAdmin,
-      roomsApi: api
+      roomsApi: api,
+      sure: ask.sure
     },
     draw() {
       mount(
         el('wp-side'),
-        <Side
-          sheets={sheets}
-          profile={profile}
-          placer={placer}
-          room={room}
-          base={BASE}
-          signOut={R.signOut}
-          removeRoom={removeRoom}
-        />
+        <Side sheets={sheets} profile={profile} placer={placer} room={room} base={BASE} signOut={R.signOut} ask={ask} />
       );
     }
   };

@@ -42,7 +42,7 @@
         document.addEventListener(kind, e => heard.push(kind + ' ' + e.key));
       window.showDirectoryPicker ??= () => {}; // (Chrome alone has one)
       // a nearly full disk: what copies may use shrinks once the browser has answered, after the first draw
-      navigator.storage.estimate = () => Promise.resolve({ quota: 5e9, usage: 1e9 });
+      navigator.storage.estimate = () => Promise.resolve({ quota: 5 * 1073741824, usage: 1073741824 });
       // Chrome draws next to no frames under run-tests.sh's virtual time, and Base UI waits for one
       window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16);
       window.cancelAnimationFrame = clearTimeout;
@@ -83,7 +83,7 @@
         itemId: ('0' + n).slice(-2) + 'aaaaaaaa',
         type: 'Movie',
         name: 'Film ' + ('0' + n).slice(-2),
-        bytes: 1e9,
+        bytes: 1073741824,
         complete: true,
         ...more
       });
@@ -143,13 +143,14 @@
         check('what copies may use is up to date all the same', /may use 4\.0 GB/.test(total()), total());
 
         // a download, twice a second
-        const bytes = [2e8, 9e8];
+        const GB = 1073741824,
+          bytes = [0.2 * GB, 0.9 * GB];
         put(rec(31, { complete: false, bytes: 1e8 }));
         for (const n of bytes) {
           st.job = { itemId: rec(31).itemId, rec: rec(31), sink: { bytes: () => n } };
           LC.emit();
           await wait(50);
-          check('a download: how much is here', total().startsWith('31 copies, ' + (30e9 + n) / 1e9 + ' GB'), total());
+          check('a download: how much is here', total().startsWith('31 copies, ' + (30 + n / GB).toFixed(1) + ' GB'), total());
         }
         const row = id => one(`[data-copy="${id}"]`),
           about = id => row(id).querySelector('small').textContent;
@@ -282,7 +283,7 @@
         for (let i = 0; i < 5; i++) LC.emit();
         await wait(6000);
         const now = [said('wp-lc-quality'), said('wp-lc-budget')];
-        check('settings: they follow', /^More than/.test(now[0]) && /^0 KB used/.test(now[1]), now);
+        check('settings: they follow', /^More than/.test(now[0]) && /^0 MB used/.test(now[1]), now);
         check('settings: an open select is left alone', pick.isConnected && on() === pick);
         check(
           'settings: ...with its options',

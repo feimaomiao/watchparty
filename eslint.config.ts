@@ -93,6 +93,10 @@ const refused: Refused[] = [
     "ImportExpression[source.type='TemplateLiteral'], ImportExpression[source.value=/^[^.\\u002f]/]",
     'No browser finds a package by its name, and ours go by a plain string: import it at the top.'
   ],
+  [
+    "CallExpression[callee.name=/^(confirm|alert)$/], CallExpression[callee.object.name='window'][callee.property.name=/^(confirm|alert)$/]",
+    'It stops the whole page, the film too: ui/ask.ts asks, and what went wrong is said where it was pressed.'
+  ],
   ["JSXAttribute[name.name='dangerouslySetInnerHTML']", 'Text goes in as text.'],
   // (what is written there whole may be HTML)
   [
@@ -112,6 +116,16 @@ const refusedInViews: Refused[] = [
     "JSXAttribute[name.name='style'] Property[key.name=/color$|^(background|fill|stroke|border|outline|boxShadow|textShadow)$/i] " +
       `Literal[value=${COLOR_WORD}]:not(BinaryExpression > Literal)`,
     'A color is a class of a token (text-dim), or var(--wp-...) of the palette.'
+  ]
+];
+// What has a component in ui/, with what every one of ours does. (A text field of its own look, a file's and what a page's own
+// script draws are written out.)
+const notDrawnHere: Refused[] = [
+  ["JSXOpeningElement[name.name='button']", 'Button of ui/button.tsx, or PlainButton for a look of room.css.'],
+  ["JSXOpeningElement[name.name='select']", 'Select of ui/select.tsx.'],
+  [
+    "JSXOpeningElement[name.name='input'] > JSXAttribute[name.name='type'] > Literal[value=/^(checkbox|radio|range|color)$/]",
+    'ui/ has Checkbox, Segmented and PickInput.'
   ]
 ];
 const syntax = (list: Refused[]): Linter.RuleEntry => [
@@ -168,6 +182,11 @@ const views = {
   extends: [hooks.configs.flat.recommended],
   rules: { 'no-restricted-syntax': syntax([...refused, ...refusedInViews]) }
 };
+const viewsOutsideOfUi: Linter.Config = {
+  files: ['web/src/**/*.tsx'],
+  ignores: ['web/src/ui/**'],
+  rules: { 'no-restricted-syntax': syntax([...refused, ...refusedInViews, ...notDrawnHere]) }
+};
 // By their names alone, or the rules above that go by a name (useEffect), and the one for createContext, miss `React.`
 const react = { name: 'react', importNames: ['default'], message: "Import what you use: { useState } from 'react'." };
 const outsideOfUi: Linter.Config = {
@@ -200,4 +219,4 @@ const ui: Linter.Config = {
 };
 
 // (a .js is somebody else's, or one of the three that harness pages load as they are: test_web_lint.py)
-export default defineConfig(globalIgnores(['**/*.js']), everywhere, inNode, views, outsideOfUi, ui);
+export default defineConfig(globalIgnores(['**/*.js']), everywhere, inNode, views, viewsOutsideOfUi, outsideOfUi, ui);
