@@ -29,11 +29,7 @@ const NAMES = {
 } as const;
 
 function Head({ children }: { children: ReactNode }) {
-  return (
-    <div className="wp-emote-head px-0.5 pt-0.5 pb-1.25 text-[9.5px] tracking-[.11em] text-faint uppercase">
-      {children}
-    </div>
-  );
+  return <div className="wp-emote-head px-0.5 pt-0.5 pb-1.25 text-xs font-semibold text-dim">{children}</div>;
 }
 function GifSet({
   head,
