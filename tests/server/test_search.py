@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import re
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from helpers import vendored_scripts
 
 ROOT = Path(__file__).resolve().parents[2]
 LONGEST = 5000
+NO_CODE = {"docs/screenshots/staging", "tests/fixtures", "web/dist"}
 
 
 def git(*args: str, cwd: Path = ROOT) -> set[str]:
@@ -25,6 +27,21 @@ def floods(root: Path) -> list[str]:
         for f in searched(root)
         if max(map(len, (root / f).read_text(encoding="utf-8", errors="replace").splitlines())) > LONGEST
     )
+
+
+def folders_described(doc: str) -> set[str]:
+    listing = doc.split("\n## File layout\n")[1].split("```\n")[-2]
+    found: set[str] = set()
+    above: list[str] = []
+    for spaces, name in re.findall(r"^( *)([\w./-]+)/(?=\s)", listing, re.M):
+        above[len(spaces) // 2 :] = [name]
+        found.add("/".join(above))
+    return found
+
+
+def source_folders(files: set[str]) -> set[str]:
+    code = {PurePosixPath(f) for f in files if re.match(r"(watchparty|web/src|tests)/.*\.(tsx?|py|html)$", f)}
+    return {str(p.parent) for p in code}
 
 
 def test_no_search_prints_minified_code() -> None:
@@ -60,3 +77,17 @@ def test_what_counts_as_a_flood(tmp_path: Path) -> None:
     assert floods(tmp_path) == ["min.js"]
     (tmp_path / ".gitattributes").write_text("min.js -diff\n", encoding="utf-8")
     assert floods(tmp_path) == []
+
+
+def test_every_source_folder_is_described_and_none_that_is_gone() -> None:
+    have = source_folders(git("ls-files", "-coz", "--exclude-standard"))
+    said = folders_described((ROOT / "docs/development.md").read_text(encoding="utf-8"))
+    missing = sorted(have - said)
+    gone = sorted(f for f in said - NO_CODE if not any(h == f or h.startswith(f + "/") for h in have))
+    assert not missing, "say in one line of docs/development.md, File layout, what is in: %s" % missing
+    assert not gone, "in docs/development.md, File layout, but no folder of code: %s" % gone
+
+
+def test_how_the_layout_is_read() -> None:
+    doc = "\n## File layout\n```bash\nx\n```\n```\na/        # one\n  b/      # two\n          #   more/ of it\n    c/    # three\n  d.py    # a file\n  e/      # four\n```\n"
+    assert folders_described(doc) == {"a", "a/b", "a/b/c", "a/e"}

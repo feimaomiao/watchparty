@@ -571,182 +571,82 @@ The server is the `watchparty/` package, grouped by feature; `web/` holds what t
 build makes `web/dist/` out of it, which the server serves (one flat folder, because it is one flat URL space:
 each module loads its siblings from beside itself); every test lives under `tests/`.
 
+What is in a file, and who uses it, is read from the code and written down nowhere:
+
+```bash
+node tests/map.ts                             # every source folder with its files
+node tests/map.ts web/src/copies              # a folder: each file's length, what it exports, who imports it
+node tests/map.ts watchparty/chat/hub.py      # a file: its functions and types with their lines, who uses each
+node tests/map.ts replyExcerpt                # a name: where it is, who imports it
+```
+
+It goes by imports. What is called through `R`, a `window.__wp*` hook or `app[keys.X]` is imported by nobody:
+`git grep` finds those. Below is what the code can't say: what each folder is for, and who owns its state.
+`tests/server/test_search.py` fails on a source folder that is missing here, and on one that is gone.
+
 ```
 watchparty_server.py            # the launcher: `python watchparty_server.py`
-watchparty/                     # the server (aiohttp)
-  app.py                        # create_app wires everything below; make_app (production), main, logging
-  assets.py                     # the served web files: the list (WEB_ASSETS), their build hash, their headers; is web/dist/ built
-  settings.py                   # command line: port, web folder, the state files beside config.json
-  config.py                     # config.json: defaults, validation, load/save
-  profiles.py                   # per-user nickname/color/picture/GIFs store, persisted beside config.json
-  identity.py, wire.py          # who a Jellyfin token is (Identity); frame cleaning, JSON bodies
-  jsonfile.py                   # the atomic write every JSON state file uses
-  keys.py                       # the shared state: one typed key for each part of `app[...]`
-  messages.py                   # the messages on /ws: a type for each one a page or the server sends
-  filestore.py                  # uploaded pictures as files under random ids: account pictures, GIFs
-  admin.py                      # /admin, for Jellyfin's administrators: sessions, the settings saved, its pages filled in
+watchparty/                     # the server (aiohttp): app.py wires everything; config, identity, profiles, telemetry, /admin
   pages/                        # the HTML around /admin and its sign-in page, with {names} admin.py fills in
-  telemetry.py                  # telemetry sink, the chat socket's RTT
-  chat/
-    hub.py                      # the chat WebSocket: Hub, Room, HistoryStore
-    stickers.py                 # sticker rules (the server owns the board)
-    emotes.py, emotepoll.py     # 7TV set fetch/merge/hash + EmoteCache; the poll
-    gifs.py                     # GIFs people add, the rules: a file's headers, names, limits, what a message carries
-  call/
-    calls.py                    # call signaling relay (CallRelay)
-    relayprobe.py               # the relay probe: test packets through this server, timed by callers' pages
-    calltel.py                  # call telemetry (the admin Calls section)
-  room/
-    rooms.py                    # party rooms' lifecycle + HTTP (PartyRooms, /rooms, the room page)
-    party.py                    # one room's own state (PartyRoom: timeline, meta, shows, gifs)
-    roomgifs.py                 # the rooms' GIFs: adding and removing them, their files, /gifs
-    mygifs.py                   # a person's own GIFs, for every room: /profile/gifs, /profile-gifs
-    gifsearch.py                # the KLIPY search: who gets the host's key (/rooms/<id>/gif-search)
-    timeline.py                 # server-owned play/pause/seek, start gate, buffering waits
-  media/
-    copies.py                   # party copies: the conversion slot, the copy cache, /copies/*
-    fmp4.py                     # a converted copy's fragment index (time -> bytes), for movies in pieces
-    subsync.py                  # the party room's subtitles against the sound (ffsubsync jobs, /subsync)
-web/                            # what the browser loads; nothing else lives here
+  chat/                         # the chat WebSocket (hub.py), stickers, 7TV emotes, the rules for people's GIFs
+  call/                         # call signaling, the relay probe, call telemetry
+  room/                         # party rooms: lifecycle and HTTP (rooms.py), one room's state (party.py), the server-owned
+                                #   play/pause/seek (timeline.py), GIF files, who gets the KLIPY key
+  media/                        # party copies (the conversion slot, the cache, movies in pieces), subtitles against the sound
+web/                            # what the browser loads: our pages and stylesheets, and vendored files, each with a *-NOTICE.txt
   dist/                         # what is served, made by `npm run build`; not in git
   src/                          # TypeScript: each file directly in it is an entry, built into the .js of its name
-    call.ts                     # voice/video call: WebRTC mesh, caps, movie-aware adaptation (window.__wpCall)
-    local-copy.ts               # party copies: download ahead, play the copy (OPFS/folder store)
-    stall-telemetry.ts          # player telemetry: stalls, errors, periodic samples -> /telemetry
-    css.d.ts                    # lets an entry import a stylesheet
-    inline/                     # the scripts in room.html and help.html themselves: room-head.ts, help-head.ts (before the
-                                #   first paint: the base path, light or dark, the room's colors, early requests), room-end.ts
-    ui-base.ts                  # React and what else of npm a page has once (window.__wpUiBase), and ui-base.css
-    ui/                         # the components of every React view (button, field, dialog, menu, setting, icon, ...);
-                                #   base.css: the tokens; store.ts, use-store.ts, draw.ts (at once);
-                                #   container.ts: where a popup goes; page.tsx: mount(), and what is there when a view breaks
-    admin.tsx, admin-signin.tsx # /admin and its sign-in page (the HTML around them: watchparty/pages/)
-    admin/                      # theirs. Without React: model.ts (what is typed, Save), settings.ts (the fields, what is
-                                #   sent), session.ts, signin.ts, watch-calls.ts (asks for the calls), calls.ts (their
-                                #   tables). Components: app.tsx, pages.tsx, parts.tsx, calls-view.tsx, signin-view.tsx,
-                                #   brand.tsx
-    shows/                      # what New room and Settings, Shows have in common, and no state of its own: the search that
-                                #   adds one (search.ts, search-box.tsx), the lists a show's episode is picked in
-                                #   (episode-picker.ts, lists.tsx), a row's name and buttons (row.tsx), library.ts (what is
-                                #   asked of Jellyfin)
-    home/                       # the room page's homepage, side panel, New room, and Settings' shell with You and This
-                                #   room (room/parts/home.tsx puts them on the page). Without React: sheets.ts (which of panel and Settings is up, at which part;
-                                #   sheets-page.ts: the page around them), rooms.ts, rail.ts and lines.ts (the homepage's), create.ts
-                                #   (New room), profile.ts, picture.ts, picture-file.ts (You), this-room.ts, guests.ts,
-                                #   api.ts (what is asked). Components: side.tsx, you.tsx, room-part.tsx, homepage.tsx,
-                                #   rail-view.tsx, new-room.tsx, watch-settings.tsx, guest-picker.tsx, text-setting.tsx, face.tsx
-    colors/                     # its colors, and light or dark (room/parts/colors.tsx): math.ts (the colors made readable), block.ts and colors.tsx (the Colors block,
-                                #   New room's too), swatch.tsx, paint.ts (sets them on <html>), mode.ts, mode-view.tsx
-    shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in,
-                                #   protocol.gen.ts (the messages of /ws) and limits.gen.ts (the server's constants), made by tests/gen_protocol.py
-    call/                       # the call's modules. With state: state.ts (S), session.ts (in and out, the server's
-                                #   messages), pairs.ts (one connection each), ctl.ts (what they say on it), links.ts
-                                #   (what a link carries, once a second), report.ts (its stats), devices.ts, voice-iso.ts, sound.ts, duck.ts, view.ts
-                                #   (the snapshot), api.ts (window.__wpCall), photos.ts (call photos), relay-probe.ts,
-                                #   app.ts (what others hand it). Pure: tiers.ts, pressure.ts,
-                                #   pairing.ts, picture.ts, stats.ts, voice.ts, signal.ts (what other pages send),
-                                #   errors.ts (how a join or a photo fails, for the overlay to read). Of call photos: photo-channel.ts,
-                                #   still.ts. The probe's Worker: probe-worker.ts
-    callview/                   # chat-overlay.js's: the call as it is seen. render.ts draws a snapshot of the call: look.ts
-                                #   (which cameras), tiles.ts, homes.ts (where each tile lives), stage.ts, boxes.ts,
-                                #   video-tab.ts, glide.ts. In React: the dock, Settings' Chat, Call and Devices, the photos'
-                                #   cards. Of each what it shows, as data (dock-shown.ts, settings-shown.ts), its store and what
-                                #   the controls do (dock-store.ts and dock.ts, settings.ts with settings-draw.ts, shots.ts) and
-                                #   its view (*-view.tsx); mount.tsx puts them on the page, open-settings.ts opens Settings.
-                                #   Besides: join.ts, said.ts (what it says as things change), watchdog.ts, photos.ts, mic.ts,
-                                #   mic-test.ts, devices.ts, bridge.ts (to call.js), state.ts (V, what they keep),
-                                #   display-size.ts. Pure: words, chips, flight, spots, watch
-    copies/                     # the party copies': app.ts (what others ask them), index-file.ts (index.json, which every
-                                #   version must read), state.ts (what they keep). pieces/: movies in pieces, within a storage
-                                #   budget, and their loaders for hls.js. window/: the window that lists the copies and their
-                                #   settings: engine.ts (what the two know of the rest), rows.ts, list.ts, settings.ts,
-                                #   opener.ts, the views, mount.tsx (puts them on the page)
-    room.ts                     # the party room page and the homepage (served at /room/<id> and /): puts R together, draws
-                                #   what is there from the start, signs in and opens the room
-    room/                       # its modules, no other entry's: app.ts (what they share, R), host.ts (window.__wpHost)
-                                #   and the pure ones (timeline, loading, tracks, shows, ...), which a test takes as they are.
-                                #   page/: the page itself: core.ts (R), heard, socket, controls, ...
-                                #   parts/: what each part gives R, and draws: bar.tsx (its views are bar/; the others
-                                #   say what is so in R.shown, shown.ts), sync.ts (sync/: the room's timeline, followed by this
-                                #   page's player), player.ts (player/: load.ts loads an item, from stream.ts, pieces.ts or a copy;
-                                #   its tracks, subtitles, volume), shows.tsx (shows/: list.ts, the list with this viewer's
-                                #   changes in it at once, part.ts, what the buttons do, ahead.ts, feed.ts, view.ts), info.tsx
-                                #   (info/, what the stage shows before there is a picture: view.ts, which page is up,
-                                #   words.ts, what it says, stage.ts, slot.ts), home.tsx, colors.tsx, gifs.tsx
-    chat-overlay.ts             # the chat over the room page (WS client, chat, dock, stickers, the call as it is seen),
-                                #   loaded by room.js: starts what the four folders below and callview/ have
-    overlay/                    # the overlay's: app.ts (its types) and the modules that know no page: messages.ts (lines,
-                                #   replies, reactions, unread as data), rows.ts (the chat's list as data), words.ts, emotes.ts,
-                                #   emoticons.ts, gifs.ts, stickers.ts, cams.ts, call.ts, stage.ts, places.ts, errors.ts;
-                                #   message-text.tsx draws what a message says, for any of them. With its state (page/): core.ts
-                                #   (state), asks.ts (what lower modules ask of upper ones), socket.ts, heard.ts (what each
-                                #   message does); chat.ts (what the chat shows: the store panel.tsx, list.tsx and form.tsx
-                                #   draw), changed by rows.ts, lines.ts, compose.ts, reply.ts, suggest.ts; follow.ts (the end of
-                                #   the list stays in sight), notices.ts and notice-list.tsx (the pop-ups), chat-picker.tsx over
-                                #   to-pick.ts, layout.ts, dock.ts, toggle.ts, gif-search.ts, ...
-    stickers/                   # what lies over the picture, and the tray: layer.ts (where the picture is), board.ts (the
-                                #   stickers on it), drag.ts, drop.ts, toasts.ts and toasts-view.tsx (messages over the
-                                #   picture), tray.tsx, state.ts (K, what they keep). Pure: cooldown.ts, cost.ts, place-tray.ts
-    gif-search/                 # the KLIPY search, in the emote picker and the sticker tray: search.ts (what it asks, and
-                                #   what there is to show), klipy.ts (its answers)
-    picker/                     # what the chat's emote picker and the sticker tray both draw: picker.tsx, cells.tsx,
-                                #   gif-search.tsx, over model.ts (a store of what shows), sections.ts (what there is to
-                                #   pick, and what a search finds) and walk-cells.ts (the arrow keys)
-    gifs/                       # the GIFs people add, the room's and their own (room/parts/gifs.tsx): sets.ts (the two sets), names.ts, form.ts and gif-form.tsx (add one),
-                                #   list.ts and gif-list.tsx (Settings')
-    telemetry/                  # telemetry's: what a stall was, the start-up trace, the rows, window.__wpPlayHealth
-  chat-overlay.css              # panel + button styles
-  help.html, help.css           # the viewers' guide (served at /help.html; linked from the homepage and rooms)
-  admin.css                     # /admin's palette, Jellyfin's, and the page itself
-  room.html, room.css           # the party room page
-  rnnoise-worklet.js, rnnoise*.wasm      # vendored RNNoise, voice isolation (rnnoise-NOTICE.txt)
-  hls.min.js                    # vendored hls.js 1.7.4 (hls-NOTICE.txt)
-  subtitles-octopus*.js/.wasm   # vendored @jellyfin/libass-wasm 4.2.4, ASS/SSA renderer (libass-wasm-NOTICE.txt)
-  libpgs.js, libpgs.worker.js   # vendored libpgs 0.9.0, PGS renderer (libpgs-NOTICE.txt)
-  material-icons.woff2          # vendored icon font: the room page's and the overlay's (material-icons-NOTICE.txt)
+    inline/                     # the scripts in room.html and help.html themselves, before and after the first paint
+    ui/                         # the components of every React view, their tokens (base.css), store.ts, where a popup goes
+    shared/                     # what several scripts use, and no script's state: helpers, checks on what comes in, and
+                                #   what tests/gen_protocol.py makes (*.gen.ts)
+    admin/                      # admin.js's and admin-signin.js's. Without React: model.ts (what is typed, Save), settings.ts
+    room/                       # room.js's: app.ts (what its modules share, R), host.ts (window.__wpHost), and pure modules
+      page/                     # the page itself: core.ts (R), the socket, what each message does, controls, sign-in
+      parts/                    # what each part gives R, and draws: one file a part, over the folders below
+      bar/                      # the player's bar and what lies over the picture: views of R.shown (shown.ts)
+      sync/                     # the room's timeline, followed by this page's player
+      player/                   # load.ts loads an item, from a stream, pieces or a copy; its tracks, subtitles, volume
+      shows/                    # the room's shows, with this viewer's changes in the list at once
+      info/                     # what the stage shows before there is a picture
+    home/                       # room.js's homepage, side panel, New room, and Settings' shell with You and This room;
+                                #   what they do is without React (sheets.ts, create.ts, ...)
+    shows/                      # what New room and Settings, Shows have in common, and no state of its own
+    colors/                     # a room's colors made readable and set on <html>, light or dark, the Colors block
+    gifs/                       # the GIFs people add, the room's and their own: the two sets, the form, Settings' list
+    overlay/                    # chat-overlay.js's modules that know no page: lines, emotes, stickers and cameras as data
+      page/                     # with its state: core.ts (state), asks.ts (what lower modules ask of upper ones), chat.ts
+                                #   (what the chat shows), its views, the dock, the pop-ups
+    callview/                   # chat-overlay.js's: the call as it is seen (state.ts: V), the dock, Settings' Chat, Call, Devices
+    stickers/                   # chat-overlay.js's: what lies over the picture, and the tray (state.ts: K)
+    picker/                     # what the emote picker and the sticker tray both draw
+    gif-search/                 # the KLIPY search in both of those
+    call/                       # call.js's: the WebRTC mesh. State in state.ts (S), session.ts, pairs.ts (one connection each);
+                                #   api.ts is window.__wpCall; errors.ts is for the overlay to read too
+    copies/                     # local-copy.js's: the party copies (state.ts). index-file.ts: index.json, which every version
+                                #   must read
+      pieces/                   # movies in pieces, within a storage budget, and their loaders for hls.js
+      window/                   # the window that lists the copies, and their settings
+    telemetry/                  # stall-telemetry.js's: what a stall was, the start-up trace, window.__wpPlayHealth
 tests/
-  server/                       # pytest: test_*.py, helpers.py (shared plumbing), conftest.py (no git hook variables)
+  map.ts                        # what is in which file (above)
   toolchain.ts                  # where Python, Chrome, Playwright and the packages are; builds web/dist/ first
   on-commit.ts                  # runs a command on another commit's code, in a throwaway worktree
-  tsconfig.json                 # types of what runs in Node; tsconfig.pages.json: web/src/'s, for it to see
-  pages.d.ts                    # what the pages put on `window`, for scripts that run code in one
-  web/                          # Node unit tests of the browser modules' pure helpers: test-<module>-logic.ts
-  harness/                      # browser harnesses, loaded from file:// against ../../web/dist
-    render-*.html               #   headless Chrome, one per behaviour (its title ends _OK or _FAIL)
-    no-motion.css, render-*.css #   the harness pages' own styles
-    admin-page.js               #   /admin's page without a server, for render-test-admin.html
-    room-host-stub.js           #   what the pages load first: the stub window.__wpHost, no server, callStub()
-    room-page.js                #   for a page with the real room.js: it draws, and doesn't start by itself
-    realtime-test-call.html     #   REAL-TIME: a 3-peer mesh through a fake relay (run-realtime.ts)
-    call-peer-fixture.html      #   one peer for realtime-test-call.html (not a harness itself)
-    realtime-test-copies.html   #   REAL-TIME: a downloaded movie of several files, from the browser's real storage
-    run-realtime.ts             #   Playwright runner for realtime-*.html
-    pw-dock-hover.html, run-dock-hover.ts   # the auto-hidden dock under a real mouse, its menu by keyboard
-    pw-chat.html, run-chat.ts   #   the chat with a real keyboard and mouse, and pictures that come late
-    run-room.ts                 #   the real room.html and help.html, with a server played to them
-    run-safari.ts               #   the render-*.html in the Mac's own Safari, through safaridriver
-    serve.ts                    #   the server of all of these, and the browser they ask for
-  fixtures/                     # frag.mp4 (a real fMP4 fragment); black-60s.mp4 and make_black_movie.sh
+  gen_protocol.py               # writes web/src/shared/protocol.gen.ts and limits.gen.ts from watchparty/
+  deploy_smoke.py               # manual post-deploy check against a LIVE server
+  server/                       # pytest: test_*.py, helpers.py (shared plumbing)
+  web/                          # Node unit tests of the browser modules: test-<module>-logic.ts
+  harness/                      # browser harnesses, loaded from file:// against ../../web/dist: render-*.html (virtual time),
+                                #   realtime-*.html (run-realtime.ts), run-*.ts (Playwright, a real mouse and keyboard);
+                                #   room-host-stub.js is what the pages load first
+  fixtures/                     # cases that JavaScript and Python share (*.json), short films
   e2e_call/                     # the call end to end: real server + overlay + call.js, Chrome + WebKit (e2e_*: e2e.yml)
   e2e_hls/                      # a Jellyfin stream across encode restarts, against a stand-in server
   e2e_room/                     # the party room end to end against a throwaway Jellyfin (lib.ts: what its scripts share)
   e2e_jellyfin/                 # the throwaway Jellyfin (throwaway_jellyfin.sh, instance.ts) + /admin's sign-in against it
   e2e_sim/                      # real incidents replayed with plain headless Chrome over raw CDP
-  deploy_smoke.py               # manual post-deploy check against a LIVE server (test_deploy_smoke.py runs it too)
-  gen_protocol.py               # writes web/src/shared/protocol.gen.ts and limits.gen.ts from watchparty/
 run-tests.sh                    # every automated check (see above); --browsers, --coverage
-pyproject.toml, uv.lock         # aiohttp; the dev group (pytest, pytest-cov, websockets, ruff, ty, pre-commit); pytest, coverage + ty config
-.python-version                 # 3.13, as in the Docker image
 build-web.ts                    # the build: web/ -> web/dist/ (Vite, Tailwind)
-package.json                    # dependencies: what the pages are built with; devDependencies: the tests' tools
-tsconfig.json, eslint.config.ts # type and lint rules: web/src/, and what runs in Node (with tests/tsconfig.json)
-.c8rc.json                      # c8: the Node tests' coverage of web/src/ (--coverage)
-ruff.toml, .prettierrc.json, .prettierignore   # lint + format config
-.pre-commit-config.yaml         # the commit hooks: file hygiene, ruff, prettier, the fast tests
-.git-blame-ignore-revs          # the one-time reformat commit, hidden from git blame
-Dockerfile, docker-compose.yml
-AGENTS.md, CLAUDE.md            # agent-agnostic contributor/agent rules (CLAUDE.md imports AGENTS.md)
-.github/                        # workflows (ci.yml, release.yml) and issue / PR templates
-docs/                           # architecture, development, and telemetry docs; screenshots/ is the README's pictures
-docs/screenshots/staging/       # retakes those pictures in the real app (run.sh; its README.md)
+.ignore, .gitattributes         # what a search leaves out: vendored code
+docs/screenshots/staging/       # retakes the README's pictures in the real app (run.sh; its README.md)
 ```
