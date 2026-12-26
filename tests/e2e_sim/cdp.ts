@@ -1,8 +1,5 @@
-// Plain Chrome (headless) driven over its raw DevTools socket, for the simulations in this folder.
-// Not Playwright: it emulates focus on every page, so a background tab still reads "visible" and
-// loads media, and its Chrome is started with autoplay allowed. Here a tab opened with
-// newTab(url, true) really is hidden (visibilityState, and Chrome loads no <video> in it until it is
-// activated), and realAutoplay leaves Chrome's own autoplay rules on.
+// Not Playwright: it emulates focus on every page, so a background tab still reads "visible" and loads media, and its
+// Chrome is started with autoplay allowed.
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +11,6 @@ import toolchain from '../toolchain.ts';
 const { notFound, pageError } = toolchain;
 export const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
-// What Chrome says that something here reads
 const any: Reader<unknown> = x => x;
 const readFrame = shape(
   {},
@@ -35,7 +31,6 @@ function must<T>(read: Reader<T>, x: unknown): T {
 
 const readPoint = shape({ x: number, y: number }, {});
 const readWhy = shape({ why: text }, {});
-// Where a person would click on an element, or why they couldn't. Runs in the page.
 const place = (e: Element | null | undefined): Shaped<typeof readPoint> | Shaped<typeof readWhy> => {
   if (!e) return { why: 'is not on the page' };
   e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
@@ -50,7 +45,6 @@ const place = (e: Element | null | undefined): Shaped<typeof readPoint> | Shaped
   return at;
 };
 
-// every tab a script or a page opens, and every worker of one, is listened to by itself
 const EVERY: [string, object] = [
   'Target.setAutoAttach',
   { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }
@@ -68,14 +62,12 @@ export class Tab {
   send(method: string, params?: object): Promise<unknown> {
     return this.br.send(method, params, this.sessionId);
   }
-  /** What an expression is, or a function returns, in the page: as JSON, both ways. */
   async run(expression: string): Promise<unknown> {
     const said = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     const { result, exceptionDetails: thrown } = must(readEvaluated, said);
     if (thrown) throw new Error('eval: ' + (thrown.exception?.description || thrown.text));
     return result?.value;
   }
-  // (what comes back is what fn says it returns: nothing looks, as with Playwright's evaluate())
   eval<A extends unknown[], R>(fn: (...args: A) => R, ...args: A): Promise<Awaited<R>>;
   eval(fn: (...args: unknown[]) => unknown, ...args: unknown[]): Promise<unknown> {
     return this.run('(' + String(fn) + ')(' + args.map(a => JSON.stringify(a)).join(',') + ')');
@@ -92,8 +84,6 @@ export class Tab {
   reload(): Promise<unknown> {
     return this.send('Page.reload', {});
   }
-  // A click as a person makes it, on what a selector or a function finds in the page (with `arg`): waited for,
-  // and an error when it can't be clicked, because it is hidden, say, or something lies over it
   async click(target: string): Promise<void>;
   async click<A>(target: (arg: A) => Element | null | undefined, arg: A): Promise<void>;
   async click(target: () => Element | null | undefined): Promise<void>;
@@ -133,7 +123,7 @@ export class Tab {
 export interface LaunchOptions {
   headless?: boolean;
   realAutoplay?: boolean;
-  size?: string; // '1000,720'
+  size?: string;
   pos?: string;
   args?: string[];
 }
@@ -150,7 +140,7 @@ export class Browser {
   id = 0;
   pending = new Map<number, Pending>();
   handlers: ((m: Frame) => void)[] = [];
-  sessions = new Map<string, string>(); // each tab's, by its targetId
+  sessions = new Map<string, string>();
   constructor(proc: ChildProcess, dir: string, port: number, ws: WebSocket) {
     this.proc = proc;
     this.dir = dir;
@@ -159,7 +149,6 @@ export class Browser {
   }
   static async launch(opts: LaunchOptions = {}): Promise<Browser> {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-sim-chrome-'));
-    // realAutoplay: Chrome's own autoplay rules (a page nobody clicked in may not start sound), as viewers have them
     const args = [
       '--user-data-dir=' + dir,
       '--remote-debugging-port=0',
@@ -180,7 +169,6 @@ export class Browser {
     ].concat(opts.headless ? ['--headless=new'] : [], opts.args || [], ['about:blank']);
     const proc = spawn(toolchain.CHROME, args, { stdio: 'ignore' });
     process.on('exit', () => proc.kill());
-    // up when it has written its port there: the first start on a CI runner takes over 10 s
     const f = path.join(dir, 'DevToolsActivePort'),
       asked = Date.now();
     while (!fs.existsSync(f) || !fs.readFileSync(f, 'utf8').includes('\n')) {
@@ -206,7 +194,7 @@ export class Browser {
       }
       if (m.method !== 'Target.attachedToTarget') return;
       const { targetInfo, sessionId = '' } = must(readInfo, m.params);
-      if (/^chrome/.test(targetInfo.url)) return; // (its own extensions)
+      if (/^chrome/.test(targetInfo.url)) return;
       br.sessions.set(targetInfo.targetId, sessionId);
       // (a tab a page opened stands still until the last one, whatever waitForDebuggerOnStart says)
       const first: [string, object?][] = [
@@ -243,7 +231,6 @@ export class Browser {
   on(h: (m: Frame) => void): void {
     this.handlers.push(h);
   }
-  // background: the tab opens behind the current one and has never been in front
   async newTab(url?: string, background?: boolean): Promise<Tab> {
     const made = await this.send('Target.createTarget', {
       url: url || 'about:blank',

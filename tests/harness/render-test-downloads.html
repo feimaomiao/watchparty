@@ -2,10 +2,6 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <!-- The window of the party copies and the download settings (the real local-copy.js), changing again and again under somebody using them: what is
-     in use stays (a select, a click on a button, the focus, the scroll), what goes with the focus in it passes it
-     on, and the keys pressed in them are none of the player's. And whether a call is on, which slows downloads
-     down: known at once. -->
     <meta name="virtual-time-budget" content="40000" />
     <title>running</title>
     <link rel="stylesheet" href="../../web/dist/room.css" />
@@ -20,8 +16,8 @@
     <script>
       const rs = window.__wpHost,
         prefs = {},
-        heard = []; // the keys the room's player would hear (room/page/keys.ts)
-      const told = []; // the rows it tells the server
+        heard = [];
+      const told = [];
       navigator.sendBeacon = (_, body) => told.push(JSON.parse(body));
       // the browser's storage doesn't answer under virtual time: an empty disk, and a database that knows no folder
       const none = () => Promise.reject(new DOMException('empty', 'NotFoundError')),
@@ -40,8 +36,7 @@
       rs.link = () => ({ usual: 5e6, now: 0, n: 9, fits: 3e6, auto: 3e6 });
       for (const kind of ['keydown', 'keypress', 'keyup'])
         document.addEventListener(kind, e => heard.push(kind + ' ' + e.key));
-      window.showDirectoryPicker ??= () => {}; // (Chrome alone has one)
-      // a nearly full disk: what copies may use shrinks once the browser has answered, after the first draw
+      window.showDirectoryPicker ??= () => {};
       navigator.storage.estimate = () => Promise.resolve({ quota: 5 * 1073741824, usage: 1073741824 });
       // Chrome draws next to no frames under run-tests.sh's virtual time, and Base UI waits for one
       window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16);
@@ -55,6 +50,7 @@
         if (!ok) fails.push(name + (detail === undefined ? '' : ' (' + JSON.stringify(detail) + ')'));
       }
       const wait = ms => new Promise(r => setTimeout(r, ms));
+      const TWO_LOOKS_MS = 11000;
       async function until(what) {
         for (let i = 0; i < 100; i++) {
           if (what()) return;
@@ -99,7 +95,6 @@
         st.idx = { v: 1, copies: {}, rolls: {}, done: {} };
         for (let n = 1; n <= 30; n++) st.idx.copies[rec(n).itemId] = rec(n);
 
-        // whether a call is on is asked for every chunk of a download: the answer is never an old one
         let inCall = false;
         window.__wpCall = { inCall: () => inCall };
         check('no call yet', LC.callOn() === false);
@@ -109,7 +104,6 @@
         check('and as soon as it ends', LC.callOn() === false);
         delete window.__wpCall;
 
-        // ---- the window ----
         await wait(500);
         const drawn = [...document.body.children].filter(e => e.tagName !== 'SCRIPT').map(e => e.id);
         check(
@@ -125,7 +119,6 @@
         check('opened: the focus is on Close', on() === one('[data-lc="close"]'), on().outerHTML);
         check('it lists the copies', all('[data-copy]').length === 30);
 
-        // scrolled, with the keyboard on a row's button
         const dialog = box(),
           button = all('[data-lc="delete"]')[12],
           total = () => one('[data-lc-total]').textContent;
@@ -133,7 +126,7 @@
         check('it scrolls', dialog.scrollTop === 200, dialog.scrollTop);
         button.focus({ preventScroll: true });
         for (let i = 0; i < 5; i++) LC.emit();
-        await wait(11000); // (its own timer, twice)
+        await wait(TWO_LOOKS_MS);
         const same = what => {
           check(what + ': the window is the same one', box() === dialog && dialog.isConnected);
           check(what + ': the button in use is too', button.isConnected && on() === button, on().outerHTML);
@@ -142,7 +135,6 @@
         same('nothing new');
         check('what copies may use is up to date all the same', /may use 4\.0 GB/.test(total()), total());
 
-        // a download, twice a second
         const GB = 1073741824,
           bytes = [0.2 * GB, 0.9 * GB];
         put(rec(31, { complete: false, bytes: 1e8 }));
@@ -162,11 +154,9 @@
         check('a new copy is shown', all('[data-copy]').length === 31 && about(rec(31).itemId) === '1.0 GB');
         same('a new copy');
 
-        // the copy whose Delete has the focus goes: the one that takes its place has it
         const [gone, next] = [button.closest('[data-copy]'), button.closest('[data-copy]').nextElementSibling];
         drop(gone.dataset.copy);
         await wait(50);
-        // (the row, and no button of it: an Enter held down, or still on its way, would delete that one too)
         check('a copy deleted: the focus is on the next row', on() === next, on().outerHTML);
         check('...and nothing moved', dialog.scrollTop === 200, dialog.scrollTop);
         const mark = next.querySelector('[data-lc="watched"]');
@@ -192,7 +182,6 @@
           /^None yet\./.test(one('.wp-lc-dlg').textContent.split('Your copies')[1])
         );
 
-        // the last movie in parts goes, and its list with it
         st.idx.rolls = { r: { itemId: 'r', name: 'R', parts: {} } };
         LC.emit();
         await wait(50);
@@ -202,7 +191,6 @@
         await wait(50);
         check('the last movie in parts: on Close', on() === one('[data-lc="close"]'), on().outerHTML);
 
-        // a series: a second click deletes it
         const episode = n =>
           rec(n, { type: 'Episode', series: 'Show', seriesId: 's1', season: n > 41 ? 2 : 1, episode: n, title: 'T' });
         put(episode(41), episode(42), episode(43));
@@ -228,7 +216,6 @@
           told
         );
 
-        // ---- the keys, and where the focus goes ----
         const quiet = press('k').concat(press(' '), press('ArrowLeft'));
         check("a key pressed in it is none of the player's", !quiet.length, quiet);
         on().blur();
@@ -253,7 +240,7 @@
         const parts = [];
         rs.openSettings = part => {
           parts.push(part);
-          shows.focus(); // (the sheet takes the focus)
+          shows.focus();
         };
         click(one('[data-lc="settings"]'));
         await until(() => !box());
@@ -261,12 +248,11 @@
         check("its Settings: the page's own, which keeps the focus", parts[0] === 'downloads' && on() === shows, parts);
         check('...by its own way there', !location.hash, location.hash);
 
-        // ---- the settings: what is in use is left alone, even as what it would say changes ----
         const slot = document.getElementById('settings'),
           named = name => slot.querySelector(`[name="${name}"]`),
           said = name => named(name).closest('.wp-set-item').querySelector('small').textContent;
         slot.hidden = true;
-        window.__wpLocalCopy.settingsInto(slot); // (Settings comes up at another part: home/sheets.ts look())
+        window.__wpLocalCopy.settingsInto(slot);
         await wait(50);
         check('settings: at another part, nothing is drawn', !slot.firstChild, slot.innerHTML);
         slot.hidden = false;
@@ -294,7 +280,6 @@
         await wait(50);
         check('settings: a pick is kept', prefs.wp_lc_ahead === '0' && pick.value === '0', prefs);
         check('settings: ...and what hangs on it says so', named('wp-lc-stream-share').disabled);
-        // where copies are kept
         let asks = 0;
         window.showDirectoryPicker = () => (asks++, Promise.reject(new Error('none picked')));
         const [browser, folder] = slot.querySelectorAll('[type="radio"]');

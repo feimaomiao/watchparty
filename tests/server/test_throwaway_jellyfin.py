@@ -1,10 +1,3 @@
-"""Each checkout has a throwaway Jellyfin of its own, and none takes another's.
-
-"up" used to begin with `docker rm -f wp-sptest`, whoever's it was: a second worktree that wanted to test
-removed the Jellyfin under the first one's running test. Docker here is a stand-in that keeps its containers
-in a file; its `run`, which makes the movies, fails, so "up" stops right after it has claimed a container.
-"""
-
 from __future__ import annotations
 
 import json
@@ -65,8 +58,6 @@ class Container(TypedDict):
 
 
 class Machine:
-    """One Docker, and checkouts a, b and c beside each other."""
-
     def __init__(self, tmp: Path) -> None:
         self.state = tmp / "docker.json"
         self.bin = tmp / "bin"
@@ -96,7 +87,6 @@ class Machine:
         return self.call(checkout, "bash", SCRIPT, what)
 
     def run_all(self) -> None:
-        """What `docker start` would do."""
         self.put({name: {"status": "running", "owner": owner} for name, owner in self.owners().items()})
 
 
@@ -167,7 +157,6 @@ def test_the_test_scripts_find_their_own_checkouts(m: Machine) -> None:
 
 
 def test_both_name_a_checkout_the_same_way(m: Machine) -> None:
-    """Without the variable: the shell writes the label, node looks for it."""
     m.sh(None, "up")
     m.run_all()
     assert m.call(None, "node", INSTANCE).stdout.strip() == "http://127.0.0.1:18096"
@@ -190,7 +179,6 @@ def test_two_scripts_never_share_one(m: Machine) -> None:
 
 
 def test_no_script_names_a_jellyfin_itself() -> None:
-    """One that did would test on another checkout's."""
     fixed = re.compile(r"18[01]96|(?:exec|logs|pause|inspect)\W+wp-sptest")
     bad = []
     for folder in ("e2e_room", "e2e_sim", "e2e_jellyfin"):

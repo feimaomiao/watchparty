@@ -1,14 +1,7 @@
-// Claude Code runs this before every shell command (.claude/settings.json, PreToolUse). Several agents
-// work in one checkout at once, and worktrees share one stash, so a git command that takes "everything"
-// takes the others' unfinished work too. It refuses those and names what to use instead (exit 2: the
-// reason goes back to the agent). Other repositories are left alone, and so is a folder it can't work
-// out (a shell variable in `cd`). It imports nothing of ours: where it doesn't start, settings.json refuses every
-// git command. tests/server/test_git_guard.py.
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
-// Every simple command of a shell line, as words. Quotes are kept together, here-documents dropped.
 function commands(line: string): string[][] {
   const text = line.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)/g, ' ');
   const out: string[][] = [];
@@ -38,7 +31,7 @@ function commands(line: string): string[][] {
   return out;
 }
 
-// Git Bash's /c/x as Windows has it; null when the shell would still have to work it out
+// Git Bash's /c/x as Windows has it
 function folder(from: string | null, to: string): string | null {
   if (from === null || /[$*?%]/.test(to)) return null;
   if (to === '~' || to.startsWith('~/')) to = os.homedir() + to.slice(1);
@@ -62,7 +55,6 @@ function gitDirs(dir: string): { own: string; common: string } | null {
 const has = (args: string[], long: string, short?: string) =>
   args.some(a => a === long || (!!short && /^-[a-zA-Z]+$/.test(a) && a.slice(1).includes(short)));
 
-// What is wrong with `git <sub> <args>`: {always} in any checkout, {shared} only in the main one.
 type Wrong = { always: string } | { shared: string };
 function wrong(sub: string, args: string[]): Wrong | null {
   const upto = args.includes('--') ? args.slice(0, args.indexOf('--')) : args;
@@ -94,8 +86,6 @@ function wrong(sub: string, args: string[]): Wrong | null {
   return null;
 }
 
-// A branch that shares only the first commit with main was not made from it, and would publish its whole
-// history beside main's. Returns the first one that `git push <args>` would send.
 function unrelated(dir: string, args: string[]): string | null {
   const ask = (...a: string[]) =>
     execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -137,7 +127,7 @@ function check(line: string, cwd: string, project: string): string | null {
     const bad = unhooked ? wrong('commit', ['--no-verify']) : wrong(sub, words);
     if ((!bad && sub !== 'push') || at === null) continue;
     const here = gitDirs(at);
-    if (!here || here.common !== home.common) continue; // another repository
+    if (!here || here.common !== home.common) continue;
     if (bad && 'always' in bad) return bad.always;
     if (bad && here.own === here.common) return bad.shared;
     const old = sub === 'push' && unrelated(at, words);

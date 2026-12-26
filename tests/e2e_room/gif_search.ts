@@ -1,29 +1,11 @@
-// End-to-end: GIF search on KLIPY, against the REAL watchparty server and a REAL Jellyfin sign-in (the
-// harness, tests/harness/render-test-gif-search.html, stubs the server). KLIPY is never asked: this script
-// answers for its API and its pictures, and any other address of KLIPY's fails the run. The keys are made up.
-// Two headless Chromes, signed in with Quick Connect as on the real page: wp-alice, who runs the server,
-// and wp-bob.
-//   1. no key: no search. She saves one in /admin, and both open rooms have "More GIFs" at once
-//   2. he searches from the picker: KLIPY is told the words, the page and the filter, and nothing of him; a
-//      click posts a GIF, and both see it. Her page shows it from the history after a reload
-//   3. from the sticker tray, dragged with the mouse: it lands over the picture on both screens
-//   4. she changes the room's filter: what he had found goes, and his next search carries the new one
-//   5. too many searches, and KLIPY out of reach: he is told
-//   6. she saves another key while his page is offline: his next search uses that one
-//   7. the keys are in no page, storage, console, chat frame, request to this server or file but config.json
-//   8. she clears the key: the search goes from both pages, and what was posted stays
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
-//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
-//   node tests/e2e_room/gif_search.ts [screenshot-dir]
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page, Route, WebSocketRoute } from 'playwright';
 import * as L from './lib.ts';
 
-const SHOTS = process.argv[2]; // a folder: picker.png, chat.png, settings.png… go there
+const SHOTS = process.argv[2];
 const KEYS = ['MADEUPkey-one_111', 'MADEUPkey-two_222'] as const;
 
-// ---- KLIPY, as its docs have it: 24 GIFs named after the words, then 6 more ----
 interface Heard {
   headers: Record<string, string>;
 }
@@ -36,12 +18,11 @@ interface Search extends Heard {
 }
 const asked: Search[] = [];
 const pictures: (Heard & { url: string })[] = [];
-const strays: string[] = []; // any other request to KLIPY
-let mood: 'well' | 'many' | 'away' = 'well'; // 'many': 429; 'away': no answer
+const strays: string[] = [];
+let mood: 'well' | 'many' | 'away' = 'well';
 const WIDTHS = { hd: 640, md: 498, sm: 220, xs: 90 };
 type Size = keyof typeof WIDTHS;
 const isSize = (s: string | undefined): s is Size => s !== undefined && s in WIDTHS;
-/** How large the nth GIF is in a size. */
 const sized = (n: number, size: Size) => ({
   width: WIDTHS[size],
   height: Math.round(WIDTHS[size] * ([0.56, 0.75, 1, 0.56, 1.3][n % 5] ?? NaN))
@@ -111,17 +92,15 @@ const srv = await L.serve({ sevenTv: { enabled: false, setIds: ['global'] } });
 const browser = await L.launch();
 try {
   const [ta, tb] = [await L.login('wp-alice'), await L.login('wp-bob')];
-  // what the pages say, but to KLIPY
   const told: { frames: string[]; requests: string[]; console: string[] } = { frames: [], requests: [], console: [] };
-  let online = true; // is he?
-  const sockets: WebSocketRoute[][] = []; // his: the page's end and the server's
+  let online = true;
+  const sockets: WebSocketRoute[][] = [];
   const newPage = async (his: boolean) => {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } });
     await ctx.route(
       u => /(^|\.)klipy\.com$/i.test(u.hostname),
       route => klipy(route)
     );
-    // her /admin page is where a key is typed: what it sends isn't looked at
     ctx.on('request', r => {
       const u = new URL(r.url());
       if (!/(^|\.)klipy\.com$/i.test(u.hostname) && !/^\/admin/.test(u.pathname))
@@ -151,7 +130,6 @@ try {
   await L.signIn(A, ta, srv.url + '/');
   await L.signIn(B, tb, srv.url + '/');
   const rid = await L.makeRoom(srv, ta, { name: 'gif search' });
-  // into the room, with its chat open (it starts closed)
   const enter = async (p: Page) => {
     await p.goto(srv.url + '/room/' + rid);
     await p.waitForSelector('.wp-dock .wp-btn', { timeout: 15000 });
@@ -171,7 +149,6 @@ try {
   const shot = L.camera(SHOTS);
   const OPEN = '.wp-gs-btn:text-is("More GIFs")',
     WORDS = '.wp-gs input[placeholder="Search KLIPY"]';
-  // both rooms' pickers open: is "More GIFs" there?
   const offered = () =>
     Promise.all(
       pages.map(async p => {
@@ -179,7 +156,6 @@ try {
         return p.isVisible('.wp-panel ' + OPEN);
       })
     ).then(x => x.join());
-  // `q` in the box of `box`, and what came of it
   const search = async (p: Page, box: string, q: string) => {
     const n = asked.length;
     await p.fill(box + ' ' + WORDS, q);
@@ -190,7 +166,6 @@ try {
     return { asks: asked.slice(n), note: await note() };
   };
 
-  // 1. the key
   L.ck('1 no key: no search', (await offered()) === 'false,false');
   const admin = await A.context().newPage();
   await admin.goto(srv.url + '/admin#chat');
@@ -213,7 +188,6 @@ try {
   await shot(admin, 'admin.png');
   await shot(B, 'picker.png');
 
-  // 2. from the picker
   await B.bringToFront();
   await B.click('.wp-panel ' + OPEN);
   await shot(B, 'search-empty.png');
@@ -252,12 +226,11 @@ try {
     chat
   );
   await shot(A, 'chat.png');
-  await L.sleep(1200); // (history.json is written a second after the last change)
+  await L.sleep(L.PAST_HISTORY_SAVE_MS);
   await enter(A);
   const old = await inChat(A);
   L.ck('2 ...and in hers from the history', !!old && old.url === URL3, old);
 
-  // 3. from the tray
   await B.bringToFront();
   await B.click('[data-wp="stickbtn"]');
   await B.click('.wp-stktray ' + OPEN);
@@ -279,7 +252,6 @@ try {
   );
   await shot(A, 'sticker.png');
 
-  // 4. the room's filter
   await A.bringToFront();
   await A.evaluate(() => window.__wpHost.openSettings('room'));
   await A.selectOption('.wp-ed-filter', 'high');
@@ -298,7 +270,6 @@ try {
   const s4 = await search(B, '.wp-stktray', 'cat');
   L.ck('4 his next search carries it', s4.asks.length === 1 && s4.asks[0]?.filter === 'high', s4.asks[0]?.filter);
 
-  // 5. no answer
   mood = 'many';
   const many = await search(B, '.wp-stktray', 'many');
   mood = 'away';
@@ -311,7 +282,6 @@ try {
   );
   await shot(B, 'away.png');
 
-  // 6. another key, while he is offline
   const before = sockets.length;
   online = false;
   await B.context().setOffline(true);
@@ -324,7 +294,6 @@ try {
   online = true;
   await B.context().setOffline(false);
   await B.bringToFront();
-  // (the chat comes back a while after the page's socket: its own next try)
   const back = await L.until(() => B.evaluate(() => window.__WATCHPARTY_TEST__.state.ws?.readyState === 1), 20000);
   const s6 = await search(B, '.wp-stktray', 'dog');
   L.ck(
@@ -333,7 +302,6 @@ try {
     { back: !!back, keys: s6.asks.map(x => KEYS.findIndex(k => k === x.key) + 1) }
   );
 
-  // 7. the keys are nowhere else
   const hasKey = (s: string) => KEYS.some(k => s.includes(k));
   const inPages: string[] = [];
   for (const p of pages)
@@ -367,8 +335,8 @@ try {
     told.frames.length > 5 && told.requests.length > 20 && !hasKey(Object.values(told).flat().join('\n')),
     { frames: told.frames.length, requests: told.requests.length, console: told.console.length }
   );
-  await enter(B); // (a page that goes sends what telemetry it still has)
-  await L.sleep(1200);
+  await enter(B);
+  await L.sleep(L.PAST_HISTORY_SAVE_MS);
   const files = fs
       .readdirSync(srv.dir, { recursive: true, encoding: 'utf8' })
       .filter(f => fs.statSync(path.join(srv.dir, f)).isFile()),
@@ -389,7 +357,6 @@ try {
   );
   L.ck('7 no other request to KLIPY', !strays.length, strays);
 
-  // 8. no key any more
   L.ck('8 (it was still there)', !!(await L.until(async () => (await offered()) === 'true,true', 8000)));
   await saveKey('');
   L.ck('8 cleared: gone from both pages', !!(await L.until(async () => (await offered()) === 'false,false', 8000)));

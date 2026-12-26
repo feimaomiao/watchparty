@@ -1,4 +1,3 @@
-// Into the call and out of it, and what the server says of it (onFrame).
 import { dict } from '../shared/dict.ts';
 import { parseJson } from '../shared/json.ts';
 import { neverHeard } from '../shared/message.ts';
@@ -22,7 +21,6 @@ import { startVoiceIso, stopVoiceIso, viContext, viOnGesture } from './voice-iso
 import { VOL_DEFAULT } from './voice.ts';
 
 const TICK_MS = 1000;
-// the rejoin mark is per TAB (sessionStorage): a reload keeps it, another tab never sees it
 const REJOIN_KEY = 'wp_call_rejoin';
 export function rejoinMark(v: RejoinMark | null): void {
   try {
@@ -30,7 +28,6 @@ export function rejoinMark(v: RejoinMark | null): void {
     else sessionStorage.removeItem(REJOIN_KEY);
   } catch {}
 }
-// One shot, once the room is known: the plan (and the mark is spent either way).
 export function takeRejoin(): { cam: boolean } | null {
   if (S.rejoinChecked || !S.lastRoom) return null;
   S.rejoinChecked = true;
@@ -41,7 +38,6 @@ export function takeRejoin(): { cam: boolean } | null {
   rejoinMark(null);
   return S.inCall ? null : rejoinPlan(mark, S.lastRoom, Date.now());
 }
-// ---- roster ----
 export function setPhotos(on: boolean): void {
   S.photos = on;
   lsSet('wp_call_photos', S.photos ? '1' : '0');
@@ -49,9 +45,7 @@ export function setPhotos(on: boolean): void {
   emit();
 }
 
-// from: 'state' (call-state: a change as it happened) or 'joined' (the roster found on a
-// (re)connect); none = the same roster gone over again
-function onRoster(members: MemberView[] | undefined, from?: 'state' | 'joined'): void {
+function addFromRoster(members: MemberView[] | undefined, from?: 'state' | 'joined'): void {
   S.members = members || [];
   for (const peer of pairs()) noteMember(peer);
   if (from) S.roster = { seq: S.roster.seq + 1, live: from === 'state' };
@@ -60,8 +54,6 @@ function onRoster(members: MemberView[] | undefined, from?: 'state' | 'joined'):
     return;
   }
   for (const m of S.members) if (unpaired(m)) ensurePeer(m.id, true);
-  // Absence from the roster is NOT a reason to close: after a server restart the roster is
-  // rebuilt one rejoin at a time. A peer that really left says bye / closes its channel.
   emit();
 }
 
@@ -76,35 +68,30 @@ function stopLocal(): void {
   S.local = null;
 }
 
-// ---- public API ----
 export function onFrame(f: CallFrame): void {
   switch (f.type) {
     case 'joined':
       if (typeof f.room === 'string') S.lastRoom = f.room;
-      if (S.inCall && S.room === null) S.room = S.lastRoom; // call started before any joined
-      // A new chat socket (reconnect or server restart). Reset the server-derived view, keep
-      // the call: same id, peer connections, tracks, caps.
+      if (S.inCall && S.room === null) S.room = S.lastRoom;
       S.members = [];
-      // (a member keeps its pure mode here: a restarted server knows none, and the resume below brings it back)
       if (f.call && (!S.inCall || f.call.pure)) notePure(f.call, false);
-      if (f.call) onRoster(f.call.members, 'joined');
-      // resume: back into the roster with the same id (and the call's pure mode, see joinFrame)
+      if (f.call) addFromRoster(f.call.members, 'joined');
       if (S.inCall) wsSend(joinFrame(true));
       emit();
       return;
     case 'call-state':
       notePure(f, true);
-      onRoster(f.members, 'state');
+      addFromRoster(f.members, 'state');
       return;
     case 'call-ok': {
-      if (f.id !== S.id) return; // (to a join that was left meanwhile)
-      noteIce(Array.isArray(f.ice) ? f.ice : null, f.relay === true); // (none now = none: a relay taken away)
+      if (f.id !== S.id) return;
+      noteIce(Array.isArray(f.ice) ? f.ice : null, f.relay === true);
       const asked = S.joining;
       S.joining = null;
       asked?.resolve();
       S.admitted = true;
       for (const id of f.peers ?? []) ensurePeer(id, true);
-      onRoster(S.members);
+      addFromRoster(S.members);
       const waiting = S.pendingRtc;
       S.pendingRtc = [];
       for (const signal of waiting) incoming(...signal);
@@ -138,12 +125,9 @@ export function onFrame(f: CallFrame): void {
       neverHeard(f);
   }
 }
-// pure call is the whole call's mode (10-10): kept by the server, in every call-state
-// live: from a call-state (a switch just happened), not a joined (the state as found)
 function notePure(v: CallView, live: boolean): void {
   S.roomPure = { on: !!v.pure, by: v.pureBy || '', paused: !!v.purePaused, live };
 }
-// Switch it for everyone in the call; paused = this page just paused the group's playback.
 export function setRoomPure(on: boolean, paused: boolean): void {
   if (!S.inCall) return;
   wsSend({ type: 'call-pure', on, paused });
@@ -151,16 +135,13 @@ export function setRoomPure(on: boolean, paused: boolean): void {
 
 export function join(opts?: { cam?: boolean }): Promise<void> {
   if (S.inCall) return Promise.resolve();
-  if (S.joinWait) return S.joinWait; // clicked again while the browser asks: the same join
+  if (S.joinWait) return S.joinWait;
   const wantCam = !!opts?.cam;
   rejoinMark(null);
-  // inside the click (see startVoiceIso). With no user activation (the automatic rejoin after a
-  // reload) a context would stay suspended and fail, so voice isolation waits for the first click.
+  // Without user activation (the rejoin after a reload) an AudioContext stays suspended.
   const gesture = !navigator.userActivation || navigator.userActivation.isActive;
   const viAc = S.vi.want && gesture ? viContext() : null;
   if (gesture && VOL_DEFAULT > 1) boostContext(); // the boosted voices need a running context: made in the click
-  // the one a leave suspended (teardown), woken again; with no click (an automatic rejoin) only once
-  // the page has had one, else the first click does it (boostOnClick)
   const woke = gesture || navigator.userActivation.hasBeenActive;
   if (woke) wakeBoost();
   const gen = ++S.joinGen;
@@ -171,7 +152,6 @@ export function join(opts?: { cam?: boolean }): Promise<void> {
     })
     .then(function (stream) {
       if (gen !== S.joinGen) {
-        // left (or changed group) while the browser asked
         stream.getTracks().forEach(function (t) {
           t.stop();
         });
@@ -197,15 +177,14 @@ export function join(opts?: { cam?: boolean }): Promise<void> {
       S.admitted = false;
       S.duck.onMs = S.duck.allMs = 0;
       S.pendingRtc = [];
-      if (viAc)
-        startVoiceIso(viAc); // raw mic goes out until it's running
+      if (viAc) startVoiceIso(viAc);
       else if (S.vi.want) viOnGesture();
       if (!S.timer) S.timer = setInterval(tick, TICK_MS);
       const p = new Promise<void>(function (resolve, reject) {
         S.joining = { resolve, reject };
       });
       wsSend(joinFrame());
-      onRoster(S.members);
+      addFromRoster(S.members);
       return p;
     });
   S.joinWait = w;
@@ -221,8 +200,8 @@ function teardown(tellServer: boolean): void {
   S.joinGen++;
   S.camGen++;
   S.joinWait = null;
-  S.camWait = null; // a pending join / camera won't land
-  S.joining?.reject(joinCancelled()); // (asked for, not answered yet)
+  S.camWait = null;
+  S.joining?.reject(joinCancelled());
   S.joining = null;
   for (const peer of pairs()) {
     ctlSend(peer, { t: 'bye' });
@@ -232,7 +211,6 @@ function teardown(tellServer: boolean): void {
   S.vi.gen++;
   S.vi.state = 'off';
   stopLocal();
-  // out of the call nothing plays through the boost context: stop its audio thread (join resumes it)
   restBoost();
   if (tellServer && S.inCall) wsSend({ type: 'call-leave' });
   S.inCall = false;
@@ -251,7 +229,6 @@ function teardown(tellServer: boolean): void {
     S.timer = null;
   }
 }
-// why: what asked (the overlay passes the trigger) -- reported so a leave nobody meant can be traced
 export function leave(why?: string): void {
   if (S.inCall) wsSend({ type: 'call-event', data: { ev: 'leave', detail: why || 'api' } });
   if (why !== 'pagehide') rejoinMark(null);

@@ -1,4 +1,3 @@
-// The mouse wheel over the volume slider: 5% a step (Shift: 1%), like the arrow keys.
 import { wheelSteps } from '../../shared/wheel.ts';
 import { R } from '../page/core.ts';
 

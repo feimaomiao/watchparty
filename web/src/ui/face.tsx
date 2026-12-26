@@ -1,14 +1,10 @@
-// Someone's face: their account picture, over their initial in the color the chat gives their account. The initial is
-// what shows without a picture, or until it loads.
 import { cn } from 'cn';
 import { useState } from 'react';
 
 export interface FaceProps {
   readonly name: string;
   readonly color: string;
-  /** Its address, '' for none. */
   readonly pic: string;
-  /** Its size, and the letter's. */
   readonly className?: string;
 }
 

@@ -1,12 +1,3 @@
-// Runs a command on another commit's code, in a throwaway worktree: how a new test is shown to fail
-// before its fix. It replaces `git stash`, which takes every agent's unfinished edits off the disk
-// (.claude/hooks/git-guard.ts refuses that).
-//   node tests/on-commit.ts HEAD -- python -m pytest -q tests/server/test_call.py
-//   node tests/on-commit.ts origin/main --with tests/server/test_new.py -- python -m pytest -q tests/server/test_new.py
-//   node tests/on-commit.ts HEAD~1 --with tests/web/test-room-logic.ts -- node tests/web/test-room-logic.ts
-// --with copies a file from this checkout over the old one; `python` is the .venv's. web/dist/ is built there
-// first, if that commit has a build. Its node_modules/ holds links to this checkout's packages. Exits as the
-// command does.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,8 +38,8 @@ try {
     fs.mkdirSync(path.dirname(path.join(tree, f)), { recursive: true });
     fs.copyFileSync(path.join(REPO, f), path.join(tree, f));
   }
-  // One link for each package, in folders of its own: npm there then removes links. Through one link for all of
-  // node_modules/, or for a @scope, it removed this checkout's packages.
+  // One link for each package: through one link for all of node_modules/, or for a @scope, npm removed this
+  // checkout's packages.
   const packages = modules() ?? '';
   const seen = packages ? fs.readdirSync(packages).filter(n => !n.startsWith('.')) : [];
   const inScope = (n: string) => fs.readdirSync(path.join(packages, n)).map(p => path.join(n, p));
@@ -61,7 +52,6 @@ try {
   buildWeb(tree);
   const env: NodeJS.ProcessEnv = { ...process.env, PY, NODE_PATH: packages };
   env.CHROME = chrome() ?? undefined;
-  // the throwaway Jellyfin is this checkout's (tests/e2e_jellyfin/instance.ts), not the worktree's
   if (!env.WP_SPTEST_CHECKOUT)
     env.WP_SPTEST_CHECKOUT = execFileSync('git', ['-C', REPO, 'rev-parse', '--show-toplevel'], {
       encoding: 'utf8'
@@ -71,7 +61,6 @@ try {
   if (got.error) console.error(got.error.message);
   code = got.status === null ? 1 : got.status;
 } finally {
-  // first, so that nothing below goes through them
   for (const link of links) if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(link);
   git('worktree', 'remove', '--force', tree);
   fs.rmSync(top, { recursive: true, force: true });

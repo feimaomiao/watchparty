@@ -1,9 +1,3 @@
-"""Servers for e2e_call.ts: the REAL watchparty app on 127.0.0.1:$WP_E2E_PORT (fresh temp config).
-
-Plus a stand-in party room page at its /e2e that loads the app's overlay (no player of their own); with the
-argument "shells", :$WP_E2E_SHELLS_PORT, the address the scripts open, which sends each browser on to that page.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -20,13 +14,8 @@ from watchparty import config as c
 from watchparty.app import create_app
 from watchparty.call import calls
 
-# WP_E2E_PORT = the real watchparty app, which also serves /e2e: shell pages, each a party room page as far as the
-# overlay can tell (window.__wpHost, the contract web/src/room/page/page-host.ts keeps), all in one room, on the app's
-# own origin as a room is (the app sends no CORS headers: the overlay's /config.json, call.js's RNNoise worklet
-# and wasm). WP_E2E_SHELLS_PORT, argv "shells", is its OWN process that only redirects there: a page already open
-# survives the app being killed (the overlay reconnects to the restarted app).
 HOST = "127.0.0.1"
-PORT, SHELLS_PORT = int(os.environ["WP_E2E_PORT"]), int(os.environ["WP_E2E_SHELLS_PORT"])  # addresses.ts
+PORT, SHELLS_PORT = int(os.environ["WP_E2E_PORT"]), int(os.environ["WP_E2E_SHELLS_PORT"])
 SHELL = """<!doctype html><html><head><meta charset="utf-8"><title>e2e %(u)s</title><link rel="stylesheet" href="/ui-base.css">
 <link rel="stylesheet" href="/e2e.css"></head><body>
 <video id="movie" muted></video>
@@ -78,13 +67,10 @@ async def style(req: web.Request) -> web.FileResponse:
     return web.FileResponse(os.path.join(os.path.dirname(os.path.abspath(__file__)), "e2e.css"))
 
 
-# SHELLS_PORT/?u=X -> the app's /e2e?u=X, on the host the browser asked for
 async def to_shell(req: web.Request) -> NoReturn:
     raise web.HTTPFound("http://%s:%d/e2e?%s" % (req.url.host, PORT, req.query_string))
 
 
-# The hello's Jellyfin token, checked the production way (identity_check) by a stand-in for
-# Jellyfin's /Users/Me: each shell page's token is "e2etok-<its user>".
 async def whoami(token: str) -> str:
     return token[len("e2etok-") :] if token.startswith("e2etok-") else ""
 
@@ -98,13 +84,7 @@ async def main() -> None:
         await r2.setup()
         await web.TCPSite(r2, HOST, SHELLS_PORT).start()
         await asyncio.Event().wait()
-    # admin on (password WP_E2E_ADMIN, default "e2e") so the test can read /admin/calls.json; a
-    # telemetry file that outlives a restart (WP_E2E_TEL) so the rebuilt history can be checked
     tel = os.environ.get("WP_E2E_TEL") or os.path.join(d, "telemetry.jsonl")
-    # WP_E2E_PROBE=1: the relay probe on (relayprobe.py; e2e_call.ts then checks its numbers arrive)
-    # WP_E2E_TURN=1: direct calls get STUN/TURN from the server (calls.Turn, shared secret). Default
-    # URL = a closed local port: the call must still connect over its own addresses. Point
-    # WP_E2E_TURN_URLS / WP_E2E_TURN_SECRET at a real coturn (use-auth-secret) to see it relay.
     turn = None
     if os.environ.get("WP_E2E_TURN") == "1":
         turn = calls.Turn(
@@ -115,10 +95,8 @@ async def main() -> None:
         )
     cfg, why = c.validate_config(
         {
-            # no STUN: the test's browsers are on one machine, and it must not need the internet
             "callStun": [],
             "relayProbe": os.environ.get("WP_E2E_PROBE") == "1",
-            # WP_E2E_TURN_FORCE=1: "Always use the relay" (call-ok relay; e2e_call.ts checks the pairs)
             "turnForce": os.environ.get("WP_E2E_TURN_FORCE") == "1",
             "partyCopies": False,
         }

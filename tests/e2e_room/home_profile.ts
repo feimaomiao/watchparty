@@ -1,32 +1,9 @@
-// End-to-end: the homepage's side panel and Settings (name and color for the chat) and the way to /admin, against the
-// REAL watchparty server and a REAL Jellyfin: the homepage's harness
-// (tests/harness/render-test-room-home.html) stubs every server answer, and who is an administrator is
-// Jellyfin's word. Two headless Chromes, signed in with Quick Connect as on the real page: wp-alice
-// (a Jellyfin administrator) and wp-bob.
-//   1. both homepages' side panels show the viewer's own name; only the administrator's has Server
-//      settings, and that page opens with her own Jellyfin name and password; the guide (help.html) is
-//      at the top of the page
-//   2. a name typed in Settings is saved by the server and drawn from its answer; a color too; a dark
-//      one comes back lifted; a reload shows the same (nothing is only this page's), still on Settings
-//   3. a room open in another tab hears it: her next chat line there is under the new name; the
-//      account picture uploaded on the homepage (a real PNG, placed and shrunk by the page) is on her chat
-//      lines and her face in that room, on his screen, at once, and on his homepage's listing; Remove takes
-//      it away again; the dock's ⚙ opens the room's Settings at the chat's part, which link to /admin for her, not for him
-//   4. /admin, entered as Jellyfin's dashboard is: her Server settings link opens it (in the same tab) with the sign-in
-//      this browser has (no prompt, nothing typed), a session that ran out is renewed unseen; his
-//      browser gets the sign-in page, where an administrator's name and password open it; the shared
-//      password opens nothing; signing out on the homepage ends her session there too; a browser
-//      signed in nowhere uses Quick Connect from /admin's sign-in page and lands on the page it asked for
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it. It needs the throwaway Jellyfin's two accounts and no media:
-//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh   (WP_SPTEST_URL for one somewhere else)
-//   node tests/e2e_room/home_profile.ts [screenshot-dir]
 import type { BrowserContext, Page } from 'playwright';
 import { profileOf, readRooms } from '../../web/src/home/api.ts';
 import * as L from './lib.ts';
 
-const SHOTS = process.argv[2]; // a folder: home.png (her side panel open) and room-settings.png go there
+const SHOTS = process.argv[2];
 const shot = L.camera(SHOTS);
-// the server's own word, asked as the page asks it
 const wp = async (pathq: string, token: string): Promise<unknown> => {
   const r = await fetch(srv.url + pathq, { headers: { 'X-Jellyfin-Token': token } });
   if (!r.ok) throw new Error(pathq + ' ' + r.status);
@@ -38,7 +15,6 @@ const basic = (name: string, word: string) =>
     headers: { Authorization: 'Basic ' + Buffer.from(name + ':' + word).toString('base64') }
   }).then(r => r.status);
 
-// the homepage's "you": what the side panel (her name at its top, Server settings) and Settings show
 const you = (p: Page) =>
   p.evaluate(() => {
     const name = document.getElementById('wp-mename'),
@@ -72,15 +48,14 @@ try {
     ctxB = await browser.newContext({ viewport: { width: 1200, height: 760 } });
   const A = await ctxA.newPage(),
     B = await ctxB.newPage();
-  let roomsAnswers = 0; // on his page
+  let roomsAnswers = 0;
   B.on('response', r => {
     if (/\/rooms\.json/.test(r.url()) && r.ok()) roomsAnswers++;
   });
 
-  // 1. the homepage, signed in: your name, and for the administrator the way to /admin
   await L.signIn(A, ta, srv.url + '/');
   await L.signIn(B, tb, srv.url + '/');
-  await A.click('#wp-navbtn'); // the side panel
+  await A.click('#wp-navbtn');
   await B.click('#wp-navbtn');
   const a0 = await L.until(async () => {
     const s = await you(A);
@@ -101,7 +76,6 @@ try {
     !!a1 && a1.adminHref === srv.url + '/admin',
     a1 || (await you(A))
   );
-  // the guide (web/help.html): the ? at the top of the page, and the page it leads to is served
   const help = await A.evaluate(() => {
     const a = document.querySelector<HTMLAnchorElement>('.wp-home-top a[data-wp-help]');
     return a ? { href: a.href, shown: a.getBoundingClientRect().width > 0 } : null;
@@ -116,7 +90,7 @@ try {
   await L.until(() => roomsAnswers > 0, 10000);
   const b1 = await you(B);
   L.ck('1 his has no such link (the rooms answered ' + roomsAnswers + '×)', !!b1 && b1.panel && !b1.admin, b1);
-  await A.click('#wp-nav-settings'); // Settings: the name and color
+  await A.click('#wp-nav-settings');
   await B.click('#wp-nav-settings');
   const onSettings = [await you(A), await you(B)].map(s => !!s && s.open && !s.panel);
   L.ck('1 Settings, from the panel: the name and color, the panel closed', onSettings[0] && onSettings[1], onSettings);
@@ -126,7 +100,6 @@ try {
   const opens = [await basic('wp-alice', L.PW), await basic('wp-bob', L.PW)];
   L.ck('1 /admin opens with her Jellyfin sign-in, not with his', opens[0] === 200 && opens[1] === 401, opens);
 
-  // 2. a name and a color, saved by the server and drawn from its answer
   await A.fill('#wp-you [data-wp="setnick"]', '  Ally\u0007  ');
   await A.press('#wp-you [data-wp="setnick"]', 'Enter');
   const a2 = await L.until(async () => {
@@ -142,7 +115,6 @@ try {
     return s && s.color === rgb('#1abc9c') && s.swatch === '#1abc9c' ? s : null;
   }, 8000);
   L.ck('2 a color: her name is drawn in it, its swatch is the one on', !!a3, a3 || (await you(A)));
-  // any color (the browser's own picker): a dark one comes back lifted, and the page draws the answer
   await A.$eval('#wp-you [data-wp="setcolorown"]', own => {
     // (as the browser's picker does it: not by the field's own setter, which React hears, and input before change)
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(own, '#000033');
@@ -176,7 +148,6 @@ try {
   const b2 = await you(B);
   L.ck("2 the viewer's own are untouched", !!b2 && b2.name === 'wp-bob', b2);
 
-  // 3. a room open in another tab hears it
   const made = await L.makeRoom(srv, ta, { name: 'profile check' });
   const A2 = await ctxA.newPage(),
     B2 = await ctxB.newPage();
@@ -199,7 +170,7 @@ try {
   await say(A2, 'first line');
   const first = await L.until(async () => (/first line/.test(await chat(B2)) ? await chat(B2) : null), 8000);
   L.ck('3 her line in the room is under the name from the homepage', !!first && /Ally/.test(first), first);
-  await A.bringToFront(); // (still on Settings)
+  await A.bringToFront();
   await A.fill('#wp-you [data-wp="setnick"]', 'Alice the Second');
   await A.press('#wp-you [data-wp="setnick"]', 'Enter');
   await L.until(async () => (await profile(ta)).nick === 'Alice the Second', 8000);
@@ -210,7 +181,6 @@ try {
     !!second && /Alice the Second[\s\S]*second line/.test(second),
     second
   );
-  // her account picture: a PNG as a phone would give it (wide, bigger than what is kept), from the homepage
   const png = await A.evaluate(() => {
     const c = document.createElement('canvas'),
       g = c.getContext('2d');
@@ -236,7 +206,6 @@ try {
     buffer: Buffer.from(png, 'base64')
   });
   await A.waitForSelector('#wp-you [data-wp="setpicbox"]:not([hidden])', { timeout: 10000 });
-  // dragged with the mouse, as a person would: the picture follows, so its middle is no longer the middle
   const px = () =>
     A.$eval('[data-wp="setpiccanvas"]', (c: HTMLCanvasElement) => [
       ...(c.getContext('2d')?.getImageData(128, 100, 1, 1).data ?? [])
@@ -252,7 +221,7 @@ try {
   };
   await drag(60);
   const moved = await px();
-  await drag(-35); // (it stopped at its edge on the way there: 40 of the 60 px)
+  await drag(-35);
   L.ck('3 a picture picked: placed by dragging it', String(mid) !== String(moved), { mid, moved });
   await shot(A, 'picture-place.png');
   await A.click('#wp-you [data-wp="setpicsave"]');
@@ -267,7 +236,6 @@ try {
     !!file && file.ok && bytes[0] === 0xff && bytes.length < 60000 && withPic?.nick === 'Alice the Second',
     { withPic, bytes: bytes.length }
   );
-  // (naturalWidth: the picture really loaded; one that can't is taken out)
   const loaded = (p: Page, sel: string) =>
     p.evaluate(
       s =>
@@ -290,14 +258,14 @@ try {
       }, 8000)
     : null;
   L.ck('3 ...on her chat lines and her face in the room, on his screen, with no reload', !!picSeen, picSeen);
-  await B.reload(); // (his homepage: the listing; its own poll is 15 s)
+  await B.reload();
   await B.evaluate(() => (location.hash = ''));
   const listed = await L.until(async () => (await loaded(B, '.wp-card-face .wp-face-pic')).length, 10000);
   L.ck("3 ...and on his homepage's listing of the room", !!listed, listed);
   if (SHOTS) {
     await shot(B, 'picture-home.png');
     await B2.bringToFront();
-    await B2.click('.wp-dock .wp-btn'); // (the chat, with her lines in it)
+    await B2.click('.wp-dock .wp-btn');
     await shot(B2, 'picture-room.png');
     await shot(A, 'picture-settings.png');
   }
@@ -310,8 +278,6 @@ try {
   );
   const left = withPic ? (await fetch(srv.url + '/pictures/' + withPic.pic + '.jpg', { cache: 'no-store' })).status : 0;
   L.ck('3 Remove: gone from the room and from the server', gone && left === 404, { gone, left });
-  // the room's Settings, from the dock's ⚙ (at its Chat, the overlay's parts in the sheet): the way to
-  // /admin for her, none for him; the guide is the room's ? at the top
   const serverSec = async (p: Page, picture?: string) => {
     await p.bringToFront();
     await p.click('[data-wp="settings"]');
@@ -322,7 +288,7 @@ try {
         ),
       5000
     );
-    await L.sleep(1500); // (the room asks /rooms.json once)
+    await L.sleep(1500);
     const got = await p.evaluate(() => {
       const sec = document.getElementById('wp-set-server'),
         chat = document.getElementById('wp-set-chat'),
@@ -355,9 +321,8 @@ try {
     [sa.help, sb.help]
   );
 
-  // 4. /admin with the sign-in the browser already has
   type Who = 'A' | 'B';
-  const seen: { who: Who; what: string; status: number; prompt: string }[] = []; // every answer about /admin
+  const seen: { who: Who; what: string; status: number; prompt: string }[] = [];
   const note = (who: Who, c: BrowserContext) =>
     c.on('response', r => {
       const u = new URL(r.url());
@@ -379,7 +344,7 @@ try {
   const tabs = ctxA.pages().length;
   await Promise.all([A.waitForURL(srv.url + '/admin', { timeout: 15000 }), A.click('#wp-nav-admin')]);
   L.ck('4 Server settings opens in this tab, not a new one', ctxA.pages().length === tabs, ctxA.pages().length - tabs);
-  const adminA = A; // (the homepage's tab is /admin now)
+  const adminA = A;
   const inA = await adminA.waitForSelector('#adminForm', { state: 'attached', timeout: 15000 }).then(
     () => true,
     () => false
@@ -415,7 +380,6 @@ try {
     seen.filter(x => x.who === 'A')
   );
   await shot(adminA, 'admin.png');
-  // the session gone (it ran out, the server restarted): the page's next request opens another, unseen
   await ctxA.clearCookies({ name: 'wp_admin' });
   const renewed = await adminA.evaluate(async () => {
     const r = await window.__wpAdminFetch?.(location.pathname + '/calls.json', { cache: 'no-store' });
@@ -427,7 +391,6 @@ try {
     { renewed, seen: seen.filter(x => x.who === 'A').slice(-4) }
   );
 
-  // his browser: signed in to the site, and no administrator
   await B.bringToFront();
   await B.goto(srv.url + '/admin');
   const askB = await L.until(
@@ -475,8 +438,6 @@ try {
     () => false
   );
   L.ck("4 an administrator's name and password typed there open it", inB, seen.filter(x => x.who === 'B').slice(-4));
-  // a link on another site (the chat on Jellyfin's pages) arrives without the cookie: the sign-in
-  // page finds the session this browser holds, and goes in on the page the link named
   await ctxB.route('http://localhost:8797/elsewhere', route =>
     route.fulfill({
       contentType: 'text/html',
@@ -512,11 +473,10 @@ try {
   const shared = await basic('admin', 'wp-shared-pw');
   L.ck('4 the shared password opens nothing while Jellyfin is asked', shared === 401, shared);
 
-  // signing out on the homepage ends her session at /admin too
   const live = () =>
     adminA.evaluate(() => fetch(location.pathname + '/session', { cache: 'no-store' }).then(r => r.status));
   const before = await live();
-  const homeA = await ctxA.newPage(); // (the homepage again, beside /admin)
+  const homeA = await ctxA.newPage();
   await homeA.goto(srv.url + '/');
   await homeA.click('#wp-navbtn');
   await homeA.click('#wp-home-signout');
@@ -533,7 +493,6 @@ try {
   );
   L.ck('4 ...and /admin asks her to sign in again', !!outA);
 
-  // a browser signed in nowhere, at /admin#calls: Use Quick Connect (the home page's sign-in), and back
   const ctxC = await browser.newContext({ viewport: { width: 1200, height: 760 } }),
     C = await ctxC.newPage();
   await C.goto(srv.url + '/admin#calls');

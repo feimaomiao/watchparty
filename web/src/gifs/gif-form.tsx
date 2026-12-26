@@ -19,7 +19,7 @@ export function GifForm({ form, label }: { form: Form; label: string }) {
     wasSaving = useRef(false);
   useLayoutEffect(() => {
     pic.current?.focus();
-    chooser.current?.click(); // (the file is what comes first)
+    chooser.current?.click();
   }, []);
   useLayoutEffect(() => {
     if (!url) return;
@@ -27,7 +27,7 @@ export function GifForm({ form, label }: { form: Form; label: string }) {
     name.current?.select();
   }, [url]);
   useLayoutEffect(() => {
-    if (wasSaving.current && !saving) name.current?.focus(); // (it wasn't saved)
+    if (wasSaving.current && !saving) name.current?.focus();
     wasSaving.current = saving;
   }, [saving]);
   return (
@@ -37,8 +37,8 @@ export function GifForm({ form, label }: { form: Form; label: string }) {
       className="wp-gifform grid grid-cols-[112px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-2.5 text-sm"
       onKeyDown={e => {
         if (e.key !== 'Escape' || saving || isIme(e)) return;
-        e.preventDefault(); // (the picker stays up)
-        e.stopPropagation(); // (and so does Settings: the form is gone by the time it would look at the key)
+        e.preventDefault();
+        e.stopPropagation();
         form.giveUp();
       }}
     >
@@ -108,7 +108,6 @@ export function GifForm({ form, label }: { form: Form; label: string }) {
   );
 }
 
-/** The form in the chat's picker, in `box` until it is done: done(gif) once it's saved, done(null) when it's given up. */
 export function openGifForm<G extends OwnGif>(box: HTMLElement, set: GifSet<G>, done: (gif: G | null) => void): void {
   const form = createForm(set, URL, gif => {
     close();

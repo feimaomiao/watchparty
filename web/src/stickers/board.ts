@@ -1,5 +1,3 @@
-// The stickers on the picture. The server owns the board (watchparty/chat/stickers.py): budget, eviction,
-// cooldown; this side only draws it and previews a drop.
 import type { BoardSticker } from '../overlay/app.ts';
 import { gifKey, klipyUrl } from '../overlay/gifs.ts';
 import { state } from '../overlay/page/core.ts';
@@ -12,12 +10,10 @@ import { ownDrops } from './cooldown.ts';
 import { fxLoop, fxPart, fxPref, placeFx } from './layer.ts';
 import { K } from './state.ts';
 
-const FADE_MS = 4000; // the end of its time
+const FADE_MS = 4000;
 
-/** What a sticker is: an emote's name (7TV, or one of the room's GIFs) or a glyph, or a GIF a message could carry. */
 export type What = { e: string } | { gif: Attached };
 
-/** What draws it. */
 export function stickerFace(what: What): HTMLImageElement | HTMLSpanElement {
   const gif = 'gif' in what ? what.gif : null,
     name = 'gif' in what ? what.gif.name : what.e,
@@ -35,16 +31,13 @@ export function stickerFace(what: What): HTMLImageElement | HTMLSpanElement {
   }
   const sp = document.createElement('span');
   sp.className = 'wp-stk-glyph' + (gif ? ' wp-stk-name' : '');
-  sp.textContent = name; // textContent — XSS-safe
+  sp.textContent = name;
   return sp;
 }
 const whatOf = (st: Pick<BoardSticker, 'e' | 'gif'>): What => (st.gif ? { gif: st.gif } : { e: st.e ?? '' });
 
 const srcOf = (el: Element): unknown => 'src' in el && el.src;
 
-// The board replays with `joined`, usually before /emotes.json lands, so an emote sticker was
-// drawn as its name; and a GIF can be added or removed under one. Each face is swapped when it is no
-// longer what its sticker draws (redrawEmotes calls this).
 export function refreshStickerFaces(): void {
   for (const st of valuesOf(state.stickers)) {
     const old = st.el?.firstElementChild;
@@ -62,7 +55,6 @@ export function addSticker(m: StickerWire & { evicted?: string[]; replayed?: boo
     ttl = Math.max(0, m.ttl_ms || 0),
     s = snapScale(m.s),
     drawn = mine || fxPref('wp_fx_stickers');
-  // (one that isn't drawn is still on the board: the drop preview's budget must count it)
   const st: BoardSticker = { user: m.user, cost: stickerCost(s), timers: [], el: drawn ? mkSticker(m, mine) : null };
   state.stickers[m.id] = st;
   st.timers.push(setTimeout(() => removeSticker(m.id), ttl));
@@ -100,7 +92,6 @@ function mkSticker(m: StickerWire, mine: boolean): HTMLElement {
   }
   return el;
 }
-/** quick: it fades. */
 export function removeSticker(id: string, quick?: boolean): void {
   const st = lookUp(state.stickers, id);
   if (!st) return;
@@ -116,5 +107,4 @@ export function removeSticker(id: string, quick?: boolean): void {
 export function clearStickers(): void {
   for (const id of Object.keys(state.stickers)) removeSticker(id);
 }
-/** What the board is at, of STICKER_BUDGET. */
 export const stickersUsed = (): number => valuesOf(state.stickers).reduce((sum, st) => sum + st.cost, 0);

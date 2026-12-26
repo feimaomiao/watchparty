@@ -1,10 +1,3 @@
-"""A room's own GIFs over HTTP: added, removed, their files, and what the room hears of it.
-
-POST /rooms/<id>/gifs adds, DELETE /rooms/<id>/gifs/<gif> removes, GET /gifs/<gif>.<ext> serves a file. The
-rules are chat/gifs.py's; the list is PartyRoom.gifs, which travels on the signed-in chat socket only (`joined`,
-`gifs`).
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -30,17 +23,12 @@ if TYPE_CHECKING:
 log = logging.getLogger("watchparty")
 
 
-async def keep_file(files: FileStore, name: str, data: bytes, check: Callable[[], None]) -> OwnGif:
-    """Write a GIF's bytes to `files`: its entry for the list, which the caller puts there at once.
-
-    At once: with nothing awaited in between. check() raises GifRefused when the set can't take it: asked
-    again once the file is written, because meanwhile the set may have filled up, or gone, or the name been
-    taken.
-    """
+async def keep_file[T](
+    files: FileStore, name: str, data: bytes, check: Callable[[], None], list_it: Callable[[OwnGif], T]
+) -> T:
     check()
     ext, w, h = rules.check_file(data)
     try:
-        # (off the event loop: a slow disk must not hold up everyone's playback)
         fid = await asyncio.to_thread(files.add, data, ext)
     except OSError as e:
         log.warning("cannot keep a GIF (%s)", e)
@@ -50,22 +38,19 @@ async def keep_file(files: FileStore, name: str, data: bytes, check: Callable[[]
     except GifRefused:
         files.drop(fid, ext)
         raise
-    return {"name": name, "id": fid, "ext": ext, "w": w, "h": h, "size": len(data)}
+    return list_it({"name": name, "id": fid, "ext": ext, "w": w, "h": h, "size": len(data)})
+
+
+def may_remove(added_by: str, user: str, room_by: str | None) -> bool:
+    return user in (added_by, room_by)
 
 
 class RoomGifs:
-    """The rooms' own GIFs and their files (Hub.gifs).
-
-    A file is written before a list names it, and deleted only once no saved list does: a crash in between
-    leaves a file nobody names, which the next start sweeps.
-    """
-
     def __init__(self, hub: Hub, folder: str | None = None) -> None:
         self.hub = hub
         self.files = FileStore(folder, rules.GIF_TYPES)
 
     def room_for(self, rid: str, user: str) -> Room:
-        """The room, when it is there and `user` may join it; else GifRefused."""
         room = self.hub.rooms.get(tlmod.ROOM_PREFIX + rid)
         if room is None:
             raise GifRefused(404, "This room is gone.")
@@ -74,7 +59,6 @@ class RoomGifs:
         return room
 
     async def add(self, rid: str, user: str, name: str, data: bytes) -> Gif:
-        """Put a GIF's bytes in a room under `name`, for whoever `user` is: its entry, or GifRefused."""
         room = self.room_for(rid, user)
 
         def check() -> None:
@@ -82,20 +66,23 @@ class RoomGifs:
                 raise GifRefused(404, "This room is gone.")
             rules.check_set(rules.ROOM, room.party.gifs, name, len(data))
 
-        gif = Gif(**await keep_file(self.files, name, data, check), by=user)
-        room.party.gifs.append(gif)
+        def list_it(kept: OwnGif) -> Gif:
+            gif = Gif(**kept, by=user)
+            room.party.gifs.append(gif)
+            return gif
+
+        gif = await keep_file(self.files, name, data, check, list_it)
         self.hub.save_history()
         log.info("gif added id=%s by=%s name=%s bytes=%d", rid, user, name, len(data))
         await self._tell(room, "add", name, user)
         return gif.copy()
 
     async def remove(self, rid: str, user: str, fid: str) -> None:
-        """Take a GIF out of a room: whoever added it may, and the room's creator."""
         room = self.room_for(rid, user)
         gif = next((g for g in room.party.gifs if g["id"] == fid), None)
         if gif is None:
             raise GifRefused(404, "That GIF is gone already.")
-        if user not in (gif["by"], room.party.meta.get("by")):
+        if not may_remove(gif["by"], user, room.party.meta.get("by")):
             raise GifRefused(403, "Only who added it, or the room's creator, can remove it.")
         room.party.gifs.remove(gif)
         self.forget([gif])
@@ -103,16 +90,11 @@ class RoomGifs:
         await self._tell(room, "remove", gif["name"], user)
 
     def forget(self, gifs: list[Gif]) -> None:
-        """The rooms' lists as they are now are saved, then the files of `gifs`, which none names any more, go.
-
-        Not saved: history.json still names them, so they stay (the sweep has them later).
-        """
         if gifs and self.hub.flush_history():
             for g in gifs:
                 self.files.drop(g["id"], g["ext"])
 
     def sweep(self) -> None:
-        """At start, once history.json has been read: delete the files no room lists."""
         self.files.sweep({g["id"] for r in self.hub.rooms.values() for g in r.party.gifs})
 
     async def _tell(self, room: Room, op: Literal["add", "remove"], name: str, user: str) -> None:
@@ -126,8 +108,6 @@ type Handler = Callable[[web.Request], Awaitable[web.Response]]
 
 
 def says_why(handler: Handler) -> Handler:
-    """A GifRefused out of a route is its answer: the page shows the sentence."""
-
     @functools.wraps(handler)
     async def route(request: web.Request) -> web.Response:
         try:
@@ -139,7 +119,6 @@ def says_why(handler: Handler) -> Handler:
 
 
 async def gif_body(request: web.Request) -> bytes:
-    """The file itself, as the request's body."""
     data, why = await wire.read_body(request, rules.GIF_MAX)
     if why == "size":
         raise rules.too_big()
@@ -162,7 +141,7 @@ async def gif_post(request: web.Request) -> web.Response:
     """?name=<name>, and the file itself as the body -> its entry in the room's list."""
     user = await _rooms_user(request)
     gifs, rid, name = request.app[keys.HUB].gifs, request.match_info["rid"], request.query.get("name", "")
-    rules.check_set(rules.ROOM, gifs.room_for(rid, user).party.gifs, name)  # (before taking in 8 MB for nothing)
+    rules.check_set(rules.ROOM, gifs.room_for(rid, user).party.gifs, name)
     return web.json_response(await gifs.add(rid, user, name, await gif_body(request)))
 
 

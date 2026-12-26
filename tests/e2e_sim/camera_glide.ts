@@ -1,10 +1,3 @@
-// The cameras glide to their new place (callview/glide.ts, 2026-12-16) between the side column, the half
-// screen of the room's home and pure call, in a real call in a real room. Every frame of each change is
-// looked at: the picture shown for each camera (the stand-in while there is one, else its tile) is never
-// missing, moves there in steps, and ends exactly on its tile, with nothing left behind.
-//   sidebar -> pure -> sidebar -> home (half) -> pure -> half -> sidebar; pure on and off again mid-way;
-//   a camera turned on its side; the same from the Settings sheet (and column <-> windows), behind it; then with reduced motion: no stand-in at all.
-//   node tests/e2e_sim/camera_glide.ts [float] [screenshot-dir]      (lib.ts has the setup)
 import fs from 'node:fs';
 import path from 'node:path';
 import { number, shape, text } from '../../web/src/shared/shape.ts';
@@ -12,12 +5,11 @@ import * as L from './lib.ts';
 import { Browser } from './cdp.ts';
 
 type Who = 'bob' | 'self';
-/** What is shown for one of the two cameras: the stand-in on its way, or its tile. */
 interface Shown {
   who: Who;
   at: string;
   fly: boolean;
-  lit: number | null; // how bright the stand-in's picture is
+  lit: number | null;
   shape: 'tall' | 'wide' | null;
   seen: boolean;
   pic: boolean;
@@ -33,7 +25,6 @@ interface Box {
 }
 declare global {
   interface Window {
-    /** What was shown in each frame since `watch` began. */
     __glide: { t: number; cams: Shown[] }[];
     __gliding: boolean;
   }
@@ -42,7 +33,6 @@ const readFrame = shape({ data: text, sessionId: number }, {});
 const mode = process.argv.includes('float') ? 'float' : 'sidebar',
   shots = process.argv.slice(2).find(a => a !== 'float'),
   port = L.freePort();
-// runs in the page: what is shown for each camera, every frame, until stop
 const watch = () => {
   const out: Window['__glide'] = (window.__glide = []);
   window.__gliding = true;
@@ -214,8 +204,7 @@ try {
     base
   );
   L.ck('on and off again: never blank', r.bob.blank === 0 && r.self.blank === 0, r);
-  L.ck('on and off again: back from where they had got to', r.bob.flew > 12 && r.bob.jump < 545, r); // (1090 apart)
-  // a camera turned on its side (the tile's Rotate) glides on its side
+  L.ck('on and off again: back from where they had got to', r.bob.flew > 12 && r.bob.jump < 545, r);
   await A.click('[data-wp="turn"]');
   await L.sleep(500);
   const turned: typeof way = [
@@ -229,7 +218,6 @@ try {
   }
   for (let i = 0; i < 3; i++) await A.click('[data-wp="turn"]');
   await L.sleep(500);
-  // the switches in the Settings sheet: the cameras move behind it, never over it
   await A.eval(() => window.__wpHost.openSettings('call'));
   await L.sleep(800);
   const other = mode === 'float' ? 'sidebar' : 'float',

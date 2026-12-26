@@ -1,17 +1,3 @@
-// The other half of a bad link (2026-11-09): a viewer's room socket going quiet. The server closes a
-// player socket after ~9 s without a pong; while the room plays it then plays on for DROP_GRACE_S
-// (30 s, 2026-11-10), and waits for that viewer (pause on drop, spec 2026-11-06) only after that.
-// alice is on a clean link; bob's watchparty link (page, socket) goes through flaky.ts. Jellyfin is
-// left alone: bob's picture keeps coming, as it does from a downloaded copy.
-//   1. 5 s without bob's link: nobody's picture stops
-//   2. 15 s: bob is back inside the grace, on the room's clock: nobody's picture stops either
-//   3. 60 s: alice's stops ~39 s in ("Waiting for wp-bob to come back…") and the room comes back by
-//      itself, in step, once the link is back
-//   4. an outage at a start (alice presses play 1 s into it): it starts once bob is back
-//   5. the socket dead in both directions for good, new connections fine: the page's own check
-//      (room.js liveCheck) gives it up after 12-16 s and reconnects; the room comes back by itself
-//   late: bob's page learns its socket is gone only when it next sends on it, three times
-//   node tests/e2e_sim/socket_drops.ts [late]      (lib.ts has the setup)
 import * as L from './lib.ts';
 import { Browser } from './cdp.ts';
 import { flaky } from './flaky.ts';
@@ -52,7 +38,6 @@ try {
   await A.click('#wp-pp');
   L.ck('both playing, in step', !!(await playing(20000)), await both().then(s => ({ a: s.a.t, b: s.b.t })));
   await L.sleep(4000);
-  // follow alice's picture through an outage on bob's side: how long it stood still
   async function outage(name: string, ms: number, extra?: () => Promise<void>) {
     const t0 = Date.now(),
       seen: string[] = [];
@@ -133,7 +118,6 @@ try {
       r60
     );
     await L.sleep(3000);
-    // an outage right at a start: alice pauses, bob's link goes, alice presses play
     await A.click('#wp-pp');
     await L.until(async () => (await both()).b.paused, 8000);
     const rs = await outage("bob's link gone 15 s, alice presses play 1 s into it", 15000, async () => {
@@ -142,7 +126,6 @@ try {
     });
     L.ck('an outage at a start: it starts by itself once bob is back', rs.resumedByItself && rs.inStep, rs);
     await L.sleep(3000);
-    // the link's connection dies without a word to either end (half-open): new connections work
     const tz = Date.now();
     pW.zombie();
     let lastZ = '',
@@ -192,8 +175,6 @@ try {
         .grep(/silent|room start waited|drop (grace|back|grace over)/)
         .map(l => l.replace(/^(\S+) \S+ \S+ /, '$1 ').slice(0, 200))
     );
-    // both ends' account of each drop (2026-11-10): the leave line's close code and age, and the
-    // page's own word in its next hello (how it lost the socket, how long it was without one)
     const backs = srv.grep(/join group=.* user=wp-bob .* back=/).map(l => l.replace(/^.*clients=\d+ /, ''));
     const leaves = srv.grep(/leave group=.* user=wp-bob /).map(l => l.replace(/^.*clients=\d+ /, ''));
     L.note("bob's joins after a drop", backs);

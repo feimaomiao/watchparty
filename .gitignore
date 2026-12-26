@@ -15,11 +15,9 @@ telemetry.jsonl*
 watchparty.log*
 *.log
 node_modules/
-# what is served, made from web/ (npm run build)
 /web/dist/
 .playwright-mcp/
 .serena/
-# agent skills: only the shared ones are tracked (see AGENTS.md); local installs stay untracked
 /.agents/*
 !/.agents/skills/
 /.agents/skills/*
@@ -31,7 +29,6 @@ skills-lock.json
 .pytest_cache/
 CLAUDE.local.md
 AGENTS.local.md
-# the server's state, beside config.json (by default here)
 config.json.*
 /history.json*
 profiles.json.*
@@ -40,7 +37,6 @@ profiles.json.*
 .impeccable/hook.cache.json
 .impeccable/config.local.json
 
-# coverage (./run-tests.sh --coverage)
 .coverage
 .coverage.*
 htmlcov/

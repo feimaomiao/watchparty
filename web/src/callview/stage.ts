@@ -1,5 +1,3 @@
-// Where the cameras stand when they aren't in the panel or in windows of their own: a column of theirs, the stage of a
-// pure call, and the party room's own place for the call.
 import type { Snapshot } from '../call/view.ts';
 import type { Box } from '../overlay/app.ts';
 import { moviePlaying } from '../overlay/call.ts';
@@ -11,7 +9,7 @@ import { setIcon } from '../overlay/page/notices.ts';
 import { currentLayout, prefGet } from '../overlay/page/prefs.ts';
 import { FLOAT_MARGIN, floatPlace } from '../overlay/places.ts';
 import { host } from '../room/host.ts';
-import { movieVideo } from '../shared/movie-video.ts';
+import { NOT_THE_MOVIE, movieVideo } from '../shared/movie-video.ts';
 import { byId, named, setText } from './page.ts';
 import { readSpot, spotKey, spotWidth } from './spots.ts';
 import type { Spot } from './spots.ts';
@@ -21,12 +19,10 @@ import type { Tile } from './types.ts';
 import { popWin } from './video-tab.ts';
 import { isSpeaking, nameOf } from './words.ts';
 
-// ---- camera column (Sidebar video when the chat isn't the docked column) ----
-// .wp-float marks it as ours for movieVideo() (it holds the call's <video>s).
 export function ensureCamCol(): HTMLElement {
   if (state.camcol) return state.camcol;
   const c = document.createElement('div');
-  c.className = 'wp-float wp-camcol wp-dark';
+  c.className = `${NOT_THE_MOVIE} wp-camcol wp-dark`;
   c.setAttribute('data-wp', 'camcol');
   contain(c);
   document.body.appendChild(c);
@@ -34,13 +30,10 @@ export function ensureCamCol(): HTMLElement {
   return c;
 }
 
-// ---- pure call: the stage (the call on the main screen, spec 2026-10-10) ----
-// .wp-float: movieVideo() skips the call's <video>s inside it. Sized to the area over the movie
-// (the docked chat column stays beside it); everything else of ours stays on top of it.
 export function ensureStage(): HTMLElement {
   if (V.stage) return V.stage;
   const s = document.createElement('div');
-  s.className = 'wp-float wp-stage wp-dark';
+  s.className = `${NOT_THE_MOVIE} wp-stage wp-dark`;
   s.setAttribute('data-wp', 'stage');
   s.innerHTML =
     '<div class="wp-stage-people" data-wp="stagepeople"></div>' +
@@ -60,7 +53,6 @@ export function placeStage(): void {
   s.style.top = '0px';
   s.style.width = v.w + 'px';
   s.style.height = v.h + 'px';
-  // the pictures are laid out for the stage's size (renderCall): a new size lays them out again
   if (key !== V.stageKey) {
     V.stageKey = key;
     V.stageRelayout ??= setTimeout(function () {
@@ -69,15 +61,12 @@ export function placeStage(): void {
     }, 0);
   }
 }
-// The party room's own place for the call (__wpHost.callSlot(): its info view's right half, while
-// that's up), used when nothing else stages the call: the video tab and pure call come first.
 export function slotEl(): HTMLElement | null {
   if (popWin() || currentLayout().pure || !state.callSnap?.inCall) return null;
   const el = host().callSlot();
   return el?.isConnected ? el : null;
 }
-// Its stage: kept once made (a picture-in-picture tile in it must never be detached), laid out
-// again when the slot changes size.
+// Kept once made: a picture-in-picture tile in it must never be detached.
 export function ensureSlotStage(slot: HTMLElement): HTMLElement {
   const s = V.slotStage ?? makeSlotStage();
   if (s.parentNode !== slot) slot.appendChild(s);
@@ -85,7 +74,7 @@ export function ensureSlotStage(slot: HTMLElement): HTMLElement {
 }
 function makeSlotStage(): HTMLElement {
   const s = (V.slotStage = document.createElement('div'));
-  s.className = 'wp-float wp-stage wp-slotstage';
+  s.className = `${NOT_THE_MOVIE} wp-stage wp-slotstage`;
   s.setAttribute('data-wp', 'slotstage');
   s.innerHTML = '<div class="wp-stage-people" data-wp="stagepeople"></div>';
   contain(s);
@@ -98,7 +87,6 @@ function makeSlotStage(): HTMLElement {
   return s;
 }
 
-// A tile leaving the stage drops the geometry the stage gave it (and a spot dragged in the video tab).
 export function unstage(t: Tile): void {
   const c = t.el.classList,
     s = t.el.style;
@@ -108,12 +96,10 @@ export function unstage(t: Tile): void {
   s.left = s.top = s.width = s.height = s.right = s.zIndex = '';
 }
 const spotOf = (t: Tile): Spot | null => readSpot(prefGet(spotKey(t), ''));
-// A tile on a stage: in the video tab, the spot the viewer dragged it to when there is one, else the
-// stage's rect rc (none for you: the CSS corner inset). True: it stands where it was dragged.
 export function stagePlace(t: Tile, rc: Box | null | undefined, popW: Window | null): boolean {
   const s = t.el.style,
     sp = popW && spotOf(t);
-  if (t.el.classList.contains('wp-box--drag')) return !!sp; // being dragged: the pointer has it
+  if (t.el.classList.contains('wp-box--drag')) return !!sp;
   t.el.classList.toggle('wp-tile--moved', !!sp);
   s.zIndex = sp && t.popZ ? String(t.popZ) : '';
   if (sp) {
@@ -136,8 +122,6 @@ export function stagePlace(t: Tile, rc: Box | null | undefined, popW: Window | n
   return !!sp;
 }
 
-// Voice-only people as name cards while no camera is on (a blank black stage reads as broken).
-// stage: the main screen's (V.stage), the slot's or the video tab's (popOut).
 export function renderStagePeople(stage: HTMLElement | null, snap: Snapshot, show: boolean): void {
   const box = stage?.querySelector<HTMLElement>(named('stagepeople'));
   if (!box) return;
@@ -147,7 +131,6 @@ export function renderStagePeople(stage: HTMLElement | null, snap: Snapshot, sho
   for (const [id, pr] of people) {
     const card = byId(box, 'data-id', id) ?? newCard(box, id),
       nm = nameOf(pr);
-    // their account picture over their initial; written only when it changed (this runs ~1/s)
     const ini = card.querySelector('.wp-stage-initial'),
       pic = picUrl(pr.user),
       initial = nm.charAt(0).toUpperCase(),
@@ -159,7 +142,7 @@ export function renderStagePeople(stage: HTMLElement | null, snap: Snapshot, sho
     }
     const nmEl = card.querySelector('.wp-stage-name');
     if (nmEl) setText(nmEl, nm);
-    setIcon(nmEl, pr.remoteMic ? '' : 'mic_off', true); // muted: the crossed mic after the name
+    setIcon(nmEl, pr.remoteMic ? '' : 'mic_off', true);
     card.classList.toggle('wp-speaking', isSpeaking(pr));
   }
   box.hidden = !show;

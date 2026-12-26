@@ -7,13 +7,11 @@ function found<T>(name: string, el: T | null): T {
   if (!el) throw new Error('no ' + name + ' on this page');
   return el;
 }
-/** The control of that name in `root`. One that isn't there is a mistake of ours: it throws. */
 export const at = (root: ParentNode, name: string): HTMLElement =>
   found(name, root.querySelector<HTMLElement>(named(name)));
 
 const isElement = (x: unknown): x is Element =>
   typeof x === 'object' && x !== null && 'closest' in x && typeof x.closest === 'function';
-/** What an event is on, or the nearest around it, that matches. */
 export const hit = (e: Event, sel: string): HTMLElement | null =>
   isElement(e.target) ? e.target.closest<HTMLElement>(sel) : null;
 
@@ -22,10 +20,9 @@ export const byId = (root: ParentNode, attr: string, id: string): HTMLElement | 
 
 export function callNotify(text: string, icon?: string): void {
   notice(text, null, icon);
-} // a pop-up (overlay/page/notices.ts), not a chat line
+}
 
-// renderCall runs about once a second in a call: writes only what changed (an unchanged
-// textContent write still replaces the text node and dirties layout)
+// An unchanged textContent write still replaces the text node and dirties layout.
 export function setText(el: Element, v: string): void {
   if (el.textContent !== v) el.textContent = v;
 }
@@ -37,9 +34,7 @@ export function attachStream(v: HTMLVideoElement, stream: MediaProvider | null):
   if (v.srcObject !== stream) v.srcObject = stream;
   if (stream && v.paused) v.play().then(null, () => {});
 }
-// A <video> that moved in the DOM can stall: re-attaching its stream and calling play()
-// restarts it. Never for one in picture-in-picture (that would end it). Voice is unaffected
-// either way: call.js plays remote audio from the tab.
+// A <video> moved in the DOM can stall; re-attaching and play() restarts it, but would end picture-in-picture.
 export function reattach(v: HTMLVideoElement): void {
   const s = v.srcObject;
   if (!s || v === document.pictureInPictureElement) return;

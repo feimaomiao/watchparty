@@ -5,18 +5,10 @@
 <link rel="stylesheet" href="../../web/dist/ui-base.css">
 <link rel="stylesheet" href="no-motion.css"></head>
 <body>
-<!-- Harness for pure call + call photos (spec 2026-10-10): the dock ⛶ button and the Settings
-     checkbox, the stage over the area the movie plays in (a .wp-float, sized beside the docked
-     chat, re-laid out when that area changes), Everyone / Speaker pictures from stageRects, your
-     inset, name cards when nobody's camera is on, the room's pause (__wpHost.pause(): through its
-     timeline, for everyone) when it's switched on during playback and nothing on the way out, call.js told the receive ceiling (setPure), and
-     the photo shutter (only when everyone allows photos), its saved file, the pop-ups and the
-     chat lines, both sides. window.__wpCall is a scriptable stub. Title: PURE_OK / PURE_FAIL: <reasons>. -->
 <video id="movie" muted></video>
 <script src="room-host-stub.js"></script>
 <script>
   try { localStorage.clear(); localStorage.setItem('wp_dock_hide', '0'); } catch (e) {}
-  // the movie: "playing" until something pauses it
   var movie = document.getElementById('movie'), moviePaused = false, localPauses = 0;
   Object.defineProperty(movie, 'paused', { get: function () { return moviePaused; } });
   Object.defineProperty(movie, 'ended', { get: function () { return false; } });
@@ -34,14 +26,12 @@
     setDisplayHeights: function (m) { calls.heights.push(m); },
     reportEvent: function (d) { calls.events.push(d.ev + ':' + (d.detail || '')); },
     setPure: function (on) { calls.setPure.push(on); },
-    // the server's answer to a switch: a call-state with the call's new mode, by me
     setRoomPure: function (on, paused) { calls.setRoomPure.push([on, paused]); emit({ roomPure: { on: on, by: 'Alice', paused: on && paused, live: true } }); },
     setPhotos: function (on) { calls.setPhotos.push(on); SNAP.photos = { mine: on, allOn: SNAP.photos.allOn, off: SNAP.photos.off }; emit({}); },
     takePhoto: function (id) { calls.takePhoto.push(id); return nextPhoto; },
     onPhoto: function (fn) { photoListeners.push(fn); return function () {}; }
   });
   HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
-  // the overlay checks t.pip against the browser's real PiP element: fake that alongside the events
   var fakePip = null;
   Object.defineProperty(Document.prototype, 'pictureInPictureElement', { configurable: true, get: function () { return fakePip; } });
   Document.prototype.exitPictureInPicture = function () { fakePip = null; return Promise.resolve(); };
@@ -60,7 +50,6 @@
   function R(el) { return el.getBoundingClientRect(); }
   function has(c) { return document.body.classList.contains(c); }
   function pref(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  // the dock's ⚙ opens the room's Settings sheet (room-host-stub.js's); the sheet closes itself (its ✕)
   function settings(on) { if (vis($('.wp-setpanel')) === on) return; if (on) $('[data-wp="settings"]').click(); else window.__wpHost.closeSettings(); }
   function inside(r, o) { return r.left >= o.left - 1 && r.top >= o.top - 1 && r.right <= o.right + 1 && r.bottom <= o.bottom + 1; }
   function apart(rs) { for (var i = 0; i < rs.length; i++) for (var j = i + 1; j < rs.length; j++) {
@@ -81,8 +70,6 @@
            local: { stream: STREAMS.me, mic: true, cam: true }, peers: peers,
            photos: photos || { mine: false, allOn: false, off: ['Bob', 'Cara', 'Dan'] } });
   }
-  // the notices (pop-ups since 10-31: the overlay's record of them, as they fade after 5 s)
-  // the pop-ups so far, each as "[its icon] its text"
   function sysText() { return (T().notices || []).map(function (n) { return (n.icon ? '[' + n.icon + '] ' : '') + n.text; }).join(' | '); }
   function T() { return window.__WATCHPARTY_TEST__; }
   function remoteTiles(root) { return $$('.wp-tile:not(.wp-tile--self)', root); }
@@ -90,9 +77,8 @@
   setTimeout(function () {
     var p = T().state.panel, stage, sr;
     try {
-      T().state.btn.click();                                  // the chat open, docked (default sidebar)
+      T().state.btn.click();
       call(true);
-      // ---- 1 an ordinary call: no stage; the shutter needs everyone's photos on ----
       ck('1 no stage outside pure call', !vis($('.wp-stage')) && !has('wp-pure'));
       ck('1 cameras in the sidebar', remoteTiles(p).length === 3);
       ck('1 shutter hidden until everyone allows photos', remoteTiles(document).every(function (t) { return $('[data-wp="shot"]', t).hidden; }));
@@ -100,7 +86,6 @@
       var pureBtn = $('[data-wp="callpure"]');
       ck('1 dock has the pure call button, not pressed', vis(pureBtn) && pureBtn.getAttribute('aria-pressed') === 'false');
 
-      // ---- 2 ⛶ while the movie plays: group pause, then the stage ----
       pureBtn.click();
       stage = $('.wp-stage');
       ck('2 the switch goes to the whole call (with "I paused it")', JSON.stringify(calls.setRoomPure) === '[[true,true]]', JSON.stringify(calls.setRoomPure));
@@ -138,7 +123,6 @@
          +getComputedStyle(p).zIndex > +getComputedStyle(stage).zIndex);
     } catch (e) { fails.push('A threw: ' + e.message); }
 
-    // ---- 3 Speaker view on the stage; 4 the chat closes -> the stage widens ----
     try {
       settings(true); $('[data-wp="setview"] [data-mode="speaker"]').click(); settings(false);
       var big = remoteTiles(stage).map(R).sort(function (a, b) { return b.height - a.height; });
@@ -155,12 +139,10 @@
         var rs2 = remoteTiles(stage).map(R);
         ck('4 pictures laid out again for the wider stage', rs2.length === 3 && rs2.every(function (r) { return inside(r, sr2); }) && rs2.some(function (r) { return r.right > sr.right + 20; }),
            JSON.stringify(rs2.map(function (r) { return Math.round(r.right); })));
-        // ---- 5 nobody's camera on: name cards, not a blank screen ----
         call(false);
         var cards = $$('.wp-stage-card', stage);
         ck('5 name cards for the voice-only people', vis($('[data-wp="stagepeople"]', stage)) && cards.length === 3 &&
            cards.map(function (c) { return c.textContent; }).join() === 'BBob,CCara,DDan', cards.map(function (c) { return c.textContent; }).join());
-        // an account picture over the initial, drawn once while it stays the same
         var bob = cards[0], bobUser = bob.querySelector('.wp-stage-initial');
         window.__WATCHPARTY_TEST__.state.pics.bob = '0123456789abcdef0123456789abcdef';
         call(false);
@@ -168,7 +150,6 @@
         call(false);
         ck('5 their account picture on the card', !!pic1 && /\/pictures\/0123456789abcdef0123456789abcdef\.jpg$/.test(pic1.src) && bob.textContent === 'BBob' && bob.querySelector('.wp-stage-pic') === pic1 &&
            Math.abs(R(pic1).width - R(bobUser).width) < 1);
-        // ---- 6 photos: everyone on -> shutter; a photo is saved, shown, noted ----
         call(true, { mine: true, allOn: true, off: [] });
         ck('5 cards gone once cameras are on', !vis($('[data-wp="stagepeople"]', stage)));
         t1 = remoteTiles(stage).filter(function (t) { return $('.wp-tile-name', t).textContent === 'Cara'; })[0];
@@ -189,7 +170,6 @@
           var card = $('.wp-shot');
           ck('6 pop-up with the thumbnail', !!card && vis(card) && /Photo of Cara saved/.test(card.textContent) && /1920×1080/.test(card.textContent) && /^blob:/.test($('img', card).src));
           ck('6 chat line', /\[photo_camera\] Photo of Cara saved \(1920×1080\)/.test(sysText()), sysText());
-          // ---- 7 a refused photo says why ----
           nextPhoto = Promise.reject(Object.assign(new Error('camera-off'), { reason: 'camera-off' }));
           nextPhoto.catch(function () {});
           $('[data-wp="shot"]', remoteTiles(stage)[0]).click();
@@ -197,7 +177,6 @@
         setTimeout(function () {
           try {
             ck('7 a refusal is explained', /Couldn't take a photo of \w+ — their camera is off\./.test(sysText()), sysText());
-            // ---- 8 someone took MY photo: I see it ----
             var c2 = document.createElement('canvas'); c2.width = 32; c2.height = 18;
             c2.toBlob(function (b) {
               try {
@@ -205,7 +184,6 @@
                 var cards2 = $$('.wp-shot');
                 ck('8 subject sees the photo taken of them', cards2.some(function (k) { return /Bob took a photo of you/.test(k.textContent) && /3840×2160/.test(k.textContent); }));
                 ck('8 and a chat line', /\[photo_camera\] Bob took a photo of you/.test(sysText()));
-                // ---- 9 settings: the photo switch and who the room is waiting for ----
                 call(true, { mine: false, allOn: false, off: ['Bob', 'Cara'] });
                 settings(true);
                 var box = $('[data-wp="setphotos"]');
@@ -214,7 +192,6 @@
                 ck('9 switch goes to call.js', calls.setPhotos.join() === 'true', calls.setPhotos.join());
                 ck('9 who the room is waiting for', /Waiting for: Bob, Cara\./.test($('[data-wp="photonote"]').textContent), $('[data-wp="photonote"]').textContent);
                 ck('9 shutter hidden while not everyone allows', remoteTiles(stage).every(function (t) { return $('[data-wp="shot"]', t).hidden; }));
-                // ---- 10 pure call off (Settings): back to the sidebar, nothing resumed ----
                 var pc = $('[data-wp="setpure"]');
                 pc.click();
                 settings(false);
@@ -225,12 +202,10 @@
                    back.every(function (t) { return !t.classList.contains('wp-tile--staged') && !t.style.left && !t.style.width; }));
                 ck('10 call.js told: 720p again', calls.setPure[calls.setPure.length - 1] === false);
                 ck('10 nothing resumed', hostPauses === 1, hostPauses);
-                // ---- 11 on again with the movie paused: no second pause ----
                 moviePaused = true;
                 $('[data-wp="callpure"]').click();
                 ck('11 paused movie: no pause request', hostPauses === 1 && has('wp-pure'));
                 ck('11 no still-playing note', !vis($('[data-wp="stagemovie"]')));
-                // ---- 11b someone ELSE switches: my screen follows, I pause nothing ----
                 emit({ roomPure: { on: false, by: 'Bob', paused: false, live: true } });
                 ck('11b Bob ends it: my stage goes', !has('wp-pure'));
                 var before = sysText();
@@ -238,21 +213,16 @@
                 ck('11b Bob starts it: my stage comes up', has('wp-pure') && vis(stage) && remoteTiles(stage).length === 3);
                 ck('11b no pause request from me', hostPauses === 1, hostPauses);
                 ck('11b told who switched (no pause mentioned)', /\[crop_free\] Bob switched the call to pure call$/.test(sysText().split(' | ').pop()), sysText().split(' | ').pop());
-                // the state as found on a reconnect (joined, not a live switch) changes the screen silently
                 var n0 = sysText();
                 emit({ roomPure: { on: false, by: 'Cara', paused: false, live: false } });
                 ck('11b a reconnect\'s state is applied without a notice', !has('wp-pure') && sysText() === n0, sysText().split(' | ').pop());
                 emit({ roomPure: { on: true, by: 'Cara', paused: false, live: false } });
-                // ---- 12 out of the call: no stage even with the setting on ----
                 emit({ inCall: false, peers: {}, members: [] });
                 ck('12 no stage out of a call', !vis(stage) && !has('wp-pure'));
                 settings(true);
                 ck('12 the pure call switch is for calls only', !vis($('[data-wp="setpuresec"]')));
                 settings(false);
                 ck('12 no stray staged tiles', $$('.wp-tile', document).length === 0);
-                // ---- 13 a camera popped out (picture-in-picture) on the stage, closed after pure call
-                // ended, video Floating: back in its window (2026-10-10 21:29-21:33, it stayed invisible
-                // until its owner turned their camera off and on) ----
                 emit({ roomPure: { on: false, by: 'Cara', paused: false, live: false } });
                 call(true);
                 settings(true); $('[data-wp="setvideo"] [data-mode="float"]').click(); settings(false);
@@ -266,8 +236,6 @@
                 ck('13 still popped out after pure call', !has('wp-pure') && !vis(ft.el));
                 fakePip = null; ft.video.dispatchEvent(new Event('leavepictureinpicture'));
                 ck('13 the same tile, back in its window and shown', T().call.callTiles.p0 === ft && !!ft.el.closest('.wp-vbox') && vis(ft.el), ft.el.className);
-                // ---- 14 the camera watchdog counts the frames of a tile, and a camera that went and came back
-                // has a new one: twice between checks (Cameras shown 1, All, 1 again) was "stuck" (2026-12-24) ----
                 var paints = true, bob = SNAP.peers.p0;
                 Object.defineProperty(HTMLVideoElement.prototype, 'paused', { get: function () { return false; } });
                 HTMLVideoElement.prototype.requestVideoFrameCallback = function (f) { if (paints) f(); return paints ? 0 : 1; };
@@ -279,7 +247,7 @@
                   T().checkTiles();
                 }
                 ck('14 a new tile each time, painting: nothing to heal', heals() === h0, heals());
-                paints = false;                                // it counts one more, then stands still
+                paints = false;
                 T().checkTiles(); T().checkTiles(); T().checkTiles();
                 ck('14 one that stands still is healed', /tile-heal:stuck/.test(heals().slice(h0.length)), heals());
               } catch (e) { fails.push('E threw: ' + e.message); }

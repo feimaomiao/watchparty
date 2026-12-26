@@ -2,7 +2,6 @@ import { cn } from 'cn';
 import { Button, type ButtonProps } from '../../ui/button.tsx';
 import { Icon } from '../../ui/icon.tsx';
 
-/** A button of the bar that is only an icon. `quiet`: without a box, until the mouse is on it. */
 export function IconButton({
   icon,
   label,

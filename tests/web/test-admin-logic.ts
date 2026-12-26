@@ -1,7 +1,3 @@
-// web/src/admin/ without its components: what a save sends, what the server's answers do, the session, the sign-in, and
-// the calls' tables. Run: node tests/web/test-admin-logic.ts
-// What it looks like, and that the components are wired to this: tests/harness/render-test-admin.html and
-// tests/e2e_call/admin_check.ts.
 import { mock } from 'node:test';
 import * as calls from '../../web/src/admin/calls.ts';
 import { createAdmin, unsaved } from '../../web/src/admin/model.ts';
@@ -25,7 +21,6 @@ function eq(name: string, got: unknown, want: unknown) {
   } else console.log(`ok  ${name}`);
 }
 
-// ---- a browser's page, as far as these ask for it ----
 const store = () => {
   const kept = new Map<string, string>();
   return {
@@ -48,7 +43,6 @@ Object.assign(globalThis, {
   }
 });
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-/** What a body, or anything that was JSON, has in it. */
 const fields = (text: unknown) => there(recordOf((x: unknown) => x)(parseJson(text)));
 const signedInAs = (token: string) => localStorage.setItem('wp_room_auth', JSON.stringify({ token }));
 
@@ -81,14 +75,12 @@ const PAGE = {
   kept: { adminPassword: false, klipyKey: true, turnKeyToken: false, turnSecret: true, ntfyToken: false },
   status: { emotes: '2 emotes', calls: 'none', jellyfin: 'here' }
 };
-/** A page that has `data` in it, or nothing. */
 function inPage(data?: unknown): Document {
   const script = data === undefined ? null : { textContent: JSON.stringify(data) };
   Object.assign(globalThis, { document: { getElementById: (id: string) => (id === 'adminData' ? script : null) } });
   return document;
 }
 
-// ---- the page's data ----
 eq('page: read as it is', pageData(inPage(PAGE)), PAGE);
 eq(
   'page: without a setting it is none',
@@ -97,7 +89,6 @@ eq(
 );
 eq('page: without any', pageData(inPage()), undefined);
 
-// ---- what a save sends ----
 const draft = drafted(SETTINGS),
   none = secretsOf(PAGE.kept);
 const all = fields(JSON.stringify(payload(draft, none)));
@@ -159,7 +150,6 @@ eq(
   [null, null, null]
 );
 
-// ---- the model, the session and the sign-in: with a server that answers what the test says ----
 const start = () => {
   const shown: Page[] = [];
   asked = [];
@@ -187,7 +177,7 @@ Object.assign(globalThis, {
       ? new Promise(r => (free = () => r(json(200, { ok: true, secrets: { turnSecret: true } }))))
       : json(200, { ...PAGE, status: { ...PAGE.status, emotes: 'new' } });
   const saving = it.save();
-  void it.save(); // (Enter, once more)
+  void it.save();
   it.type('ntfyTopic', 'later');
   it.typeSecret('ntfyToken', 'later too');
   free();
@@ -249,7 +239,7 @@ Object.assign(globalThis, {
   );
   eq('save: ...and that is not saved, nor is a field edited again', [...unsaved(now())].sort(), ['chat', 'notify']);
   await it.save();
-  eq('save: until the next one', unsaved(now()).size, 0); // (the same typed again is what was sent)
+  eq('save: until the next one', unsaved(now()).size, 0);
 }
 {
   const { it, now } = start();
@@ -305,7 +295,6 @@ for (const [name, reply, note, el] of refusals) {
   eq(`refused, ${name}: an edit takes the error away`, (it.type('turnTtlS', '700'), now().errors.size), 0);
 }
 
-// the Jellyfin address is asked by this browser first
 const reached: [name: string, reply: () => Response | Promise<Response>, id: string | undefined, says: string][] = [
   [
     'reached',
@@ -344,7 +333,6 @@ for (const [name, reply, id, says] of reached) {
   );
 }
 
-// a session that ran out
 {
   const { it, now } = start();
   let live = false;
@@ -388,7 +376,6 @@ for (const [name, reply, id, says] of reached) {
   eq('emotes: failed', [now().refreshed, now().refreshing], [{ text: 'Refresh failed.', tone: 'bad' }, false]);
 }
 
-// ---- the sign-in ----
 const signIn = (jellyfin: boolean) => {
   asked = [];
   went.length = 0;
@@ -468,7 +455,6 @@ for (const [name, token, get, post, note, quick] of visits) {
   eq('sign-in: wrong', [now().note, now().at], ['Wrong password.', { field: 'password', select: true }]);
 }
 
-// ---- the calls ----
 {
   asked = [];
   const some = { now: 1, live: [], recent: [], events: [], layoutUsage: dict() };
@@ -577,4 +563,4 @@ if (failures) {
   process.exit(1);
 }
 console.log('all /admin tests passed');
-process.exit(0); // (the toast's timer)
+process.exit(0);

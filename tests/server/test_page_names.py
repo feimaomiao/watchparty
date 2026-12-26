@@ -1,17 +1,3 @@
-"""The names the browser tests hold the pages by are still in the pages' sources.
-
-The end-to-end scripts and the harnesses find things by id, by `wp-` class, by `data-*` attribute and through the
-`window.__wp*` hooks: a contract, described in docs/development.md (The names tests hold on to). One that is renamed
-or dropped in the pages alone shows up here in a second, by name, and not as a wait that ran out in a script minutes
-later. Print them, with who uses each:
-
-    .venv/bin/python tests/server/test_page_names.py
-
-The sources are every file of ours under web/ and watchparty/pages/, however they are built and wherever in there
-they are, but the stylesheets: a rule there finds nothing by itself. That a name is still written somewhere is all this
-knows: that it is on the right thing, and that a hook still has its members, is what the scripts themselves check.
-"""
-
 from __future__ import annotations
 
 import re
@@ -22,30 +8,26 @@ ROOT = Path(__file__).resolve().parents[2]
 VENDORED = re.compile(r"^(hls\.min|subtitles-octopus|libpgs|rnnoise)")
 TEXT = (".js", ".mjs", ".cjs", ".ts", ".tsx", ".html")
 NAMES = (
-    re.compile(r"(?<![\w-])wp-[a-z0-9][\w-]*"),  # ids and classes alike
+    re.compile(r"(?<![\w-])wp-[a-z0-9][\w-]*"),
     re.compile(r"(?<![\w-])data-[a-z][\w-]*"),
-    re.compile(r"\bwp_[a-z][a-z_]*"),  # what the pages keep in localStorage
+    re.compile(r"\bwp_[a-z][a-z_]*"),
     re.compile(r"\b__(?:wp|WP)\w+"),
 )
-IDS = (  # without wp-: `#adminForm`
+IDS = (
     re.compile(r"""getElementById\(['"]([\w-]+)['"]\)"""),
-    re.compile(r"""['"`\s]#((?![0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b)[a-z][\w-]*)"""),  # (a color is no id)
+    re.compile(r"""['"`\s]#((?![0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b)[a-z][\w-]*)"""),
 )
-VALUES = re.compile(r"""\[(data-[\w-]+)=\\?["']?([\w-]+)\\?["']?\]""")  # `[data-wp="callbtn"]`
+VALUES = re.compile(r"""\[(data-[\w-]+)=\\?["']?([\w-]+)\\?["']?\]""")
 DATASET = re.compile(r"\.dataset\.([a-z]\w*)")
-# What the tests themselves make up: accounts, passwords, clients, a container, what a harness puts on its own page.
-# Whole names, and never one the pages have: that would hide the day they drop it (a test below).
 OWN = {
     *("wp-alice", "wp-bob", "wp-nobody", "wp-shared-pw", "wp-e2e-test", "wp-sptest"),
     *("wp-e2e", "wp-e2e-admin-login", "wp-e2e-approver-bob", "wp-sim"),
     *("wp_admin", "__wpSettingsPart", "__wpSocket"),
-    *("#box", "#c", "#l", "#movie", "#other", "#stage", "#v", "#vol", "#settings"),  # (the last is an address's)
-    *("data-wp=setadmin", "data-wp=sethelp", "data-wp=setsignout"),  # looked for because they must not be there
+    *("#box", "#c", "#l", "#movie", "#other", "#stage", "#v", "#vol", "#settings"),
+    *("data-wp=setadmin", "data-wp=sethelp", "data-wp=setsignout"),
     *("data-base-ui-portal", "data-open"),  # (Base UI's own, around each popup and on it)
 }
-# these hold what people made (a name, a color), so a test's value for one is its own
 PEOPLES = {"data-user", "data-name", "data-hex", "data-d"}
-# put together by the page: what may be in the source instead of the whole name
 COMPOSED = {
     "wp-info-card": "wp-info-",
     "wp-info-lobby": "wp-info-",
@@ -55,14 +37,11 @@ COMPOSED = {
     "data-k=tile-0": "tile-",
     "data-k=tile-1": "tile-",
 }
-# ...and /admin's: made in one component (web/src/admin/), with the name of each where it is used. Both must be there.
 ADMIN_PAGES = {f"#{part}-{page}": page for part in ("nav", "page") for page in ("calls", "chat", "general", "rooms")}
 ADMIN_PAGES |= {"#nav-dashboard": "dashboard", "#page-dashboard": "dashboard"}
 FIELD_ERRORS = {"#historySizeErr": "historySize"}
-# ...and the parts of Settings that web/src/home/side.tsx makes
 SETTINGS_PARTS = {f"wp-set-{part}": part for part in ("shows", "room", "appearance", "downloads")}
 
-# a hook the pages read and the tests set: the others have to be assigned to somewhere, a type alone is no hook
 SET_BY_TESTS = {"__wpCallDebug"}
 
 
@@ -71,10 +50,6 @@ def kebab(name: str) -> str:
 
 
 def used_in(text: str) -> set[str]:
-    """The names in one test's text.
-
-    `wp-dock`, `data-k`, `__wpCall`; `#adminForm` for an id without wp-, and `data-wp=callbtn` for an attribute's value.
-    """
     names = {m[0] for rx in NAMES for m in rx.finditer(text)}
     names |= {"#" + i for rx in IDS for i in rx.findall(text) if not i.startswith("wp-")}
     names |= {f"{attr}={value}" for attr, value in VALUES.findall(text) if attr not in PEOPLES}
@@ -110,7 +85,6 @@ def in_source(name: str, pages: str) -> bool:
 
 
 def names_by_test() -> dict[str, list[str]]:
-    """Each name, and the tests that use it."""
     names: dict[str, list[str]] = {}
     for f in sorted(p for d in ("harness", "e2e_*") for p in (ROOT / "tests").glob(d + "/**/*")):
         if f.suffix in (*TEXT, ".py"):
@@ -128,9 +102,7 @@ def pages_source() -> str:
     )
     files = [ROOT / f for f in got.stdout.splitlines()]
     return "\n".join(
-        f.read_text(encoding="utf-8")
-        for f in files
-        if f.suffix in TEXT and not VENDORED.match(f.name) and f.exists()  # (deleted, not committed yet)
+        f.read_text(encoding="utf-8") for f in files if f.suffix in TEXT and not VENDORED.match(f.name) and f.exists()
     )
 
 

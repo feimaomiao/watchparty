@@ -4,10 +4,6 @@
 <body>
 <script src="room-host-stub.js"></script>
 <script>
-  // Harness for emoticon (`:)` `<3` `:D`) and emote rendering. The Node suite covers the pure layer
-  // (which words become what); here, only the DOM: a glyph token survives groupEmoteStacks into an
-  // actual element, a zero-width emote stacks over its base, and the glyph is laid out (not stretched
-  // by the autocomplete's `.wp-ac-item span` rule).
   function svg(w, h, fill) {
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
@@ -47,32 +43,25 @@
     T.state.user = 'Alice';
     T.state.open = true;
 
-    // 1. the three the user named, in order, each an element with the right glyph
     T.addMessage(msg(':) <3 :D'));
     c.trio = glyphs(lastRow());
     c.trioJumbo = lastRow().className.indexOf('wp-msg--jumbo') !== -1;
-    // the row must not have swallowed them into empty text nodes
     c.trioText = lastRow().querySelector('.wp-text').textContent.replace(/\s+/g, '');
 
-    // 2. mixed with prose: still one glyph, no jumbo, prose intact
     T.addMessage(msg('nice :) really'));
     c.mixed = glyphs(lastRow());
     c.mixedJumbo = lastRow().className.indexOf('wp-msg--jumbo') !== -1;
     c.mixedText = lastRow().querySelector('.wp-text').textContent;
 
-    // 4. a real emote alongside an emoticon, and a zero-width emote after one: the emoji
-    //    must not become a stack base (RainTime would then vanish under it)
     T.addMessage(msg('KEKW :D <3 RainTime'));
     c.mixedEmoteGlyphs = glyphs(lastRow());
     c.mixedEmoteImgs = lastRow().querySelectorAll('img.wp-emote').length;
     c.zwStacks = lastRow().querySelectorAll('.wp-emote-stack').length;
 
-    // 5. a zero-width emote after an emote: one stack, the base and its overlay
     T.addMessage(msg('KEKW RainTime'));
     var stack = lastRow().querySelector('.wp-emote-stack');
     c.stack = !!stack && stack.querySelectorAll('.wp-emote-zw').length === 1 && !!stack.querySelector('.wp-emote:not(.wp-emote-zw)');
 
-    // 6. picker: an Emoticons section, and no glyph spilling its 40px cell
     var btn = document.querySelector('[data-wp="emotebtn"]');
     c.btnVisible = !!btn && btn.style.display !== 'none';
     if (btn) btn.click();
@@ -91,23 +80,19 @@
     }
     c.pickerSpill = spill;
     c.pickerUnsized = unsized;
-    if (btn) btn.click();                       // close the picker before touching the input
+    if (btn) btn.click();
 
-    // 6b. the configuration that justifies showing the button unconditionally: NO emotes at
-    //     all (sevenTv disabled, or 7TV unreachable). The picker must still be useful, and
-    //     must not claim "No emotes loaded" above a full emoticon grid.
     var savedMap = T.state.emoteMap;
     T.state.emoteMap = {};
     if (btn) btn.click();
     var emptyHeads = Array.prototype.map.call(document.querySelectorAll('.wp-emote-head'),
       function (h) { return h.textContent; });
-    c.emptyMapHeads = emptyHeads;                                        // want both GIF sections, then 'Emoticons'
-    c.emptyMapCells = document.querySelectorAll('.wp-emote-pick .wp-emoji').length;  // want 28
-    c.emptyMapEmptyMsg = document.querySelectorAll('.wp-emote-empty').length;        // want 0
+    c.emptyMapHeads = emptyHeads;
+    c.emptyMapCells = document.querySelectorAll('.wp-emote-pick .wp-emoji').length;
+    c.emptyMapEmptyMsg = document.querySelectorAll('.wp-emote-empty').length;
     if (btn) btn.click();
     T.state.emoteMap = savedMap;
 
-    // 7. autocomplete: a bare `:` completes into emoticons; `D` (prose) must not
     var ta = document.querySelector('[data-wp="input"]');
     function type(v) {
       ta.value = v;
@@ -115,8 +100,6 @@
       ta.dispatchEvent(new Event('input', { bubbles: true }));
     }
     var ac = document.querySelector('[data-wp="ac"]');
-    // hideAc() hides the container but leaves the last rows in the DOM, so a bare
-    // querySelectorAll('.wp-ac-item') counts stale hidden rows — gate on the container.
     function acRows() {
       return (ac && ac.style.display !== 'none') ? ac.querySelectorAll('.wp-ac-item').length : 0;
     }
@@ -125,12 +108,10 @@
     c.acRows = acRows();
     var g0 = document.querySelector('.wp-ac-item .wp-emoji');
     c.acGlyph = g0 ? g0.textContent : null;
-    // must not be stretched by `.wp-ac-item span { flex: 1 1 auto }` — that rule would hand
-    // the glyph the whole row and shrink it to the 12.5px name size
     c.acGlyphW = g0 ? Math.round(g0.getBoundingClientRect().width) : -1;
     c.acRowW = g0 ? Math.round(g0.parentNode.getBoundingClientRect().width) : -1;
     type('KEK');
-    c.acEmotesStillWork = acRows();  // want 1 — the emote path is untouched
+    c.acEmotesStillWork = acRows();
     type('');
 
     var ok =

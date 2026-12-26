@@ -1,4 +1,3 @@
-// "Play something…": what the search in the room's header finds. (bar/find.tsx draws it.)
 import { readItems } from '../../shared/jellyfin.ts';
 import { createSearch } from '../../shows/search.ts';
 import { R } from './core.ts';

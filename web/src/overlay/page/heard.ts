@@ -1,4 +1,3 @@
-// What the chat does with each message on the room's socket.
 import { toCall } from '../../callview/bridge.ts';
 import { dict } from '../../shared/dict.ts';
 import { neverHeard } from '../../shared/message.ts';
@@ -18,18 +17,15 @@ import { notice } from './notices.ts';
 import { cancelReply } from './reply.ts';
 import { addMessage, notePics, setReaction, showHistory } from './rows.ts';
 
-// The server is the only keeper of nick/color (profiles.json, per Jellyfin account): the browser
-// keeps no copy, so a sign-out leaves nothing of one viewer's profile for the next.
 function applyProfile(m: Pick<ProfileOut, 'nick' | 'color'>, announce: boolean): void {
   const prevNick = state.nick,
     prevColor = state.color;
   if (typeof m.nick === 'string') state.nick = m.nick;
   if (typeof m.color === 'string') state.color = m.color;
   if (!announce) return;
-  if (state.nick !== prevNick) say(state.nick ? "— you're now " + state.nick + ' —' : '— nickname reset —');
-  if (state.color !== prevColor) say(state.color ? '— color set —' : '— color reset —');
+  if (state.nick !== prevNick) say(state.nick ? "you're now " + state.nick : 'nickname reset');
+  if (state.color !== prevColor) say(state.color ? 'color set' : 'color reset');
 }
-/** The server's refusal of a hello: it couldn't confirm who this is. (The room's page says the other reasons.) */
 const AUTH_TEXT: ReadonlyMap<ErrorOut['reason'], string> = new Map([
   ['not-invited', 'This room is invite-only.'],
   ['room-deleted', 'This room was deleted.'],
@@ -42,8 +38,7 @@ export function connStatus(otherwise: string): string {
 function onAuthError(reason: ErrorOut['reason']): void {
   const said = AUTH_TEXT.get(reason);
   if (!said) return;
-  // said once per episode, not per retry; the socket closes and retries with backoff
-  if (state.authFail !== reason) say('— ' + said + ' —');
+  if (state.authFail !== reason) say(said);
   state.authFail = reason;
   state.backoff = Math.max(state.backoff, 8000);
 }
@@ -53,15 +48,12 @@ function onJoined(m: JoinedOut): void {
   renderTyping([]);
   setPresence(m.present ?? []);
   state.pics = dict();
-  notePics(m); // (before the history's rows)
+  notePics(m);
   applyProfile(m, false);
   state.reactionSet = m.reactionSet ?? [];
-  // A fresh Room's next_id() restarts at 1 (see reply_wire's docstring server-side),
-  // so a chip held across a reconnect points at an id that now belongs to some other
-  // message, or none at all.
   cancelReply();
   state.goneGifs = new Set(m.goneGifs);
-  setGifs(m.gifs); // (before the history's rows)
+  setGifs(m.gifs);
   gifSearch.filterIs(m.meta?.gifFilter);
   gifSearch.keyIs(m.gifSearch);
   setMyGifs(m.myGifs);
@@ -75,7 +67,6 @@ function onJoined(m: JoinedOut): void {
   for (const x of m.stickers ?? []) addSticker({ ...x, replayed: true });
   noteBuild(m.build);
 }
-/** All that a frame changes in the chat is drawn once, or twice with a pop-up in it (which draws at once). */
 export const onFrame = (m: ServerMessage): void => together(() => heard(m));
 
 function heard(m: ServerMessage): void {
@@ -98,7 +89,6 @@ function heard(m: ServerMessage): void {
     case 'room-deleted':
       state.authFail = 'room-deleted';
       return;
-    // emotes, GIFs and stickers
     case 'emotes':
       if (m.rev !== state.emoteRev) loadEmotes();
       return;
@@ -122,7 +112,6 @@ function heard(m: ServerMessage): void {
       return removeSticker(m.id, true);
     case 'sticker-no':
       return onStickerNo(m);
-    // the call's (web/src/call/session.ts)
     case 'call-state':
     case 'call-ok':
     case 'call-error':
@@ -132,7 +121,6 @@ function heard(m: ServerMessage): void {
     case 'call-photo-end':
     case 'call-photo-no':
       return toCall(m);
-    // the room's page's own (web/src/room/page/heard.ts)
     case 'suboffset':
     case 'subfile':
     case 'clock':

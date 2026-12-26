@@ -1,20 +1,6 @@
-# pre-commit (https://pre-commit.com): every commit and every merge, on what is staged. Set up once
-# per clone (worktrees share it): .venv/bin/pre-commit install
-# CI runs the same hooks over every file (.github/workflows/ci.yml), the tests hook aside.
-#
-# The fixers (whitespace, final newline, ruff, prettier) fix the files in place and fail the
-# commit: look at the change, stage it, commit again. Versions: `pre-commit autoupdate` for
-# pre-commit-hooks; ruff's rev and prettier's version follow uv.lock and package-lock.json
-# (tests/server/test_precommit.py fails until they agree).
 default_install_hook_types: [pre-commit, pre-merge-commit, commit-msg]
-default_stages: [pre-commit, pre-merge-commit] # commit-msg runs only the hook that names it
+default_stages: [pre-commit, pre-merge-commit]
 minimum_pre_commit_version: "4.4.0" # language: unsupported
-
-# Vendored files stay byte for byte as upstream ships them (rnnoise-NOTICE.txt pins
-# rnnoise-worklet.js's sha256; libass-wasm-NOTICE.txt carries upstream's license text as shipped):
-# no whitespace, newline or format fixes: the `&vendored` exclude below (first on trailing-whitespace,
-# then `*vendored`). .prettierignore lists the same JS. The shared agent skill under .claude/skills/,
-# .claude/agents/ and .agents/skills/ (impeccable) is vendored the same way.
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -40,18 +26,17 @@ repos:
       - id: detect-private-key
       - id: check-case-conflict
       - id: check-added-large-files
-        args: [--maxkb=4096, --enforce-all] # above the largest vendored file (~2.2 MB wasm)
+        args: [--maxkb=4096, --enforce-all]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.13 # = ruff in uv.lock
+    rev: v0.14.13
     hooks:
-      - id: ruff-check # ruff.toml
+      - id: ruff-check
         args: [--fix]
       - id: ruff-format
 
   - repo: local
     hooks:
-      # the host's own setup, in a file or in the commit message: this repository is public
       - id: private-details
         name: private details (tests/private_details.py)
         language: python
@@ -63,13 +48,11 @@ repos:
       - id: prettier
         name: prettier
         language: node
-        additional_dependencies: [prettier@3.9.8] # = prettier in package-lock.json
-        entry: prettier --write --log-level warn # .prettierrc.json, .prettierignore
+        additional_dependencies: [prettier@3.9.8]
+        entry: prettier --write --log-level warn
         files: \.(js|mjs|cjs|ts|tsx)$
         exclude: *vendored
 
-      # the build, the type checks and lint, and the fast tests (ty, tsc, eslint, pytest, the Node unit tests), skipped when only docs
-      # change; the browser harnesses run in ./run-tests.sh and CI
       - id: run-tests
         name: ./run-tests.sh --no-browser
         language: unsupported

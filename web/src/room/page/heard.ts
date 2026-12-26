@@ -1,17 +1,18 @@
-// What the server says on the room's socket. (`?? []`: a page left open while its server went back to an older build
-// hears one that lacks what came later.)
 import { dict } from '../../shared/dict.ts';
 import { neverHeard } from '../../shared/message.ts';
 import type {
+  CopyStatesOut,
   ErrorOut,
   JoinedOut,
+  PresentOut,
   RoomMetaOut,
   ServerMessage,
+  ShowsOut,
   SubfileOut,
   SuboffsetOut
 } from '../../shared/protocol.gen.ts';
 import { channelsClose } from './channel.ts';
-import { BASE, R } from './core.ts';
+import { R } from './core.ts';
 import { whoOf } from '../home.ts';
 import { SET_KEY, seedRoomSettings } from '../kept.ts';
 import { pref, setPref } from './prefs.ts';
@@ -21,8 +22,16 @@ import { forgetAuth, signIn } from './signin.ts';
 import { status } from './stage.ts';
 import { clockStart, onClock } from './wire.ts';
 
-/** `ws`: the socket it came on; `reconnect`: opens another. */
-export function hear(m: ServerMessage, ws: WebSocket, reconnect: () => void): void {
+type FromOlderServer<M, Later extends keyof M> = Omit<M, Later> & Partial<Pick<M, Later>>;
+type Joined = FromOlderServer<JoinedOut, 'suboffsets' | 'subfiles' | 'present' | 'who' | 'shows' | 'gifs' | 'myGifs'>;
+type Heard =
+  | Exclude<ServerMessage, JoinedOut | ShowsOut | PresentOut | CopyStatesOut>
+  | Joined
+  | FromOlderServer<ShowsOut, 'shows'>
+  | FromOlderServer<PresentOut, 'users' | 'who'>
+  | FromOlderServer<CopyStatesOut, 'users'>;
+
+export function hear(m: Heard, ws: WebSocket, reconnect: () => void): void {
   switch (m.type) {
     case 'joined':
       return joined(m);
@@ -49,7 +58,7 @@ export function hear(m: ServerMessage, ws: WebSocket, reconnect: () => void): vo
     case 'room-deleted':
       ws.onclose = null;
       setPref(SET_KEY + R.roomId, null);
-      location.href = BASE + '/?deleted=' + encodeURIComponent(m.user || '');
+      location.href = R.BASE + '/?deleted=' + encodeURIComponent(m.user || '');
       return;
     case 'gif-search':
       R.gifSearch = !!m.id;
@@ -68,7 +77,6 @@ export function hear(m: ServerMessage, ws: WebSocket, reconnect: () => void): vo
       return subtitleFile(m);
     case 'error':
       return refused(m, ws, reconnect);
-    // the overlay's: chat, stickers and the call (channel.ts)
     case 'msg':
     case 'react':
     case 'profile':
@@ -92,25 +100,25 @@ export function hear(m: ServerMessage, ws: WebSocket, reconnect: () => void): vo
   }
 }
 
-function joined(m: JoinedOut): void {
-  const on = R.P, // (a player from before the socket went)
+function joined(m: Joined): void {
+  const on = R.P,
     file = on && R.subfiles[on.item]?.key;
   R.me = m.you;
   R.suboffsets = m.suboffsets ?? dict();
   R.subfiles = m.subfiles ?? dict();
-  R.applyOffset(); // (its timing may have changed since)
+  R.applyOffset();
   R.present = m.present ?? [];
   R.who = whoOf(m.who, R.present);
-  R.myName = m.nick || m.you; // (present lists display names)
+  R.myName = m.nick || m.you;
   R.roomMeta = readRoomMeta(m.meta);
-  R.gifSearch = !!m.gifSearch; // (the server has it: its filter is among the room's settings)
-  let took = false; // (the settings first: copies and the player read them from here on)
+  R.gifSearch = !!m.gifSearch;
+  let took = false;
   try {
     const since = +pref('wp_room_sets_at', '0');
     took = seedRoomSettings(localStorage, R.roomId, R.roomMeta.created ?? 0, since, Date.now());
   } catch {}
   if (took || !R.joined) qualityMenu();
-  roomTheme(); // (after the seeding: a room with a setting of its own takes nothing over)
+  roomTheme();
   copyPref(m.streamOnly);
   R.renderRoomName();
   R.renderGifs(m.gifs ?? []);
@@ -118,48 +126,46 @@ function joined(m: JoinedOut): void {
   R.renderSubStyle();
   clockStart(m.now);
   R.rejoined();
-  R.onShows(m.shows ?? []); // before the timeline: an ended one moves a show on
+  R.onShows(m.shows ?? []);
   const want = new URLSearchParams(location.search).get('item');
-  if (m.fresh && !want) R.fresh = true; // (a reconnect finds it there; ?item= is a new room by design: room.ts)
-  R.joined = true; // (the info view waits for the timeline: no lobby flashes up first)
+  if (m.fresh && !want) R.fresh = true;
+  R.joined = true;
   R.onTimeline(m.timeline, true);
-  // (and its subtitles been synced, or put back)
   if (on && R.P === on && on.subNow != null && R.subfiles[on.item]?.key !== file) R.setSub(on.subNow);
   if (want && /^[0-9a-f]{32}$/.test(want) && !m.timeline?.item) R.startItem(want, true);
 }
 
-/** Not on the room's list. It may have been, until now: out of the call and the chat too, whose buttons go with the rest. */
 function shutOut({ name = '', by = '' }: ErrorOut, ws: WebSocket): void {
-  ws.onclose = null; // (nothing reconnects)
+  ws.onclose = null;
   ws.close();
   window.__wpCall?.leave('not-invited');
   if (window.__wpOverlay?.view().chat) window.__wpOverlay.chat();
   channelsClose();
   R.shut = { name, by };
   R.joined = R.offline = false;
-  R.onTimeline(null, true); // (the info view says so)
+  R.onTimeline(null, true);
   status('');
 }
 function refused(m: ErrorOut, ws: WebSocket, reconnect: () => void): void {
   switch (m.reason) {
-    case 'room-deleted': // moments ago (review R5)
+    case 'room-deleted':
       ws.onclose = null;
-      location.href = BASE + '/?deleted=';
+      location.href = R.BASE + '/?deleted=';
       return;
     case 'not-invited':
       return shutOut(m, ws);
     case 'rooms-full':
       R.notice("This server keeps as many rooms as it can: the name wasn't saved. Delete a room first.");
-      return R.renderRoomSet(); // (its field: no name again)
+      return R.renderRoomSet();
     case 'auth':
       R.stopItem();
       R.dropFrame();
       forgetAuth();
       ws.close();
-      return signIn(reconnect); // (the page is up: only the socket went)
+      return signIn(reconnect);
     case 'auth-unavailable':
     case 'bad-hello':
-      return; // (the server closes the socket, and the next one may do)
+      return;
   }
 }
 
@@ -187,22 +193,17 @@ function roomChanged(m: RoomMetaOut): void {
       'edit'
     );
 }
-// The room's colors, from its meta; kept in this browser's settings for the room too, as they are drawn, so
-// that a reload starts in them (room.html's first script)
 function roomTheme(): void {
   const theme = R.roomMeta.theme ?? null,
     kept = R.keptColors(theme);
   R.showTheme(theme);
   if (pref('wp_room_theme', null) !== kept) setPref('wp_room_theme', kept);
 }
-// this user's party-copies choice for this room (Streaming only), from the server: undefined until
-// joined (local-copy.js starts nothing until then)
 export function copyPref(on: boolean): void {
   R.streamOnly = on === true;
   window.__wpLocalCopy?.prefChanged();
 }
 
-// the room plays a subtitle from its synced copy, or Jellyfin's again
 function subtitleFile(m: SubfileOut): void {
   if (m.key && m.sub !== null && m.fmt !== null) R.subfiles[m.item] = { sub: m.sub, key: m.key, fmt: m.fmt };
   else delete R.subfiles[m.item];
@@ -214,7 +215,6 @@ function subtitleFile(m: SubfileOut): void {
   if (R.P?.item === m.item && R.P.subNow != null) R.setSub(R.P.subNow);
 }
 
-// One pop-up once somebody else is done trying things, not one per step: by who, or by what they change.
 const NOTE_MS = 1500,
   notes = new Map<string, number>();
 function noteLater(key: string, say: () => void): void {

@@ -1,4 +1,3 @@
-// Jellyfin, as this viewer: its requests, and the sign-in they carry.
 import { CodedError, codeOf, thrown } from '../../shared/errors.ts';
 import { readItem } from '../../shared/jellyfin.ts';
 import type { Item } from '../../shared/jellyfin.ts';
@@ -45,7 +44,6 @@ export function authHeader(): string {
 export const abs = (u: string): string => (/^https?:/.test(u) ? u : R.JF + u);
 export const withKey = (u: string): string => keyedUrl(u, R.JF, R.A?.token);
 
-/** Jellyfin said no: its status beside the code. */
 export class HttpError extends CodedError {
   readonly status: number;
   constructor(status: number, path: string) {
@@ -53,7 +51,6 @@ export class HttpError extends CodedError {
     this.status = status;
   }
 }
-/** Why Jellyfin didn't answer, to stand inside a sentence. Our own errors say it themselves. */
 export function jellyfinWhy(e: unknown): string {
   if (e instanceof HttpError)
     return e.status === 404 ? "Jellyfin doesn't have it" : `Jellyfin had a problem, ${e.status}`;
@@ -67,9 +64,7 @@ export function jellyfinWhy(e: unknown): string {
   }
   return thrown(e).message || String(e);
 }
-// A fetch has no timeout of its own: one that went quiet (a connection dead on a link that roamed
-// or slept) would leave a load on "Loading…", and the room waiting for this viewer. Past
-// JF_TIMEOUT_MS it's stopped and fails as 'timeout'.
+// fetch has no timeout of its own.
 const JF_TIMEOUT_MS = 30000;
 export async function jf(
   path: string,
@@ -92,7 +87,7 @@ export async function jf(
       keepalive,
       signal: ctrl.signal
     }).catch(() => {
-      throw err('unreachable', plain + ' got nowhere'); // (each browser has words of its own for it)
+      throw err('unreachable', plain + ' got nowhere');
     });
     if (r.status === 401) throw err('auth');
     if (!r.ok) throw new HttpError(r.status, plain);
@@ -105,9 +100,6 @@ export async function jf(
   }
 }
 
-// One item, as this user sees it (the full item: MediaSources, UserData). Callers asking for the same
-// item while a request for it is out share that request; nothing is kept after it answers (UserData,
-// a resume position, must be fresh on the next ask).
 const itemsOut = new Map<string, Promise<Item>>();
 export function item(id: string): Promise<Item> {
   const k = R.A?.user + '/' + id,

@@ -1,12 +1,9 @@
-// The seek bar under a hand, a finger or the arrow keys: it shows where that is, and the room goes there once it is let
-// go of. In thousandths of the film.
 import { say } from '../shown.ts';
 import { R, shown } from '../page/core.ts';
 
-let from: string | null = null; // where it was as it was taken hold of
+let from: string | null = null;
 const { clock } = shown;
 
-/** Pressed, before it moves. */
 export function grab(value: string): void {
   from = value;
 }
@@ -20,11 +17,10 @@ export function drop(value: string): void {
   say(clock, { held: null, ...(duration && { at: +value, pos }) });
   if (duration) R.seekRoom(pos);
 }
-/** Let go of where it was: the browser says nothing of that, and the bar goes on with the film. */
+/** A range input fires no `change` when it is let go at the value it was taken at. */
 export function release(value: string): void {
   if (value === from) lose();
 }
-/** The hand is gone, and it is nobody's pick. */
 export function lose(): void {
   from = null;
   say(clock, { held: null });

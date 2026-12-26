@@ -1,6 +1,3 @@
-// The window of the party copies and the download settings (web/src/copies/window/) without a page: what the rows say,
-// and what the two stores do with the copies' engine, which is a made-up one here. What they look like, and the focus:
-// tests/harness/render-test-downloads.html. Run: node tests/web/test-copies-window.ts
 import assert from 'node:assert';
 import { test } from 'node:test';
 import type { CopyRecord, RollRecord } from '../../web/src/copies/index-file.ts';
@@ -13,7 +10,6 @@ import { explain } from '../../web/src/copies/words.ts';
 import { dict } from '../../web/src/shared/dict.ts';
 import { there } from './typed.ts';
 
-// (asked for as the engine loads)
 Object.assign(globalThis, {
   window: { __wpHost: { roomSetting: () => true, pref: (_: string, otherwise: string) => otherwise } }
 });
@@ -57,7 +53,6 @@ interface Prefs {
   wp_lc_store?: 'browser' | 'folder';
   wp_lc_stream_share?: string;
 }
-/** The engine with all of it made up, and what was called on it. */
 function engine(over: Partial<Engine> = {}) {
   const heard = new Set<() => void>(),
     prefs: Prefs = {},
@@ -147,7 +142,6 @@ test('the rows: movies, then a series with its seasons and episodes', () => {
   assert.deepStrictEqual(idsOf(series), [['s1e1', 's1e2', 's2e1'], 'show']);
   assert.deepStrictEqual(idsOf(season), [['s1e1', 's1e2'], null]);
   assert.strictEqual(copyRow(rows[4]).title, 'Show — Part 1');
-  // one season has no row of its own
   assert.deepStrictEqual(
     copyRows([episode(3, 4)], now()).map(r => [r.key, r.about]),
     [
@@ -175,8 +169,8 @@ test('a watched copy says when it goes', () => {
   assert.strictEqual(watchedNote(movie('m'), now()), '');
   assert.strictEqual(left(episode(1, 1, seen(0))), ', deleted in 10 min');
   assert.strictEqual(left(episode(1, 1, seen(9.8 * MIN))), ', deleted in 1 min');
-  assert.strictEqual(left(episode(1, 1, seen(DAY))), ', deleted in 1 min'); // (due, and not gone yet)
-  assert.strictEqual(left(episode(1, 1, seen(0)), { episodeMs: 0 }), ''); // kept
+  assert.strictEqual(left(episode(1, 1, seen(DAY))), ', deleted in 1 min');
+  assert.strictEqual(left(episode(1, 1, seen(0)), { episodeMs: 0 }), '');
   assert.strictEqual(left(episode(1, 1, seen(0)), { onScreen: id => id === 's1e1' }), '');
   assert.strictEqual(left(movie('m', seen(0)), { movieMs: DAY }), ', deleted in 24 h');
   assert.strictEqual(left(movie('m', seen(DAY)), { movieMs: 7 * DAY }), ', deleted in 6 days');
@@ -210,7 +204,6 @@ test('the window follows the engine while it is open, and no longer', t => {
   list.open();
   assert.deepStrictEqual([shown().open, heard.size, shown().rows.length, calls], [true, 1, 3, []]);
 
-  // the engine changes its records in place: the row that changed is a new object, the others are the same
   const { rows } = shown(),
     [first, , part] = rows;
   LC.emit();
@@ -219,7 +212,6 @@ test('the window follows the engine while it is open, and no longer', t => {
   LC.emit();
   assert.ok(shown().rows[0] !== first && shown().rows[0]?.about === '2.0 GB' && shown().rows[2] === part);
 
-  // nothing says that time goes by
   t.mock.timers.tick(5 * MIN);
   assert.match(there(shown().rows[2]).about, /deleted in 5 min/);
 
@@ -244,7 +236,6 @@ test('why there are none', t => {
   LC.st.idxErr = 'permission';
   assert.strictEqual(none(), "Can't read the copies: no permission for the copies folder.");
   assert.strictEqual(list.store.get().locked, true);
-  // no code of ours is what a viewer reads, and one whose list can't be read hears that all is still there
   for (const code of ['badrecord', 'badindex', 'error']) {
     LC.st.idxErr = code;
     assert.match(none(), /Nothing was deleted/);
@@ -252,7 +243,6 @@ test('why there are none', t => {
   }
   for (const code of ['noindex', 'badanswer']) assert.ok(!explain({ code }).includes(code));
   assert.deepStrictEqual([list.store.get().locked, calls], [false, []]);
-  // opened with no list it is read, unless it can't be
   list.close();
   list.open();
   assert.deepStrictEqual(calls.splice(0), [['loadIndex', false]]);
@@ -271,7 +261,7 @@ test('a group is deleted at a second click, within four seconds', t => {
   list.open();
   list.removeGroup('a', ['1', '2'], 's');
   assert.deepStrictEqual([sure(), calls], ['a', []]);
-  list.removeGroup('b', ['3'], null); // (another one: asked for that one)
+  list.removeGroup('b', ['3'], null);
   assert.deepStrictEqual([sure(), calls], ['b', []]);
   t.mock.timers.tick(3999);
   assert.strictEqual(sure(), 'b');
@@ -305,7 +295,6 @@ test('the settings: what each says', () => {
   LC.link = () => null;
   assert.deepStrictEqual([/^Exactly as on the server/.test(s().link), s().over], [true, false]);
 
-  // a value that is no option is one more, a size at its place
   prefs.wp_lc_budget_gb = '25';
   prefs.wp_lc_ahead = '9';
   assert.deepStrictEqual(
@@ -382,7 +371,7 @@ test('the settings: what each sets', () => {
       wp_lc_stream_share: 'off'
     }
   );
-  assert.deepStrictEqual([told, LC.share.retryAt], [6, 0]); // (sharing is looked at again at once)
+  assert.deepStrictEqual([told, LC.share.retryAt], [6, 0]);
   assert.deepStrictEqual(
     [s().quality.value, s().ahead.value, s().play, s().episodes.value, s().movies.value, s().share],
     ['0', '5', false, 'off', '7', false]
@@ -400,13 +389,12 @@ test('where copies are kept: the folder picked before, else one that is asked fo
   let picker = () => Promise.resolve({ name: 'Films' });
   const showDirectoryPicker = (how: { mode: string }) => (calls.push(['picker', how.mode]), picker());
   Object.assign(globalThis, { window: { showDirectoryPicker } });
-  downloads.keepIn('browser'); // (it is)
+  downloads.keepIn('browser');
   assert.deepStrictEqual(calls, []);
 
   Object.assign(LC.st, { job: 'one', urls: { a: 'blob:a', b: 'blob:b' } });
   downloads.keepIn('folder');
   await settled();
-  // the download under way stops, no copy plays from the old place, and the new one is read, asking for access
   assert.deepStrictEqual(calls.splice(0), [
     ['picker', 'readwrite'],
     ['idb', { name: 'Films' }, 'folder'],
@@ -429,13 +417,11 @@ test('where copies are kept: the folder picked before, else one that is asked fo
     ['loadIndex', false]
   ]);
 
-  // none picked: all as it was
   picker = () => Promise.reject(new Error('AbortError'));
   downloads.pickFolder();
   await settled();
   assert.deepStrictEqual([calls.splice(0), prefs.wp_lc_store], [[['picker', 'readwrite']], 'folder']);
 
-  // one was, and the browser can't keep it: that is said
   picker = () => Promise.resolve({ name: 'Other' });
   LC.idbDo = () => Promise.reject(new Error('no database'));
   downloads.pickFolder();

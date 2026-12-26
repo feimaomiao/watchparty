@@ -1,5 +1,3 @@
-// What is drawn of the player and the page: the bar, what lies over the picture, and the header's search. It shows what
-// the other parts say in R.shown (../shown.ts), and what is pressed calls what they put on R.
 import { el } from '../dom.ts';
 import { Bar } from '../bar/bar.tsx';
 import { Find } from '../bar/find.tsx';

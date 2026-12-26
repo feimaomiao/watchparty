@@ -1,5 +1,3 @@
-// The settings: how they come in this page (watchparty/admin.py render_admin), what is typed for them, and what a save
-// sends. Nothing here is on the screen.
 import { parseJson } from '../shared/json.ts';
 import { flag, listOf, number, shape, text, type Shaped } from '../shared/shape.ts';
 
@@ -34,7 +32,6 @@ const readSettings = shape(
   },
   {}
 );
-/** The secrets: of each, whether one is kept. */
 export const secretFlags = {
   adminPassword: flag,
   klipyKey: flag,
@@ -49,15 +46,12 @@ const readPage = shape({ settings: readSettings, kept: readKept, status: readSta
 export type Settings = Shaped<typeof readSettings>;
 export type Kept = Shaped<typeof readKept>;
 export type SecretId = keyof Kept;
-/** The lines the server writes: the emotes it has, how callers connect, where it reaches Jellyfin. */
 export type Status = Shaped<typeof readStatus>;
 export type AdminPage = Shaped<typeof readPage>;
 
-/** What the server put in the page; also one that was asked for again. */
 export const pageData = (doc: Document): AdminPage | undefined =>
   readPage(parseJson(doc.getElementById('adminData')?.textContent));
 
-/** What is in the fields, by their ids. As typed: a number can be half of one. */
 export const drafted = (s: Settings) => ({
   instanceName: s.instanceName,
   reactionSet: s.reactionSet.join(' '),
@@ -88,10 +82,6 @@ export type TextId = IdsOf<string>;
 export type FlagId = IdsOf<boolean>;
 export type FieldId = keyof Draft | SecretId;
 
-/**
- * A secret is never shown back: its field is empty while one is kept. It is sent only when typed (a new one) or
- * cleared (''); left alone, the server keeps what it has.
- */
 export interface Secret {
   readonly kept: boolean;
   readonly cleared: boolean;
@@ -100,7 +90,6 @@ export interface Secret {
 export type Secrets = Readonly<Record<SecretId, Secret>>;
 
 const untouched = (kept: boolean): Secret => ({ kept, cleared: false, typed: '' });
-/** All of them, each made by `of`. */
 export const eachSecret = (of: (id: SecretId) => Secret): Secrets => ({
   adminPassword: of('adminPassword'),
   klipyKey: of('klipyKey'),
@@ -121,7 +110,6 @@ const lines = (typed: string): string[] =>
 const whole = (typed: string): number => parseInt(typed, 10);
 const size = (typed: string): number | null => (typed.trim() === '' ? null : Number(typed));
 
-/** What a save sends: every setting, by the name the server knows it by. */
 export const payload = (d: Draft, s: Secrets) => ({
   instanceName: d.instanceName,
   reactionSet: words(d.reactionSet),
@@ -153,7 +141,6 @@ export const payload = (d: Draft, s: Secrets) => ({
 export type Payload = ReturnType<typeof payload>;
 type Key = keyof Payload;
 
-/** Each setting: the page it is on, the field an error about it goes under, and what the error calls it. */
 const FIELDS: Readonly<Record<Key, { page: Page; el: FieldId; label: string }>> = {
   instanceName: { page: 'general', el: 'instanceName', label: 'Server name' },
   reactionSet: { page: 'chat', el: 'reactionSet', label: 'Reactions' },
@@ -184,7 +171,6 @@ const FIELDS: Readonly<Record<Key, { page: Page; el: FieldId; label: string }>> 
 };
 const isKey = (x: string): x is Key => Object.hasOwn(FIELDS, x);
 
-/** The pages with something on them that isn't saved. */
 export function changedPages(now: Payload, saved: Payload): ReadonlySet<Page> {
   const differs = (k: Key) => JSON.stringify(now[k]) !== JSON.stringify(saved[k]);
   return new Set(
@@ -195,10 +181,6 @@ export function changedPages(now: Payload, saved: Payload): ReadonlySet<Page> {
   );
 }
 
-/**
- * What the server refused. It names the setting first ("historySize must be ..."): said under that field, in its own
- * words. null: it is about none of them.
- */
 export function refusal(said: string): { page: Page; el: FieldId; text: string } | null {
   const key = said.split(/[ .]/)[0] ?? '';
   if (!isKey(key)) return null;

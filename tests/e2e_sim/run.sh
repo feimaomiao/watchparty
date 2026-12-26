@@ -1,11 +1,4 @@
 #!/bin/bash
-# The simulations in this folder, one after another (never side by side: see lib.ts), against the
-# throwaway Jellyfin that is already up. ~30 min for all. A failed one's output is printed whole; exits 1 if any did.
-#   bash tests/e2e_sim/run.sh                                        all of them
-#   bash tests/e2e_sim/run.sh reload.ts 'downloads_bad_link.ts .* conv'   only the runs below that begin like this
-# WP_SIM_ROOT=<checkout> runs another checkout's server and pages.
-# .github/workflows/e2e.yml shares these runs out over its jobs; tests/server/test_workflows.py checks that none is
-# left out.
 cd "$(dirname "$0")/../.." || exit 1
 runs='start_hidden_tab.ts
 start_hidden_tab.ts solo
@@ -33,13 +26,12 @@ fail=0
 [ $# -gt 0 ] || set -- .
 for want in "$@"; do
   chosen=$(grep -E "^($want)" <<< "$runs") || { fail=1; echo "FAIL  no run in this file begins with: $want"; continue; }
-  while read -r script args; do
-    # shellcheck disable=SC2086 # the arguments are words
-    if node "tests/e2e_sim/$script" $args > "$out" 2>&1 < /dev/null; then
-      echo "ok    $script $args"
+  while read -ra run; do
+    if node "tests/e2e_sim/${run[0]}" "${run[@]:1}" > "$out" 2>&1 < /dev/null; then
+      echo "ok    ${run[*]}"
     else
       fail=1
-      echo "FAIL  $script $args"
+      echo "FAIL  ${run[*]}"
       cat "$out"
     fi
   done <<< "$chosen"

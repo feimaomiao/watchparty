@@ -1,4 +1,3 @@
-// One of a few, side by side: the browser's own radio buttons, each under its word, so the arrow keys go along them.
 import { cn } from 'cn';
 import { useId } from 'react';
 
@@ -12,7 +11,6 @@ export function Segmented<T extends string>({
 }: {
   id?: string;
   label: string;
-  /** `off`: there, but not to be picked. `title`: more about it. */
   choices: readonly (readonly [value: T, text: string, off?: boolean, title?: string])[];
   value: T;
   onPick: (value: T) => void;
@@ -40,7 +38,6 @@ export function Segmented<T extends string>({
               'has-focus-visible:outline-accent has-disabled:pointer-events-none has-disabled:opacity-45'
           )}
         >
-          {/* (over all of it: a click anywhere is one on the button itself) */}
           <input
             type="radio"
             data-slot="radio"

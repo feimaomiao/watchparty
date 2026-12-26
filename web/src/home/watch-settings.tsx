@@ -1,6 +1,6 @@
-// What a room does while its people watch: in Settings, This room, each change saved at once, and in New room.
 import { useId, useState } from 'react';
 import { GIF_FILTERS, parseEmoteSets } from '../room/settings.ts';
+import { DUCK_DB_MAX, DUCK_DB_MIN } from '../shared/limits.gen.ts';
 import { Checkbox } from '../ui/checkbox.tsx';
 import { PickInput } from '../ui/pick-input.tsx';
 import { Select } from '../ui/select.tsx';
@@ -14,7 +14,6 @@ export function WatchSettings({
   onChange
 }: {
   now: Watching;
-  /** The server has a GIF search. */
   gifSearch: boolean;
   onChange: (what: Partial<Watching>) => void;
 }) {
@@ -39,8 +38,8 @@ export function WatchSettings({
         <PickInput
           id={id}
           type="range"
-          min={3}
-          max={30}
+          min={DUCK_DB_MIN}
+          max={DUCK_DB_MAX}
           step={1}
           disabled={!duck.on}
           value={db}

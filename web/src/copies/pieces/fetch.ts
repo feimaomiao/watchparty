@@ -9,25 +9,28 @@ import { linkSample, wantWhole } from '../settings.ts';
 import { askIndex } from '../slot.ts';
 import { err } from '../state.ts';
 import { freeSpace, saveIndex } from '../store.ts';
-import { READ_QUIET_MS, quietRead } from '../quiet-read.ts';
+import { READ_QUIET_MS, quietRead, quietWatch } from '../quiet-read.ts';
 import { ROLL_BACK_S, rollGo, rollPace, rollPlan } from '../roll-plan.ts';
 import type { RollPlan } from '../roll-plan.ts';
 import { close } from './end.ts';
 import { isLive, partName, pieces, rangeUrl, shareOf } from './state.ts';
 import type { Live, PartFetch, Placed, Session } from './state.ts';
 
-// the server's index, what's new of it (one ask at a time: the playlist's reloads and the timer share it)
-export function refreshIx(s: Placed): Promise<void> {
+function sharedAsk(s: Placed, quietMs: number, ask: (signal: AbortSignal) => Promise<void>): Promise<void> {
   if (s.ixP) return s.ixP;
-  const n = s.ix ? s.ix.frags.length : 0;
-  // (stopped when it goes quiet: s.ixP would stand for every later ask, and the index never move again)
   const ctrl = new AbortController(),
-    quietT = setTimeout(() => ctrl.abort(), READ_QUIET_MS);
-  const over = () => {
+    quietT = setTimeout(() => ctrl.abort(), quietMs);
+  return (s.ixP = ask(ctrl.signal).finally(() => {
     clearTimeout(quietT);
     s.ixP = null;
-  };
-  const p = (s.ixP = askIndex(s.job.file ?? '', n, ctrl.signal)
+  }));
+}
+export function refreshIx(s: Placed): Promise<void> {
+  return sharedAsk(s, READ_QUIET_MS, signal => readIx(s, signal));
+}
+function readIx(s: Placed, signal: AbortSignal): Promise<void> {
+  const n = s.ix ? s.ix.frags.length : 0;
+  return askIndex(s.job.file ?? '', n, signal)
     .then(r => {
       if (r.status === 403 || r.status === 404) throw err('gone');
       return r.json();
@@ -49,7 +52,7 @@ export function refreshIx(s: Placed): Promise<void> {
       };
       if (j.done) {
         s.rec.size = j.size;
-        s.rec.ix = { ok: true, done: true, ver: j.ver, init: j.init, whole: j.whole, secs: j.secs, size: j.size }; // (settle)
+        s.rec.ix = { ok: true, done: true, ver: j.ver, init: j.init, whole: j.whole, secs: j.secs, size: j.size };
       }
     })
     .then(null, (e: unknown) => {
@@ -58,12 +61,7 @@ export function refreshIx(s: Placed): Promise<void> {
         close(s, code);
         throw e;
       }
-    })
-    .then(over, (e: unknown) => {
-      over();
-      throw e;
-    }));
-  return p;
+    });
 }
 
 export function at(s: Session, t: number, seek?: boolean): void {
@@ -81,28 +79,25 @@ export function plan(s: Live): RollPlan {
       backS: ROLL_BACK_S,
       budget: share,
       whole: wantWhole(s.itemId),
+      fittedWholeIn: s.fittedWholeIn,
       estimate: s.plan ? s.plan.estimate : 0
     });
-  // a conversion that came out over its estimate, so all of it doesn't fit after all: what came in as a
-  // whole movie stays (the storage made smaller, or In parts picked, does drop it)
-  if (p.whole) s.wholeAt = share;
-  else if (s.wholeAt && share >= s.wholeAt && wantWhole(s.itemId)) p.drop = [];
+  if (p.whole) s.fittedWholeIn = share;
   return p;
 }
-// Each second, and at once after a seek: drop what's outside the window, stop a fetch that no
-// longer belongs (a seek far away), start the next one when it's time.
 export function loop(s: Session, seeked?: boolean): void {
   if (s.closed || !isLive(s) || !s.owner) return;
   const p = (s.last = plan(s)),
     first = p.want[0];
   for (const i of p.drop) if (s.fetch?.i !== i) dropPart(s, i);
   if (s.fetch) {
-    const f = s.fetch.i; // (the init, -1: always finished)
-    if (f >= 0 && held(s)) {
+    const f = s.fetch.i;
+    if (f === 'init') return;
+    if (held(s)) {
       s.fetch.ctrl.abort();
       return;
     }
-    if (f >= 0 && (!p.want.includes(f) || (seeked && first !== undefined && first !== f && first <= p.at + 1)))
+    if (!p.want.includes(f) || (seeked && first !== undefined && first !== f && first <= p.at + 1))
       s.fetch.ctrl.abort();
     return;
   }
@@ -115,7 +110,6 @@ export function loop(s: Session, seeked?: boolean): void {
   s.bursting = rollGo(p, s.bursting);
   if (s.bursting && first !== undefined) fetchPart(s, first);
 }
-// a fill ahead waits while this page streams (that link is the stream's), unless it was asked for now
 function held(s: Session): boolean {
   if (s.play || s.now || !roomStreaming()) return false;
   s.bursting = false;
@@ -130,7 +124,7 @@ function dropPart(s: Live, i: number): void {
 }
 function fetchInit(s: Live, size: number): void {
   const ctrl = new AbortController();
-  s.fetch = { i: -1, ctrl: ctrl };
+  s.fetch = { i: 'init', ctrl: ctrl };
   void quietRead(rangeUrl(s, s.rec, 0, size), ctrl.signal)
     .then(b =>
       writeFile(s, 'init', [new Uint8Array(b)]).then(() => {
@@ -150,47 +144,27 @@ function writeFile(s: Live, name: string, chunks: BlobPart[]): Promise<void> {
     .then(h => h.createWritable())
     .then(w => w.write(new Blob(chunks)).then(() => w.close()));
 }
-// part i, whole, written to its file (p<i>) as it comes, committed only when all of it is here
 function fetchPart(s: Live, i: number): void {
   const PART = pieces.part,
     ctrl = new AbortController(),
     a = i * PART,
     b = s.ix.done ? Math.min((i + 1) * PART, s.ix.size ?? 0) : (i + 1) * PART;
-  // (whether the movie needs this part at once is decided as it starts: one judged per chunk flapped
-  // in and out of the pace while what's here hovered round ROLL_URGENT_S)
   const job: PartFetch = {
     i: i,
     ctrl: ctrl,
     got: 0,
     t0: Date.now(),
-    paced: false,
-    ahead0: s.last ? s.last.aheadS : 0
+    wasPaced: false,
+    aheadAtStartS: s.last ? s.last.aheadS : 0
   };
   s.fetch = job;
   let w: FileSystemWritableFileStream | null = null;
   s.samples = [];
-  // Nothing of it for ROLL_PART_QUIET_MS (the answer, then each read): stopped, and tried again later
-  // (failed). Without it one part that went quiet stood for the session's life: no part after it, and
-  // rollBusy() true, so no episode downloaded ahead either. Long, as the server may be waiting for
-  // the conversion to reach this part.
-  let quietT: number | undefined,
-    late = false;
-  function arm() {
-    clearTimeout(quietT);
-    quietT = setTimeout(() => {
-      late = true;
-      ctrl.abort();
-    }, ROLL_PART_QUIET_MS);
-  }
-  function calm() {
-    clearTimeout(quietT);
-  }
+  const quiet = quietWatch(ROLL_PART_QUIET_MS, ctrl);
   const bytes: FeedOptions = {
     from: a,
     to: b,
-    // a burst in a call is held to the call's pace, unless the movie was nearly out of parts
-    // when this one started
-    limit: () => rollPace(job.ahead0, callOn(), paceRate()),
+    limit: () => rollPace(job.aheadAtStartS, callOn(), paceRate()),
     ask: (x, y) =>
       fetch(rangeUrl(s, s.rec, x, y ?? b), { signal: ctrl.signal, cache: 'no-store' }).then(r => {
         if (r.status === 409 || r.status === 403 || r.status === 404) throw err('gone');
@@ -217,9 +191,9 @@ function fetchPart(s: Live, i: number): void {
         return out.write(bl);
       }
       function step(): Promise<void> {
-        arm();
+        quiet.arm();
         return reader.read().then(x => {
-          calm();
+          quiet.calm();
           if (x.done) return flush();
           buf.push(x.value);
           bufN += x.value.length;
@@ -238,31 +212,34 @@ function fetchPart(s: Live, i: number): void {
       s.rec.parts[i] = job.got;
       s.files.delete(i);
       const rate = (job.got / Math.max(1, Date.now() - job.t0)) * 1000;
-      // a part at full speed, already converted when asked for: the connection (room.js linkSample)
-      if (!job.paced && rate > 0 && Date.now() - (s.linkAt || 0) >= 30000) {
-        s.linkAt = Date.now();
+      if (!job.wasPaced && rate > 0 && Date.now() - (s.linkSampledAt || 0) >= 30000) {
+        s.linkSampledAt = Date.now();
         linkSample(rate * 8, 'pieces');
       }
       s.lastPart = {
         i: i,
         bytes: job.got,
         ms: Date.now() - job.t0,
-        paced: !!job.paced,
-        lim: job.lim || 0,
+        paced: !!job.wasPaced,
+        lim: job.limitBytesPerS || 0,
         link: Math.round(brings.now),
-        ahead0: Math.floor(job.ahead0)
+        ahead0: Math.floor(job.aheadAtStartS)
       };
       s.fails = 0;
       void saveIndex();
       emit();
     })
     .then(null, (e: unknown) => {
-      calm();
-      if (late || !ctrl.signal.aborted) failed(s, late ? err('stall') : e);
+      quiet.calm();
+      const stalled = quiet.wentQuiet();
+      if (stalled || !ctrl.signal.aborted) failed(s, stalled ? err('stall') : e);
       // (its file is there from the moment it is opened, empty until it is closed; a closed session's
       // folder may be another tab's by now)
       return (w ? w.abort() : Promise.resolve())
-        .then(() => (s.closed || s.rec.parts[i] ? undefined : s.dir.removeEntry(partName(i))))
+        .then(() => {
+          const emptyAndStillOurs = !s.closed && !s.rec.parts[i];
+          return emptyAndStillOurs ? s.dir.removeEntry(partName(i)) : undefined;
+        })
         .catch(() => {});
     })
     .then(() => {
@@ -270,9 +247,6 @@ function fetchPart(s: Live, i: number): void {
       if (!s.closed && !((s.retryAt ?? 0) > Date.now())) loop(s);
     });
 }
-// A part or the init that didn't come: the server's copy gone, or this browser's storage full (no
-// more parts, the player reads the rest from the server); anything else again, later each time
-// (5 s, 10 s, ... 2 min), and after ROLL_FAILS in a row no more fetching for this movie.
 const ROLL_FAILS = 8,
   ROLL_PART_QUIET_MS = 90000;
 function failed(s: Session, e: unknown): void {
@@ -295,7 +269,6 @@ function failed(s: Session, e: unknown): void {
   }
   s.retryAt = Date.now() + Math.min(120000, 5000 * Math.pow(2, s.fails - 1));
 }
-// bytes the browser lets this site still use (null: unknown, or a folder store)
 let freeAt = 0,
   freeLast: number | null = null;
 function freeHere(): Promise<number | null> {
@@ -316,5 +289,5 @@ function speed(s: Session, n: number): void {
   const since = s.samples[0]?.[0] ?? now;
   let t = 0;
   for (const [, bytes] of s.samples) t += bytes;
-  if (now > since + 500) s.speed = t / ((now - since) / 1000);
+  if (now > since + 500) s.bytesPerS = t / ((now - since) / 1000);
 }

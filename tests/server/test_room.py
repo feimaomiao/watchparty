@@ -1,5 +1,3 @@
-"""Party rooms on the real server: the timeline over the chat socket (spec 2026-10-30 §5)."""
-
 from __future__ import annotations
 
 import asyncio
@@ -49,8 +47,6 @@ if TYPE_CHECKING:
 
 
 class EmotesJson(TypedDict):
-    """GET /emotes.json."""
-
     rev: int
     emotes: EmoteMap
 
@@ -64,7 +60,7 @@ async def _start(
 ) -> tuple[web.AppRunner, str, web.Application]:
     app = create_app(cfg or default_cfg(), scratch_path(), "", history_path=history_path)
     for user in ("alice", "bob", "carol", "mallory", "sam"):
-        app[keys.HUB].profiles.set_nick(user, user[:3])  # (a name is the server's, never the hello's)
+        app[keys.HUB].profiles.set_nick(user, user[:3])
     runner, base = await serve(app)
     return runner, chat_ws(base), app
 
@@ -88,7 +84,6 @@ def test_a_room_joins_with_its_timeline_and_the_servers_clock() -> None:
             await _send(a, type="clock", c=123.5)
             got = await _recv_type(a, ClockOut)
             assert got["c"] == 123.5 and abs(got["s"] - time.time() * 1000) < 5000
-        # (anything but a room id is refused: test_server.test_a_group_id_that_is_not_a_room_id_is_refused_whole)
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -109,8 +104,6 @@ def test_a_load_waits_for_both_players_then_everyone_plays_from_the_same_instant
             tp = await _recv_type(b, TimelineOut)
             assert tp == await _recv_type(a, TimelineOut)
             assert tp["phase"] == "playing"
-            # the start is scheduled ahead; the frame's `now` is read as it is sent (after the history
-            # save), so on a slow machine a few ms of the lead have already gone by
             assert START_LEAD_MS - 100 < tp["at"] - tp["now"] <= START_LEAD_MS
             await _send(b, type="tl-cmd", op="pause")
             tz = await _recv_type(a, TimelineOut)
@@ -132,7 +125,7 @@ def test_with_pause_on_drop_off_a_closed_tab_stops_holding_the_start() -> None:
             await _send(a, type="tl-load", item=A)
             t = await _recv_type(a, TimelineOut)
             await _send(a, type="tl-ready", rev=t["rev"])
-            await b.close()  # Bob never got ready
+            await b.close()
             assert (await _recv_type(a, TimelineOut))["phase"] == "playing"
         await runner.cleanup()
 
@@ -162,7 +155,7 @@ def test_the_rooms_colors_reach_everyone_and_whoever_joins_later() -> None:
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "alice")
             await _join(b, "bob")
-            await _send(b, type="room-meta", theme={"accent": "#93B5FF", "bg": "nope"})  # anyone can
+            await _send(b, type="room-meta", theme={"accent": "#93B5FF", "bg": "nope"})
             for ws in (a, b):
                 m = await _recv_type(ws, RoomMetaOut)
                 assert m["meta"]["theme"] == {"accent": "#93b5ff"} and m["user"] == "bob"
@@ -176,7 +169,6 @@ def test_the_rooms_colors_reach_everyone_and_whoever_joins_later() -> None:
 
 
 async def _playing(a: ClientConnection, b: ClientConnection) -> TimelineOut:
-    """Alice and Bob both playing A; the frames they saw on the way are read."""
     await _send(a, type="tl-load", item=A)
     t = await _recv_type(a, TimelineOut)
     await _recv_type(b, TimelineOut)
@@ -205,11 +197,11 @@ def test_a_viewer_dropping_holds_the_room_and_their_return_lines_everyone_up() -
                 j = await _join(b2, "bob")
                 t = await _recv_type(a, TimelineOut)
                 assert (t["phase"], t["why"]) == ("starting", "resume")
-                assert (await _recv_type(b2, TimelineOut))["rev"] == t["rev"]  # (right behind joined)
+                assert (await _recv_type(b2, TimelineOut))["rev"] == t["rev"]
                 assert j["timeline"]["why"] == "dropped"
                 await _send(a, type="tl-ready", rev=t["rev"])
                 await asyncio.sleep(0.05)
-                assert app[keys.HUB].rooms[ROOM].party.timeline.phase == "starting"  # bob's back, and waited for
+                assert app[keys.HUB].rooms[ROOM].party.timeline.phase == "starting"
                 await _send(b2, type="tl-ready", rev=t["rev"])
                 assert (await _recv_type(a, TimelineOut))["phase"] == "playing"
         await runner.cleanup()
@@ -219,8 +211,6 @@ def test_a_viewer_dropping_holds_the_room_and_their_return_lines_everyone_up() -
 
 @pytest.mark.parametrize("release", ["back-with-no-player", "setting-off", "taken-off-the-list"])
 def test_a_drops_hold_ends_when_the_room_stops_waiting_for_them(release: str) -> None:
-    # back-with-no-player: their player gave up during the outage, and the frame saying so never got
-    # out: the hello is all there is
     async def scenario() -> None:
         runner, url, app = await _start()
         async with websockets.connect(url) as a:
@@ -250,7 +240,6 @@ def test_a_drops_hold_ends_when_the_room_stops_waiting_for_them(release: str) ->
 
 @pytest.mark.parametrize("closing", ["another-tab", "gave-up", "not-a-player"])
 def test_a_page_closing_holds_nothing_when_no_viewer_is_lost(closing: str) -> None:
-    # another-tab: bob has a second tab still playing; gave-up: its player failed first; not-a-player: chat only
     async def scenario() -> None:
         runner, url, app = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
@@ -284,10 +273,10 @@ def test_the_last_one_out_holds_as_before_and_someone_let_go_is_no_drop() -> Non
             async with websockets.connect(url) as b:
                 await _join(b, "bob")
                 await _playing(a, b)
-                await _send(a, type="room-meta", name="Fridays", access="list", allowed=[])  # bob is let go
+                await _send(a, type="room-meta", name="Fridays", access="list", allowed=[])
                 await asyncio.sleep(0.2)
                 assert hubb.rooms[ROOM].party.timeline.phase == "playing"
-        await asyncio.sleep(0.15)  # alice, the last, leaves
+        await asyncio.sleep(0.15)
         assert hubb.rooms[ROOM].party.timeline.phase == "starting"
         await runner.cleanup()
 
@@ -295,7 +284,6 @@ def test_the_last_one_out_holds_as_before_and_someone_let_go_is_no_drop() -> Non
 
 
 def _silent(session: aiohttp.ClientSession, url: str) -> Awaitable[aiohttp.ClientWebSocketResponse]:
-    """A socket that never answers a ping, the way one whose network died doesn't."""
     return session.ws_connect(url, autoping=False, heartbeat=None)
 
 
@@ -331,7 +319,6 @@ def test_liveness_closes_a_silent_player_socket_and_the_room_holds_once_the_grac
             assert time.monotonic() - t0 < 1.4
             assert len(app[keys.HUB].rooms[ROOM].clients) == 1
             assert app[keys.HUB].rooms[ROOM].party.timeline.dropped_users() == ["bob"]
-            # alice answers her pings all along: she was never in danger
             await asyncio.sleep(0.3)
             assert len(app[keys.HUB].rooms[ROOM].clients) == 1
             await s.close()
@@ -350,7 +337,7 @@ def test_liveness_leaves_a_silent_non_player_alone(monkeypatch: pytest.MonkeyPat
         async with aiohttp.ClientSession() as http_s:
             s = await _silent(http_s, url)
             await _hello(s, "cara", player=False)
-            await asyncio.sleep(0.4)  # many more pings than a player gets
+            await asyncio.sleep(0.4)
             assert len(app[keys.HUB].rooms[ROOM].clients) == 1
             await s.close()
         await runner.cleanup()
@@ -361,7 +348,6 @@ def test_liveness_leaves_a_silent_non_player_alone(monkeypatch: pytest.MonkeyPat
 def test_a_silent_close_says_how_long_the_socket_was_quiet(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # (the line that tells a dead link from a page that stopped reading: 11-09's three closes had only the user)
     monkeypatch.setattr(hub, "WS_FIRST_PING_S", 0.05)
     monkeypatch.setattr(hub, "PLAYER_PING_S", 0.05)
     caplog.set_level("INFO", logger="watchparty")
@@ -373,7 +359,7 @@ def test_a_silent_close_says_how_long_the_socket_was_quiet(
             await _hello(never, "bob")
             once = await _silent(http_s, url)
             await _hello(once, "cara")
-            while True:  # cara answers her first ping, then goes quiet
+            while True:
                 m = await asyncio.wait_for(once.receive(), 3)
                 if m.type == aiohttp.WSMsgType.PING:
                     await once.pong(m.data)
@@ -398,7 +384,6 @@ def test_a_silent_close_says_how_long_the_socket_was_quiet(
 
 
 def test_join_and_leave_lines_say_how_the_socket_went(caplog: pytest.LogCaptureFixture) -> None:
-    # 2026-11-10: "leave" and "join" two seconds apart, and nothing on who closed what or why
     caplog.set_level("INFO", logger="watchparty")
     back = {
         "how": "close",
@@ -419,12 +404,12 @@ def test_join_and_leave_lines_say_how_the_socket_went(caplog: pytest.LogCaptureF
             a = await http_s.ws_connect(url)
             await _hello(a, "bob")
             await asyncio.sleep(0.1)
-            await a.close()  # a goodbye: 1000
+            await a.close()
             b = await http_s.ws_connect(url)
             await b.send_json({"type": "hello", "groupId": ROOM, "user": "bob", "player": True, "back": back})
             while json.loads((await asyncio.wait_for(b.receive(), 2)).data)["type"] != "joined":
                 pass
-            b._writer.transport.abort()  # the connection just ends: no close frame
+            b._writer.transport.abort()
             for _ in range(40):
                 if not app[keys.HUB].rooms[ROOM].clients:
                     break
@@ -443,7 +428,7 @@ def test_join_and_leave_lines_say_how_the_socket_went(caplog: pytest.LogCaptureF
     leaves = [m for m in msgs if m.startswith("leave group=")]
     assert joins[0].endswith("user=bob clients=1")
     assert joins[1].endswith("clients=1 back=2.6s how=close open=1159.0s quiet=0.3s code=1006 tries=1 offline hidden")
-    assert joins[2].endswith("user=bob clients=1")  # (an account that isn't one of ours: not logged)
+    assert joins[2].endswith("user=bob clients=1")
     assert " code=1000 after=0s last_pong=" in leaves[0] and " rtt=" in leaves[0]
     assert " code=1006 after=0s " in leaves[1]
 
@@ -473,7 +458,6 @@ def test_back_note_takes_only_what_it_knows() -> None:
 
 
 def test_liveness_doesnt_take_a_new_player_for_a_silent_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    # (the pings a socket missed while it wasn't a player: seconds apart, and none since it became one)
     monkeypatch.setattr(hub, "WS_FIRST_PING_S", 0.05)
     monkeypatch.setattr(hub, "PLAYER_PING_S", 0.05)
 
@@ -491,11 +475,6 @@ def test_liveness_doesnt_take_a_new_player_for_a_silent_one(monkeypatch: pytest.
 
 
 def test_a_room_and_everything_it_holds_survive_a_restart() -> None:
-    """A deploy restarts the server: each room comes back.
-
-    With its name and creator, who can join, its settings, its own emote sets, its shows, each member's streaming-only
-    choice and its paused timeline; an unnamed room that only has shows comes back too.
-    """
     from helpers import emote_entry
 
     from watchparty.chat.emotepoll import refresh_emotes
@@ -536,7 +515,7 @@ def test_a_room_and_everything_it_holds_survive_a_restart() -> None:
                 duck={"on": True, "db": 99},
                 gifFilter="high",
                 theme={"bg": "#102030"},
-            )  # anyone can
+            )
             m = await _recv_type(a, RoomMetaOut)
             assert m["meta"]["dropPause"] is False and m["meta"]["duck"] == {"on": True, "db": 30}
             assert m["user"] == "bob" and m["meta"]["gifFilter"] == "high"
@@ -552,10 +531,10 @@ def test_a_room_and_everything_it_holds_survive_a_restart() -> None:
             await _send(b, type="tl-ready", rev=t["rev"])
             assert (await _recv_type(a, TimelineOut))["phase"] == "paused"
         assert app[keys.HUB].room(OTHER).party.shows_edit("add", S2, E1, who="alice")
-        await runner.cleanup()  # a deploy: flushed on the way down
+        await runner.cleanup()
 
         runner, base, app = await start()
-        await refresh_emotes(app)  # the startup poll
+        await refresh_emotes(app)
         room = app[keys.HUB].rooms[group]
         m = room.party.meta
         assert (m["name"], m["by"], m["access"], m["allowed"]) == ("Kept", "alice", "list", ["bob"])
@@ -576,11 +555,11 @@ def test_a_room_and_everything_it_holds_survive_a_restart() -> None:
             assert j["emoteRev"] == json.loads(got)["rev"]
         async with websockets.connect(chat_ws(base)) as a:
             await _join(a, "alice", group)
-            await _send(a, type="room-meta", name="")  # unnamed: a passing room again
+            await _send(a, type="room-meta", name="")
             m = (await _recv_type(a, RoomMetaOut))["meta"]
-            assert "name" not in m and m["by"] == "alice"  # (its creator stays: review R1)
+            assert "name" not in m and m["by"] == "alice"
         await asyncio.sleep(0.2)
-        assert room.expire is not None  # now it goes once empty long enough
+        assert room.expire is not None
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -604,14 +583,14 @@ def test_only_players_count_and_only_players_steer() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as chat:
             await _join(a, "alice")
-            await _join(chat, "carol", player=False)  # chat only: no player
+            await _join(chat, "carol", player=False)
             await _send(chat, type="tl-load", item=A)
             assert not [f for f in await until_mark(a, chat) if f["type"] == "timeline"]
             await _send(a, type="tl-load", item=A)
-            t = await _recv_type(chat, TimelineOut)  # she still sees it
+            t = await _recv_type(chat, TimelineOut)
             assert t["phase"] == "starting"
             await _send(a, type="tl-ready", rev=t["rev"])
-            assert (await _recv_type(chat, TimelineOut))["phase"] == "playing"  # and isn't waited for
+            assert (await _recv_type(chat, TimelineOut))["phase"] == "playing"
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -626,11 +605,11 @@ def test_a_player_that_gives_up_stops_holding_the_start_and_can_come_back() -> N
             await _send(a, type="tl-load", item=A)
             t = await _recv_type(a, TimelineOut)
             await _send(a, type="tl-ready", rev=t["rev"])
-            await _send(b, type="tl-player", on=False)  # Bob's player failed
+            await _send(b, type="tl-player", on=False)
             assert (await _recv_type(a, TimelineOut))["phase"] == "playing"
-            await _send(b, type="tl-cmd", op="pause")  # no longer steers either
+            await _send(b, type="tl-cmd", op="pause")
             assert not [f for f in await until_mark(a, b) if f["type"] == "timeline"]
-            await _send(b, type="tl-player", on=True)  # Retry
+            await _send(b, type="tl-player", on=True)
             await _send(b, type="tl-cmd", op="pause")
             assert (await _recv_type(a, TimelineOut))["phase"] == "paused"
         await runner.cleanup()
@@ -646,25 +625,23 @@ def test_the_rooms_shows_go_to_everyone() -> None:
         async with websockets.connect(url) as a, websockets.connect(url) as b:
             await _join(a, "alice")
             await _join(b, "bob")
-            await _send(b, type="shows", op="add", series=S1, next=E1)  # before anything plays
+            await _send(b, type="shows", op="add", series=S1, next=E1)
             got = (await _recv_type(a, ShowsOut))["shows"]
-            at1 = got[0].pop("nextAt")  # when its next was set (room.js healNext)
+            at1 = got[0].pop("nextAt")
             assert got == [{"series": S1, "next": E1, "by": "bob"}] and at1 > 0
-            await _recv_type(b, ShowsOut)  # the sender hears it too
+            await _recv_type(b, ShowsOut)
             await _send(a, type="shows", op="next", series=S1, next=E2)
             got = (await _recv_type(b, ShowsOut))["shows"][0]
             assert got["next"] == E2 and got["nextAt"] >= at1
-            await _send(a, type="shows", op="next", series="9" * 32, next=E1)  # a no-op: nobody hears of it
+            await _send(a, type="shows", op="next", series="9" * 32, next=E1)
             heard = await until_mark(b, a)
-            assert not [f for f in heard if f["type"] in ("shows", "timeline")]  # (and it isn't playback)
+            assert not [f for f in heard if f["type"] in ("shows", "timeline")]
         await runner.cleanup()
 
     asyncio.run(scenario())
 
 
 def test_a_page_whose_player_failed_still_edits_the_shows() -> None:
-    """R2: the shows edit was dropped from a socket that isn't a counted player."""
-
     async def scenario() -> None:
         runner, url, _ = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
@@ -679,7 +656,6 @@ def test_a_page_whose_player_failed_still_edits_the_shows() -> None:
 
 
 def test_a_room_saved_while_playing_comes_back_lined_up_where_it_was(monkeypatch: pytest.MonkeyPatch) -> None:
-    """R3: it came back playing from its old `at`, jumped ahead by the downtime."""
     path = scratch_path("history.json")
     clock = {"now": 1_700_000_000_000}
     monkeypatch.setattr(wire, "now_ms", lambda: clock["now"])
@@ -692,9 +668,9 @@ def test_a_room_saved_while_playing_comes_back_lined_up_where_it_was(monkeypatch
             t = await _recv_type(a, TimelineOut)
             await _send(a, type="tl-ready", rev=t["rev"])
             assert (await _recv_type(a, TimelineOut))["phase"] == "playing"
-            clock["now"] += START_LEAD_MS + 30_000  # 30 s in
+            clock["now"] += START_LEAD_MS + 30_000
         await runner.cleanup()
-        clock["now"] += 600_000  # down for 10 minutes
+        clock["now"] += 600_000
         runner, url, _ = await _start(path)
         async with websockets.connect(url) as b:
             t = (await _join(b, "bob"))["timeline"]
@@ -705,7 +681,6 @@ def test_a_room_saved_while_playing_comes_back_lined_up_where_it_was(monkeypatch
 
 
 async def _playing_with_a_queue(a: ClientConnection, b: ClientConnection) -> TimelineOut:
-    """Both playing item A with B queued; the timeline frame (phase playing)."""
     await _send(a, type="tl-load", item=A, queue=[B])
     t = await _recv_type(a, TimelineOut)
     await _recv_type(b, TimelineOut)
@@ -732,11 +707,11 @@ def test_up_next_reaches_both_sockets_and_keeps_the_rev() -> None:
             ta, tb = await _recv_type(a, TimelineOut), await _recv_type(b, TimelineOut)
             assert ta["nextAt"] is None and tb["nextAt"] is None
             assert ta["stay"] == tb["stay"] == "bob" and ta["rev"] == t["rev"]
-            await _send(a, type="tl-ended", rev=t["rev"])  # the rev is still good: the room stops
+            await _send(a, type="tl-ended", rev=t["rev"])
             ta = await _recv_type(a, TimelineOut)
             await _recv_type(b, TimelineOut)
             assert (ta["phase"], ta["why"], ta["queue"], ta["stay"]) == ("paused", "ended", [B], "")
-            await _send(b, type="tl-next", op="go", item=A, rev=ta["rev"])  # Play next
+            await _send(b, type="tl-next", op="go", item=A, rev=ta["rev"])
             ta = await _recv_type(a, TimelineOut)
             assert (ta["item"], ta["why"], ta["queue"]) == (B, "next", [])
         await runner.cleanup()
@@ -754,7 +729,7 @@ def test_a_failed_player_cant_steer_up_next() -> None:
             await _send(b, type="tl-player", on=False)
             await _send(b, type="tl-next", op="go", item=A, rev=t["rev"])
             await _send(b, type="tl-next", op="stay", item=A, rev=t["rev"])
-            await _send(b, type="clock", c=2)  # answered after those two were handled
+            await _send(b, type="clock", c=2)
             await _recv_type(b, ClockOut)
             tl = app[keys.HUB].rooms[ROOM].party.timeline
             assert (tl.item, tl.stay) == (A, "")
@@ -773,13 +748,13 @@ def test_a_stale_seek_or_go_gets_the_sender_the_rooms_real_state_and_nobody_else
             await _send(b, type="tl-cmd", op="seek", pos=30, rev=t["rev"])
             t2 = await _recv_type(a, TimelineOut)
             await _recv_type(b, TimelineOut)
-            await _send(a, type="tl-cmd", op="seek", pos=200, rev=t["rev"])  # made before Bob's
+            await _send(a, type="tl-cmd", op="seek", pos=200, rev=t["rev"])
             back = await _recv_type(a, TimelineOut)
             assert (back["rev"], back["pos"]) == (t2["rev"], 30)
-            await _send(a, type="tl-next", op="go", item=A, rev=t["rev"])  # so was this Play next
+            await _send(a, type="tl-next", op="go", item=A, rev=t["rev"])
             echo = await _recv_type(a, TimelineOut)
             assert (echo["item"], echo["rev"], echo["pos"]) == (A, t2["rev"], 30)
-            assert not [f for f in await until_mark(b, a) if f["type"] == "timeline"]  # nobody else hears of them
+            assert not [f for f in await until_mark(b, a) if f["type"] == "timeline"]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -826,19 +801,19 @@ def test_a_start_says_who_it_waits_for_and_a_viewers_second_tab_holds_nobody(cap
         async with websockets.connect(url) as a, websockets.connect(url) as b1, websockets.connect(url) as b2:
             await _join(a, "alice")
             await _join(b1, "bob")
-            j = await _join(b2, "bob")  # bob's second tab (in the background, say)
-            assert j["timeline"]["waitingFor"] == []  # nothing loaded: nobody waited for
+            j = await _join(b2, "bob")
+            assert j["timeline"]["waitingFor"] == []
             await _send(a, type="tl-load", item=A)
             t = await _recv_type(a, TimelineOut)
             assert t["phase"] == "starting" and [w["user"] for w in t["waitingFor"]] == ["alice", "bob"]
             assert t["waitingFor"][0]["name"] == "ali"
             await _send(a, type="tl-ready", rev=t["rev"])
-            w = await _recv_type(b1, TlWaitingOut)  # no new timeline: just who's left
+            w = await _recv_type(b1, TlWaitingOut)
             assert w["rev"] == t["rev"] and w["waitingFor"] == [{"user": "bob", "name": "bob"}]
-            await _send(b1, type="tl-ready", rev=t["rev"])  # b2 never gets ready
+            await _send(b1, type="tl-ready", rev=t["rev"])
             t = await _recv_type(a, TimelineOut)
             assert t["phase"] == "playing" and t["waitingFor"] == []
-            await _send(b2, type="tl-wait", rev=t["rev"], on=True)  # the duplicate "stalls"
+            await _send(b2, type="tl-wait", rev=t["rev"], on=True)
             assert not [f for f in await until_mark(a, b2) if f["type"] == "timeline"]
         await runner.cleanup()
 
@@ -860,7 +835,7 @@ def test_a_start_that_waited_long_is_logged_with_who_held_it(
             t = await _recv_type(a, TimelineOut)
             await _send(a, type="tl-ready", rev=t["rev"])
             await _recv_type(a, TlWaitingOut)
-            await _send(a, type="tl-cmd", op="pause")  # gave up waiting for bob
+            await _send(a, type="tl-cmd", op="pause")
             await _recv_type(a, TimelineOut)
         await runner.cleanup()
 
@@ -869,7 +844,6 @@ def test_a_start_that_waited_long_is_logged_with_who_held_it(
     assert len(lines) == 1 and "for=bob then=paused/pause" in lines[0], lines
 
 
-# ---- a drop with no goodbye: the room plays on for a grace, and the return is reconciled (2026-11-10) ----
 async def _rehello(ws: ClientConnection, user: str, play: Play) -> JoinedOut:
     await ws.send(json.dumps({"type": "hello", "groupId": ROOM, "user": user, "player": True, "play": play}))
     return await _recv_type(ws, JoinedOut)
@@ -892,17 +866,17 @@ def test_a_socket_dying_without_a_goodbye_plays_on_and_a_return_on_the_clock_cha
             await _join(b, "bob")
             t = await _playing(a, b)
             tl = app[keys.HUB].rooms[ROOM].party.timeline
-            b.transport.abort()  # no close frame: the link died
-            for _ in range(200):  # (until the server notices)
+            b.transport.abort()
+            for _ in range(200):
                 if tl.in_grace("bob"):
                     break
                 await asyncio.sleep(0.01)
             assert tl.phase == "playing" and tl.rev == t["rev"] and tl.in_grace("bob")
-            assert not [f for f in await until_mark(a) if f["type"] == "timeline"]  # alice plays on
+            assert not [f for f in await until_mark(a) if f["type"] == "timeline"]
             async with websockets.connect(url) as b2:
                 now = wire.now_ms()
                 await _rehello(b2, "bob", {"item": A, "pos": _room_pos(t, now), "at": now, "playing": True})
-                await asyncio.sleep(0.4)  # past the grace too: nothing ever stopped
+                await asyncio.sleep(0.4)
                 assert not [f for f in await until_mark(a) if f["type"] == "timeline"]
                 assert tl.phase == "playing" and tl.rev == t["rev"] and not tl.drops
         await runner.cleanup()
@@ -923,7 +897,7 @@ def test_a_return_inside_the_grace_behind_lines_everyone_up_there(monkeypatch: p
             await asyncio.sleep(0.3)
             tl = app[keys.HUB].rooms[ROOM].party.timeline
             b.transport.abort()
-            for _ in range(200):  # (until the server notices)
+            for _ in range(200):
                 if tl.in_grace("bob"):
                     break
                 await asyncio.sleep(0.01)
@@ -960,7 +934,6 @@ def test_no_return_inside_the_grace_holds_the_room(monkeypatch: pytest.MonkeyPat
 
 
 def test_the_others_hear_at_once_of_a_dropped_link_and_of_the_return(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The room plays on for the grace: until now nothing on the other screens said why they went quiet."""
     monkeypatch.setattr(timeline, "DROP_GRACE_S", 0.6)
 
     def bob(f: CopyStatesOut) -> list[tuple[str, str | None, str]]:
@@ -978,11 +951,11 @@ def test_the_others_hear_at_once_of_a_dropped_link_and_of_the_return(monkeypatch
             async with websockets.connect(url) as b2:
                 now = wire.now_ms()
                 await _rehello(b2, "bob", {"item": A, "pos": _room_pos(t, now), "at": now, "playing": True})
-                assert bob(await _recv_type(a, CopyStatesOut)) == []  # (back: their page says the rest)
+                assert bob(await _recv_type(a, CopyStatesOut)) == []
                 b2.transport.abort()
                 assert bob(await _recv_type(a, CopyStatesOut)) == [("away", None, "bob")]
                 assert (await _recv_type(a, TimelineOut, timeout=2.0))["why"] == "dropped"
-                assert bob(await _recv_type(a, CopyStatesOut)) == []  # the timeline says it from here
+                assert bob(await _recv_type(a, CopyStatesOut)) == []
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -1009,8 +982,6 @@ def test_clean_play_takes_only_a_well_formed_report() -> None:
 
 
 def test_the_log_says_what_the_room_played_and_where_it_left_each_item(caplog: pytest.LogCaptureFixture) -> None:
-    """2026-11-10: the room switched shows at 96% of an episode and nothing on the server said so."""
-
     async def scenario() -> None:
         runner, url, _ = await _start()
         with caplog.at_level("INFO", logger="watchparty"):
@@ -1021,7 +992,7 @@ def test_the_log_says_what_the_room_played_and_where_it_left_each_item(caplog: p
                 t = await _recv_type(a, TimelineOut)
                 await _send(a, type="tl-ready", rev=t["rev"])
                 await _send(b, type="tl-ready", rev=t["rev"])
-                t = await _recv_type(a, TimelineOut)  # playing: no line of its own
+                t = await _recv_type(a, TimelineOut)
                 await _send(b, type="tl-cmd", op="pause", via="key")
                 t = await _recv_type(a, TimelineOut)
                 await _send(b, type="tl-cmd", op="seek", via="made up", pos=2697, rev=t["rev"])
@@ -1064,21 +1035,19 @@ def test_shows_note_and_timeline_note_say_only_what_changed() -> None:
     assert hub.shows_note([x, y], [y, x]) == "order=bbbbbbbb,aaaaaaaa"
     assert hub.shows_note([x], [x]) == "-"
     tl = timeline.Timeline()
-    assert hub.timeline_note((None, "idle", 0, "", 0), tl, 0, "tl-ready") == ""  # nothing moved
+    assert hub.timeline_note((None, "idle", 0, "", 0), tl, 0, "tl-ready") == ""
     tl.item, tl.phase, tl.why, tl.rev, tl.pos = A, "playing", "load", 3, 5.0
-    assert hub.timeline_note((A, "starting", 5.0, "load", 2), tl, 0, "tl-ready") == ""  # the start itself
+    assert hub.timeline_note((A, "starting", 5.0, "load", 2), tl, 0, "tl-ready") == ""
     tl.why = "buffering"
-    assert hub.timeline_note((A, "waiting", 5.0, "buffering", 2), tl, 0, "tl-wait") == ""  # back after a stall
+    assert hub.timeline_note((A, "waiting", 5.0, "buffering", 2), tl, 0, "tl-wait") == ""
     tl.phase = "waiting"
     assert (
         hub.timeline_note((A, "playing", 5.0, "load", 2), tl, 0, "tl-wait")
         == "op=tl-wait item=aaaaaaaa pos=5 phase=waiting why=buffering"
-    )  # who stalled it: a line
+    )
 
 
 def test_naming_a_passing_room_past_the_cap_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    # a hello to any unused room id makes a room, and a name keeps it for good: without this, one
-    # account could keep rooms past ROOMS_MAX and fill the server for everyone
     from watchparty.room import rooms
 
     monkeypatch.setattr(rooms, "ROOMS_MAX", 2)
@@ -1092,11 +1061,10 @@ def test_naming_a_passing_room_past_the_cap_is_refused(monkeypatch: pytest.Monke
             await _join(a, "mallory", group="room:passing0001")
             await _send(a, type="room-meta", name="mine now", dropPause=False)
             assert (await _recv_type(a, ErrorOut))["reason"] == "rooms-full"
-            meta = (await _recv_type(a, RoomMetaOut))["meta"]  # the rest of the edit still saves
+            meta = (await _recv_type(a, RoomMetaOut))["meta"]
             assert meta.get("name", "") == "" and meta["dropPause"] is False
             room = app[keys.HUB].rooms["room:passing0001"]
             assert not room.party.kept
-            # a room that is kept already can still be renamed at the cap
             kept = next(r for g, r in app[keys.HUB].rooms.items() if r.party.kept)
             assert await parties.edit(kept, "alice", cast("RoomMetaIn", {"name": "renamed"}))
         await runner.cleanup()
@@ -1125,20 +1093,18 @@ def test_a_guest_cant_take_a_room_or_unkeep_it() -> None:
     async def scenario() -> None:
         runner, url, app = await _start()
         async with websockets.connect(url) as a, websockets.connect(url) as b:
-            await _join(a, "alice")  # her link: a room nobody created
+            await _join(a, "alice")
             await _join(b, "bob")
             room = app[keys.HUB].rooms[ROOM]
             assert room.party.meta["by"] == "alice"
-            # bob's edit doesn't make him its creator, so he can't lock alice out
             await _send(b, type="room-meta", name="Bob's now", access="list", allowed=["bob"])
             meta = (await _recv_type(a, RoomMetaOut))["meta"]
             assert meta["by"] == "alice" and meta.get("access") is None and meta["name"] == "Bob's now"
-            # he renames it, but can't take the name away (that would let it be wiped: creator-only delete)
             await _send(b, type="room-meta", name="", dropPause=False)
             meta = (await _recv_type(a, RoomMetaOut))["meta"]
             assert meta["name"] == "Bob's now" and meta["dropPause"] is False and room.party.kept
             await _send(a, type="room-meta", name="")
-            assert "name" not in (await _recv_type(a, RoomMetaOut))["meta"]  # alice can
+            assert "name" not in (await _recv_type(a, RoomMetaOut))["meta"]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -1164,34 +1130,30 @@ def test_a_room_with_its_own_emote_sets_gets_its_own_map() -> None:
             assert st == 200
             return json.loads(body)
 
-        await refresh_emotes(app)  # the server's (default) sets
+        await refresh_emotes(app)
         default = await emotes_json()
         assert list(default["emotes"]) == ["KEKW"]
         async with websockets.connect(url) as a, websockets.connect(url) as s:
             assert (await _join(a, "alice"))["emoteRev"] == default["rev"]
-            sp = await _join(s, "sam", group="room:otherroom1")  # a room with no sets of its own
+            sp = await _join(s, "sam", group="room:otherroom1")
             await _send(a, type="room-meta", emoteSets=["abc123", "global", "../evil"])
             assert (await _recv_type(a, RoomMetaOut))["meta"]["emoteSets"] == ["abc123", "global"]
-            rev = (await _recv_type(a, EmotesOut))["rev"]  # told at once, not at the next poll
+            rev = (await _recv_type(a, EmotesOut))["rev"]
             mine = await emotes_json("?room=k3x9q2m7pa")
             assert mine["rev"] == rev != default["rev"] and list(mine["emotes"]) == ["RoomOnly", "KEKW"]
-            assert await emotes_json("?room=otherroom1") == default  # a room without any: the server's
+            assert await emotes_json("?room=otherroom1") == default
             assert await emotes_json("?room=../x") == default
-            # a sticker of the room's own emote is good here
             await a.send('{"type":"sticker","e":"RoomOnly","s":1,"x":0.5,"y":0.5}')
             assert (await _recv_type(a, StickerOut))["e"] == "RoomOnly"
-            # a rejoin is told the room's rev; the other room keeps the server's
             b = await websockets.connect(url)
             assert (await _join(b, "bob"))["emoteRev"] == rev
             await b.close()
             assert sp["emoteRev"] == default["rev"]
-            # a poll that changes the default tells the other room, not the room on its own sets
             sets["global"] = [emote_entry("KEKW", "k2")]
             await refresh_emotes(app)
             assert (await _recv_type(s, EmotesOut))["rev"] == app[keys.EMOTES].rev
-            got = await _recv_type(a, EmotesOut)  # the room's map has KEKW too: changed
+            got = await _recv_type(a, EmotesOut)
             assert got["rev"] == (await emotes_json("?room=k3x9q2m7pa"))["rev"]
-            # clearing them: back on the server's
             await _send(a, type="room-meta", emoteSets=[])
             await _recv_type(a, RoomMetaOut)
             assert (await _recv_type(a, EmotesOut))["rev"] == app[keys.EMOTES].rev

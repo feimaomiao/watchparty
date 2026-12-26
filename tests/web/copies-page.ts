@@ -1,5 +1,3 @@
-// A page for the built local-copy.js to run on in Node: a disk, a server and a Jellyfin whose answers can be held back,
-// and a clock and timers the test moves. React is there and draws nothing.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -17,13 +15,11 @@ export const MB = 1048576,
 export const script = new vm.Script(fs.readFileSync(path.join(toolchain.WEB_DIST, 'local-copy.js'), 'utf8'), {
   filename: 'local-copy.js'
 });
-/** A window, with what local-copy.js puts there: the last is for the tests (local-copy.ts). */
 export interface CopiesWindow {
   [ofThePage: string]: unknown;
   __wpLocalCopy?: LocalCopy;
   __WP_LC_TEST__?: Window['__WP_LC_TEST__'];
 }
-/** Those two, once it ran; idx(): the index as the page has it. */
 export function started(win: CopiesWindow) {
   const { __wpLocalCopy: lc, __WP_LC_TEST__: T } = win;
   if (!lc || !T) throw new Error('local-copy.js did not start');
@@ -38,14 +34,15 @@ export const turns = async (n = 40) => {
   for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r));
 };
 export async function until(what: string, fn: () => unknown) {
-  for (const end = Date.now() + 5000; !fn(); await turns(2)) if (Date.now() > end) throw new Error('never: ' + what);
+  for (const end = Date.now() + 5000; !(await fn()); await turns(2))
+    if (Date.now() > end) throw new Error('never: ' + what);
 }
 
 const JELLYFIN = {
   original: { Id: 'm', SupportsDirectPlay: true, Size: 8, Container: 'mp4' },
   convert: { Id: 'm', TranscodingUrl: '/v/stream.mp4?a=1', Container: 'mkv' }
 };
-interface Slot {
+interface BookingAnswer {
   ok?: boolean;
   file?: string;
   ver?: string;
@@ -54,8 +51,7 @@ interface Slot {
   busy?: { user: string; name?: string };
   status?: number;
 }
-// what the server says to a booking: its own copy of the conversion, all there or being fetched, or none of its own
-const SLOT: Record<'cached' | 'fetching' | 'direct', Slot> = {
+const SLOT: Record<'cached' | 'fetching' | 'direct', BookingAnswer> = {
   cached: { ok: true, file: 'ticket', ver: 'v1', source: 'cache' },
   fetching: { ok: true, lease: 'L', file: 'ticket', ver: 'v1', source: 'jellyfin' },
   direct: { ok: true, lease: 'L' }
@@ -67,11 +63,12 @@ type Step = 'root' | 'item' | 'plan' | 'free' | 'slot' | 'dir' | 'save' | 'retry
 export interface PageOptions {
   kind?: Kind;
   type?: 'Episode' | 'Movie';
-  index?: object;
-  files?: [folder: string, name: string, bytes: string][];
-  on?: boolean;
+  savedIndex?: object;
+  savedFiles?: [folder: string, name: string, bytes: string][];
+  partyCopies?: boolean;
+  locks?: TabLocks;
+  afterFirstLook?: (disk: Folder) => Promise<void>;
 }
-/** What the page asks a file or folder with, and fetch(). */
 interface Make {
   create?: boolean;
 }
@@ -98,9 +95,28 @@ interface Folder {
   values(): { next(): Promise<IteratorResult<DiskFile | Folder>> };
 }
 
+type Locked<T> = (lock: { name: string } | null) => T | Promise<T>;
+export class TabLocks {
+  private readonly held = new Map<string, Promise<unknown>>();
+  async request<T>(name: string, how: { ifAvailable?: boolean } | Locked<T>, then?: Locked<T>): Promise<T> {
+    const fn = then ?? (typeof how === 'function' ? how : undefined);
+    if (!fn) throw new TypeError('nothing to do with the lock');
+    if (typeof how === 'object' && how.ifAvailable && this.held.has(name)) return fn(null);
+    while (this.held.has(name)) await this.held.get(name);
+    const going = Promise.resolve(fn({ name })).finally(() => this.held.delete(name));
+    this.held.set(
+      name,
+      going.catch(() => {})
+    );
+    return going;
+  }
+  query() {
+    return Promise.resolve({ held: [...this.held.keys()].map(name => ({ name })), pending: [] });
+  }
+}
+
 const readRow = recordOf((x): unknown => x),
   readAsk = shape({ op: text }, { lease: text });
-/** A record of index.json, as any version of the page may have written it. */
 interface Rec {
   itemId: string;
   [more: string]: unknown;
@@ -110,59 +126,68 @@ function byId(recs: Rec[]): Record<string, Rec> {
   for (const r of recs) all[r.itemId] = r;
   return all;
 }
-/** An index.json with these in it. */
 export const indexOf = (copies: Rec[], rolls: Rec[] = []) => ({
   v: 1,
   copies: byId(copies),
   done: dict<number>(),
   rolls: byId(rolls)
 });
-/** index.json as it is, not as the page reads it. */
 export const readSaved = shape(
   { copies: recordOf(readRow), rolls: recordOf(readRow) },
   { v: number, done: recordOf(number) }
 );
 const json = (s: string | undefined): unknown => JSON.parse(s ?? '');
 
-/**
- * kind: 'original', or one of SLOT. index, files: what is on the disk: index.json, and [folder, name, bytes].
- * What it gives can be set at any time: slot (what a booking is told; `status` when that is no 200 or 409), ix (what the
- * server has of the conversion), planned (the HTTP status of Jellyfin's plan), streamOnly, kept (localStorage), skew (ms the
- * clock is ahead). later: the timers of over 4 s, [function, ms]: the test runs them.
- */
-export async function page({ kind = 'original', type = 'Episode', index, files = [], on = true }: PageOptions = {}) {
+export async function page({
+  kind = 'original',
+  type = 'Episode',
+  savedIndex,
+  savedFiles = [],
+  partyCopies = true,
+  locks,
+  afterFirstLook
+}: PageOptions = {}) {
   const media: number[] = [],
     leases = new Set<string>(),
     toasts: string[] = [],
     posts: Record<string, unknown>[] = [],
-    later: [f: () => void, ms: number][] = [];
+    longTimers: [f: () => void, ms: number][] = [];
   const state: {
     hold: Step | null;
     holdAfter: Step | null;
     at: Step | null;
-    slot: Slot | null;
+    bookingAnswer: BookingAnswer | null;
     full?: string;
     cut?: boolean;
     offline?: boolean;
+    quietIndex?: boolean;
     asks?: () => void;
-  } = { hold: null, holdAfter: null, at: null, slot: kind === 'original' ? null : SLOT[kind] };
+  } = { hold: null, holdAfter: null, at: null, bookingAnswer: kind === 'original' ? null : SLOT[kind] };
   const p = Object.assign(state, {
     media,
     leases,
     takes: 0,
     toasts,
     posts,
-    skew: 0,
-    planned: 200,
+    clockAheadMs: 0,
+    planStatus: 200,
     streamOnly: false,
-    later,
+    longTimers,
     kept: new Map([['wp_lc_partsize', String(MB)]]),
-    ix: { ok: true, ver: 'v1', init: 9, from: 0, frags: [[9, 3 * MB - 9, 0, 9]], end: 3 * MB, size: 3 * MB, done: true }
+    serverIndex: {
+      ok: true,
+      ver: 'v1',
+      init: 9,
+      from: 0,
+      frags: [[9, 3 * MB - 9, 0, 9]],
+      end: 3 * MB,
+      size: 3 * MB,
+      done: true
+    }
   });
   let letGo = (): void => {
     throw new Error('no step waits');
   };
-  // a step named in p.hold waits there until p.go()
   const step = async (name: Step) => {
     if (p.hold !== name) return;
     p.at = name;
@@ -221,19 +246,30 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
         files.delete(name) || folders.delete(name) ? Promise.resolve() : Promise.reject(missing(name)),
       values: () => {
         const kids = [...folders.values(), ...files.values()].values();
-        return { next: () => Promise.resolve(kids.next()) };
+        return {
+          next: async () => {
+            const kid = kids.next();
+            if (top && kid.done) await looked();
+            return kid;
+          }
+        };
       }
     };
   }
+  let first = true;
+  const looked = async () => {
+    if (!first) return;
+    first = false;
+    await afterFirstLook?.(disk);
+  };
   const disk = dir('', true);
   const put = async (d: Folder, name: string, x: string) => {
     (await d.getFileHandle(name, { create: true })).data = new Blob([x]);
   };
-  for (const [d, name, x] of files) await put(await disk.getDirectoryHandle(d, { create: true }), name, x);
-  if (index) await put(disk, 'index.json', JSON.stringify(index));
+  for (const [d, name, x] of savedFiles) await put(await disk.getDirectoryHandle(d, { create: true }), name, x);
+  if (savedIndex) await put(disk, 'index.json', JSON.stringify(savedIndex));
 
   const answer = (j: object, status = 200) => ({ ok: status < 300, status, json: () => Promise.resolve(j) });
-  // bytes a to b (exclusive) of the file, as a response that ends when it's told to
   const body = (n: number, signal: AbortSignal, status: number) => {
     let left = n;
     const read = () => {
@@ -248,22 +284,26 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
   async function fetched(url: string, o: Request = {}) {
     if (/PlaybackInfo/.test(url)) {
       await step('plan');
-      return answer({ MediaSources: [JELLYFIN[kind === 'original' ? kind : 'convert']] }, p.planned);
+      return answer({ MediaSources: [JELLYFIN[kind === 'original' ? kind : 'convert']] }, p.planStatus);
     }
     if (/copies\/slot/.test(url)) {
       const said = there(readAsk(json(o.body)));
       if (said.op === 'free') p.leases.delete(there(said.lease));
       if (said.op !== 'take') return answer({ ok: true });
       p.takes++;
-      const { lease } = there(p.slot);
-      if (lease) p.leases.add(lease); // (booked before its answer is on its way)
+      const { lease } = there(p.bookingAnswer);
+      if (lease) p.leases.add(lease);
       await step('slot');
-      const slot = there(p.slot);
+      const slot = there(p.bookingAnswer);
       return answer(slot, slot.status ?? (slot.busy ? 409 : 200));
     }
     if (/copies\/index/.test(url)) {
       p.asks?.();
-      return answer(p.ix);
+      if (p.quietIndex)
+        return new Promise<never>((_, gone) =>
+          there(o.signal).addEventListener('abort', () => gone(new DOMException('aborted', 'AbortError')))
+        );
+      return answer(p.serverIndex);
     }
     if (/telemetry/.test(url)) {
       if (p.offline) throw new TypeError('Failed to fetch');
@@ -276,14 +316,14 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
       const from = +(a ?? q.get('from') ?? 0),
         to = b ? +b + 1 : +(q.get('to') ?? 8);
       p.media.push(from);
-      p.hold = p.hold ?? p.holdAfter; // (a step that comes twice: this time)
+      p.hold = p.hold ?? p.holdAfter;
       return body(to - from, there(o.signal), a || q.has('from') ? 206 : 200);
     }
     return answer({});
   }
   class Clock extends Date {
     static now() {
-      return Date.now() + p.skew;
+      return Date.now() + p.clockAheadMs;
     }
   }
   const heard = new Map<string, (e: object) => void>(),
@@ -296,7 +336,7 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
     addEventListener() {},
     removeEventListener() {},
     __wpHost: {
-      config: () => Promise.resolve({ partyCopies: on }),
+      config: () => Promise.resolve({ partyCopies }),
       roomSetting: () => false,
       streamOnly: () => p.streamOnly,
       user: () => 'carol',
@@ -314,7 +354,6 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
       }
     }
   };
-  // a <video> that says at once what it was given is a whole movie
   const video = () => ({
     canPlayType: () => '',
     removeAttribute() {},
@@ -332,7 +371,7 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
     console,
     Date: Clock,
     setTimeout: (f: () => void, ms: number) => {
-      if (ms > 4000) return void p.later.push([f, ms]);
+      if (ms > 4000) return void p.longTimers.push([f, ms]);
       if (ms === 3000 && p.hold === 'retry') return void step('retry').then(f);
       return setTimeout(f, 1);
     },
@@ -351,6 +390,14 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
       querySelectorAll: () => []
     },
     navigator: {
+      locks: locks && {
+        request: locks.request.bind(locks),
+        query: async () => {
+          const said = await locks.query();
+          await looked();
+          return said;
+        }
+      },
       storage: {
         getDirectory: async () => {
           await step('root');
@@ -383,6 +430,11 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
     for (const f of intervals.values()) f();
     await turns();
   };
+  const otherTabSaves = async (change: (saved: Awaited<ReturnType<typeof readIndex>>) => void) => {
+    const saved = await readIndex();
+    change(saved);
+    await put(disk, 'index.json', JSON.stringify(saved));
+  };
   const readIndex = async () => there(readSaved(json(await there(disk.files.get('index.json')).data.text())));
   return Object.assign(p, {
     lc,
@@ -395,17 +447,16 @@ export async function page({ kind = 'original', type = 'Episode', index, files =
     },
     reached: (name: Step) => until(name, () => p.at === name),
     tick,
-    /** The page is quiet for long enough: what is listed downloads ahead. */
     quiet: () => {
-      p.skew += 60000;
+      p.clockAheadMs += 60000;
       return tick();
     },
-    /** A stream begins: downloading ahead stands aside. */
     play: () =>
       there(heard.get('playing'))({ target: { tagName: 'VIDEO', src: 'http://jf/stream', closest: () => null } }),
     file: async (d: string, name: string) => (await disk.folders.get(d)?.files.get(name)?.getFile())?.size,
     index: readIndex,
-    /** What an ended download leaves: requests for its bytes, records (here and on the disk), folders, slots booked. */
+    otherTabSaves,
+    folders: () => [...disk.folders.keys()],
     left: async () => {
       await until('its end', () => !st.job);
       await turns();

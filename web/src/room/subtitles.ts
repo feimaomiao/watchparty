@@ -1,24 +1,17 @@
-// The room's subtitle timing, and the text subtitles this page draws.
 import { number, shape, text } from '../shared/shape.ts';
 import type { Shaped } from '../shared/shape.ts';
 
-// ffsubsync moves the subtitle by x s (later when x > 0); the room's offset is added to the video's
-// time before the subtitle is looked up (cuesAt(cues, t + off), and libass / libpgs's timeOffset),
-// so a positive offset shows them EARLIER and the same fix as an offset is -x.
+// ffsubsync's x moves a subtitle later when x > 0; the room's offset is added to the video's time, so a positive one
+// shows subtitles earlier.
 export function toRoomOffset(x: number): number {
   return Math.round(-x * 100) / 100 + 0;
 }
-/** The server's answer about a subtitle's timing (subsync.py). A refusal has an `error` and no `state`. */
 export const readSyncAnswer = shape(
   {},
   { state: text, error: text, scale: number, offset: number, key: text, fmt: text, sub: number }
 );
 export type SyncAnswer = Shaped<typeof readSyncAnswer>;
 
-// What the subtitle timing row says of a sync answer (subsync.py; null: nothing to say):
-// {text, act: 'apply' | 'undo' | null, hint: worth pointing at, short: the bar chip's words (with hint)}. cur: the room's offset now;
-// fileKey: the synced file the room plays for this subtitle, if any; prev: the offset before an
-// Apply here (undo puts it back).
 export interface SyncView {
   text: string;
   act: 'apply' | 'undo' | null;
@@ -34,7 +27,6 @@ export function syncView(
   if (!j) return null;
   if (j.state === 'queued' || j.state === 'running')
     return { text: 'Checking the subtitles against the sound…', act: null, hint: false };
-  // another episode's lines (subsync.py mismatch): no timing makes them right
   if (j.error === 'mismatch')
     return {
       text: "These subtitles don't match what's said: they may be another episode's. Try another track.",
@@ -79,7 +71,6 @@ function vttTime(t: string): number | null {
   const [, h = '0', min = '0', s = '0', ms = '0'] = m;
   return +h * 3600 + +min * 60 + +s + +(ms + '00').slice(0, 3) / 1000;
 }
-// WebVTT (what Jellyfin delivers for every text format) -> [{start, end, text}]; tags dropped.
 export interface Cue {
   start: number;
   end: number;
@@ -111,7 +102,6 @@ export function parseVtt(vtt: string | null | undefined): Cue[] {
   }
   return out.sort((x, y) => x.start - y.start);
 }
-// The cues showing at subtitle time t (video time + offset), as one string.
 export function cuesAt(cues: Cue[], t: number): string {
   return cues
     .filter(c => c.start <= t && t < c.end)

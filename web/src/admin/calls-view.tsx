@@ -1,4 +1,3 @@
-// The Dashboard's calls.
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import type { Readable } from '../ui/store.ts';

@@ -32,7 +32,6 @@ const ToastView = memo(function ToastView({ toast: t }: { toast: Toast }) {
 function Toasts() {
   return useStore(toasts, s => s.toasts).map(t => <ToastView key={t.key} toast={t} />);
 }
-/** In the layer over the picture, from the first one on. */
 export function hearToasts(): void {
   const stop = toasts.subscribe(() => {
     stop();

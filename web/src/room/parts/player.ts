@@ -1,4 +1,3 @@
-// The player: loading an item, its tracks and subtitles, its volume.
 import type { RoomPlayer } from '../app.ts';
 import { aheadTick, dropAhead } from '../player/ahead.ts';
 import { renderBar, toggleFullscreen } from '../player/bar.ts';

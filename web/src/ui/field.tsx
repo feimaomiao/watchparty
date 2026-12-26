@@ -1,4 +1,3 @@
-// A setting: its label, its control, what it does, and why it was refused.
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from 'cn';
 
@@ -31,16 +30,11 @@ export interface About {
   'aria-describedby': string | undefined;
   'aria-invalid': true | undefined;
 }
-/**
- * What the control `id` says of itself. Its description has the id `<id>Desc`, and its error `<id>Err`: null when there is
- * nothing wrong, undefined for a control that has no error to show.
- */
 export function about(id: string, desc: boolean, error?: string | null): About {
   const by = [desc && id + 'Desc', error !== undefined && id + 'Err'].filter(Boolean).join(' ');
   return { id, 'aria-describedby': by || undefined, 'aria-invalid': error ? true : undefined };
 }
 
-/** The four in their order, tied together. `children` draws the control, with what it is given. */
 export function FormRow({
   id,
   label,
@@ -53,7 +47,6 @@ export function FormRow({
   label: ReactNode;
   desc?: ReactNode;
   error?: string | null;
-  /** Under what was refused. */
   after?: ReactNode;
   children: (control: About) => ReactNode;
 }) {

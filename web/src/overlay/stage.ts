@@ -1,9 +1,5 @@
-// Pure call (spec 2026-10-10): the call takes the main screen.
 import type { Box } from './app.ts';
 
-// Where each camera goes on the stage, as rects inside it (W x H). Everyone: the grid whose
-// 16:9 pictures come out biggest, centred, a short last row centred too. Speaker: the first
-// camera as large as fits above a one-row strip of the others.
 const STAGE_PAD = 12,
   STAGE_GAP = 8;
 interface Grid {
@@ -57,8 +53,6 @@ export function stageRects(n: number, W: number, H: number, speaker?: boolean): 
   for (let i = 1; i < n; i++) out.push({ left: R(x + (i - 1) * (sw + G)), top: R(y), width: R(sw), height: R(sh) });
   return out;
 }
-// A camera on its way from one place to another (callview/glide.ts): its box p (0..1) of the
-// way, quick at first and easing in.
 export function flyBox(from: Box, to: Box, p: number): Box {
   const e = 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3),
     at = (k: keyof Box): number => from[k] + (to[k] - from[k]) * e;

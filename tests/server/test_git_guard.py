@@ -1,9 +1,3 @@
-"""The git commands that took other agents' work with them (.claude/hooks/git-guard.ts).
-
-And the way to do without: tests/on-commit.ts. `git stash` was the habit for seeing a test fail on old code,
-and files of another agent were swept into a commit, or put back to the last commit, more than once.
-"""
-
 from __future__ import annotations
 
 import json
@@ -20,14 +14,12 @@ GUARD = os.path.join(".claude", "hooks", "git-guard.ts")
 
 
 def git(at: Path, *args: str) -> None:
-    # (no signing: with it on for all repositories, git waits for a passphrase nobody is there to type)
     own = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
     subprocess.run(["git", "-C", str(at), *own, *args], check=True)
 
 
 @pytest.fixture(scope="module")
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A repository with the guard in it, a worktree of it, and another repository."""
     top = tmp_path_factory.mktemp("guard")
     main = top / "main"
     (main / ".claude" / "hooks").mkdir(parents=True)
@@ -68,7 +60,6 @@ def refused(repo: Path, command: str, at: str = "main", node_options: str = "") 
 @pytest.mark.parametrize(
     "command",
     [
-        # as they were typed
         "git stash -q && .venv/Scripts/python -m pytest -q tests/server/test_copy_cache.py",
         "node t.js | tail -15; git stash -q && (node t.js && echo BASE_OK || echo BASE_FAIL); git stash pop -q",
         'echo "== main\'s code"; git stash push -q watchparty && $P -m pytest -q',
@@ -137,13 +128,12 @@ def test_a_branch_unrelated_to_main_is_not_pushed(repo: Path) -> None:
 
 def test_no_git_command_runs_where_the_guard_does_not_start(repo: Path) -> None:
     """Claude Code goes on after a hook that fails in any other way than with 2, so the guard would just be gone."""
-    before_ts = "--no-experimental-strip-types"  # what Node before 22.18 is without
+    before_ts = "--no-experimental-strip-types"
     assert refused(repo, "git status", node_options=before_ts)
     assert not refused(repo, "node --version", node_options=before_ts)
 
 
 def test_on_commit_runs_new_tests_on_old_code_and_cleans_up(tmp_path: Path) -> None:
-    """In a repository of its own: CI checks out the last commit alone, with no older one to go back to."""
     here = tmp_path / "repo"
     (here / "tests").mkdir(parents=True)
     for f in ("on-commit.ts", "toolchain.ts"):
@@ -210,7 +200,6 @@ def test_on_commit_builds_with_this_checkouts_packages_and_leaves_them_alone(tmp
 
 
 def test_the_tests_leave_the_repository_being_committed_to_alone(tmp_path: Path) -> None:
-    """As in a commit hook (conftest.py): this file's own `git init` marked the real repository bare."""
     git(tmp_path, "init", "-q")
     config = (tmp_path / ".git" / "config").read_text(encoding="utf-8")
     hook = {"GIT_DIR": str(tmp_path / ".git"), "GIT_INDEX_FILE": str(tmp_path / ".git" / "index")}

@@ -1,4 +1,3 @@
-// ---- call photos: the shutter on a tile, the saved file, the pop-ups ----
 import { photoFailure } from '../call/errors.ts';
 import type { PhotoOfMe } from '../call/types.ts';
 import { photoFileName } from '../overlay/call.ts';
@@ -26,13 +25,11 @@ export function shootTile(t: Tile, shutter: HTMLButtonElement): void {
     (e: unknown) => callNotify(noPhoto(who, photoFailure(e)), 'photo_camera')
   );
 }
-// Someone took a photo of me: I see what they got (the subject always knows).
 export function onPhotoEvent(ev: PhotoOfMe): void {
   if (ev.kind !== 'of-me' || !ev.blob) return;
   addShot(keepUrl(URL.createObjectURL(ev.blob)), ev.by + ' took a photo of you', ev.w + '×' + ev.h);
   callNotify(ev.by + ' took a photo of you', 'photo_camera');
 }
-// blob: URLs of this session's photos, newest last; the oldest are released past a dozen.
 function keepUrl(url: string): string {
   V.shotUrls.push(url);
   for (const old of V.shotUrls.splice(0, V.shotUrls.length - 12)) URL.revokeObjectURL(old);

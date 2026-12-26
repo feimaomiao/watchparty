@@ -1,13 +1,3 @@
-// A party room's window.__wpHost for the harness pages. chat-overlay.js runs only under one (room.js
-// sets the real one before it loads chat-overlay.js: see web/src/room/page/page-host.ts), so a
-// page loads this first. Each module reads the host at call time, so a page changes what its test
-// needs on window.__wpHost afterwards: token(), nowItem(), pause(), admin()... Not a harness itself
-// (run-tests.sh runs render-*.html).
-// No server here: the socket is a dead one (fakeSocket() makes a scriptable one), fetch answers {} and
-// beacons go nowhere; a page replaces any of these after loading this. Also for the pages, as globals:
-// fakeSocket(), callStub(snap, methods) + emit(patch), fakeStream(), tileSigns(tile), uncaught (errors thrown in a
-// handler, which never reach a page's checks), drawn(), typeIn() and lostPointer().
-// The views have drawn what they were told. (On a page they do a moment later, before anybody sees it.)
 function drawn() {
   window.__wpUiBase['react-dom'].flushSync();
 }
@@ -21,6 +11,10 @@ function typeIn(field, text) {
 // script made: run-chat.ts has the real one.)
 function lostPointer() {
   document.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
+}
+function whenReadyOrLate(ready, then, tries = 200) {
+  if (ready() || !tries) then();
+  else setTimeout(() => whenReadyOrLate(ready, then, tries - 1), 10);
 }
 var uncaught = [];
 window.addEventListener('error', function (e) {
@@ -42,8 +36,6 @@ window.fetch = function () {
 navigator.sendBeacon = function () {
   return true;
 };
-// A scriptable chat socket (window.__wpSocket): open on the next tick, every send() kept in .sent; a
-// page delivers frames through its onmessage.
 function fakeSocket() {
   window.__wpSocket = null;
   function FakeWebSocket(url) {
@@ -66,9 +58,6 @@ function fakeSocket() {
   };
   window.WebSocket = FakeWebSocket;
 }
-// A scriptable window.__wpCall (the real call.js, if loaded, sees __wpCallStarted and stays inert): its
-// snapshot is the defaults with `snap` over them, every method a no-op unless `methods` has it; emit(patch)
-// changes the snapshot and tells the listeners. Returns the snapshot.
 var emit;
 function callStub(snap, methods) {
   var S = {
@@ -123,7 +112,6 @@ function callStub(snap, methods) {
   window.__wpCall = C;
   return S;
 }
-// a camera: a canvas's stream
 function fakeStream() {
   var c = document.createElement('canvas');
   c.width = 320;
@@ -151,11 +139,7 @@ function tileSigns(tile) {
   return { ring: onTop && w ? w[1] : '', icon: name.getAttribute('data-wp-icon') || '' };
 }
 (function () {
-  // the modules load their siblings from beside themselves: ../../web/dist, as room.html's base is its own
   if (window.__WATCHPARTY_BASE == null) window.__WATCHPARTY_BASE = new URL('../../web/dist', location.href).href;
-  // The room's Settings sheet (web/src/home/side.tsx), as much of it as the overlay sees: the slot its parts go in,
-  // opened at a part (the last one asked for: window.__wpSettingsPart) with its wp-settings event, and
-  // closeSettings() for a page to close it (the real one closes by its own ✕, Escape or Back).
   var sheet = null;
   function slot() {
     if (!sheet) {
@@ -192,14 +176,12 @@ function tileSigns(tile) {
     token: function () {
       return 'harness-token';
     },
-    // the page's own window.WebSocket, which each page stubs (a dead one, or one it scripts): no server here
     socket: function () {
       return new window.WebSocket('ws://harness.invalid/ws');
     },
     nowItem: function () {
       return null;
     },
-    // (asked at call time: a page can answer it with a fetch of its own)
     config: function () {
       return window.fetch('/config.json').then(function (r) {
         return r.json();

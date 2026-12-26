@@ -1,4 +1,3 @@
-// What the room says of itself: the status line, and the chat's lines about the movie.
 import { neverHeard } from '../shared/message.ts';
 import type { Waiting } from '../shared/protocol.gen.ts';
 import type { Timeline } from './app.ts';
@@ -7,13 +6,11 @@ import { FAILED_SAID_MS, LATE_MS, LOW_SAID_S } from './player-health.ts';
 import { aboutS, fmtTime } from './words.ts';
 
 type On = Timeline | null | undefined;
-/** How the ones a wait is for are doing, and how long it has been. */
 export interface Wait {
   states: Map<string, TheirHealth | null>;
   sinceMs: number;
 }
 
-// Who a start waits for (the server's waitingFor, [{user, name}]), as words: "you and Bob", or ''.
 export function waitingWords(list: Waiting[] | null | undefined, me: string): string {
   const all = list ?? [],
     names = all.filter(w => w.user !== me).map(w => w.name || w.user);
@@ -21,7 +18,6 @@ export function waitingWords(list: Waiting[] | null | undefined, me: string): st
   const last = names.pop() ?? '';
   return names.length ? names.join(', ') + ' and ' + last : last;
 }
-// What a wait says after its words. w: {states: user -> stateOf, sinceMs: how long it has been}
 function waitTail(tl: Timeline, w: Wait | null | undefined): string {
   if (!w) return '';
   const users = tl.phase === 'waiting' ? (tl.why === 'dropped' ? [] : [tl.by]) : (tl.waitingFor ?? []).map(x => x.user);
@@ -33,7 +29,6 @@ function waitTail(tl: Timeline, w: Wait | null | undefined): string {
   if (eta) return ' ' + aboutS(eta);
   return w.sinceMs >= LATE_MS ? ' ' + Math.floor(w.sinceMs / 1000) + ' s so far' : '';
 }
-// While the room plays: whose player is in trouble, this viewer's first. sinceMs: user -> how long so
 export function troubleLine(states: Wait['states'], me: string, sinceMs: Map<string, number>): string {
   const mine = states.get(me);
   if (mine?.state === 'low')
@@ -44,8 +39,8 @@ export function troubleLine(states: Wait['states'], me: string, sinceMs: Map<str
     );
   for (const [u, s] of states) {
     const since = sinceMs.get(u) ?? 0;
-    if (u === me || !s || since < 1500) continue; // (a blink of one isn't worth a line)
-    if (s.state === 'failed' && since > FAILED_SAID_MS) continue; // (said: not over the picture all night)
+    if (u === me || !s || since < 1500) continue;
+    if (s.state === 'failed' && since > FAILED_SAID_MS) continue;
     if (s.state === 'failed') return s.name + "'s video stopped working. The room goes on without it.";
     if (s.state === 'away') return s.name + ' lost the connection. Reconnecting… ' + Math.floor(since / 1000) + ' s';
     if (s.state === 'click') return s.name + ' has to click on their page before it can play.';
@@ -56,7 +51,6 @@ export function troubleLine(states: Wait['states'], me: string, sinceMs: Map<str
   }
   return '';
 }
-// The status line for a timeline frame. me = this viewer's user name; w: waitTail's, when there is one
 export function statusLine(tl: On, me: string, w?: Wait | null): string {
   const s = statusWords(tl, me, w);
   return /…$/.test(s) && tl && tl.item ? s + waitTail(tl, w) : s;
@@ -88,16 +82,13 @@ function statusWords(tl: On, me: string, w: Wait | null | undefined): string {
       return 'Paused at ' + fmtTime(tl.pos);
     case 'playing':
       if (tl.stay) return 'Stopping after this one (' + tl.stay + ' cancelled).';
-      return ''; // (a next one is the pop-up's and the title card's to say: here it stayed all episode)
+      return '';
     default:
       neverHeard(tl.phase);
       return '';
   }
 }
 
-// A chat line for a timeline frame (posted through the overlay), or text null for nothing to say.
-// key: the same person's same action at the same spot is one line, whatever the start gate does
-// around it. needsTitle: a load/next names the item, once its title is known.
 export interface Note {
   key: string;
   text: string | null;
@@ -110,7 +101,7 @@ export function timelineNote(tl: On, me: string, title: string | null | undefine
     mine = tl.by === me;
   const who = mine ? 'You' : tl.byNick || tl.by || 'Someone';
   let text: string | null = null,
-    icon = '', // the pop-up's Material icon (chat-overlay.js notice)
+    icon = '',
     needsTitle = false;
   switch (tl.why) {
     case 'load':

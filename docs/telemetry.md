@@ -38,6 +38,25 @@ while the one before it ended: `media` when its copy or file was loading already
 Jellyfin's answers were in (a conversion is never started early). Compare `durationMs` of the rows
 with `trigger` item with and without it for what that saves.
 
+The page also publishes `window.__wpPlayHealth`, every second and as a stall or play begins. The call and the
+room read it, so its names stay:
+
+| Field | Meaning |
+| --- | --- |
+| `ahead` | Seconds buffered past the playhead. |
+| `toEnd` | That buffer reaches the end of the item. |
+| `ingestRate` | Seconds of the movie that arrived per second of clock, by how far the end of the buffer moved over the last 30 looks, one a second while playing: 1 keeps up. `null` until the second look after a load or a seek. The same measure as `ingestRate` on a `stall` row and `rate` on a `sample` row (there between two samples). |
+| `stalled` | Playback is waiting for data now. |
+| `stalledAt` | When the last stall began, in ms since 1970; 0: none since the load. |
+| `stallKind` | What that stall was: `seek` (within 5 s of one), `startup`, else `network-starved`, `transient`, `not-network` or `unknown`; empty: none. |
+| `starting` | An item is still starting (until 8 s after it first plays, 60 s at most), when no stall says anything about the network. |
+| `playing` | Not paused. |
+| `srcKind` | `copy`, `pieces`, `mse-hls`, `progressive` or `none`. |
+| `hereS` | A movie in pieces only: unbroken seconds on disk past the playhead. |
+| `t` | When this was written, in ms since 1970. The call ignores it after 5 s. |
+
+On the rows, `pos`, `ahead`, `aheadAtStall`, `aheadAtEnd`, `posMoved` and `gapAhead` are seconds, and every name ending in `Ms` is milliseconds.
+
 A party copy posts one `copy` row per download run: how it ended (`action`, `reason`, `detail`), the
 MB it started from and reached, its rate, whether it was held to a pace (`paced`), its quality level
 (`levelKbps`, 0 for the original; `level` auto when Auto picked it, else set) and the connection then
@@ -122,6 +141,24 @@ the others' status line shows it.
 `call still … user=… <who> 7.0 s, sound too` (a `callevent` row as well): that person's picture stood
 still on this screen for that long, said once it moved again, and whether their sound had stopped with it.
 
+## Field names and units
+
+A row's fields are `PlayerRow` in `watchparty/telemetry.py`; a name ending in `Ms`, `Mb` or `Kbps` is
+in milliseconds, 10^6 bytes or 1000 bit/s. Those whose meaning the name doesn't give:
+
+| Field | Rows | Meaning |
+| --- | --- | --- |
+| `item`, `itemId` | rows about one title; `itemId` on `play`, `copy`, `copyevent` | The title as shown, and Jellyfin's item id. |
+| `deviceId` | `page`, `stall`, `sample`, `play`, `storage`, `copies` | The id a browser keeps and signs in to Jellyfin with (`wproom-…`): two browsers of one viewer read as two. |
+| `rateKbps` | `copy` | The run's average rate: what it saved over how long it took. |
+| `rateKbps` | `copyshare` | The pace the download is held to beside the stream (`mode` `mid`); 0 when it isn't held (`tail`). |
+| `pipeKbps` | `copyshare` | What the connection brings the stream: the median of its recent measurements. |
+| `contentKbps` | `copyshare` | The stream's own bitrate, over its last 10 pieces. |
+| `mb`, `fromMb`, `expectMb` | `copy` | On disk when the run ended, on disk when it began, and the size expected of the whole copy. |
+| `pausedMs` | `stall` | How much of the stall's `durationMs` the video was paused. |
+| `serverCheck` | `copy` | The copy was accepted on the server's check of its file, not the tab's own. |
+| `persisted` | `storage`, `copies` | The browser granted persistent storage: it won't clear the site's data by itself to make room. |
+
 ## The server's access log
 
 Each request's line in `watchparty.log` says how long it took, in seconds, right after the bytes
@@ -146,7 +183,9 @@ In a call, each page reports on every other caller about every 30 s (`callstats`
 trip, loss, rates and picture sizes each way, the quality limits in force and that viewer's own
 quality settings, the layout, and who the other caller is. `callevent` rows are joins, camera
 fallbacks and errors; `call` rows are the calls themselves, with who was in them. The fields are
-listed at the top of `watchparty/call/calltel.py`.
+`StatsReport`, `EventReport` and `CallDetails` in `watchparty/call/calltel.py`. `avSkewMs` is how far
+the other caller's voice plays from their picture on this screen: positive when the voice is ahead,
+negative when it is behind.
 
 ## The relay probe
 

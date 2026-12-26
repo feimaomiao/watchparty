@@ -1,4 +1,3 @@
-// The room's shows, each a picture to look at instead of the one that is there.
 import { cn } from 'cn';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/button.tsx';
@@ -36,7 +35,6 @@ function Show(p: { tile: Tile; i: number; on: boolean; lookAt: (id: string) => v
   );
 }
 
-/** Only for a mouse: the keyboard goes from show to show, and each comes into sight. */
 function Arrow(p: { k: string; icon: string; label: string; hidden: boolean; className: string; onClick: () => void }) {
   return (
     <Button

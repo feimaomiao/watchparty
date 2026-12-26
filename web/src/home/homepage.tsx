@@ -1,5 +1,3 @@
-// The homepage: one screen, never scrolled. The featured room over its show's picture, and beside it every room as a line
-// of a listing; with no rooms, an invitation to make one, and a row of what it could begin with.
 import { cn } from 'cn';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import { whoOf } from '../room/home.ts';
@@ -17,14 +15,12 @@ import type { Profile } from './profile.ts';
 import type { Sheets } from './sheets.ts';
 import { PlainButton } from '../ui/button.tsx';
 
-/** Where this server and Jellyfin are. */
 export interface Places {
   readonly base: string;
   readonly jellyfin: string;
 }
 const picture = (url: string | null) => (url ? { backgroundImage: `url("${url}")` } : undefined);
 
-/** The picture behind it all. A new one fades in over the one before, which then goes. */
 function Backdrop({ url, first }: { url: string | null; first: boolean }) {
   const [layers, setLayers] = useState([{ url, n: 0 }]),
     top = layers.at(-1);
@@ -77,7 +73,6 @@ const invited = ({ access, by, allowed = [] }: Card) =>
   access === 'list' ? 'Invite-only: ' + [by, ...allowed].join(', ') : undefined;
 const roomTitle = ({ name }: Card) => 'Go into ' + (name || 'this room');
 
-/** Who is in a room, +n past `max`. The words beside it say it to a screen reader. */
 function Faces({ card, max, base }: { card: Card; max: number; base: string }) {
   const people = whoOf(card.who, card.people),
     more = people.length - max;
@@ -122,7 +117,6 @@ function Featured({
   );
 }
 
-/** A room as a line of the listing: a link into it. Pointing at it features it. */
 const RoomRow = memo(function RoomRow({
   card,
   line,
@@ -132,7 +126,6 @@ const RoomRow = memo(function RoomRow({
 }: {
   card: Card;
   line: string;
-  /** It is the one featured. */
   on: boolean;
   lobby: Lobby;
   base: string;
@@ -161,7 +154,6 @@ const RoomRow = memo(function RoomRow({
     </a>
   );
 });
-/** Pointing at a card: a moment's mouse (a touch goes straight in, and is no hover), or the keyboard. */
 const pointing = (lobby: Lobby, id: string) => ({
   onPointerEnter: (e: { pointerType: string }) => {
     if (e.pointerType === 'mouse') lobby.hover(id);
@@ -194,7 +186,6 @@ function Listing({ lobby, base }: { lobby: Lobby; base: string }) {
   );
 }
 
-/** Something a first room could begin with: a link to a new room with it on. */
 function Pick({ item, lobby, at }: { item: Item; lobby: Lobby; at: Places }) {
   const { Id, Name = '', SeriesName = '', ParentIndexNumber, IndexNumber, ProductionYear } = item,
     episode = item.Type === 'Episode',
@@ -298,7 +289,6 @@ export function Homepage({
   ...rest
 }: {
   title: string;
-  /** Who deleted the room this viewer was in ('': not known); null: nobody did. */
   gone: string | null;
   sheets: Sheets;
   lobby: Lobby;

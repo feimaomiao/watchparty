@@ -1,5 +1,3 @@
-"""The room's subtitle offset: one per item, sent to everyone, replayed to a page that joins later."""
-
 from __future__ import annotations
 
 import asyncio
@@ -44,12 +42,12 @@ def test_an_offset_goes_to_everyone_and_to_a_page_that_joins_later() -> None:
             await a.send(json.dumps({"type": "suboffset", "item": ITEM, "s": 2.345, "user": "Mallory"}))
             got = await _recv_type(b, SuboffsetOut)
             assert got == {"type": "suboffset", "item": ITEM, "s": 2.35, "user": "Alice", "nick": "Ali"}
-            assert (await _recv_type(a, SuboffsetOut))["s"] == 2.35  # the sender too: the server's order wins
+            assert (await _recv_type(a, SuboffsetOut))["s"] == 2.35
             await b.send(json.dumps({"type": "suboffset", "item": ITEM, "s": -1.5}))
             assert (await _recv_type(a, SuboffsetOut))["s"] == -1.5
             async with websockets.connect(url) as c:
                 assert (await _join(c, "room:group0", "Carol"))["suboffsets"] == {ITEM: -1.5}
-            async with websockets.connect(url) as d:  # another room knows nothing of it
+            async with websockets.connect(url) as d:
                 assert (await _join(d, "room:grouph", "Dan"))["suboffsets"] == {}
         await runner.cleanup()
 
@@ -87,7 +85,7 @@ def test_a_room_remembers_offsets_for_its_latest_items_only(monkeypatch: pytest.
             for n, i in enumerate(ids):
                 await a.send(json.dumps({"type": "suboffset", "item": i, "s": n}))
                 await _recv_type(a, SuboffsetOut)
-            await a.send(json.dumps({"type": "suboffset", "item": ids[1], "s": 9}))  # set again: newest now
+            await a.send(json.dumps({"type": "suboffset", "item": ids[1], "s": 9}))
             await _recv_type(a, SuboffsetOut)
             async with websockets.connect(url) as b:
                 assert (await _join(b, "room:group0", "Bob"))["suboffsets"] == {ids[2]: 2.0, ids[1]: 9.0}

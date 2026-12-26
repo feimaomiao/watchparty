@@ -1,10 +1,7 @@
-// -- script errors, as telemetry (jserror rows; 2026-11-11) --
 const whole = (base: string): string => base.replace(/\/+$/, '');
 
-// Whose a page error is, by the file it came from: this server's script ('room.js', ...), '' for
-// one the browser hid ("Script error." with no file: a script from another origin loaded without
-// CORS), or null (another script's: hls.js's, an extension's, or the browser's own with no file,
-// such as ResizeObserver's loop warning).
+// A browser hides another origin's script error as "Script error." with no file, and its own warnings (ResizeObserver's
+// loop) have no file either.
 export function errSource(filename: string | undefined, base: string, msg?: string): string | null {
   if (!filename) return /^(Uncaught )?Script error\.?$/.test(msg ?? '') ? '' : null;
   const f = filename.replace(/[?#].*$/s, ''),
@@ -12,9 +9,7 @@ export function errSource(filename: string | undefined, base: string, msg?: stri
   if (b && f.indexOf(b + '/') === 0) return f.slice(b.length + 1).slice(0, 40);
   return null;
 }
-// a message or stack with no URL query strings (stream URLs carry api_key, copies ?t= tickets), blob: URLs
-// shortened, and of another site's URL only which site (KLIPY's have the host's key in the path); at most
-// max chars. base: this server, whose own keep their path
+// (KLIPY's URLs have the host's key in the path, Jellyfin's stream URLs an api_key in the query)
 export function cleanErrText(text: string, max?: number, base = ''): string {
   const b = whole(base);
   return text
@@ -28,7 +23,6 @@ export function cleanErrText(text: string, max?: number, base = ''): string {
     .replace(/[\u0000-\u001f]+/g, ' ')
     .slice(0, max || 200);
 }
-// the first stack lines that are this server's (a frame "at f (https://wp/x.js:1:2)" -> "at f (x.js:1:2)")
 export function errStack(stack: string, base: string, lines = 6): string {
   const at = whole(base) + '/',
     ours = stack

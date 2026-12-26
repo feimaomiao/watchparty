@@ -1,11 +1,9 @@
-// The keyboard, for the player.
 import { R } from './core.ts';
 import { isField } from './fullscreen.ts';
 
 export function wireKeys(): void {
   document.addEventListener('keydown', e => {
-    if (document.body.classList.contains('wp-nav-open')) return; // (the menu or Settings: home/sheets.ts)
-    // (with the focus in Sound, subtitles and quality it is that one's: ui/popover.tsx)
+    if (document.body.classList.contains('wp-nav-open')) return;
     if (e.key === 'Escape' && !e.isComposing && R.shown.bar.get().open) return R.shown.bar.set({ open: false });
     if (!isField(e.target)) press(e);
   });
@@ -40,7 +38,7 @@ function press(e: KeyboardEvent): void {
     case 'ArrowUp':
     case 'ArrowDown': {
       e.preventDefault();
-      const by = e.shiftKey ? 1 : 5; // Shift: the fine step
+      const by = e.shiftKey ? 1 : 5;
       R.setVolume(Math.round(R.shown.bar.get().volume + (e.key === 'ArrowUp' ? by : -by)) / 100);
     }
   }

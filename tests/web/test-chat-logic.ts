@@ -1,6 +1,3 @@
-// The chat without a page: its list as data (web/src/overlay/rows.ts), and what the socket's frames, sending, typing,
-// commands and the pop-ups make of it (web/src/overlay/page/), with a stand-in for the page they reach for. How it is
-// drawn: tests/harness/run-chat.ts and the render-*.html beside it. Run: node tests/web/test-chat-logic.ts
 import assert from 'node:assert';
 import { beforeEach, mock, test } from 'node:test';
 import type { Token } from '../../web/src/overlay/app.ts';
@@ -11,10 +8,9 @@ import { parseJson } from '../../web/src/shared/json.ts';
 import type { Attached, JoinedOut, MsgOut } from '../../web/src/shared/protocol.gen.ts';
 import { there } from './typed.ts';
 
-// ---- the page, as much of it as these modules touch ----
 const classes = new Set(['wp-chat-off']);
 const prefs = new Map<string, string>();
-let videos: object[] = []; // the movie, when there is one
+let videos: object[] = [];
 let playing: object | null = null;
 Object.assign(globalThis, {
   window: globalThis,
@@ -34,7 +30,7 @@ Object.assign(globalThis, {
     }
   },
   HTMLMediaElement: class {},
-  fetch: () => new Promise(() => {}), // (/emotes.json: each test gives its map)
+  fetch: () => new Promise(() => {}),
   dispatchEvent: () => true,
   __wpHost: {
     config: () => new Promise(() => {}),
@@ -69,7 +65,7 @@ const { setDoers } = await import('../../web/src/overlay/page/asks.ts'),
   { stopTyping, typedNow } = await import('../../web/src/overlay/page/wire.ts'),
   { toasts } = await import('../../web/src/stickers/state.ts');
 
-setDoers({ relayout() {}, redrawNames: redrawEmotes }); // (chat-overlay.ts)
+setDoers({ relayout() {}, redrawNames: redrawEmotes });
 
 const T0 = 1770000000;
 const msg = (id: string, text: string, more?: Partial<MsgOut>): MsgOut => ({
@@ -101,12 +97,10 @@ const joined = (more?: Partial<JoinedOut>): JoinedOut => ({
 const rows = () => chat.get().rows,
   messages = () => rows().filter(r => r.kind === 'message'),
   last = () => rows().at(-1);
-/** The row, which has to be a message. */
 function message(row: Row | undefined): MessageRow {
   if (row?.kind !== 'message') throw new Error('no message: ' + JSON.stringify(row));
   return row;
 }
-/** The row, which has to be a line of the chat's own. */
 function line(row: Row | undefined): SystemRow {
   if (row?.kind !== 'system') throw new Error('no line: ' + JSON.stringify(row));
   return row;
@@ -131,7 +125,6 @@ beforeEach(() => {
   sent = [];
 });
 
-// ---- the list ----
 test('a message is a row, in a block with the ones before it', () => {
   onFrame(msg('1', 'hello'));
   onFrame(msg('2', 'again'));
@@ -166,7 +159,6 @@ test('one message changes one row: the others are the same objects', () => {
     before.map((r, i) => r === rows()[i]),
     [true, true, true]
   );
-  // an emote map that comes after the history: only the row with an emote in it
   state.emoteMap = { KEKW: { url: 'https://cdn.example/1.webp' } };
   redrawEmotes();
   assert.deepStrictEqual(
@@ -174,11 +166,10 @@ test('one message changes one row: the others are the same objects', () => {
     [true, false, true]
   );
   assert.strictEqual(said(rows()[1]), 'two <KEKW>');
-  assert.strictEqual(message(rows()[1]).key, message(before[1]).key); // (the same row: what is open in it stays)
+  assert.strictEqual(message(rows()[1]).key, message(before[1]).key);
   const list = rows();
   redrawEmotes();
   assert.strictEqual(rows(), list);
-  // a reaction, and somebody's picture
   onFrame({ type: 'react', id: '1', emoji: '👍', users: ['alice', 'bob'] });
   assert.deepStrictEqual(message(rows()[0]).chips, [{ emoji: '👍', count: 2, mine: true }]);
   assert.strictEqual(rows()[2], list[2]);
@@ -210,7 +201,7 @@ test('400 messages and lines at most, the oldest go', () => {
   list = withMessage(withLine(list, 'a line'), msg('400', 'y'), look, true);
   assert.strictEqual(list.filter(r => r.kind !== 'divider').length, 400);
   assert.strictEqual(message(list[0]).id, '2');
-  assert.strictEqual(list.filter(r => r.kind === 'divider').length, 1); // (it isn't counted)
+  assert.strictEqual(list.filter(r => r.kind === 'divider').length, 1);
 });
 test('a mention, a reply to the viewer, their own words', () => {
   state.nick = 'Ally';
@@ -223,7 +214,7 @@ test('a mention, a reply to the viewer, their own words', () => {
     [true, true, false, false]
   );
   assert.deepStrictEqual(message(rows()[0]).said.names, ['alice', 'Ally']);
-  assert.strictEqual(message(rows()[1]).named, true); // (a reply says whose it is)
+  assert.strictEqual(message(rows()[1]).named, true);
 });
 test('a nickname set later: when the messages are read again, the line and its words agree', () => {
   onFrame(msg('1', 'hey ally!'));
@@ -245,12 +236,10 @@ test('one GIF is large, emotes alone larger; a GIF whose picture is gone is its 
   );
   onFrame({ type: 'gif-gone', id: message(rows()[2]).said.attached });
   assert.deepStrictEqual([message(rows()[2]).said.look, said(rows()[2])], ['', gif.name]);
-  // quoted: the name as it is, which nothing in it changes
   onFrame(msg('4', 'ha', { replyTo: { id: '3', user: 'bob', nick: '', color: '', text: 'KEKW', gif: true } }));
   assert.strictEqual(message(last()).quote?.said, 'KEKW');
 });
 
-// ---- joined, unread ----
 test('joined empties and fills the list, also after every reconnect', () => {
   onFrame(msg('1', 'old'));
   startReply(message(rows()[0]));
@@ -274,8 +263,8 @@ test('closed, a message pops up over the picture, and nothing of the history doe
       toasts.get().toasts.map(t => [t.who, words(t.tokens)]),
       [['Bob', 'three']]
     );
-    mock.timers.tick(20000); // it goes,
-    mock.timers.tick(1000); // and is gone
+    mock.timers.tick(20000);
+    mock.timers.tick(1000);
     assert.deepStrictEqual(toasts.get().toasts, []);
   } finally {
     videos = [];
@@ -323,7 +312,6 @@ test('a refused sign-in is said once an episode', () => {
   assert.match(line(rows()[0]).text, /^Couldn't confirm your Jellyfin sign-in\..*\)\.$/);
 });
 
-// ---- what is sent ----
 test('a message, as the reply that is pending, with what is playing', () => {
   playing = { ParentIndexNumber: 2, IndexNumber: 5, Name: 'Local' };
   refreshNowPlaying();
@@ -414,7 +402,6 @@ test('suggestions for the word being typed', () => {
   assert.deepStrictEqual(takeAc('as it was', 3), { text: 'as it was', caret: 3 });
 });
 
-// ---- drawn once ----
 test('what one frame changes is one batch, and one in another is part of it', () => {
   const order: string[] = [];
   together(() => {
@@ -428,11 +415,10 @@ test('what one frame changes is one batch, and one in another is part of it', ()
       throw new Error('x');
     })
   );
-  together(() => order.push('d')); // (an error leaves no batch open)
+  together(() => order.push('d'));
   assert.strictEqual(order.length, 4);
 });
 
-// ---- the pop-ups ----
 test('pop-ups: 5 s each, four at most, a key takes the last one’s place, the tests’ record', () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
@@ -441,7 +427,7 @@ test('pop-ups: 5 s each, four at most, a key takes the last one’s place, the t
     const all = () => notices.get().all.map(n => (n.out ? '(' + n.text + ')' : n.text));
     assert.strictEqual(notice(''), null);
     assert.strictEqual(notice(null), null);
-    assert.match(there(notice('— one —')), /^n\d+$/);
+    assert.match(there(notice('one')), /^n\d+$/);
     assert.strictEqual(notice('paused', 'play', 'pause'), 'play');
     mock.timers.tick(3000);
     assert.strictEqual(notice('playing', 'play', 'play_arrow'), 'play');
@@ -449,7 +435,7 @@ test('pop-ups: 5 s each, four at most, a key takes the last one’s place, the t
     mock.timers.tick(2000);
     assert.deepStrictEqual(all(), ['(one)', 'playing']);
     mock.timers.tick(400);
-    assert.deepStrictEqual(all(), ['playing']); // (5 s from its last change)
+    assert.deepStrictEqual(all(), ['playing']);
     for (const n of ['2', '3', '4', '5']) notice(n);
     assert.deepStrictEqual(all(), ['2', '3', '4', '5']);
     mock.timers.tick(5000);
@@ -458,7 +444,7 @@ test('pop-ups: 5 s each, four at most, a key takes the last one’s place, the t
     mock.timers.tick(400);
     assert.deepStrictEqual(all(), ['again']);
     mock.timers.tick(4600);
-    notice('back', 'k'); // one that was fading is there again
+    notice('back', 'k');
     mock.timers.tick(400);
     assert.deepStrictEqual(all(), ['back']);
     assert.deepStrictEqual(hook.notices?.slice(0, 2), [
@@ -472,5 +458,32 @@ test('pop-ups: 5 s each, four at most, a key takes the last one’s place, the t
   } finally {
     mock.timers.reset();
     Reflect.deleteProperty(globalThis, '__WATCHPARTY_TEST__');
+  }
+});
+
+test('emotes: one fetch at a time, one more for what came meanwhile, and the first map is no news', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const real = globalThis.fetch,
+    asked: ((r: Response) => void)[] = [];
+  Object.assign(globalThis, { fetch: () => new Promise<Response>(answer => asked.push(answer)), Image: class {} });
+  const answer = async (i: number, rev: number, names: string[]) => {
+    const emotes = dict<{ url: string }>();
+    for (const name of names) emotes[name] = { url: name };
+    there(asked[i])(new Response(JSON.stringify({ rev, emotes })));
+    for (let n = 0; n < 5; n++) await new Promise(done => setImmediate(done));
+  };
+  const said = () => notices.get().all.map(n => n.text);
+  try {
+    for (const rev of [1, 2, 3]) onFrame({ type: 'emotes', rev });
+    assert.strictEqual(asked.length, 1);
+    await answer(0, 1, ['KEKW']);
+    assert.deepStrictEqual([asked.length, state.emoteRev, said()], [2, 1, []]);
+    await answer(1, 3, ['KEKW', 'catJAM']);
+    assert.deepStrictEqual([asked.length, state.emoteRev, said()], [2, 3, ['emotes added: catJAM']]);
+    mock.timers.tick(6000);
+  } finally {
+    globalThis.fetch = real;
+    state.emoteRev = 0;
+    mock.timers.reset();
   }
 });

@@ -1,4 +1,3 @@
-// The two sets of GIFs people add: where each is kept, and what is said of it.
 import { readOwnGif, readRoomGif } from '../home/api.ts';
 import type { RoomApp } from '../room/app.ts';
 import type { Gif, OwnGif } from '../shared/protocol.gen.ts';
@@ -7,24 +6,19 @@ import type { Question } from '../ui/ask.ts';
 import { mayRemove } from './names.ts';
 
 export interface GifSet<G extends OwnGif> {
-  box: string; // its list's, in Settings
+  box: string;
   head: string;
   help: string;
   formName: string;
-  /** Where its picture is. */
   src(g: G): string;
   under(g: G): string;
-  /** What is asked before it goes. */
   sure(g: G): Question;
   may(g: G): boolean;
-  /** Both fail with what the server's `whyNot` is made of. */
   add(name: string, file: File): Promise<G>;
   remove(g: G): Promise<unknown>;
 }
-/** What of the room's page they need. */
 type Room = Pick<RoomApp, 'BASE' | 'roomId' | 'me' | 'roomMeta' | 'roomsApi'>;
 
-/** What is the same for both. api: its routes; files: its pictures. */
 function kept<G extends OwnGif>(R: Room, api: () => string, files: string, read: Reader<G>) {
   return {
     src: (g: G) => R.BASE + files + g.id + '.' + g.ext,

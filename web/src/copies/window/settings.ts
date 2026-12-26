@@ -1,6 +1,3 @@
-// The download settings, in the page's Settings (home/ makes the box they are in): what each is set to and what
-// it says of itself. Some are this viewer's for this room (every room keeps its own, and everyone in it picks their
-// own), the rest this browser's.
 import { fmtRate } from '../../shared/connection.ts';
 import { createStore, type Readable } from '../../ui/store.ts';
 import type { StoreKind } from '../settings.ts';
@@ -9,18 +6,16 @@ import type { Engine } from './engine.ts';
 
 declare global {
   interface Window {
-    /** Chrome and Edge on a computer. */
     showDirectoryPicker?(how: { id: string; mode: 'readwrite' }): Promise<FileSystemDirectoryHandle>;
   }
 }
 
-/** One of a list. */
 export interface Option {
   readonly value: string;
   readonly label: string;
 }
 
-const FREE_MS = 5000; // the free space is asked for at most this often, and shown from the last answer
+const FREE_MS = 5000;
 
 const AHEAD: readonly Option[] = [
   { value: '0', label: 'None' },
@@ -42,17 +37,16 @@ export interface Choice {
   readonly options: readonly Option[];
 }
 export interface DownloadsShown {
-  readonly on: boolean; // not Streaming only
+  readonly on: boolean;
   readonly quality: Choice;
-  readonly link: string; // what the connection carries, or what the pick means
-  readonly over: boolean; // the pick is more than that
+  readonly link: string;
+  readonly over: boolean;
   readonly play: boolean;
   readonly ahead: Choice;
   readonly share: boolean;
   readonly limit: Choice;
   readonly used: string;
   readonly kind: StoreKind;
-  /** Where this browser can keep copies. */
   readonly inBrowser: boolean;
   readonly inFolder: boolean;
   readonly where: string;
@@ -62,7 +56,6 @@ export interface DownloadsShown {
 
 export interface Downloads {
   readonly store: Readable<DownloadsShown>;
-  /** Up, or out of sight: looked at now, and followed for as long as it is up. */
   readonly show: (up: boolean) => void;
   readonly download: (on: boolean) => void;
   readonly quality: (level: string) => void;
@@ -76,7 +69,6 @@ export interface Downloads {
   readonly movies: (days: string) => void;
 }
 
-/** A value that is none of the options (set in another version, or by hand) is one more. */
 const choice = (value: string, options: readonly Option[]): Choice => ({
   value: value,
   options: options.some(o => o.value === value) ? options : [...options, { value: value, label: value }]
@@ -88,7 +80,7 @@ export function createDownloads(engine: Engine): Downloads {
 
   function freeText(): string {
     const kind = engine.storeKind();
-    if (free.kind !== kind) free = { text: '', at: 0, kind: kind }; // (a folder says none)
+    if (free.kind !== kind) free = { text: '', at: 0, kind: kind };
     if (Date.now() - free.at >= FREE_MS) {
       const asked = free;
       asked.at = Date.now();
@@ -114,7 +106,6 @@ export function createDownloads(engine: Engine): Downloads {
   function whereText(): string {
     if (!engine.supports('folder')) return 'A folder needs desktop Chrome or Edge.';
     if (engine.storeKind() !== 'folder') return '';
-    // (one whose access is lost: asked for at the top of the window)
     return (st.folderName ? `“${st.folderName}”. ` : '') + 'The browser may ask for access again after a restart.';
   }
 
@@ -158,9 +149,8 @@ export function createDownloads(engine: Engine): Downloads {
   }
   const store = createStore(now());
   const look = () => store.set(now());
-  let stop: (() => void) | null = null; // following the engine
+  let stop: (() => void) | null = null;
 
-  /** `change`, told to the engine, and shown: what one is set to changes what the others say. */
   const set = (change: () => void) => {
     change();
     engine.emit();
@@ -168,20 +158,19 @@ export function createDownloads(engine: Engine): Downloads {
   };
   const put = (key: string) => (value: string) => set(() => engine.setPref(key, value));
 
-  // where copies are kept: this browser's private storage, or a folder (the one picked before, else asked for)
   function moveTo(kind: StoreKind, interactive: boolean): void {
     engine.setPref('wp_lc_store', kind);
     if (st.job) engine.stop('store');
     for (const id of Object.keys(st.urls)) engine.revoke(id);
     st.idx = null;
     st.idxErr = null;
-    void engine.loadIndex(interactive); // (says that it did)
+    void engine.loadIndex(interactive);
     look();
   }
   async function pickFolder(): Promise<void> {
     const asked = window.showDirectoryPicker?.({ id: 'wp-copies', mode: 'readwrite' });
     const folder = await asked?.catch(() => null);
-    if (!folder) return look(); // (none was picked)
+    if (!folder) return look();
     try {
       await engine.idbDo('readwrite', s => s.put(folder, 'folder'));
     } catch (e) {
@@ -206,7 +195,7 @@ export function createDownloads(engine: Engine): Downloads {
     download: on =>
       set(() => {
         st.note = '';
-        engine.setStreamOnly(!on); // (off: stops a download under way)
+        engine.setStreamOnly(!on);
       }),
     quality: put('wp_lc_quality'),
     play: on => put('wp_lc_play')(on ? 'copy' : 'stream'),

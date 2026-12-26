@@ -1,6 +1,3 @@
-// What the homepage, the side panel, Settings and New room decide (web/src/home/): which is up and at which part, what
-// is asked and sent, and what an answer that comes late does. What only a drawn page shows is in
-// tests/harness/render-test-room-home.html. Run: node tests/web/test-home-logic.ts
 import assert from 'node:assert';
 import { mock } from 'node:test';
 import { HttpError, adminOf, apiOf, readRooms, type Api, type Card } from '../../web/src/home/api.ts';
@@ -23,7 +20,6 @@ import { there } from './typed.ts';
 mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
 const eq = (name: string, got: unknown, want: unknown) => assert.deepStrictEqual(got, want, name);
 const settled = () => new Promise(done => setImmediate(done));
-/** Requests that wait for their answers: `api` is what is given to a module, `asked` each one, oldest first. */
 function server() {
   const asked: { body?: object; ok: (x: unknown) => void; no: (e: Error) => void; line: unknown[] }[] = [];
   const api: Api = (method, path, body) =>
@@ -33,11 +29,9 @@ function server() {
 const offline = () => new TypeError('Failed to fetch');
 const signedOut = () => new CodedError('auth', 'not signed in');
 
-// ---- the side panel and Settings ----
 const YOU = { id: 'you', name: 'You', icon: '', group: 'You' },
   ROOM = { id: 'room', name: 'This room', icon: '', group: 'Room' },
   LATE = { id: 'chat', name: 'Chat', icon: '', group: 'You' };
-/** `keys`: what has the focus. `history`: the page's entries as the browser keeps them, `i` the one shown. */
 interface Entry {
   at: string;
   ours?: boolean;
@@ -84,7 +78,6 @@ function sheets({ phone = false, history = [{ at: '' }] }: { phone?: boolean; hi
       back: () => t.steps++
     }
   });
-  /** The browser goes along its history: Back, Forward, or (a moment later) the step the page asked for. */
   const go = (by: number) => ((t.i += by), its.moved());
   its.start(true);
   return Object.assign(t, { sheets: its, go, now: () => its.store.get() });
@@ -144,7 +137,7 @@ function sheets({ phone = false, history = [{ at: '' }] }: { phone?: boolean; hi
   eq('...and Forward opens it', t.now().settings, true);
   t.sheets.close();
   t.sheets.open('you');
-  t.go(-1); // (the step from closing it, only now)
+  t.go(-1);
   eq(
     'opened again before that step is done: it stays, at its address',
     [t.now().settings, t.history[t.i]?.at],
@@ -175,7 +168,6 @@ function sheets({ phone = false, history = [{ at: '' }] }: { phone?: boolean; hi
   );
 }
 
-// ---- you ----
 async function you() {
   const s = server(),
     gifs: object[] = [];
@@ -245,7 +237,6 @@ async function you() {
   eq('...and does', now().color, '#00ff00');
 }
 
-// ---- a picture being placed ----
 async function placing() {
   interface Src {
     width: number;
@@ -296,7 +287,6 @@ async function placing() {
   );
 }
 
-// ---- who can join, and this room ----
 async function rooms() {
   const lists: ((names: string[]) => void)[] = [];
   const accounts = () => new Promise<string[]>(ok => lists.push(ok));
@@ -376,7 +366,6 @@ async function rooms() {
   eq('...until the next try', doomed(), [true, '']);
 }
 
-// ---- the rooms ----
 const card = (id: string, more?: Partial<Card>): Card => ({ id, people: [], active: 1, ...more });
 async function lobby() {
   const s = server(),
@@ -485,7 +474,6 @@ async function lobby() {
   );
 }
 
-// ---- what is said of a room ----
 {
   const items = new Map<string, Item>([
       ['m1', { Id: 'm1', Type: 'Movie', Name: 'Airplane!' }],
@@ -547,7 +535,6 @@ async function lobby() {
   for (const [name, o, now, live, who, on] of heroes) eq('hero: ' + name, heroLines(o, items, now), { live, who, on });
 }
 
-// ---- the square an account picture is ----
 {
   const sq = (...a: Parameters<typeof cropSquare>) => {
     const s = cropSquare(...a);
@@ -561,7 +548,6 @@ async function lobby() {
   eq('cropSquare: never wider than the picture', sq(400, 200, 0.2, 200, 100), [100, 0, 200]);
 }
 
-// ---- a row of cards ----
 eq(
   'as many as fit, a gap less than cards',
   [fitOf(700, 220, 20, 1).cols, fitOf(699, 220, 20, 1).cols, fitOf(100, 220, 20, 0)],
@@ -585,7 +571,6 @@ eq(
   [2, 4, 0, 5, 0, undefined, undefined]
 );
 
-// ---- New room ----
 async function newRoom() {
   const s = server(),
     previews: (Theme | null | undefined)[] = [],
@@ -602,7 +587,7 @@ async function newRoom() {
     },
     where: () => '',
     guests: () => createGuests({ me: 'alice', accounts: () => Promise.resolve([]) }),
-    rooms: () => [{ theme: null }], // (one has the colors a page starts with)
+    rooms: () => [{ theme: null }],
     preview: t => previews.push(t),
     made: (...a) => made.push(a)
   });
@@ -665,7 +650,6 @@ async function newRoom() {
   eq('closed: the page in its own colors', [room.store.get().form, previews.at(-1)], [null, undefined]);
 }
 
-// ---- what is asked of the server ----
 async function http() {
   const asked: [url: string, init: { body?: unknown; headers?: { 'Content-Type'?: string } }][] = [];
   let answer: () => Response;

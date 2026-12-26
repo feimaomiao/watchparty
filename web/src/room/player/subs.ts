@@ -1,8 +1,5 @@
-// The subtitle that is on, drawn here: text by this page, ASS by libass, pictures by libpgs. One Jellyfin draws into
-// the picture is another load.
 import type { Player } from '../app.ts';
 import { el } from '../dom.ts';
-import { AFRESH } from '../loading.ts';
 import { subtitlePath } from '../jellyfin-address.ts';
 import { cuesAt, parseVtt } from '../subtitles.ts';
 import type { Cue } from '../subtitles.ts';
@@ -29,14 +26,13 @@ export function dropSubs(p: Player): void {
   p.cues = null;
   el('wp-textsubs').textContent = '';
 }
-let turn = 0; // counts setSub()s: what an earlier one still loads is for nothing, even for the same subtitle
-/** Puts a subtitle on, by its index; -1: none. */
+let turn = 0;
 export function setSub(index: number): void {
   const p = R.P,
     ms = p?.ms;
   if (!p || !ms) return;
   dropSubs(p);
-  if (R.shown.stage.get().said?.text === FAILED) msg(''); // (it was the last one's)
+  if (R.shown.stage.get().said?.text === FAILED) msg('');
   const mine = ++turn,
     isOn = (): boolean => R.P === p && turn === mine,
     failed = (): void => {
@@ -47,14 +43,12 @@ export function setSub(index: number): void {
   const s = streamsOf(ms, 'Subtitle').find(x => x.Index === index),
     kind = s ? subtitleKind(s.Codec) : null;
   scheduleSync(p, s ? index : null, kind);
-  // one drawn into the picture comes and goes with a load
   const burn = kind === 'burn' ? index : undefined;
   if ((p.burn ?? undefined) !== burn) {
-    R.loadAgain(p, { ...AFRESH, sub: index, burn, trigger: 'track' });
+    R.loadAgain(p, { kind: 'pick', sub: index, burn });
     return;
   }
   if (!s || !kind || kind === 'burn') return;
-  // the room's synced copy of this subtitle (a fix that changes speed: subsync.py), else Jellyfin's
   const sf = R.subfiles[p.item],
     synced = sf && sf.sub === index && sf.fmt === syncFmt(kind) ? here('subsync/file/' + sf.key + '.' + sf.fmt) : null,
     url = synced ?? withKey(s.DeliveryUrl ?? subtitlePath(p.item, ms.Id, index, kind)),
@@ -69,9 +63,8 @@ export function setSub(index: number): void {
         : showPgs(p, url, isOn);
   shown.catch(failed).finally(() => clearTimeout(late));
 }
-type IsOn = () => boolean; // it is still the subtitle that is on
+type IsOn = () => boolean;
 
-// -- text --
 async function getText(url: string, headers?: Record<string, string>): Promise<string> {
   const r = await fetch(url, { headers });
   if (!r.ok) throw new Error('subs ' + r.status);
@@ -83,8 +76,6 @@ async function showText(p: Player, url: string, isOn: IsOn): Promise<void> {
   p.cues = cues;
   startText();
 }
-// A text track's lines, drawn each frame -- only while one is loaded (startText; dropSubs clears the
-// line), and looked up again only when the time moved or the offset changed (not while paused)
 const drawn: { on: boolean; cues: Cue[] | null; t: number } = { on: false, cues: null, t: NaN };
 function drawText(): void {
   const p = R.P;
@@ -109,18 +100,14 @@ function startText(): void {
   requestAnimationFrame(drawText);
 }
 
-// -- ASS --
-// Its text comes from our server (subsync.py /subs: Jellyfin's, gzipped; or a synced copy), kept for
-// the last few tracks: Jellyfin sends Stream.ass whole, uncompressed and uncached, and Show A S2's are
-// 17 MB (2026-11-10: they showed up late, refetched on every load). null when it can't be had: the
-// caller falls back to Jellyfin's URL.
+// Jellyfin sends Stream.ass whole, uncompressed and uncached.
 const ASS_KEEP = 3;
 let assKept: { url: string; text: Promise<string | null> }[] = [];
 function assText(url: string): Promise<string | null> {
   const was = assKept.find(k => k.url === url);
   if (was) return was.text;
   const text = getText(url, { 'X-WP-Token': R.A?.token ?? '' }).catch(() => {
-    assKept = assKept.filter(k => k.url !== url); // (not kept: asked again next time)
+    assKept = assKept.filter(k => k.url !== url);
     return null;
   });
   assKept = [{ url, text }, ...assKept].slice(0, ASS_KEEP);
@@ -148,8 +135,8 @@ async function showAss(
     fallbackFont: here('libass-default.woff2'),
     workerUrl: worker,
     legacyWorkerUrl: worker,
-    timeOffset: subOffset(), // (now: it may have changed while the file loaded)
-    ...(text === null ? { subUrl: url } : { subContent: text }), // (ours failed: Jellyfin's, whole)
+    timeOffset: subOffset(),
+    ...(text === null ? { subUrl: url } : { subContent: text }),
     onError: failed,
     // libass hears the time only from the video's timeupdate / seeking / playing: turned on while
     // the room is paused, it drew nothing until someone played or seeked. Told once it's up.
@@ -159,7 +146,6 @@ async function showAss(
   });
 }
 
-// -- pictures --
 async function showPgs(p: Player, url: string, isOn: IsOn): Promise<void> {
   const Pgs = await loadPgs();
   if (!isOn() || !p.v) return;

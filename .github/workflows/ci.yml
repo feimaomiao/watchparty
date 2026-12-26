@@ -1,18 +1,4 @@
-# Pull requests run the commit hooks (.pre-commit-config.yaml), ./run-tests.sh (path-gated: docs
-# PRs run hooks only; server-only PRs run --no-browser; web/harness PRs run the full browser suite),
-# and a cached Docker build check when image inputs change, in jobs side by side; `test` passes when they do.
-# e2e.yml runs the end-to-end scripts: those that need no Jellyfin on every push, the others once the pull
-# request is no longer a draft. Not run by any workflow: voicegate_check.ts (macOS's `say`), deploy_smoke.py
-# (a live server) and the deploy file list check in tests/server/test_manifest.py, which wants the host's list
-# (WP_DEPLOY_CONF).
-#
-# Pushes to main only trigger when files copied into the container image change, skipping `test`
-# (PRs run it before merge) and publishing the image to the GitHub Container Registry
-# (ghcr.io/<owner>/<repo>: `latest`, and `sha-<commit>` for each) for linux/amd64 and linux/arm64.
-# Manual *Run workflow* runs `test` first and then builds/publishes. Nothing is deployed from here:
-# a host pulls the image itself (README -> Quickstart). Every job runs on GitHub's own runners;
-# never add a self-hosted one (a fork's pull request brings its own copy of this file).
-# docs/development.md -> CI.
+# Never add a self-hosted runner: a fork's pull request brings its own copy of this file.
 name: CI
 
 on:
@@ -41,15 +27,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # `checks`, `realtime`, `docker` and `windows` run side by side on every pull request, and on manual Run workflow
-  # (all of each); not on pushes to main, since PRs already ran them before merge. Each looks at the changed files
-  # itself and stops there if none concerns it: a job of its own for that would hold up all the others.
   checks:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # the setup of every job (& names a step, * repeats it)
       - &checkout
         uses: actions/checkout@v4
         with:
@@ -106,14 +88,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # (the server's tests need them too: they run on the built web/dist/)
       - name: Node packages (package-lock.json)
         if: steps.changes.outputs.tests == 'true'
         run: npm ci
 
-      # the commit hooks (.pre-commit-config.yaml) over every tracked file: file hygiene, ruff,
-      # prettier. A fixer that changes a file fails the step, and the diff shows what it would fix.
-      # The tests hook is skipped here: the next step runs ./run-tests.sh when non-doc files changed.
       - uses: actions/cache@v4
         with:
           path: ~/.cache/pre-commit
@@ -125,8 +103,6 @@ jobs:
           SKIP: run-tests
         run: .venv/bin/pre-commit run --all-files --show-diff-on-failure --color always
 
-      # the harnesses use the runner's own Google Chrome, directly or through Playwright, so no Playwright
-      # browser is installed. Server-only PRs run --no-browser (all browser harnesses stub the server).
       - name: Tests (./run-tests.sh, all but the real-time harnesses)
         if: steps.changes.outputs.tests == 'true'
         env:
@@ -135,10 +111,8 @@ jobs:
         run: &tests |
           set -o pipefail
           ./run-tests.sh "$LAYERS" 2>&1 | tee run-tests.log
-          # run-tests.sh passes with "SKIPPED: ..." when a layer cannot run; in CI that is a failure
           if grep -q 'SKIPPED' run-tests.log; then echo '::error::a test layer was skipped'; exit 1; fi
 
-  # Real calls, over a minute of them, timed to 150 ms: nothing else runs on this machine
   realtime:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
@@ -166,8 +140,6 @@ jobs:
           LAYERS: --realtime
         run: *tests
 
-  # On PRs touching image inputs, verify the Dockerfile builds using main's BuildKit cache (read-only).
-  # On workflow_dispatch, the `image` job builds and pushes both platforms instead.
   docker:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -186,8 +158,6 @@ jobs:
           push: false
           cache-from: type=gha,scope=linux/amd64
 
-  # The fast layers on Windows, where assumptions made on Linux and macOS
-  # surfaced only once someone ran it there. The browser layers stay on Linux.
   windows:
     if: github.event_name != 'push'
     runs-on: windows-latest
@@ -213,9 +183,7 @@ jobs:
         shell: bash
         run: ./run-tests.sh --no-browser
 
-  # main's ruleset requires the check called `test`: this one, whatever jobs do the work, so splitting them
-  # needs no change there. always(), not !cancelled(): GitHub takes a skipped check for a passed one.
-  # (`windows` is not required, and never was.) `docker` is skipped by hand, where `image` builds.
+  # always(), not !cancelled(): GitHub takes a skipped check for a passed one.
   test:
     needs: [checks, realtime, docker]
     if: always() && github.event_name != 'push'
@@ -231,10 +199,7 @@ jobs:
           jq -e --arg event "$EVENT" 'to_entries | all(.value.result == "success"
             or (.key == "docker" and .value.result == "skipped" and $event != "pull_request"))' <<< "$RESULTS"
 
-  # The image, on a push to main touching image inputs (or Run workflow, which runs `test` first and
-  # tags only sha-<commit> off main). Each platform is built on its own kind of runner (its ffmpeg
-  # would take hours emulated), pushed by digest, and `publish` joins them under one name. Pull
-  # requests never get here, and never get the token's packages: write.
+  # each platform is built on its own kind of runner: its ffmpeg would take hours emulated
   image:
     needs: [test]
     if: >-
@@ -299,8 +264,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-      actions: read # the list of runs, below
-    # one at a time, in the order pushed
+      actions: read
     concurrency:
       group: publish
       cancel-in-progress: false
@@ -310,9 +274,6 @@ jobs:
           path: ${{ runner.temp }}/digests
           pattern: digest-*
           merge-multiple: true
-      # `latest` is for the newest run on main, not the newest commit: a docs commit merged while the
-      # image builds starts no run of its own, so nothing would tag `latest`. A newer run that failed
-      # published nothing and doesn't count.
       - name: Image name, and whether this is still main's newest run (only then is it `latest`)
         id: name
         env:

@@ -1,32 +1,24 @@
-// A bad link in front of a server: an HTTP reverse proxy that slows the copy downloads to a
-// viewer's speed and drops them the ways a network does. Everything else passes untouched unless
-// scope is 'all' (then the WebSocket and every request go down with the link too).
-//   cut    the link goes down for a while: downloads in flight are reset, new ones can't connect
-//   hang   the download in flight goes silent for good (a half-open connection); the link is fine
-//   stall  nothing flows for a while, then the same connections carry on
 import http from 'node:http';
 import net from 'node:net';
 import type { Duplex } from 'node:stream';
 
-/** A download on its way through. dead: cut, or silent for good. */
 interface Conn {
   res: http.ServerResponse;
   ur: http.IncomingMessage;
   dead: boolean;
   range: string;
 }
-/** A WebSocket's two ends. */
 interface Tunnel {
   sock: Duplex;
   us: net.Socket;
-  held: [to: Duplex, data: Buffer][]; // while the link is down
+  held: [to: Duplex, data: Buffer][];
   zombie: boolean;
-  closeLater: boolean; // the server hung up meanwhile
-  dead: boolean; // and the browser learns of it when it next sends
+  closeLater: boolean;
+  dead: boolean;
 }
 export interface FlakyOptions {
-  rate?: number; // of the downloads, bytes/s; 0: as fast as it goes
-  scope?: 'dl' | 'all'; // what goes down with the link
+  rate?: number;
+  scope?: 'dl' | 'all';
   lateClose?: boolean;
   isDl?: (url: string) => boolean;
 }
@@ -106,8 +98,6 @@ export async function flaky(target: string, opt: FlakyOptions = {}) {
     });
     const tun: Tunnel = { sock, us, held: [], zombie: false, closeLater: false, dead: false };
     tunnels.add(tun);
-    // while the link is down (scope all) frames wait in both directions, as packets lost and resent would;
-    // a zombie carries nothing any more, in either direction, and neither end is told (half-open)
     const relay = (from: Duplex, to: Duplex) =>
       from.on('data', (d: Buffer) => {
         if (tun.dead) {
@@ -125,7 +115,6 @@ export async function flaky(target: string, opt: FlakyOptions = {}) {
       sock.destroy();
       us.destroy();
     };
-    // the server hanging up on a link that is down (or dead) doesn't reach the browser until it is back (or ever)
     us.on('close', () => {
       if (tun.zombie) return;
       if (!up && scope === 'all') tun.closeLater = true;
@@ -156,7 +145,6 @@ export async function flaky(target: string, opt: FlakyOptions = {}) {
       });
       active.clear();
     },
-    // down for ms: 'cut' resets what is in flight, 'stall' holds it and carries on after
     down(ms: number, how: 'cut' | 'stall'): Promise<void> {
       up = false;
       if (how === 'cut') cutNow();

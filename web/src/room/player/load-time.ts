@@ -1,5 +1,3 @@
-// What a load usually takes here, by how the item plays (a copy, a file, a stream): what the others are
-// told while this one loads (player-health.ts playerState). Until it's known how, as the last one played.
 import { parseJson } from '../../shared/json.ts';
 import { number, shape } from '../../shared/shape.ts';
 import type { Reader, Shaped } from '../../shared/shape.ts';
@@ -18,16 +16,14 @@ const kept = (): Shaped<typeof readLoads> => (loads ??= readLoads(parseJson(pref
 const howOf = (p: Player): How | undefined =>
   p.stage !== 'media' ? kept().last : p.copy ? 'copy' : p.kind === 'file' ? 'file' : 'stream';
 
-/** ms, 0: not known. */
 export function usualLoadMs(p: Player): number {
   const as = howOf(p);
   return (as && kept()[as]) || 0;
 }
-/** It has its first picture. */
 export function loadTook(p: Player): void {
   if (p.hadPicture) return;
   p.hadPicture = true;
-  if (p.hidden0 || document.hidden || p.tries || p.early === 'media') return; // (a hidden tab loads when it's looked at)
+  if (p.hidden0 || document.hidden || p.tries || p.early === 'media') return;
   const m = kept(),
     as = howOf(p);
   if (!as) return;

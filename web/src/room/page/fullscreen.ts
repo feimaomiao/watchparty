@@ -1,14 +1,11 @@
-// Fullscreen is the whole page: the bars lie over the picture and go after IDLE_MS without the mouse.
 import { el } from '../dom.ts';
 import { R } from './core.ts';
 import { say } from '../shown.ts';
 
-/** Where typing belongs to the page's own controls, not to the player. */
 export const isField = (e: unknown): boolean => e instanceof Element && /INPUT|SELECT|TEXTAREA/.test(e.tagName);
 
 const IDLE_MS = 3000;
 let idle: number | undefined;
-/** Somebody is there: the bars are up, and go IDLE_MS on. */
 export function wake(): void {
   const page = document.body.classList;
   page.remove('wp-idle');
@@ -31,7 +28,7 @@ export function wireFullscreen(): void {
   document.addEventListener('fullscreenchange', () => {
     const fs = !!document.fullscreenElement;
     document.body.classList.toggle('wp-fs', fs);
-    el('wp-top').classList.toggle('wp-dark', fs); // (over the picture then: dark on a light page too)
+    el('wp-top').classList.toggle('wp-dark', fs);
     el('wp-bar').classList.toggle('wp-dark', fs);
     say(R.shown.bar, { full: fs });
     wake();

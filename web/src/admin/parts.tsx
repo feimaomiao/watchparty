@@ -1,5 +1,3 @@
-// The pieces /admin's pages are made of: the components of ui/, dressed as Jellyfin's dashboard. A label over each
-// field and what it does under it, one wide Save.
 import { cn } from 'cn';
 import { createContext, use, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '../ui/button.tsx';
@@ -20,7 +18,6 @@ export function useAdmin(): Admin {
   if (!admin) throw new Error('outside of AdminProvider');
   return admin;
 }
-/** What a component shows of the state. */
 export const useAdminState = <P,>(pick: (now: State) => P): P => useStore(useAdmin().store, pick);
 
 export const Heading = ({ children }: { children: ReactNode }) => (
@@ -30,7 +27,6 @@ export const Lede = ({ children, className }: { children: ReactNode; className?:
   <p className={cn('-mt-2.5 mb-5.5 max-w-[54em] text-dim [h2+&]:mt-0', className)}>{children}</p>
 );
 
-/** What something is doing now: Jellyfin's info alert. */
 export function Notice({
   warn,
   id,
@@ -59,7 +55,6 @@ export function Notice({
 
 export const TONES: Readonly<Record<'ok' | 'bad', string>> = { ok: 'text-live', bad: 'text-alert' };
 
-/** How something went, as it happens: read out too. */
 export function Said({ id, line, className }: { id: string; line: Line | null; className?: string }) {
   return (
     <div id={id} role="status" className={cn('mt-[.6em] min-h-[1.35em]', line?.tone && TONES[line.tone], className)}>
@@ -68,7 +63,6 @@ export function Said({ id, line, className }: { id: string; line: Line | null; c
   );
 }
 
-/** Why the server, or the page, refused what is in it. */
 const useError = (id: FieldId) => useAdminState(s => s.errors.get(id)) ?? null;
 
 interface Labels {
@@ -77,7 +71,6 @@ interface Labels {
 }
 export const BOX = 'rounded-[.2em] border-2 border-field px-[.25em] py-[.4em] text-[110%] aria-invalid:border-alert';
 
-/** `kind`: what is typed into it, for the browser: its keyboard on a phone, and the arrows of a number. */
 export function TextField({
   id,
   label,
@@ -89,9 +82,7 @@ export function TextField({
 }: Labels & {
   id: TextId;
   kind?: 'text' | 'url' | 'number';
-  /** Between the field and what it does. */
   between?: ReactNode;
-  /** After what was refused. */
   after?: ReactNode;
   placeholder?: string;
   maxLength?: number;
@@ -123,7 +114,6 @@ export function TextField({
   );
 }
 
-/** One thing a line. */
 export function LinesField({ id, label, desc, ...area }: Labels & { id: TextId; rows: number; placeholder: string }) {
   const admin = useAdmin(),
     value = useAdminState(s => s.draft[id]);
@@ -143,7 +133,6 @@ export function LinesField({ id, label, desc, ...area }: Labels & { id: TextId; 
   );
 }
 
-/** A secret (a token, a password): never shown back. "Saved" in it while one is kept, and Clear to remove it. */
 export function SecretField({ id, label, desc, fresh }: Labels & { id: SecretId; fresh?: boolean }) {
   const admin = useAdmin(),
     { typed, cleared, kept } = useAdminState(s => s.secrets[id]);
@@ -168,7 +157,7 @@ export function SecretField({ id, label, desc, fresh }: Labels & { id: SecretId;
             aria-label={`Clear ${label}`}
             onClick={() => {
               admin.clearSecret(id);
-              document.getElementById(id)?.focus(); // (the button is gone)
+              document.getElementById(id)?.focus();
             }}
           >
             Clear
@@ -231,7 +220,6 @@ export function WideButton({ className, ...props }: ButtonProps) {
   );
 }
 
-/** Save, and why it didn't. It saves every page's fields, so each page has one. */
 export function Save() {
   const saving = useAdminState(s => s.saving),
     note = useAdminState(s => s.note),
@@ -257,7 +245,6 @@ export function Save() {
   );
 }
 
-/** One of the pages: all are there, one is shown, so what is typed on another stays. */
 export function Sheet({
   page,
   shown,

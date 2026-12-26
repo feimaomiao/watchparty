@@ -1,5 +1,3 @@
-// The party room's page, for the scripts beside it (window.__wpHost, made in page-host.ts): room.js sets it before any
-// of them loads, and they read it when they need it, never as they load.
 import type { Item } from '../shared/jellyfin.ts';
 
 /** The connection to the server, as this browser measured it: bits/s, 0 where nothing was. */
@@ -88,7 +86,6 @@ declare global {
   }
 }
 
-/** The page. Every script beside room.js loads after it is there; a page without one has no room. */
 export function host(): Host {
   if (!window.__wpHost) throw new Error('no room on this page');
   return window.__wpHost;

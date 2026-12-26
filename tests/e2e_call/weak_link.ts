@@ -1,12 +1,3 @@
-// What a caller's tile says while the other side's video is stuck, with the real server, overlay and
-// call.js in two Chromes. "Stuck" is their whole Chrome stopped (SIGSTOP) and let go again (SIGCONT): no
-// frame, no sound and no answer comes, as with a link that hangs.
-//   1. a short one: the tile says nothing is coming through and for how long (it showed a frozen picture
-//      and no word before 2026-12-16), never that the camera was paused on purpose, then it clears
-//   2. a longer one: it says the connection is lost and when a fresh one is tried; the call comes back
-//   3. the server's log has how long the short one was
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~1 min; not on Windows). Usage: node tests/e2e_call/weak_link.ts
-// (WP_SHOT=dir: a screenshot of the short one)
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,14 +16,13 @@ const ck = (n: string, c: boolean, info?: unknown) => {
   console.log((c ? 'ok  ' : 'FAIL') + ' ' + n + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
   if (!c) fails.push(n);
 };
-// a process and everything it started (Chrome's renderer, GPU and network processes)
 function family(pid: number): number[] {
   let kids: string[] = [];
   try {
     kids = execFileSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' })
       .split('\n')
       .filter(Boolean);
-  } catch {} // (none)
+  } catch {}
   return [pid, ...kids.flatMap(k => family(+k))];
 }
 async function open(browser: Browser, user: string) {
@@ -73,7 +63,6 @@ async function watch(p: Page, ms: number, until: (l: Look) => boolean) {
   }
   return { seen, done: false };
 }
-// (still: null before a first picture)
 const live = (l: Look) =>
   l.state === 'connected' && l.video && l.note === '' && l.still !== undefined && (l.still ?? 0) < 1500;
 if (process.platform === 'win32') {
@@ -107,8 +96,6 @@ try {
   if (!pid) throw new Error('the Chrome of the other side is gone');
   pids = family(pid);
   signal('SIGSTOP');
-  // Until the note is there: call.js looks once a second whether it has been still for 3 s, so the note
-  // comes 3 to 5 s after the stop. (Not much longer: the connection counts as lost soon after.)
   const nothing = /Nothing is coming through. Waiting… \d+ s/;
   let w = await watch(A, 7000, l => nothing.test(l.note ?? ''));
   if (process.env.WP_SHOT) await A.screenshot({ path: path.join(process.env.WP_SHOT, 'weak-link.png') });
@@ -124,7 +111,7 @@ try {
   await sleep(3000);
 
   signal('SIGSTOP');
-  // (Chrome gives the link up after 6 to 9 s, and the note counts down to a fresh try 3 s after that)
+  // (Chrome gives the link up after 6 to 9 s)
   const lost = /Connection lost. Reconnecting… A fresh try in \d+ s|They lost the connection/;
   w = await watch(A, 20000, l => lost.test(l.note ?? ''));
   signal('SIGCONT');

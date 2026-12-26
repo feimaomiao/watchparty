@@ -1,17 +1,5 @@
-/* A Jellyfin stream across restarts of its encode, with the real hls.js in Chrome (2026-12-15: two
- * "back 10 s" in a row froze the room in a hole and left one viewer's picture ~8 s late).
- * Not part of run-tests.sh: needs ffmpeg and Playwright's Chrome.
- *
- *   node tests/e2e_hls/stream_restart.ts          the fix: every check must pass (exit 1 if not)
- *   node tests/e2e_hls/stream_restart.ts --old    hls.js on its own, plain seeks: shows the trouble
- *
- * The server stands in for Jellyfin: one encode at a time, started with its flags (-ss <piece>
- * -noaccurate_seek -copyts) on a request for a piece before the encode or over 8 ahead of it; pieces
- * of a load's earlier encodes stay on disk and are served, and each load has a folder of its own (its
- * PlaySessionId). The film has its frame number drawn in stripes, so
- * the page reads what moment the picture really shows. The room's part (room.js trueTimeLoader,
- * farSeek, atHole) is the served file itself, its page not started (tests/harness/room-page.js); room/sync/player.ts's few
- * lines round it are played by go(). */
+/* Jellyfin, as imitated here: one encode at a time, started (-ss <piece> -noaccurate_seek -copyts) by a request for a
+ * piece before it or over 8 ahead of it; pieces of a load's earlier encodes stay on disk and are served. */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -21,7 +9,6 @@ import toolchain from '../toolchain.ts';
 
 declare global {
   interface Window {
-    /** What PAGE, below, has for the script. */
     __film: {
       v: HTMLVideoElement;
       logs: string[];
@@ -41,7 +28,6 @@ const OLD = process.argv.includes('--old');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-hls-'));
 const PIECE = 3.003;
 const LEN = 420;
-// keyframes as that episode had them round the jumps (2702.7 s taken off), then a 10 s gap, then every 8 s
 const KEYS = [171.25, 181.68, 189.06, 197.99, 202.2, 204.32, 205.95, 207.16, 209.54, 211.96, 219.88, 228.31, 238.73];
 for (let t = 8; t < 170; t += 8) KEYS.push(t);
 for (let t = 250; t < LEN; t += 8) KEYS.push(t);
@@ -55,7 +41,6 @@ function check(name: string, ok: boolean, got?: string) {
 }
 
 function makeFilm() {
-  // drawn at a pixel a stripe, then enlarged: the same film, without working out every pixel of it (20 s in CI)
   const stripes = "geq=lum='if(mod(floor(N/pow(2,X)),2),235,16)':cb=128:cr=128,scale=560:64:flags=neighbor";
   // prettier-ignore
   execFileSync('ffmpeg', ['-v', 'error', '-y',
@@ -65,11 +50,10 @@ function makeFilm() {
     '-force_key_frames', KEYS.join(','), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', TMP + '/film.mp4']);
 }
 
-// -- Jellyfin's part --
 interface Encode {
   from: number;
   done: boolean;
-  t: number; // s
+  t: number;
   p: ChildProcess;
 }
 let enc: Encode | null = null;
@@ -93,7 +77,7 @@ async function stopEncode() {
     const gone = old.done || new Promise(r => old.p.once('exit', r));
     old.p.kill('SIGKILL');
     await gone;
-    for (let n = newest(); mine(n); n++) fs.rmSync(piece(n), { force: true }); // what it had not got to
+    for (let n = newest(); mine(n); n++) fs.rmSync(piece(n), { force: true });
   }
 }
 async function encodeFrom(n: number) {
@@ -116,7 +100,6 @@ function mine(n: number): boolean {
   const written = fs.statSync(piece(n), { throwIfNoEntry: false });
   return !!enc && !!written && written.mtimeMs / 1000 >= enc.t;
 }
-// this film encodes in no time: its pieces count as written 5 a second, as that episode's were
 function newest(): number {
   if (!enc) return -1;
   const upTo = enc.from + Math.floor((Date.now() / 1000 - enc.t - 0.2) * 5);
@@ -211,7 +194,7 @@ async function answer(q: http.IncomingMessage, r: http.ServerResponse) {
     return send(fs.existsSync(init) ? fs.readFileSync(init) : null, 'video/mp4');
   }
   const b = await getPiece(load, Number(n));
-  await sleep(200); // a remote viewer's link
+  await sleep(200);
   send(b, 'video/mp4');
 }
 const srv = http.createServer((q, r) => void answer(q, r));
@@ -237,7 +220,6 @@ const ready = async (what: string) => {
   );
   return false;
 };
-// ready at t, then plays s seconds on: never late, no hole ahead, and it moves
 const plays = async (what: string, t: number, s: number) => {
   if (!(await ready(what))) return;
   const at = await page.evaluate(() => window.__film.v.currentTime);
@@ -251,7 +233,7 @@ const plays = async (what: string, t: number, s: number) => {
   }
   const e = await page.evaluate(() => {
     const { v, ranges } = window.__film;
-    let n = 0; // (one behind is a piece it never needed)
+    let n = 0;
     for (let i = 0; i < v.buffered.length; i++) n += v.buffered.start(i) > v.currentTime ? 1 : 0;
     return { t: v.currentTime, r: ranges(), n };
   });
@@ -260,19 +242,16 @@ const plays = async (what: string, t: number, s: number) => {
   check(what + ': plays on', e.t > t + s - 2, e.t.toFixed(2));
 };
 
-// the incident: joined mid-movie, back 10 s, and back 10 s again before the first had settled
 await page.evaluate(() => window.__film.load(206.6));
 await plays('joined at 206.6', 206.6, 2);
 await page.evaluate(() => window.__film.go(198.2));
 await plays('back 10 s', 198.2, 2);
 await page.evaluate(() => window.__film.go(190.3));
-await plays('back again', 190.3, 50); // past where the first encode's pieces ended
-// a place 10 s after its keyframe: the first piece doesn't reach it
+await plays('back again', 190.3, 50);
 await page.evaluate(() => window.__film.go(248.6));
 await plays('a long way from a keyframe', 248.6, 3);
 await page.evaluate(() => window.__film.go(0));
 await plays('back to 0:00', 0, 3);
-// ahead, back to a little before where that jump began, on past where its pieces ended, and ahead again
 const buffered = () => page.evaluate(() => window.__film.v.buffered.end(window.__film.v.buffered.length - 1));
 const end = await buffered();
 await page.evaluate(t => window.__film.go(t), end + 40);
@@ -281,7 +260,6 @@ await page.evaluate(t => window.__film.go(t), end - 6);
 await plays('back to before that jump', end - 6, 15);
 await page.evaluate(() => window.__film.go(330));
 await plays('far ahead', 330, 3);
-// a hole all the same (here cut on purpose), and the room paused in it
 if (!OLD) {
   const now = () => page.evaluate(() => window.__film.v.currentTime);
   for (let i = 0; i < 200 && (await buffered()) - (await now()) < 12; i++) await sleep(50);

@@ -1,4 +1,3 @@
-// The lists in the row of a show or a movie: the episode it is at, and how much of a movie comes here.
 import { cn } from 'cn';
 import { useState } from 'react';
 import { Select } from '../ui/select.tsx';
@@ -12,7 +11,6 @@ const options = (all: readonly Choice[]) =>
     </option>
   ));
 
-/** Its season, and that season's episodes. */
 export function EpisodePick({ picker, className }: { picker: EpisodePicker; className?: string }) {
   const { seasons, season, episodes, episode } = useStore(picker.store, s => s);
   return (
@@ -47,10 +45,6 @@ export function EpisodePick({ picker, className }: { picker: EpisodePicker; clas
   );
 }
 
-/**
- * How much of a movie this browser downloads, in this room: in parts as it is watched, or the whole of it. `text`: what
- * the whole of it is called. While the list has the keyboard, and may be open, it stays as it is.
- */
 export function WholePick({
   whole,
   text,

@@ -1,4 +1,3 @@
-// The calls going on, asked for again every 10 s.
 import { thrown } from '../shared/errors.ts';
 import { createStore, type Readable } from '../ui/store.ts';
 import { readCalls, type Calls } from './calls.ts';
@@ -6,12 +5,10 @@ import { adminPath } from './path.ts';
 import type { Session } from './session.ts';
 
 export interface CallsState {
-  /** null: not asked yet. */
   readonly calls: Calls | null;
   readonly failed: string;
 }
 
-/** Asks now and every 10 s, until `stop`: after that the store stays as it is, whatever is still under way. */
 export function watchCalls(session: Session): { readonly store: Readable<CallsState>; readonly stop: () => void } {
   const store = createStore<CallsState>({ calls: null, failed: '' });
   let on = true;

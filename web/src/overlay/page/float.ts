@@ -5,9 +5,6 @@ import { within } from './find.ts';
 import { prefGet, prefSet } from './prefs.ts';
 import { FLOAT_MARGIN, floatFrac } from '../places.ts';
 
-// ---- shared pieces for everything that floats over the movie ----
-// The room's player shortcuts (Space, arrows, f, m) and wheel volume must never see input
-// aimed at our boxes. `scrollSel` = descendants allowed to scroll with the wheel.
 export function contain(el: HTMLElement, scrollSel?: string): void {
   for (const evt of ['keydown', 'keyup', 'keypress']) el.addEventListener(evt, e => e.stopPropagation());
   el.addEventListener(
@@ -19,10 +16,8 @@ export function contain(el: HTMLElement, scrollSel?: string): void {
     { passive: false }
   );
 }
-// The wheel over a range input inside `el` matching `sel` moves it 5% a step (Shift: 1%), as if
-// dragged: an 'input' event, so the slider's own handler applies it.
 const isSlider = (e: Element): e is HTMLInputElement => 'type' in e && e.type === 'range';
-const carried = new WeakMap<HTMLInputElement, number>(); // of a trackpad's small deltas, by slider (wheelSteps)
+const carried = new WeakMap<HTMLInputElement, number>();
 export function wheelRange(el: HTMLElement, sel: string): void {
   el.addEventListener(
     'wheel',
@@ -45,9 +40,6 @@ export function wheelRange(el: HTMLElement, sel: string): void {
   );
 }
 export const NO_DRAG = 'button, select, input, label, a, textarea, .wp-call-q';
-// Pointer drag: move, or resize from a corner grip (o.resize: width, plus height when
-// o.height is given). Clamped to o.view() (default: the area over the movie); done(rect) runs
-// once the pointer is released after a real move (4 px), so a plain click stays a click.
 export function dragBox(e: PointerEvent, el: HTMLElement, o: DragOptions, done: (rect: DOMRect) => void): void {
   e.stopPropagation();
   const r = el.getBoundingClientRect(),
@@ -92,14 +84,12 @@ export function dragBox(e: PointerEvent, el: HTMLElement, o: DragOptions, done: 
   el.addEventListener('pointercancel', up);
   e.preventDefault();
 }
-// The column at the screen edge (docked chat panel, or the camera column), if any.
 export function columnWidth(): number {
   if (!document.body.classList.contains('wp-open')) return 0;
   const c = state.camcol,
     el = c?.classList.contains('wp-in-call') ? c : state.panel;
   return el ? el.getBoundingClientRect().width : 0;
 }
-// The area over the movie: the window minus the column, on whichever side it is.
 export function floatView(): View {
   const c = columnWidth();
   return {
@@ -111,7 +101,6 @@ export function floatView(): View {
 export function wholeView(): View {
   return { x0: 0, w: window.innerWidth, h: window.innerHeight };
 }
-// Stored "fx,fy" (+ optional sizes) → numbers, or null when never set.
 export function savedPos(key: string): SavedPos | null {
   const [fx, fy, ...more] = (prefGet(key, null) ?? '').split(',');
   return fx && fy !== undefined ? [fx, fy, ...more] : null;

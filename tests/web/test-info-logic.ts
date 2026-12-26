@@ -1,8 +1,8 @@
-// The room's info view (web/src/room/info/): which of its pages is up, what each one says, and who has the right half
-// of the stage. R (web/src/room/page/core.ts) has here only what the view asks of it, and the page a few elements.
-// Run: node tests/web/test-info-logic.ts
 import assert from 'node:assert';
 import { mock } from 'node:test';
+import { wheelBy } from '../../web/src/room/info/reel.ts';
+import { createInfoView } from '../../web/src/room/info/view.ts';
+import { setRoom } from '../../web/src/room/page/core.ts';
 import type { Item } from '../../web/src/shared/jellyfin.ts';
 import { loosely, there } from './typed.ts';
 
@@ -12,7 +12,6 @@ const settle = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
 
-// ---- a page with nothing but what the view asks of it ----
 const events: string[] = [],
   focused: string[] = [],
   done: string[] = [],
@@ -66,7 +65,6 @@ const does =
   (op: string) =>
   (...args: unknown[]) =>
     void done.push([op, ...args].join(' '));
-/** What of R changes here. */
 interface Changing {
   A: { user: string } | null;
   joined: boolean;
@@ -118,13 +116,8 @@ Object.assign(globalThis, {
   })
 });
 
-// (only now: they read the page as they load)
-const { setRoom } = await import('../../web/src/room/page/core.ts');
 loosely(setRoom, R);
-const { createInfoView } = await import('../../web/src/room/info/view.ts');
-const { wheelBy } = await import('../../web/src/room/info/reel.ts');
 
-/** A view of its own on a stage that writes down what it was told. */
 function make() {
   const stage: {
     mode: string | null;
@@ -169,7 +162,7 @@ function fresh(o: Partial<Changing>) {
     statusText: () => ''
   };
   Object.assign(R, anew, o);
-  mock.timers.tick(10000); // (what the views before this one were waiting for)
+  mock.timers.tick(10000);
   for (const list of [events, focused, done, asked]) list.length = 0;
 }
 const SHOW_A = { series: 'a', next: 'a-2' },
@@ -177,7 +170,6 @@ const SHOW_A = { series: 'a', next: 'a-2' },
   SHOW_B = { series: 'b', next: null };
 const LIST = [SHOW_A, FILM, SHOW_B];
 
-// ---- nothing on, nothing listed ----
 {
   fresh({ joined: false });
   const v = make();
@@ -213,7 +205,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   });
 }
 
-// ---- the lobby, one of the room's shows ----
 {
   fresh({ SHOWS: LIST });
   const v = make();
@@ -251,7 +242,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('a movie starts anew', done.splice(0), ['start film false']);
   v.view.lookAt('b');
   eq('all watched', [v.words().allWatched, v.words().over, v.acts()], [true, 'About b', ['*shows: Choose an episode']]);
-  // the list changes under the one looked at
   R.SHOWS = [SHOW_B, SHOW_A, FILM];
   v.view.draw();
   eq('it stays the one looked at, wherever it is in the list', v.words().title.name, 'Show b');
@@ -260,7 +250,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('one that went: the first; a list of one has no strip', [v.words().title.name, v.tiles()], ['Show a', null]);
 }
 
-// ---- the overlay's call, chat and stickers ----
 {
   fresh({ SHOWS: LIST });
   const v = make();
@@ -279,7 +268,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('no overlay, no buttons for it', v.words().together, null);
 }
 
-// ---- an item comes on by itself ----
 {
   fresh({ SHOWS: LIST });
   const v = make();
@@ -321,7 +309,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('at its start: one', v.stage.mode, 'card');
 }
 
-// ---- paused on the card ----
 {
   fresh({ SHOWS: LIST, TL: tl({}) });
   const v = make();
@@ -353,7 +340,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   v.press('again');
   eq('what they do', done.splice(0), ['next', 'again']);
 
-  // another show, looked at from it
   R.TL = tl({ pos: 90 });
   v.view.lookAt('film');
   eq(
@@ -381,7 +367,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('...one that is not: a strip', v.tiles(), ['A Film: Movie · 2021']);
 }
 
-// ---- the call's half of a card: only once the room has sat paused on it ----
 {
   fresh({ TL: tl({}) });
   const v = make();
@@ -427,7 +412,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('the time paused on the picture is not the next card’s', v.view.slotTaken(), false);
 }
 
-// ---- the room's home, with an item on ----
 {
   fresh({ SHOWS: LIST });
   const v = make();
@@ -437,7 +421,7 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   v.view.draw();
   eq('a picture, and a way to the room’s home', [v.stage.mode, v.stage.small, v.stage.on], [null, false, true]);
   await settle();
-  v.view.lookAt('film'); // (as it was left the last time)
+  v.view.lookAt('film');
   eq('there', [v.view.goHome(), v.view.goHome(), v.stage.mode, v.stage.small], [true, false, 'lobby', true]);
   await settle();
   eq(
@@ -473,7 +457,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('home without a list', v.acts(), ['*back: Back to A Film', 'find: Find something to play', 'shows: Choose shows']);
 }
 
-// ---- what is asked of Jellyfin ----
 {
   fresh({ SHOWS: [SHOW_A] });
   const v = make();
@@ -489,7 +472,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('...and what is known is said until then', v.words().episode?.where, 'Up next: season 1, episode 2 · at 12:34');
   await settle();
   eq('then the new', v.words().episode?.where, 'Up next: season 1, episode 2 · at 15:00');
-  // one that Jellyfin can't say now
   answers = () => Promise.reject(new Error('away'));
   v.view.ask('b-5');
   await settle();
@@ -504,7 +486,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   R.A = { user: 'u1' };
 }
 
-// ---- the people ----
 {
   fresh({});
   const all = ['Alice', 'Bob', 'Carol', 'Dan', 'Eve', 'Fay'];
@@ -517,9 +498,7 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('a picture is this server’s', faces[1]?.pic, `/wp/pictures/${'a'.repeat(32)}.jpg`);
 }
 
-// ---- in between ----
 {
-  // the item on is known by the list alone, and the list's first is another one
   fresh({ SHOWS: [FILM, SHOW_A], TL: tl({ item: 'a-2', phase: 'playing', pos: 600, at: Date.now() }) });
   let late: (x: Item) => void = () => {};
   answers = id => (id === 'a-2' ? new Promise(yes => (late = yes)) : known(id));
@@ -572,7 +551,6 @@ const LIST = [SHOW_A, FILM, SHOW_B];
   eq('over, at 0', v.view.store.get().doing, 'The end');
 }
 
-// ---- the strip's wheel ----
 const turn = (deltaY: number, at: number, o?: object) => wheelBy({ deltaX: 0, deltaY, deltaMode: 0, ...o }, at, 500);
 eq('the wheel turns it', [turn(100, 0), turn(-100, 500), turn(3, 0, { deltaMode: 1 })], [100, -100, 120]);
 eq('at its ends the page has it', [turn(-100, 0), turn(100, 499.5)], [0, 0]);

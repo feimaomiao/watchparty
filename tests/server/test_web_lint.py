@@ -1,5 +1,3 @@
-"""What tsc, eslint and the check below refuse in web/src/ and in the tests, shown on files that break each rule (AGENTS.md)."""
-
 from __future__ import annotations
 
 import json
@@ -11,9 +9,7 @@ from pathlib import Path
 from helpers import link_folder, node_scripts, own_scripts
 
 ROOT = Path(__file__).resolve().parents[2]
-# An exception is for one line and names its rules. A wider one would also turn off the rule that should refuse it,
-# so eslint can't be the one to notice; and @ts-nocheck, excused on its one line, turns tsc off for the whole file,
-# in capitals too, which its rule misses.
+# @ts-nocheck turns tsc off for the whole file, in capitals too, which eslint's rule misses.
 WIDE = re.compile(r"eslint-disable(?!-(next-)?line[ \t]+[@\w])|/\*\s*eslint\s|@ts-nocheck", re.I)
 
 BAD = {
@@ -195,7 +191,7 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     (part / "part.tsx").write_text(GOOD_VIEW, encoding="utf-8")
     shutil.copytree(ROOT / "web/src/ui", here / "web/src/ui")
     (here / "web/src/ui/good.tsx").write_text(GOOD_UI, encoding="utf-8")
-    link_folder(here / "node_modules", ROOT / "node_modules")  # (React's types)
+    link_folder(here / "node_modules", ROOT / "node_modules")
     (part / "ok.ts").write_text(GOOD, encoding="utf-8")
     for name, (code, _) in BAD.items():
         (part / name).write_text(code + "\n", encoding="utf-8")
@@ -213,7 +209,6 @@ def test_each_rule_refuses_what_it_is_for(tmp_path: Path) -> None:
     assert not missed
 
 
-# for what runs in Node: the same, without what only a page has to keep to
 BAD_IN_NODE = {
     "any.ts": ("export const x = JSON.parse('1');", "@typescript-eslint/no-unsafe-assignment"),
     "any_written.ts": ("export const f = (x: any): void => void x;", "@typescript-eslint/no-explicit-any"),
@@ -267,15 +262,10 @@ def test_what_runs_in_node_keeps_to_the_same_rules(tmp_path: Path) -> None:
     assert not missed
 
 
-# loaded by the harness pages as they are, from a file:// address, where nothing takes the types off
 IN_HARNESS_PAGES = {"tests/harness/admin-page.js", "tests/harness/room-host-stub.js", "tests/harness/room-page.js"}
 
 
 def test_no_script_of_ours_is_javascript() -> None:
-    """Nothing checks one: tsc and eslint look at .ts files.
-
-    Those directly in web/ each have a package's NOTICE (test_manifest.py), and the build stops at one in web/src/.
-    """
     names = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", "*.js", "*.jsx", "*.mjs", "*.cjs"],
         capture_output=True,
@@ -289,7 +279,6 @@ def test_no_script_of_ours_is_javascript() -> None:
 
 
 def test_what_a_stylesheet_exports_is_not_any(tmp_path: Path) -> None:
-    """`declare module '*.css';` would make it one, and a class name read from it is undefined."""
     (tmp_path / "web/src").mkdir(parents=True)
     shutil.copy(ROOT / "tsconfig.json", tmp_path)
     shutil.copy(ROOT / "web/src/css.d.ts", tmp_path / "web/src")
@@ -304,7 +293,6 @@ def test_what_a_stylesheet_exports_is_not_any(tmp_path: Path) -> None:
 
 
 def test_a_view_finds_no_react_on_window(tmp_path: Path) -> None:
-    """createRoot() from there has no error boundary, and no import for eslint to refuse."""
     src = tmp_path.resolve() / "web/src"
     shutil.copytree(ROOT / "web/src/ui", src / "ui")
     for name in ("ui-base.ts", "css.d.ts"):
@@ -350,8 +338,6 @@ IMPORT = re.compile(
     re.M,
 )
 COMMENT = re.compile(r"^\s*//.*|/\*[\s\S]*?\*/", re.M)
-# what a module keeps as it loads: a `let`, or a container whose type lets anybody change it, also as a further name of
-# its `const`. One that nobody changes says so: Readonly<...>, ReadonlyMap, `as const`.
 HOLDS = r"(?:new (?:Map|Set|WeakMap|WeakSet)\b|Object\.(?:assign|create)\(|(?:dict|createStore)\b|[\[{](?![^;]*\bas const;))"
 STATE = re.compile(
     r"^(?:export )?(?:let |const \w+\b(?!: ?[Rr]eadonly)(?:[^=]|=>)*=\s+%s"
@@ -361,13 +347,11 @@ STATE = re.compile(
 
 
 def imports(file: Path) -> list[Path]:
-    """The modules whose code this one brings along (a type is gone from what is built)."""
     found: list[str] = IMPORT.findall(COMMENT.sub("", file.read_text(encoding="utf-8")))
     return [(file.parent / name).resolve() for name in found]
 
 
 def entries_of(src: Path) -> dict[str, set[str]]:
-    """Each module of web/src/ that an entry's bundle (or a page's inline script) has, with the entries that do."""
     entries: dict[Path, set[str]] = {}
     for entry in [*src.glob("*.ts"), *src.glob("*.tsx"), *src.glob("inline/*.ts")]:
         todo = [entry]
@@ -381,10 +365,6 @@ def entries_of(src: Path) -> dict[str, set[str]]:
 
 
 def state_held_twice(src: Path) -> list[str]:
-    """The modules of web/src/ that keep state and that two entries import: each entry would have its own.
-
-    One of ui/ is there for every view to come, so it counts with the first that imports it.
-    """
     return sorted(
         f"{name} ({', '.join(sorted(by))})"
         for name, by in entries_of(src).items()
@@ -392,17 +372,15 @@ def state_held_twice(src: Path) -> list[str]:
     )
 
 
-# Whose alone the modules of a folder are: they are bound to what that entry keeps.
 OWNERS = {
     r"room/.+/": "room.ts",
     r"(overlay/page|callview|stickers)/": "chat-overlay.ts",
-    r"call/(?!errors\.ts)": "call.ts",  # (how a join fails, for whoever asked for it)
+    r"call/(?!errors\.ts)": "call.ts",
     r"copies/": "local-copy.ts",
 }
 
 
 def from_anothers_folder(src: Path) -> list[str]:
-    """The modules of an entry's own folder that another entry brings along, whatever way it came to them."""
     return sorted(
         f"{entry}: {name}"
         for name, by in entries_of(src).items()
@@ -413,18 +391,14 @@ def from_anothers_folder(src: Path) -> list[str]:
 
 
 def in_a_circle(src: Path) -> list[str]:
-    """The modules of web/src/ that import each other in a circle, all of one circle in one line."""
     left = {file: set(imports(file)) for file in [*src.rglob("*.ts"), *src.rglob("*.tsx")]}
     while free := {file for file, needs in left.items() if not needs & left.keys()}:
         left = {file: needs for file, needs in left.items() if file not in free}
-    # (what is left stands on a circle, or is in one: those that nobody left imports are in none)
     while tops := left.keys() - {needed for needs in left.values() for needed in needs}:
         left = {file: needs for file, needs in left.items() if file not in tops}
     return sorted(file.relative_to(src).as_posix() for file in left)
 
 
-# What the tests take of a script, and the lines that may name it: the one that sets it, and its type. Before the
-# scripts were one each, their files shared such a name on window.
 HOOK = re.compile(r"__wp(?:Room|Overlay|Call|LocalCopy)App\b|__W\w+_TEST__")
 SETS_A_HOOK = re.compile(
     r"window\.__wpRoomApp = R;|\s+__wpRoomApp\?: RoomApp;|Object\.assign\(\(window\.__WATCHPARTY_TEST__ \?\?= \{\}\), forTests\);"
@@ -433,7 +407,6 @@ SETS_A_HOOK = re.compile(
 
 
 def readers_of_a_hook(src: Path) -> list[str]:
-    """The lines of web/src/ that name what is there for the tests, but for the one that sets it and its type."""
     return sorted(
         f"{file.relative_to(src).as_posix()}: {line.strip()}"
         for file in [*src.rglob("*.ts"), *src.rglob("*.tsx")]
@@ -495,11 +468,9 @@ def test_no_module_two_entries_import_keeps_state(tmp_path: Path) -> None:
 
 
 def test_an_entrys_own_folder_is_its_alone(tmp_path: Path) -> None:
-    """What its modules keep is there once: another entry has the room from window.__wpHost, the chat from __wpOverlay."""
     src = tmp_path.resolve() / "src"
     shutil.copytree(ROOT / "web/src", src)
     assert not from_anothers_folder(src)
-    # an R nobody fills, and a socket nobody opens: by way of a module that both may have, too
     text = (src / "room/timeline.ts").read_text(encoding="utf-8")
     (src / "room/timeline.ts").write_text(f"export {{ BASE }} from './page/core.ts';\n{text}", encoding="utf-8")
     (src / "room-new.ts").write_text("import { targetPos } from './room/timeline.ts';\n", encoding="utf-8")
@@ -514,25 +485,19 @@ def test_an_entrys_own_folder_is_its_alone(tmp_path: Path) -> None:
 
 
 def test_modules_import_in_one_direction(tmp_path: Path) -> None:
-    """In a circle, what is there first depends on which module was asked for first.
-
-    What a lower one asks of an upper one goes through a module that both know (overlay/page/asks.ts), or what they share
-    moves into a third.
-    """
     src = tmp_path.resolve() / "src"
     shutil.copytree(ROOT / "web/src", src)
     assert not in_a_circle(src)
     core, dock = "overlay/page/core.ts", "callview/dock.ts"
     text = (src / core).read_text(encoding="utf-8")
     (src / core).write_text(f"import type {{ Dock }} from '../../{dock}';\n{text}", encoding="utf-8")
-    assert not in_a_circle(src)  # (a type is gone from what is built)
+    assert not in_a_circle(src)
     (src / core).write_text(f"import '../../{dock}';\n{text}", encoding="utf-8")
     assert {core, dock} <= set(in_a_circle(src))
     assert "chat-overlay.ts" not in in_a_circle(src)
 
 
 def test_nothing_of_ours_reads_what_is_there_for_the_tests(tmp_path: Path) -> None:
-    """A script's modules import each other, and the scripts know of each other what window.__wpHost and the like have."""
     src = tmp_path.resolve() / "src"
     shutil.copytree(ROOT / "web/src", src)
     assert not readers_of_a_hook(src)

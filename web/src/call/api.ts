@@ -1,5 +1,5 @@
-// What the call offers the page (window.__wpCall): the overlay's buttons and settings, and what the tests reach in by.
-import { audioConstraints, listDevices, setCam, setDevice, setMic, setMicProcessing } from './devices.ts';
+import { listDevices } from '../shared/devices.ts';
+import { audioConstraints, setCam, setDevice, setMic, setMicProcessing } from './devices.ts';
 import { setCaps, setDisplayHeights, setPrio, setPure, tick } from './links.ts';
 import { closePeer } from './pairs.ts';
 import { takePhoto } from './photos.ts';
@@ -36,8 +36,6 @@ const api = {
   setCaps,
   setPrio,
   on,
-  // the overlay hands over a getter for what it owns (layout settings) for the stats reports,
-  // and reports its own events (join outcomes) through the same pipe
   setContext(fn: State['context']): void {
     S.context = fn;
   },
@@ -51,8 +49,6 @@ const api = {
   setPure,
   setRoomPure,
   soundAgain,
-  // call photos: the setting, a photo of one person (resolves {blob, w, h, id, user, name}),
-  // and events for the overlay ({kind: 'of-me', by, user, blob, w, h} when someone took mine)
   setPhotos,
   takePhoto,
   onPhoto(fn: (ev: PhotoOfMe) => void): () => void {
@@ -62,7 +58,6 @@ const api = {
       if (i !== -1) S.photoListeners.splice(i, 1);
     };
   },
-  /** For the overlay's mic test before a join. */
   micConstraints(): MediaTrackConstraints {
     return audioConstraints(true);
   },
@@ -72,7 +67,6 @@ const api = {
   snapshot,
   resumeAudio,
   takeRejoin,
-  /** (cheap: local-copy.js asks it while downloading) */
   inCall(): boolean {
     return S.inCall;
   },
@@ -95,10 +89,9 @@ const api = {
 export type Call = Omit<typeof api, '_debug'>;
 export type CallForTests = typeof api;
 
-/** The overlay may use it from here on, and hands over the frames it kept. */
 export function offerCall(): void {
   window.__wpCall = api;
   try {
     window.dispatchEvent(new Event('wp-call-ready'));
-  } catch {} // overlay flushes queued frames
+  } catch {}
 }

@@ -1,5 +1,3 @@
-// What /admin's Calls data (watchparty/call/calltel.py) says, as far as a script here looks at it. A number that a page
-// may not have reported is one that may be missing: a check asks for it by name.
 import { everyOf, flag, number, shape, text } from '../../web/src/shared/shape.ts';
 import { BASE } from './addresses.ts';
 

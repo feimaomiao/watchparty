@@ -8,12 +8,11 @@ import { goOn } from './job.ts';
 import type { Attempt, Job, Running, Writing } from './job.ts';
 import { emit, toast } from './page.ts';
 import { canResume, fetchFrom } from './record.ts';
-import { partSize, pref } from './settings.ts';
+import { TEST_PREFS, partSize, pref } from './settings.ts';
 import { PartSink } from './sink.ts';
 import { BASE, err, jfAuth, resolved } from './state.ts';
 import { saveIndex } from './store.ts';
 
-// n more bytes of a whole download came
 function tally(job: Job, n: number): void {
   if (job.share) job.shareBytes = (job.shareBytes || 0) + n;
   if (paceLimit(job)) {
@@ -21,15 +20,15 @@ function tally(job: Job, n: number): void {
       job.callToast = true;
       toast("Downloading ahead more slowly while you're in the call.");
     }
-    job.held = true;
-  } else if (job.held) {
-    job.held = false;
+    job.pacedNow = true;
+  } else if (job.pacedNow) {
+    job.pacedNow = false;
     job.samples = [];
   } else linkFrom(job);
 }
 function pump(reader: Feed, sink: PartSink, job: Writing, att: Attempt): Promise<void> {
   return reader.read().then(r => {
-    job.reading = false;
+    job.awaitingNetwork = false;
     if (r.done) return;
     const n = r.value.length;
     att.phase = 'write';
@@ -46,13 +45,12 @@ function tickSpeed(job: Job, bytes: number): void {
   job.samples.push([now, bytes]);
   while (job.samples.length > 2 && now - (job.samples[0]?.[0] ?? now) > 8000) job.samples.shift();
   const [at, had] = job.samples[0] ?? [now, bytes];
-  if (now > at + 500) job.speed = (bytes - had) / ((now - at) / 1000);
+  if (now > at + 500) job.bytesPerS = (bytes - had) / ((now - at) / 1000);
   if (now - (job.lastEmit || 0) > 500) {
     job.lastEmit = now;
     emit();
   }
 }
-// an empty folder for the copy (whatever an earlier attempt left there goes)
 export function freshDir(job: Running): Promise<Writing> {
   const rec = job.rec;
   rec.parts = [];
@@ -68,28 +66,26 @@ export async function transfer(job: Writing): Promise<unknown> {
   const rec = job.rec,
     from = fetchFrom(rec, job.url, job.ver).from,
     ranged = from > 0;
-  if (ranged && rec.expected && rec.bytes >= rec.expected) return resolved(); // all there (closed before the check)
+  if (ranged && rec.expected && rec.bytes >= rec.expected) return resolved();
   if (rec.bytes && !ranged)
     return freshDir(job)
       .then(saveIndex)
       .then(() => transfer(job));
-  // A connection the network dropped can hang instead of failing: nothing for STALL_MS while
-  // waiting on the network (not on the pace) ends this fetch, and the download resumes. Only one
-  // that can resume: a conversion straight from Jellyfin would start over, and Jellyfin can be
-  // quiet a while before a re-encode's first byte -- that one waits, as it always did.
+  // A connection the network dropped can hang instead of failing. A conversion straight from Jellyfin is not cut:
+  // Jellyfin can be quiet a while before a re-encode's first byte.
   const tc = new AbortController(),
     outer = job.ctrl.signal;
   let stalled = false;
   const watched = canResume(rec);
-  const att: Attempt = (job.att = { at: Date.now(), bytes0: rec.bytes, phase: 'connect' }); // (noteCut)
+  const att: Attempt = (job.att = { at: Date.now(), bytes0: rec.bytes, phase: 'connect' });
   function onStop() {
     tc.abort();
   }
   outer.addEventListener('abort', onStop);
-  job.reading = true;
+  job.awaitingNetwork = true;
   job.lastByteAt = Date.now();
   const watch = setInterval(() => {
-    if (watched && job.reading && Date.now() - (job.lastByteAt ?? 0) > stallMs()) {
+    if (watched && job.awaitingNetwork && Date.now() - (job.lastByteAt ?? 0) > stallMs()) {
       stalled = true;
       tc.abort();
     }
@@ -97,7 +93,7 @@ export async function transfer(job: Writing): Promise<unknown> {
   function over() {
     clearInterval(watch);
     outer.removeEventListener('abort', onStop);
-    job.reading = false;
+    job.awaitingNetwork = false;
   }
   let asked = false,
     noFile = false;
@@ -116,14 +112,14 @@ export async function transfer(job: Writing): Promise<unknown> {
       asked = true;
       att.phase = 'connect';
       return fetch(at.url, { headers: headers, signal: tc.signal, cache: 'no-store' }).then(res => {
-        if (res.status === 416 && a) return new Response(''); // (it ended right there)
-        if (res.status >= 500) throw err('http' + res.status); // (tried again, from what is here)
+        if (res.status === 416 && a) return new Response('');
+        if (res.status >= 500) throw err('http' + res.status);
         if (file && res.status !== 206) {
           noFile = true; // (a proxy that lets only /Download through)
           return o.ask(a, b);
         }
         if (res.status === 403 || res.status === 401) throw err('forbidden');
-        if (res.status === 409 && !a) return o.ask(0, null); // (another fetch of the conversion by now: all of it)
+        if (res.status === 409 && !a) return o.ask(0, null);
         if (a && res.status !== 206) throw err('norange');
         if (!res.ok) throw err('http' + res.status);
         if (!res.body) throw err('nostream');
@@ -160,12 +156,11 @@ export async function transfer(job: Writing): Promise<unknown> {
 }
 const STALL_MS = 45000;
 function stallMs(): number {
-  const n = +pref('wp_lc_stall_ms', '0');
+  const n = +pref(TEST_PREFS.stallMs, '0');
   return n >= 1000 ? n : STALL_MS;
-} // (a test's shorter one)
+}
 
-// One cut of a download that resumes (cutsNote has the row's format). The check of this server's
-// own connection goes out at once: a moment later any request would have reopened it.
+// The check of this server's own connection goes out at once: a moment later any request would have reopened it.
 const NET_EVENT_NEAR_MS = 10000;
 let netEventAt = 0;
 export function netEvent(): void {
@@ -192,11 +187,9 @@ export function noteCut(job: Running, e: unknown): void {
     if (proto) job.proto = proto;
   });
 }
-/** A request's entry says which protocol it went over. */
 interface ProtoEntry extends RequestEntry {
   readonly nextHopProtocol?: string;
 }
-// cb(connKind's letter | 'x' no answer in CONN_CHECK_MS, the protocol the request went over)
 const CONN_CHECK_MS = 5000;
 function connCheck(cb: (conn: Cut['conn'], proto: string) => void): void {
   const url = BASE + '/healthz?c=' + Date.now() + Math.random().toString(36).slice(2, 8);
@@ -244,7 +237,6 @@ function connCheck(cb: (conn: Cut['conn'], proto: string) => void): void {
   }
 }
 
-// ms, then (the browser says it's offline) until it's back, OFFLINE_MAX_MS at most; a Stop ends it
 const OFFLINE_MAX_MS = 15 * 60000;
 export function netWait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise(res => {

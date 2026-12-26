@@ -20,9 +20,6 @@ def _emote(name: str, eid: str, flags: int = 0, dflags: int = 0) -> Json:
     return {"name": name, "id": eid, "flags": flags, "data": {"flags": dflags}}
 
 
-# ---- build_emote_map ----
-
-
 def test_build_map_shape() -> None:
     m = emotes.build_emote_map([_emote("KEKW", "abc")])
     assert m == {
@@ -46,7 +43,7 @@ def test_build_map_skips_ids_that_are_not_plain_7tv_ids() -> None:
 
 @pytest.mark.parametrize(
     "flags, dflags, zw",
-    [(1, 0, True), (0, 256, True), (1, 256, True), (0, 0, False)],  # the active emote's bit, the emote data's
+    [(1, 0, True), (0, 256, True), (1, 256, True), (0, 0, False)],
 )
 def test_build_map_zero_width_bits(flags: int, dflags: int, zw: bool) -> None:
     assert emotes.build_emote_map([_emote("E", "e", flags=flags, dflags=dflags)])["E"]["zw"] is zw
@@ -65,11 +62,7 @@ def test_build_map_non_list_input() -> None:
     assert emotes.build_emote_map({"emotes": []}) == {}
 
 
-# ---- merge_emote_sets ----
-
-
 def _merge(maps: object) -> EmoteMap:
-    """merge_emote_sets for maps whose emotes are stand-ins, or that are no maps at all."""
     return emotes.merge_emote_sets(cast("list[EmoteMap] | None", maps))
 
 
@@ -80,15 +73,10 @@ def test_merge_empty_and_none_entries() -> None:
 
 
 def test_merge_name_colliding_with_dict_attribute() -> None:
-    # an emote literally named "items"/"keys" must not confuse the merge
     assert _merge([{"items": 1}, {"items": 2, "keys": 3}]) == {"items": 1, "keys": 3}
 
 
-# ---- map_hash ----
-
-
 def _hash(urls: dict[str, dict[str, str]]) -> str:
-    """map_hash for emotes that have nothing but a url."""
     return emotes.map_hash(cast("EmoteMap", urls))
 
 
@@ -107,12 +95,7 @@ def test_hash_empty_map_is_defined() -> None:
     assert emotes.map_hash(None) == emotes.map_hash({})
 
 
-# ---- EmoteCache ----
-
-
 def _fetcher(mapping: Mapping[str, list[Json] | Exception]) -> Fetcher:
-    """mapping: set_id -> emote list, or an Exception instance to raise."""
-
     async def fetch(set_id: str) -> list[Json]:
         val = mapping[set_id]
         if isinstance(val, Exception):
@@ -135,14 +118,14 @@ def test_the_emotes_json_body_is_encoded_once_per_map() -> None:
     c = emotes.EmoteCache()
     first = c.body()
     assert json.loads(first) == {"rev": 0, "emotes": {}}
-    assert c.body() is first  # (the same bytes again: no second json.dumps)
+    assert c.body() is first
     asyncio.run(c.refresh(_fetcher({"s1": [_emote("KEKW", "k")]}), ["s1"]))
     second = c.body()
     assert second is not first and json.loads(second) == c.snapshot()
     asyncio.run(c.refresh_rooms(_fetcher({"r1": [_emote("PogU", "p")]}), {"room:abc123": ["r1"]}))
     room = c.body("room:abc123")
     assert json.loads(room) == c.snapshot("room:abc123") and list(json.loads(room)["emotes"]) == ["PogU"]
-    assert c.body() is second  # (the server's own map keeps its body)
+    assert c.body() is second
 
 
 def test_refresh_seeded_rev_keeps_counting_from_there() -> None:
@@ -156,8 +139,8 @@ def test_refresh_falls_back_to_last_good_on_failure() -> None:
     asyncio.run(c.refresh(_fetcher({"s1": [_emote("KEKW", "k")]}), ["s1"]))
     first_ok = c.last_ok
     changed = asyncio.run(c.refresh(_fetcher({"s1": RuntimeError("7tv down")}), ["s1"]))
-    assert changed is False  # map identical -> no bump
-    assert list(c.merged) == ["KEKW"]  # NOT blanked
+    assert changed is False
+    assert list(c.merged) == ["KEKW"]
     assert c.rev == 1
     assert c.last_error is not None and "7tv down" in c.last_error
     assert c.last_ok == first_ok
@@ -169,7 +152,7 @@ def test_refresh_partial_failure_keeps_healthy_set_and_falls_back_on_broken_one(
     asyncio.run(
         c.refresh(_fetcher({"s1": [_emote("A", "a"), _emote("C", "c")], "s2": RuntimeError("boom")}), ["s1", "s2"])
     )
-    assert sorted(c.merged) == ["A", "B", "C"]  # s2's B survives from last-known-good
+    assert sorted(c.merged) == ["A", "B", "C"]
     assert c.last_error is not None
 
 
@@ -205,7 +188,7 @@ def test_refresh_disabled_clears_a_stale_error_and_the_fail_streak() -> None:
         raise AssertionError("must not fetch when disabled")
 
     asyncio.run(c.refresh(explode, ["s1"], enabled=False))
-    assert c.last_error is None  # admin status must not show a stale error when off
+    assert c.last_error is None
     assert c.fail_streak == 0
 
 
@@ -217,15 +200,7 @@ def test_refresh_prunes_dropped_set_ids() -> None:
     assert list(c.merged) == ["A"]
 
 
-# ---- http_fetcher (review fix: must raise, never silently return None/non-list) ----
-
-
 class _FakeResp:
-    """Stands in for the object aiohttp's `session.get(...)` yields as an async context manager.
-
-    Enough of the surface for http_fetcher: raise_for_status() and an awaitable .json().
-    """
-
     def __init__(self, payload: Json) -> None:
         self._payload = payload
 
@@ -275,9 +250,6 @@ def test_http_fetcher_returns_empty_list_for_legitimately_empty_set() -> None:
     assert asyncio.run(_fetched(fetch)) == []
 
 
-# ---- refresh() serialization (review fix: overlapping calls must not interleave) ----
-
-
 def test_refresh_serializes_overlapping_calls() -> None:
     c = emotes.EmoteCache()
     asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
@@ -299,35 +271,30 @@ def test_refresh_serializes_overlapping_calls() -> None:
 
     async def scenario() -> tuple[bool, bool]:
         t1 = asyncio.create_task(c.refresh(held_fetch, ["s1"]))
-        await call1_started.wait()  # call 1 holds the lock, blocked mid-fetch
+        await call1_started.wait()
 
         t2 = asyncio.create_task(c.refresh(call2_fetch, ["s1"]))
-        await asyncio.sleep(0)  # give t2 a turn: it must block on the lock,
-        order.append("checked-blocked")  # not race ahead and call its own fetcher
-        assert list(c.merged) == ["A"]  # call 1's write hasn't landed; no torn state
+        await asyncio.sleep(0)
+        order.append("checked-blocked")
+        assert list(c.merged) == ["A"]
 
         release_call1.set()
         return await asyncio.gather(t1, t2)
 
     r1, r2 = asyncio.run(scenario())
-    # call2's fetcher only runs after call1 fully finished -> no interleaving.
     assert order == ["call1-fetch-start", "checked-blocked", "call1-fetch-end", "call2-fetch"]
     assert (r1, r2) == (True, True)
-    assert list(c.merged) == ["C"]  # call2 ran strictly after call1, so it wins
-    assert c.rev == 3  # seed(1) -> call1(2) -> call2(3), never skipped
-
-
-# ---- fail_streak: drives the poll-loop backoff (see emotepoll._next_poll_delay) ----
+    assert list(c.merged) == ["C"]
+    assert c.rev == 3
 
 
 def test_fail_streak_increments_on_partial_failure_too() -> None:
-    # one bad id among good ones is the case that pinned the poll at the retry interval
     c = emotes.EmoteCache()
     f = _fetcher({"good": [_emote("A", "a")], "typo": RuntimeError("404")})
     asyncio.run(c.refresh(f, ["good", "typo"]))
     asyncio.run(c.refresh(f, ["good", "typo"]))
     assert c.fail_streak == 2
-    assert "A" in c.merged  # the healthy set still resolves
+    assert "A" in c.merged
 
 
 def test_fail_streak_resets_after_a_clean_cycle() -> None:
@@ -336,9 +303,6 @@ def test_fail_streak_resets_after_a_clean_cycle() -> None:
     assert c.fail_streak == 1
     asyncio.run(c.refresh(_fetcher({"s1": [_emote("A", "a")]}), ["s1"]))
     assert c.fail_streak == 0
-
-
-# ---- party rooms' own sets (Settings, This room) ----
 
 
 def _counting(mapping: Mapping[str, list[Json] | Exception]) -> tuple[Fetcher, list[str]]:
@@ -358,13 +322,13 @@ def test_room_sets_get_their_own_map_and_others_the_default() -> None:
     asyncio.run(c.refresh(f, ["d"]))
     changed = asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r", "d"]}))
     assert changed == ["room:aaaaaa"]
-    assert calls == ["d", "r"]  # the default's set came from its own fetch
+    assert calls == ["d", "r"]
     merged, h, rev = c.view("room:aaaaaa")
     assert list(merged) == ["Room", "KEKW"] and rev == int(h[:7], 16) + 1
     assert c.view("room:bbbbbb") == (c.merged, c.hash, c.rev)
     assert c.snapshot() == {"rev": c.rev, "emotes": c.merged} and "KEKW" in c.merged
     assert c.snapshot("room:aaaaaa") == {"rev": rev, "emotes": merged}
-    assert asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r", "d"]})) == []  # unchanged: no news
+    assert asyncio.run(c.refresh_rooms(f, {"room:aaaaaa": ["r", "d"]})) == []
 
 
 def test_room_rev_is_the_same_after_a_restart() -> None:

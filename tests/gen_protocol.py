@@ -1,24 +1,25 @@
-"""Writes web/src/shared/protocol.gen.ts, the messages on /ws as TypeScript, from watchparty/messages.py.
-
-    node tests/toolchain.ts run tests/gen_protocol.py
-
-tests/server/test_protocol.py fails while the file is not what this makes. What it can't translate it refuses.
-"""
-
 from __future__ import annotations
 
+import json
 import types
 import typing
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from watchparty import messages
+from watchparty import admin, messages, profiles, wire
+from watchparty.call import calls, relayprobe
+from watchparty.chat import emotes, gifs, hub, stickers
+from watchparty.media import copies
+from watchparty.room import party, rooms, timeline
 
-OUT = Path(__file__).resolve().parents[1] / "web/src/shared/protocol.gen.ts"
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "web/src/shared/protocol.gen.ts"
+LIMITS_OUT = ROOT / "web/src/shared/limits.gen.ts"
 HEAD = """\
 // Made by tests/gen_protocol.py from watchparty/messages.py. Not edited: change the server's file, then run
 //   node tests/toolchain.ts run tests/gen_protocol.py
 """
-WIDTH = 120  # .prettierrc.json: prettier has to find nothing to do here
+WIDTH: int = json.loads((ROOT / ".prettierrc.json").read_text(encoding="utf-8"))["printWidth"]
 SIMPLE = {str: "string", int: "number", float: "number", bool: "boolean", type(None): "null", object: "unknown"}
 
 
@@ -26,22 +27,99 @@ def is_shape(t: object) -> typing.TypeGuard[type]:
     return isinstance(t, type) and typing.is_typeddict(t)
 
 
-class Writer:
-    """Each named type once, in the order they are met."""
+LIMITS_HEAD = """\
+// Made by tests/gen_protocol.py from the server's modules. Not edited: change the server's file, then run
+//   node tests/toolchain.ts run tests/gen_protocol.py
+"""
+type Limit = str | int | float | Sequence[Limit] | Mapping[str, Limit]
 
+
+def limit_table() -> dict[str, Limit]:
+    numbers = party.SUB_NUMBERS
+    return {
+        "ACCENT": party.ACCENT,
+        "ADMIN_SESSION_S": admin.ADMIN_SESSION_S,
+        "CMD_VIA": hub.CMD_VIA,
+        "COPY_SLOT_TTL_S": copies.COPY_SLOT_TTL_S,
+        "DUCK_DB": party.DUCK_DB,
+        "DUCK_DB_MAX": party.DUCK_DB_MAX,
+        "DUCK_DB_MIN": party.DUCK_DB_MIN,
+        "EMOTE_SETS_MAX": party.EMOTE_SETS_MAX,
+        "EMOTICON_GLYPHS": sorted(stickers.EMOTICON_GLYPHS),
+        "GIF_FILTER": party.GIF_FILTER,
+        "GIF_FILTERS": party.GIF_FILTERS,
+        "GIF_MAX": gifs.GIF_MAX,
+        "GIF_SIDE_MAX": gifs.GIF_SIDE_MAX,
+        "NICK_MAX": profiles.NICK_MAX,
+        "PHOTO_PART_MAX_CHARS": calls.PHOTO_PART_MAX_CHARS,
+        "PLAYER_STATES": hub.PLAYER_STATES,
+        "PROBE_BAD_TICKET_CODE": relayprobe.PROBE_BAD_TICKET_CODE,
+        "REPLY_EXCERPT_MAX": wire.REPLY_EXCERPT_MAX,
+        "ROOM_ID_CHARS": rooms.ROOM_ID_CHARS,
+        "ROOM_ID_LEN": rooms.ROOM_ID_LEN,
+        "ROOM_ID_PATTERN": timeline.ROOM_ID_PATTERN,
+        "SEVENTV_ID_PATTERN": emotes.SEVENTV_ID_PATTERN,
+        "SHOWS_MAX": party.SHOWS_MAX,
+        "STICKER_BUDGET": stickers.STICKER_BUDGET,
+        "STICKER_RATE_N": stickers.STICKER_RATE_N,
+        "STICKER_RATE_WIN_MS": int(stickers.STICKER_RATE_WIN_S * 1000),
+        "STICKER_S_MAX": stickers.STICKER_S_MAX,
+        "STICKER_S_MIN": stickers.STICKER_S_MIN,
+        "STICKER_S_STEP": stickers.STICKER_S_STEP,
+        "SUB_DEFAULTS": {
+            "font": party.SUB_FONTS[0],
+            "size": numbers["size"][0],
+            "color": party.SUB_COLORS["color"],
+            "bg": party.SUB_COLORS["bg"],
+            "opacity": numbers["opacity"][0],
+            "pos": numbers["pos"][0],
+        },
+        "SUB_FONT_NAMES": party.SUB_FONTS,
+        "SUB_RANGES": {name: (least, most) for name, (_, least, most) in numbers.items()},
+    }
+
+
+def literal(value: Limit, room: int, indent: str) -> str:
+    """The value as prettier writes it: a list on one line when that fits in `room`, an object never."""
+    if isinstance(value, str):
+        return "'%s'" % value.replace("\\", "\\\\").replace("'", "\\'")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, (int, float)):
+        return str(value)
+    inner = indent + "  "
+    if isinstance(value, Mapping):
+        lines = ["%s%s: %s" % (inner, k, literal(v, WIDTH - len(inner) - len(k) - 3, inner)) for k, v in value.items()]
+        return "{\n%s\n%s}" % (",\n".join(lines), indent)
+    items = [literal(v, WIDTH - len(inner) - 1, inner) for v in value]
+    line = "[%s]" % ", ".join(items)
+    if len(line) <= room:
+        return line
+    return "[\n%s\n%s]" % (",\n".join(inner + item for item in items), indent)
+
+
+def limits() -> str:
+    out = [LIMITS_HEAD]
+    for name, value in limit_table().items():
+        fixed = "" if isinstance(value, (str, int, float)) else " as const"
+        start = "export const %s = " % name
+        out.append("%s%s%s;\n" % (start, literal(value, WIDTH - len(start) - len(fixed) - 1, ""), fixed))
+    return "".join(out)
+
+
+class Writer:
     def __init__(self) -> None:
         self.seen: dict[str, object] = {}
         self.out: list[str] = []
 
     def ts(self, t: object) -> list[str]:
-        """One Python type as TypeScript: the members of a union, most often one."""
         if isinstance(t, type) and t in SIMPLE:
             return [SIMPLE[t]]
         if is_shape(t) or isinstance(t, typing.TypeAliasType):
             self.declare(t)
             return [t.__name__]
         origin, args = typing.get_origin(t), typing.get_args(t)
-        if origin in (messages.Unchecked, messages.Sent):  # a T from an honest page, which ours is
+        if origin in (messages.Unchecked, messages.Sent):
             return self.ts(args[0])
         if origin is typing.Literal:
             return ["'%s'" % a if isinstance(a, str) else str(a).lower() for a in args]
@@ -63,10 +141,10 @@ class Writer:
             return
         self.seen[t.__name__] = t
         at = len(self.out)
-        self.out.append("")  # (keeps its place: what it names comes after it)
+        self.out.append("")
         if isinstance(t, type):
             self.out[at] = self.interface(t)
-        elif t.__name__ == "Json":  # what JSON.parse gives back
+        elif t.__name__ == "Json":
             self.out[at] = "export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };\n"
         else:
             self.out[at] = union("export type %s =" % t.__name__, self.ts(t.__value__), "  ")
@@ -76,8 +154,7 @@ class Writer:
         total = getattr(t, "__total__", True)
         if any(is_shape(b) and getattr(b, "__total__", True) is not total for b in types.get_original_bases(t)):
             raise TypeError("%s and what it extends differ in total=" % t.__name__)
-        # Not __required_keys__: it is wrong for a class whose module has its annotations as strings. The names are
-        # looked up in messages.py too, for those a module imports only for the type checker.
+        # Not __required_keys__: it is wrong for a class whose module has its annotations as strings.
         hints = typing.get_type_hints(t, localns=vars(messages), include_extras=True)
         for key, hint in hints.items():
             needed = total
@@ -90,7 +167,6 @@ class Writer:
 
 
 def union(start: str, members: list[str], indent: str) -> str:
-    """`start` and the union, on one line if it fits, else a member a line: as prettier has it."""
     line = "%s %s;\n" % (start, " | ".join(members))
     if len(line) <= WIDTH + 1:
         return line
@@ -107,7 +183,6 @@ def comment(doc: str | None) -> str:
 
 
 def protocol() -> str:
-    """The whole file."""
     w = Writer()
     for t in (messages.HelloIn, messages.PageMessage, messages.ServerMessage):
         w.declare(t)
@@ -122,5 +197,6 @@ def protocol() -> str:
 
 
 if __name__ == "__main__":
-    OUT.write_text(protocol(), encoding="utf-8", newline="\n")
-    print(OUT)
+    for out, text in ((OUT, protocol()), (LIMITS_OUT, limits())):
+        out.write_text(text, encoding="utf-8", newline="\n")
+        print(out)

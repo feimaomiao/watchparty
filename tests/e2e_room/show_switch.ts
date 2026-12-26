@@ -1,17 +1,3 @@
-// End-to-end: the room's shows from the main screen (the Show A / Show B room: Show B's
-// next stayed S2E19 though it was watched; Show A was paused mid-E8; no way to switch shows on the
-// stage). REAL watchparty (its own origin) and the REAL throwaway Jellyfin, one
-// headless Chrome signed in as wp-alice with Quick Connect. The room: the WP Show series + the WP Test
-// A movie, with the movie loaded and paused.
-//   1. healNext: the show's next, marked played in Jellyfin AFTER the room set it, moves on by itself
-//      when the page loads; 1b. one picked by hand after it was played (a rewatch) stays
-//   2. where an episode was left: the strip's tile says "· at m:ss" (wp-alice's Jellyfin resume point)
-//   3. the paused movie's title card has the room's shows in a strip, the movie's tile "On now"; a
-//      show's tile looks at it (Switch the room to this, Back to …); Back returns; Switch loads it
-//   4. the movie left at 3:00 keeps its place (Jellyfin's resume point, from the page's Stopped), and
-//      switching back to it from the show's card starts it there
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~1 min). By hand, with the throwaway Jellyfin (see room.ts's header):
-//   node tests/e2e_room/show_switch.ts        HEADED=1 shows the browser; WP_SHOT=dir saves screenshots.
 import type { Page } from 'playwright';
 import { readItem, readItems } from '../../web/src/shared/jellyfin.ts';
 import * as L from './lib.ts';
@@ -61,7 +47,7 @@ try {
   await A.evaluate(
     x =>
       window.__wpRoomApp.send({
-        type: 'room-meta', // (the whole list)
+        type: 'room-meta',
         shows: [{ series: x.series, next: x.e0 }, { movie: x.movie }]
       }),
     { series, e0, movie }
@@ -72,7 +58,6 @@ try {
   }, 5000);
   L.ck('0 the room lists the show (next E1, stamped) and the movie', !!set && set[0]?.next === e0, set);
 
-  // 1. watched after the room set it (as Jellyfin marks one left at 96%): moves on at the next load
   await L.sleep(1100);
   await L.jf('/Users/' + uid + '/PlayedItems/' + e0, ta, { method: 'POST' });
   await A.reload();
@@ -81,7 +66,6 @@ try {
     return l[0]?.next === e1 ? l : null;
   }, 15000);
   L.ck('1 a next watched since it was set moves on to the one after it', !!healed, healed || (await shows(A)));
-  // 1b. picked again by hand (a rewatch): stays, reload and all
   await A.evaluate(x => window.__wpRoomApp.send({ type: 'shows', op: 'next', series: x.series, next: x.e0 }), {
     series,
     e0
@@ -100,10 +84,8 @@ try {
     e1
   });
 
-  // (the movie, on now, paused at 3:00: what 4 leaves and comes back to)
   await A.evaluate(() => window.__wpRoomApp.seekRoom(180));
   await L.until(() => A.evaluate(() => Math.abs((window.__wpRoomApp.TL?.pos ?? 0) - 180) < 1), 5000);
-  // 2. wp-alice left E2 at 5:00 in Jellyfin
   await L.setPlace(ta, e1, 300);
   await A.reload();
   const t2 = await L.until(async () => {
@@ -127,7 +109,6 @@ try {
 
   const shot = L.camera(process.env.WP_SHOT);
   await shot(A, 'card.png');
-  // 3. look at the show, back, look again, switch
   await A.click('#wp-info-body .wp-info-tile[data-k="tile-0"]');
   const b3 = await L.until(async () => {
     const b = await buttons(A);
@@ -159,7 +140,6 @@ try {
   );
   L.ck("3 Switch: the room loads the show's next, at wp-alice's place in it", !!sw && Math.abs(sw.pos - 300) < 1, sw);
 
-  // 4. the movie kept its place, and the show's card switches back to it there
   const kept = await L.until(async () => {
     const it = await L.ask(readItem, '/Users/' + uid + '/Items/' + movie, ta);
     const s = (it.UserData?.PlaybackPositionTicks ?? 0) / 1e7;

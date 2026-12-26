@@ -1,6 +1,3 @@
-// What the pages put on `window`, for the scripts here that run code in one. To the pages a hook may not be there yet; a
-// test that takes one from a page without it is to fail, so here each is there (`window` is Window & typeof globalThis).
-// What a test puts on a page itself it declares in its own file, under a name no other test has: all share one Window.
 import '../web/src/admin.tsx';
 import '../web/src/call.ts';
 import '../web/src/copies/window/settings.ts';

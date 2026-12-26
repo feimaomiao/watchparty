@@ -3,10 +3,6 @@ import { cn } from 'cn';
 import { useRef, type ReactElement } from 'react';
 import { usePopupPlace } from './use-container.ts';
 
-/**
- * A few words over `children` (one element) while the mouse or the keyboard's focus is on it. A screen reader gets them
- * as its description, or as its name with `names`, for a button that is only an icon.
- */
 export function Tooltip({
   text,
   names,

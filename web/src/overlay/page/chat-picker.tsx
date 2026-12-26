@@ -1,4 +1,3 @@
-// The chat's emote picker (picker/), in the form (form.tsx), open while chat.picker says so: what a pick does here.
 import { leaveForm, openPicker, Picker, type PickerPlace } from '../../picker/picker.tsx';
 import type { What } from '../../picker/sections.ts';
 import { host } from '../../room/host.ts';
@@ -21,12 +20,9 @@ function pick(what: What): void {
     picker.go('list');
     return;
   }
-  // (Recent has pictures only: it finds a name in the emote map, and an emoticon is in none)
   if ('emote' in what) noteRecent(what.emote);
   insertText(('emote' in what ? what.emote : 'emoticon' in what ? what.emoticon.name : what.glyph) + ' ');
 }
-// The form takes the picker's place until it's saved or given up. A click elsewhere only hides both, and what was
-// filled in stays.
 function add(mine: boolean): void {
   if (!state.panel) return;
   const node = get(state.panel, 'emotepicker');
@@ -57,7 +53,6 @@ export function togglePicker(panel: HTMLElement): void {
   show({ picker: true });
   openPicker(get(panel, 'emotepicker'), picker);
 }
-/** What else closes it: a press outside, and Escape in the panel, as a picked emote leaves the focus in the message. */
 export function wirePicker(panel: HTMLElement): void {
   panel.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !chat.get().picker) return;

@@ -1,5 +1,3 @@
-// A row of the page's Settings, whoever draws the part it is in (room.css .wp-set-item): its name, with at most a short
-// line about it, at the left, and its control at the right.
 import { cn } from 'cn';
 import type { ComponentProps, ReactNode } from 'react';
 import { Checkbox } from './checkbox.tsx';
@@ -9,7 +7,6 @@ import { useHeld } from './use-held.ts';
 interface Said {
   label: ReactNode;
   note?: ReactNode;
-  /** The line is a warning. */
   warn?: boolean;
 }
 const Name = ({ label, note, warn }: Said) => (
@@ -28,7 +25,6 @@ export function Setting({ label, note, warn, className, children, ...props }: Sa
   );
 }
 
-/** One that is on or off: all of the row is its label. */
 export function SettingTick({
   label,
   note,
@@ -43,7 +39,6 @@ export function SettingTick({
   disabled?: boolean;
   onTick: (on: boolean) => void;
   hidden?: boolean;
-  /** The row's data-wp. */
   row?: string;
 }) {
   return (
@@ -54,16 +49,12 @@ export function SettingTick({
   );
 }
 
-/** What is chosen of a list, and all of it. */
 export interface Choice {
   readonly value: string;
   readonly options: readonly (readonly [value: string, text: string])[];
 }
 
-/**
- * A list to choose from. While it has the focus it stays as it is, and may be open: a browser closes one whose options
- * change under it. A new one is there once the focus has gone.
- */
+// A browser closes an open list whose options change under it.
 export function Choose({
   choice,
   onPick,

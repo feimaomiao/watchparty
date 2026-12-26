@@ -1,23 +1,3 @@
-#!/usr/bin/env python3
-"""Post-deploy smoke test for watchparty server-side identity + replies.
-
-Drives a real WebSocket against the live server: sets a nickname and a deliberately
-dark color (to prove the server's legibility lift), sends a message, replies to it,
-and reports what came back, in a throwaway party room (room:deploycheck<random>, deleted again at the end,
-so the homepage doesn't keep it). Exits non-zero (assert) if the join handshake, the color lift,
-or the reply quote is wrong.
-
-With Jellyfin sign-in checks on (config jellyfinAuth, the default) a hello needs a real
-Jellyfin user's access token. Without WP_SMOKE_TOKEN the script can only check that a hello WITHOUT
-one is refused: it says SMOKE PARTIAL and exits 3, never OK. With it, the full check runs as that
-user, and their color is put back afterwards.
-
-Usage:
-  .venv/bin/python tests/deploy_smoke.py                          # the live server on :8770
-  .venv/bin/python tests/deploy_smoke.py http://127.0.0.1:9999/ws  # any other instance
-  WP_SMOKE_TOKEN=<a Jellyfin access token> .venv/bin/python tests/deploy_smoke.py
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -34,13 +14,11 @@ if TYPE_CHECKING:
     from watchparty.jsonfile import Json
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8770/ws"
-# a party room id ([a-z0-9]{6,32}: the server refuses any other group), new each run: a deleted room's
-# id is refused for 10 minutes (rooms.ROOM_DELETED_HOLD_S), and this one is deleted at the end
 RID = "deploycheck" + "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(6))
 GROUP = "room:" + RID
 USER = "__deploycheck__"
 TOKEN = os.environ.get("WP_SMOKE_TOKEN", "")
-PARTIAL = 3  # the exit code when only the refusal was checked (1 is a failed check)
+PARTIAL = 3
 
 
 async def recv(ws: aiohttp.ClientWebSocketResponse, want: str, timeout: float = 5) -> dict[str, Json]:
@@ -76,12 +54,10 @@ async def main() -> int:
             out["joined_nick"] = j.get("nick")
             out["joined_color"] = j.get("color")
 
-            # a control-frame color change, deliberately below the legibility floor
             await ws.send_str(json.dumps({"type": "color", "color": "#000010"}))
             p = await recv(ws, "profile")
             out["profile_color"] = p.get("color")
 
-            # parent message, then a reply to it
             await ws.send_str(json.dumps({"type": "msg", "text": "parent line"}))
             parent = await recv(ws, "msg")
             out["parent_id"] = parent.get("id")
@@ -94,16 +70,14 @@ async def main() -> int:
                 child = await recv(ws, "msg")
             out["replyTo"] = child.get("replyTo")
 
-            # an unknown parent id must still deliver the message, quote dropped
             await ws.send_str(json.dumps({"type": "msg", "text": "orphan", "replyTo": "999999"}))
             orphan = await recv(ws, "msg")
             while orphan.get("text") != "orphan":
                 orphan = await recv(ws, "msg")
             out["orphan_replyTo"] = orphan.get("replyTo")
-            if TOKEN:  # their own color back
+            if TOKEN:
                 await ws.send_str(json.dumps({"type": "color", "color": own_color}))
                 await recv(ws, "profile")
-        # the room goes again (its first hello made this user its creator, who may delete it)
         who = {"X-Jellyfin-Token": TOKEN} if TOKEN else {"X-Watchparty-User": USER}
         base = URL.replace("ws://", "http://", 1).replace("wss://", "https://", 1).rsplit("/ws", 1)[0]
         async with s.delete(base + "/rooms/" + RID, headers=who) as r:

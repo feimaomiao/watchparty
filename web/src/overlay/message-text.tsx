@@ -1,5 +1,3 @@
-// What a message says, as every place draws it: the chat, a quote, a pop-up over the picture. Nothing a person wrote is
-// ever markup: it is text, and a link's address is one that splitLink let through.
 import type { ReactNode } from 'react';
 import type { NamedEmote, Token } from './app.ts';
 import { groupEmoteStacks } from './emotes.ts';
@@ -13,7 +11,7 @@ function Picture({
   onGone
 }: {
   of: NamedEmote;
-  over?: boolean; // it lies over the one before it
+  over?: boolean;
   width?: number | undefined;
   onGone?: (() => void) | undefined;
 }) {
@@ -25,7 +23,7 @@ function Picture({
       referrerPolicy={klipyUrl(e.url) ? 'no-referrer' : undefined}
       srcSet={e.srcset}
       src={e.url}
-      width={e.gif ? (e.w ?? 0) : undefined} // (their ratio reserves its place before it has loaded)
+      width={e.gif ? (e.w ?? 0) : undefined}
       height={e.gif ? (e.h ?? 0) : undefined}
       style={width ? { width } : undefined}
       onError={onGone}
@@ -51,11 +49,6 @@ function word(value: string, names: string[], key: number): ReactNode {
   );
 }
 
-/**
- * `tokens`: tokenizeEmotes() of a text, or gifTokens() of an attached GIF, which are its name once the picture is gone.
- * `names`: what calls the viewer, tinted; none in a quote. `large`: a GIF that is all of it is as large as the chat
- * shows one. `onGone`: its picture doesn't load.
- */
 export function MessageText({
   tokens,
   names = [],

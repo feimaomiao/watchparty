@@ -1,4 +1,3 @@
-// What /admin does: what is typed, Save, and the questions it asks. The components (app.tsx) draw what is in the store.
 import { thrown } from '../shared/errors.ts';
 import { parseJson } from '../shared/json.ts';
 import { flag, number, shape, text } from '../shared/shape.ts';
@@ -27,7 +26,6 @@ import {
   type TextId
 } from './settings.ts';
 
-/** A line that says how something went. */
 export interface Line {
   readonly text: string;
   readonly tone?: 'ok' | 'bad';
@@ -39,25 +37,20 @@ export interface State {
   readonly saved: Payload;
   readonly status: Status;
   readonly errors: ReadonlyMap<FieldId, string>;
-  /** The field the last save was refused for: a new object each time, so that each time it gets the focus. */
   readonly refused: { readonly el: FieldId } | null;
   readonly saving: boolean;
-  /** Beside every Save: why it wasn't saved. */
   readonly note: string;
   readonly signedOut: boolean;
-  /** What this browser found at the Jellyfin address. */
   readonly jellyfin: Line | null;
   readonly refreshing: boolean;
   readonly refreshed: Line | null;
   readonly toast: { readonly text: string; readonly on: boolean };
 }
 
-/** The pages with something on them that isn't saved. */
 export const unsaved = ({ draft, secrets, saved }: State): ReadonlySet<Page> =>
   changedPages(payload(draft, secrets), saved);
 
 export interface Admin {
-  /** The settings as the page came with them. */
   readonly first: Settings;
   readonly store: Readable<State>;
   readonly type: (id: TextId, value: string) => void;
@@ -72,7 +65,6 @@ const readJellyfin = shape({ Id: text }, { ServerName: text });
 const readSaved = shape({}, { error: text, secrets: shape({}, secretFlags) });
 const readRefreshed = shape({}, { ok: flag, changed: flag, emoteRev: number, count: number });
 
-/** `show`: puts a page on the screen, for a field on it that was refused. */
 export function createAdmin(page: AdminPage, session: Session, show: (page: Page) => void): Admin {
   const draft = drafted(page.settings),
     secrets = secretsOf(page.kept);
@@ -92,7 +84,6 @@ export function createAdmin(page: AdminPage, session: Session, show: (page: Page
     toast: { text: '', on: false }
   });
 
-  /** What was wrong with a field goes once it is edited. */
   function without(id: FieldId): ReadonlyMap<FieldId, string> {
     const { errors } = store.get();
     return errors.has(id) ? new Map([...errors].filter(([k]) => k !== id)) : errors;
@@ -110,21 +101,15 @@ export function createAdmin(page: AdminPage, session: Session, show: (page: Page
     toastTimer = setTimeout(() => store.set({ toast: { text: said, on: false } }), 3300);
   }
 
-  /** The lines the server writes, again: after a save, and once it has asked 7TV. */
   async function refreshStatus() {
     try {
       const r = await session.fetch(here(), { cache: 'no-store' });
       if (!r.ok) return;
       const now = pageData(new DOMParser().parseFromString(await r.text(), 'text/html'));
       if (now) store.set({ status: now.status });
-    } catch {} // (the ones there stay)
+    } catch {}
   }
 
-  /**
-   * The Jellyfin address, asked from this browser as viewers' browsers will ask it: its server Id goes with the save, so
-   * the server can tell the same Jellyfin when it has to find its own way to it. undefined: this browser can't say,
-   * and the Id that is saved stays (an address no browser checked can't take it away).
-   */
   async function jellyfinFromHere(url: string): Promise<string | undefined> {
     store.set({ jellyfin: url ? { text: `Asking Jellyfin at ${url} from this browser…` } : null });
     if (!url) return '';
@@ -159,7 +144,6 @@ export function createAdmin(page: AdminPage, session: Session, show: (page: Page
     });
   }
 
-  /** What was sent is saved now; what was typed since then isn't. `draft`: the fields as they were sent. */
   function kept(draft: Draft, sent: Payload, answer: ReturnType<typeof readSaved>) {
     const { secrets } = store.get(),
       now = payload(store.get().draft, secrets),
@@ -187,8 +171,6 @@ export function createAdmin(page: AdminPage, session: Session, show: (page: Page
     } catch {
       return refuse('the server could not be reached');
     }
-    // it ended and could not be renewed (a typed one, or no administrator any more): what is typed here stays, and
-    // signing in again in another tab makes Save work in this one
     if (r.status === 401) return store.set({ signedOut: true });
     const answer = readSaved(parseJson(await r.text().catch(() => '')));
     if (r.ok && answer) return kept(draft, sent, answer);

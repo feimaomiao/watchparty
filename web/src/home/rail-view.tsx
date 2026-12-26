@@ -1,6 +1,3 @@
-// A row of cards, a page of them at a time: as many side by side as fit (room.css --wp-card-min), in one row, or two on
-// a tall narrow screen (--wp-rows). ‹ ›, the arrow keys and a swipe turn it. The pages out of view are out of the
-// keyboard's reach.
 import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Icon } from '../ui/icon.tsx';
 import { drawNow } from '../ui/draw.ts';
@@ -18,17 +15,16 @@ export function Rail({
 }: {
   heading: string;
   cards: readonly { readonly key: string; readonly card: ReactNode }[];
-  /** The cards moved. */
   slid: () => void;
 }) {
   const view = useRef<HTMLDivElement>(null),
     track = useRef<HTMLDivElement>(null),
     pager = useRef<HTMLDivElement>(null),
     touch = useRef<{ x: number; y: number } | null>(null),
-    refocus = useRef<number | null>(null); // the card with the keyboard, while the pages are made again
+    refocus = useRef<number | null>(null);
   const [fit, setFit] = useState<Fit>(ONE),
     [gap, setGap] = useState(0),
-    [at, setAt] = useState(0); // the card that has to be in view
+    [at, setAt] = useState(0);
   const { page, pages, per } = pagingOf(cards.length, fit, at);
   const links = () => [...(track.current?.querySelectorAll('a') ?? [])];
 
@@ -57,7 +53,6 @@ export function Rail({
     resized.observe(box);
     return () => resized.disconnect();
   }, []);
-  // (other pages now: the card with the keyboard has it back)
   useLayoutEffect(() => {
     if (refocus.current !== null) links()[refocus.current]?.focus({ preventScroll: true });
     refocus.current = null;
@@ -69,7 +64,6 @@ export function Rail({
     slid();
     setAt(next * per);
     drawNow();
-    // (the button that turned to the last page is off now: the keyboard stays on the row)
     const now = document.activeElement;
     if (now instanceof HTMLButtonElement && now.disabled)
       pager.current?.querySelector<HTMLElement>('button:enabled')?.focus();
@@ -87,7 +81,7 @@ export function Rail({
     e.preventDefault();
     if (Math.floor(to / per) !== page) slid();
     setAt(to);
-    drawNow(); // (what is out of view can't have the focus)
+    drawNow();
     all[to]?.focus({ preventScroll: true });
   }
   const turner = (icon: string, label: string, by: number, off: boolean) => (
@@ -134,7 +128,7 @@ export function Rail({
         }}
       >
         <div
-          key={per} // (a new one doesn't slide to where it is)
+          key={per}
           ref={track}
           className="wp-rail-track"
           style={{

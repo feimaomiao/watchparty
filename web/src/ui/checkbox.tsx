@@ -1,4 +1,3 @@
-// The browser's own checkbox, drawn by us: a label, a form, a keyboard and a screen reader know it as it is.
 import type { ComponentProps } from 'react';
 import { cn } from 'cn';
 

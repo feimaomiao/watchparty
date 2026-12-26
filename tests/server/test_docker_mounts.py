@@ -1,12 +1,4 @@
-"""No script mounts a folder of the host in a container.
-
-The throwaway Jellyfin did, and on Windows Docker Desktop asked the person at the screen about each folder
-(12 of them), would not start again once one had been deleted, and Jellyfin's database died on them.
-docker-compose.yml is not a script: which folder a host's data goes in is the host's to say.
-
-The whole text is read, not line by line: prettier and ruff put each argument of a long call on a line of
-its own. A mount that is all in one variable (-v "$MOUNT") can't be told from here.
-"""
+"""No script mounts a host folder: on Windows Docker Desktop asks about each, and Jellyfin's database dies on them."""
 
 import os
 import re
@@ -17,21 +9,18 @@ import pytest
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 FLAG = r"(?:-[diPqt]*v|--volume)"
 QUOTED = r""""[^"]*"|'[^']*'|`[^`]*`"""
-# in a shell: -v SRC:/DST, --volume=SRC:/DST, -itv SRC:/DST, -v"SRC:/DST", and SRC:/DST after a "\" and a new line
 SHELL = re.compile(
     r"(?:(?<![\w-])%s(?:=|(?:\s|\\\n)+|(?=[$/.~]))|(?<![\w\"'`-])%s(?=[\"'`]))((?:%s|\$\([^)]*\)|[^\s\"'`])+)"
     % (FLAG, FLAG, QUOTED)
 )
-# in a list of arguments: '-v', <an expression up to the next comma>
 LISTED = re.compile(r"([\"'`])%s\1,\s*((?:%s|\((?:[^()]|\([^()]*\))*\)|[^,\]\"'`()])+)" % (FLAG, QUOTED))
-MOUNT = re.compile(r""":["'`]?(?:[/$]|\s*\+)""")  # SRC:/DST, SRC:$DST, SRC + ':' + DST
-# Docker's own rule for a volume's name; past a literal start a variable is only more of the name (Docker refuses a "/" there)
+MOUNT = re.compile(r""":["'`]?(?:[/$]|\s*\+)""")
+# Docker refuses a "/" in a volume's name.
 NAMED = re.compile(r"""[rfbu]{0,2}["'`]?[A-Za-z0-9][\w.-]+(?:\$\w+[\w.-]*)?["']?:""")
 BIND = re.compile(r"""\btype["']?\s*[=:]\s*["']?bind\b""", re.I)
 
 
 def host_folders(text: str) -> list[tuple[int, str]]:
-    """Each mount of a host folder: its line, and what is mounted."""
     args = [(m.start(), m[1]) for m in SHELL.finditer(text)] + [(m.start(), m[2]) for m in LISTED.finditer(text)]
     found = [(at, a.strip()) for at, a in args if MOUNT.search(a) and not NAMED.match(a)]
     found += [(m.start(), m[0]) for m in BIND.finditer(text)]
@@ -66,7 +55,6 @@ def host_folders(text: str) -> list[tuple[int, str]]:
         "spawn('docker', ['run', '-v', dir + ':/media', image])",
         "['docker', 'run', '-v', `${dir}/tv:/tv`]",
         "['docker', 'run', '--volume=' + dir + ':/tv']",
-        # as prettier and ruff write a long call
         "execFileSync('docker', [\n  'run',\n  '-v',\n  dir + '/media:/media',\n  image\n]);",
         "execFileSync('docker', [\n  'run',\n  '-v',\n  path.join(os.tmpdir(), 'x') + ':/media',\n  image\n]);",
         "execFileSync('docker', [\n  'run',\n  '-v',\n  dir + ':' + target,\n  image\n]);",

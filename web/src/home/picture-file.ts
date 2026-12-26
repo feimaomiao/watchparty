@@ -1,4 +1,3 @@
-// A picture's file on a canvas, and the square of it that is kept.
 import { PIC_PX, PIC_ZOOM, type Placing } from './picture.ts';
 
 const LONGEST = 8192; // what a canvas can be, on a phone too
@@ -10,7 +9,6 @@ function pen(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   g.imageSmoothingQuality = 'high';
   return g;
 }
-/** At the size its closest zoom needs: a phone's 48 MP would be drawn again at every step. */
 export async function openPicture(file: Blob): Promise<HTMLCanvasElement> {
   const url = URL.createObjectURL(file),
     img = new Image();

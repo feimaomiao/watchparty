@@ -1,16 +1,14 @@
-// What the call's view on the page (web/src/callview/) decides and says, without the page. Run: node
-// tests/web/test-callview-logic.ts. How it looks and what it does on a page: tests/harness/render-test-call*.html.
 import assert from 'node:assert';
-import { PhotoError, joinCancelled, joinFailure, noMedia, photoFailure } from '../../web/src/call/errors.ts';
+import { joinCancelled, joinFailure, noMedia, photoError, photoFailure } from '../../web/src/call/errors.ts';
 import { moreChips } from '../../web/src/callview/chips.ts';
 import { FLY_MS, onScreen, setOff, step } from '../../web/src/callview/flight.ts';
 import { readSpot, spotKey, spotText, spotWidth } from '../../web/src/callview/spots.ts';
+import type { TileTrouble } from '../../web/src/overlay/app.ts';
 import { isLive, judged, sayAgain, videoArriving, type Look } from '../../web/src/callview/watch.ts';
 import * as words from '../../web/src/callview/words.ts';
 import { dict } from '../../web/src/shared/dict.ts';
 import { person } from './call-snapshot.ts';
 
-// ---- who somebody is: shown by the nickname, kept by the account ----
 const bob = person({ name: 'Bobby', user: 'bob' });
 assert.strictEqual(words.nameOf(bob), 'Bobby');
 assert.strictEqual(words.nameOf({ name: '', user: 'bob' }), 'bob');
@@ -19,17 +17,14 @@ assert.strictEqual(words.whoOf('c1', bob), 'bob');
 assert.strictEqual(words.whoOf('c1', { name: 'Bobby', user: '' }), 'Bobby');
 assert.strictEqual(words.whoOf('c1', { name: '', user: '' }), 'c1');
 
-// ---- the Call button ----
 assert.strictEqual(words.callTitle({ state: 'idle', title: 'x' }), 'Start a call — voice or video');
 assert.strictEqual(words.callTitle({ state: 'live', title: 'Join Bob' }), 'Join Bob — voice or video');
 assert.strictEqual(words.callTitle({ state: 'in', title: 'In the call (2)' }), 'In the call (2)');
 
-// ---- a photo that wasn't taken, and a call that wasn't joined ----
 const photo = (reason: string) => words.noPhoto('Bob', reason);
 assert.strictEqual(photo('busy'), "Couldn't take a photo of Bob — their camera is busy.");
 assert.strictEqual(photo('new-reason'), "Couldn't take a photo of Bob — new-reason.");
 assert.strictEqual(photo(''), "Couldn't take a photo of Bob — it failed.");
-// the reason is another browser's word: never something of JavaScript's own
 assert.strictEqual(photo('constructor'), "Couldn't take a photo of Bob — constructor.");
 const page = { protocol: 'http:', host: 'example.test:8770' },
   noJoin = (name: string) => words.noJoin(joinFailure({ name }), page);
@@ -43,14 +38,13 @@ assert.deepStrictEqual([joinCancelled(), { name: 'constructor' }, null].map(join
   'other'
 ]);
 assert.deepStrictEqual([noMedia(true), noMedia(false)].map(joinFailure), ['unsupported', 'insecure']);
-assert.deepStrictEqual([new PhotoError('busy'), { reason: 'off' }, new Error('x'), null].map(photoFailure), [
+assert.deepStrictEqual([photoError('busy'), { reason: 'off' }, new Error('x'), null].map(photoFailure), [
   'busy',
   'off',
   '',
   ''
 ]);
 
-// ---- pure call: who switched it, said once and only as it happens ----
 const pure = { on: true, by: 'Bob', paused: true, live: true };
 assert.strictEqual(words.pureNote(undefined, pure), null, 'found on arrival');
 assert.strictEqual(words.pureNote(true, pure), null, 'no switch');
@@ -60,7 +54,6 @@ assert.strictEqual(words.pureNote(false, pure), 'Bob switched the call to pure c
 assert.strictEqual(words.pureNote(false, { ...pure, paused: false }), 'Bob switched the call to pure call');
 assert.strictEqual(words.pureNote(true, { ...pure, on: false }), 'Bob ended pure call');
 
-// ---- voices back at 100%: said for a new name, not for one that went ----
 const voices = [
   person({ name: 'Zoe', user: 'zoe', soundFallback: 'ctx' }),
   person({ name: '', user: 'ann', soundFallback: 'late' }),
@@ -72,7 +65,6 @@ assert.strictEqual(words.fallbackNames('Zoe,ann', voices.slice(0, 1)).fresh, fal
 assert.strictEqual(words.fallbackNames('Zo', voices.slice(0, 1)).fresh, true, 'part of a name is another name');
 assert.deepStrictEqual(words.fallbackNames('Zoe', []), { key: '', names: '', fresh: false });
 
-// ---- the device menus ----
 const mics = [
   { id: 'default', label: 'Default - Mic' },
   { id: 'a', label: 'Desk mic' },
@@ -85,7 +77,6 @@ assert.deepStrictEqual(words.deviceOptions('mic', mics, 'b'), [
 ]);
 assert.deepStrictEqual(words.deviceOptions('mic', mics, 'gone').at(-1), ['gone', '(chosen device — not connected)']);
 
-// ---- "+N", and the cameras it lists ----
 const peers = { c1: { ...bob, level: 0.2 }, c2: person({ name: '', user: 'constructor' }) };
 const none = dict<string>();
 assert.deepStrictEqual(moreChips([], true, peers, none), []);
@@ -102,7 +93,6 @@ assert.deepStrictEqual(
     ['u:constructor', 'constructor', 'constructor', 'push_pin', false]
   ]
 );
-// (somebody can be in the call twice, and a pick is for both)
 const twice = { a: peers.c1, b: peers.c1 };
 assert.deepStrictEqual(
   moreChips(['a', 'b'], true, twice, none).map(c => [c.key, c.text]),
@@ -112,7 +102,6 @@ assert.deepStrictEqual(
   ]
 );
 
-// ---- a camera's glide: it takes its time, waits for the picture, and never stays ----
 const fly = (every: number, readyAt: number) => {
   let way = setOff(1000);
   for (let now = 1000 + every; ; now += every) {
@@ -124,13 +113,11 @@ const fly = (every: number, readyAt: number) => {
 assert.deepStrictEqual(fly(20, 0), { over: 460, landed: 340 });
 assert.strictEqual(fly(20, 800).landed, 800, 'the tile has no picture yet: the stand-in stays');
 assert.ok(fly(20, Infinity).landed <= FLY_MS + 1200 + 20, '... but not for good');
-// a busy moment (a frame after 500 ms) takes it on by one step only
 assert.strictEqual(step(setOff(0), 500, true).way.at, 34);
 assert.ok(onScreen({ left: -50, top: 0, width: 60, height: 40 }, 800, 600));
 assert.ok(!onScreen({ left: -60, top: 0, width: 60, height: 40 }, 800, 600));
 assert.ok(!onScreen({ left: 10, top: 10, width: 0, height: 0 }, 800, 600));
 
-// ---- where a picture stands in the video tab ----
 assert.strictEqual(spotKey({ key: '__self', user: null }), 'wp_pop_self');
 assert.strictEqual(spotKey({ key: 'c1', user: 'bob' }), 'wp_pop_peer:bob');
 assert.strictEqual(spotKey({ key: 'c1', user: null }), 'wp_pop_peer:c1');
@@ -144,9 +131,9 @@ assert.strictEqual(spotWidth(2000, 900, 12), 876);
 assert.strictEqual(spotWidth(NaN, 900, 12), 320);
 assert.strictEqual(spotWidth(300, 100, 12), 160, 'a tiny window');
 
-// ---- the watchdog: two bad looks in a row, then it counts anew ----
-let look: Look = { frames: null, n: 0 };
-const heals = [['stuck'], [], ['stuck'], ['stuck'], ['stuck'], ['stuck']].map((flags, i) => {
+let look: Look = { frames: 'uncounted', n: 0 };
+const rounds: TileTrouble[][] = [['stuck'], [], ['stuck'], ['stuck'], ['stuck'], ['stuck']];
+const heals = rounds.map((flags, i) => {
   const j = judged(look, i, flags);
   look = j.look;
   return j.heal;

@@ -1,5 +1,3 @@
-// The copies' engine, as the window and the download settings know it (list.ts, settings.ts): what they show is in stores
-// of their own, and this is all they ask and all they do. The tests of the two give them one that is made up.
 import { host } from '../../room/host.ts';
 import { stop } from '../download.ts';
 import { loadIndex } from '../opening.ts';
@@ -36,7 +34,6 @@ export const engine = {
   host,
   toast,
   explain,
-  // the copies
   loadIndex,
   onScreen,
   remove,
@@ -45,7 +42,6 @@ export const engine = {
   markWatched,
   revoke,
   stop,
-  // what is set, and what follows from it
   pref,
   setPref,
   streamOnly,
@@ -59,7 +55,6 @@ export const engine = {
   cleanOn,
   GRACE_MS,
   movieMs,
-  // where they are, and how much room that has
   storeKind,
   supports,
   folderHandle,

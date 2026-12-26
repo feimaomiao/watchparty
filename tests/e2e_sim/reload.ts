@@ -1,17 +1,3 @@
-// A viewer reloads the room page. They must end up back in the room, watching, in step -- and the
-// room must wait for them (pause on drop) rather than play on without them.
-// real: Chrome's own autoplay rules, as a viewer whose browser doesn't yet trust the site has them
-// (the Playwright e2e tests start Chrome with autoplay allowed and can't see this). A reloaded page
-// may not start sound until it is clicked in: 2026-11-09 such a page said "ready", the room played on
-// and the viewer sat on "Click anywhere". Now it says ready for a start only once it may play
-// (room/sync/ soundReady), so the room waits for that viewer by name; bob clicks 4 s after his
-// page asks.
-//   1. bob reloads mid-movie            2. twice, 1.5 s apart
-//   3. while the room is paused; then alice presses play
-//   4. into a dead link (the reload itself fails; the link is back 45 s later: Chrome retries the page by
-//      itself, 5, 35 and 95 s in): the room plays on for DROP_GRACE_S (timeline.py), then waits for bob
-//   5. both reload at the same moment
-//   node tests/e2e_sim/reload.ts [real]      (lib.ts has the setup)
 import * as L from './lib.ts';
 import { Browser, type Tab } from './cdp.ts';
 import { flaky } from './flaky.ts';
@@ -41,7 +27,7 @@ try {
     return { a, b };
   };
   const inStep = (s: { a: Seen; b: Seen }) => s.a.paused === false && s.b.paused === false && L.apart(s.a, s.b) < 0.5;
-  if (real) await B.touch('#wp-video'); // bob has clicked in his page once, as anyone has by now
+  if (real) await B.touch('#wp-video');
   await A.click('#wp-pp');
   const st0 = await L.until(
     async () => {
@@ -53,7 +39,6 @@ try {
   );
   L.ck('both playing, in step', !!st0, await both().then(s => ({ a: s.a.t, b: s.b.t, bmsg: s.b.msg })));
   await L.sleep(5000);
-  // watch both screens from an event until they are in step again (or ms pass)
   async function follow(
     name: string,
     ms: number,
@@ -104,7 +89,7 @@ try {
         await B.touch('#wp-video');
       }
       if (s.a.paused) aStopped += dt;
-      else if (s.b.paused !== false) aRanAlone += dt; // alice's picture moving while bob's isn't
+      else if (s.b.paused !== false) aRanAlone += dt;
       if (
         opt.expectPaused
           ? s.a.paused && s.b.paused && (s.b.rs ?? 0) >= 3 && L.apart(s.a, s.b) < 0.5 && now - t0 > 3000
@@ -132,7 +117,6 @@ try {
     L.note(name, r);
     return r;
   }
-  // 1. bob reloads while it plays
   const r1 = await follow('1. bob reloads mid-movie', 40000, () => B.reload(), real ? { clickAfter: 4000 } : {});
   L.ck(
     '1. a reload mid-movie: bob is back, playing in step' +
@@ -157,7 +141,6 @@ try {
   };
   await rescue(r1);
   await L.sleep(4000);
-  // 2. bob reloads twice in a row
   const r2 = await follow(
     '2. bob reloads twice, 1.5 s apart',
     40000,
@@ -171,7 +154,6 @@ try {
   L.ck('2. two reloads in a row: back in step', r2.backInStepAfterS !== null && r2.aliceRanOnWithoutBobS < 1.5, r2);
   await rescue(r2);
   await L.sleep(4000);
-  // 3. the room is paused; bob reloads; then alice presses play
   await A.click('#wp-pp');
   await L.until(async () => {
     const s = await both();
@@ -192,7 +174,6 @@ try {
   );
   await rescue(r3b);
   await L.sleep(4000);
-  // 4. bob's link is down when he reloads (the reload itself fails), for longer than the room plays on
   const r4 = await follow(
     '4. bob reloads while his link is down (back after 45 s)',
     130000,
@@ -216,7 +197,6 @@ try {
   );
   await rescue(r4);
   await L.sleep(4000);
-  // 5. both reload at the same moment
   const r5 = await follow(
     '5. both reload at once',
     40000,

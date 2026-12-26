@@ -1,8 +1,4 @@
-// Every class a React view names is in ui-base.css. Tailwind says nothing about one it doesn't know, and web/src/ui/base.css
-// takes most of its own colors, shadows and radii away: text-white or shadow-lg would draw nothing. A wp- class may be
-// room.css's or chat-overlay.css's instead: what the page is laid out by, and what a view has in common with the scripts
-// still in web/.
-// Run: node tests/web/test-view-classes.ts
+// Tailwind says nothing about a class it doesn't know.
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,8 +9,6 @@ import { there } from './typed.ts';
 const { WEB_DIST } = toolchain;
 const SRC = path.join(import.meta.dirname, '../../web/src').replace(/\\/g, '/');
 
-// What has no rule there: the tests find an element by it, or another stylesheet has the rule (.material-icons, and
-// .bad in signin-view.tsx's own [&>.bad]).
 const HOOKS = [
   ...['bad', 'changed', 'clr', 'material-icons', 'nav', 'note', 'on', 'page', 'save', 'saveNote'],
   ...['wp-ed-row', 'wp-ed-movie'],
@@ -25,10 +19,6 @@ const HOOKS = [
   ...['wp-gs-more', 'wp-gifform', 'wp-gifform-pic', 'wp-gifform-name', 'wp-gifform-note']
 ];
 
-/**
- * word -> where it is written, for the classes in `files` (`made`: a file that is on no disk, for the test of this): what
- * a className is, and what cn() and cva() are given, through the names of constants. Something it can't read is an error.
- */
 function classes(files: string[], made = new Map<string, string>()) {
   const options: ts.CompilerOptions = {
     jsx: ts.JsxEmit.ReactJSX,
@@ -61,11 +51,8 @@ function classes(files: string[], made = new Map<string, string>()) {
     if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
     return symbol?.valueDeclaration;
   }
-  // What a component was given is read where it is written, which is where it is called className. A default value
-  // is written here.
-  const ofPart = (from: ts.Node) => ts.isParameter(from) && !ts.isCallExpression(from.parent.parent); // (LIST.map(x => ...))
+  const ofPart = (from: ts.Node) => ts.isParameter(from) && !ts.isCallExpression(from.parent.parent);
   const isGiven = (from: ts.Node): from is ts.BindingElement => ts.isBindingElement(from) && ofPart(from.parent.parent);
-  /** All that a component was given, or the rest of it: props, ...props. */
   function isProps(node: ts.Node) {
     const from = ts.isIdentifier(node) && declared(node);
     return !!from && (ofPart(from) || (isGiven(from) && !!from.dotDotDotToken));
@@ -93,7 +80,7 @@ function classes(files: string[], made = new Map<string, string>()) {
     } else if (ts.isPropertyAccessExpression(node) && node.name.text === 'className' && isProps(node.expression)) {
       return;
     } else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
-      take(node.expression); // (TONES[tone]: any of them)
+      take(node.expression);
     } else if (ts.isParenthesizedExpression(node) || ts.isJsxExpression(node)) {
       take(there(node.expression));
     } else if (calls(node, 'cn', 'cva')) {
@@ -110,7 +97,6 @@ function classes(files: string[], made = new Map<string, string>()) {
         unread(node);
     } else if (!/^(undefined|null|false)$/.test(node.getText())) unread(node);
   }
-  // { size: 'big', class: 'flex' }: the others say when
   function compound(node: ts.Expression) {
     if (!ts.isObjectLiteralExpression(node) || !node.properties.every(ts.isPropertyAssignment)) unread(node);
     for (const p of node.properties) if (/^class(Name)?$/.test(p.name.getText())) take(p.initializer);
@@ -131,10 +117,6 @@ function classes(files: string[], made = new Map<string, string>()) {
   return found;
 }
 
-/**
- * The classes a stylesheet has rules for: of each selector the first, as another one in it has none by that. `any`: each
- * of them, for a stylesheet written by hand.
- */
 function ruled(css: string, any = false) {
   const found = new Set<string>(),
     plain = css.replace(/\/\*[^]*?\*\/|(?<!\\)"[^"\n]*"/g, '');
@@ -153,7 +135,6 @@ const byHand = ['room.css', 'chat-overlay.css'].map(f => ruled(fs.readFileSync(p
 const has = (word: string) => base.has(word) || (word.startsWith('wp-') && byHand.some(sheet => sheet.has(word)));
 const unknown = (found: Map<string, string>) => [...found.keys()].filter(word => !HOOKS.includes(word) && !has(word));
 
-// ---- it finds one, wherever a view can have it ----
 const view = `${SRC}/made.tsx`;
 const inView = (body: string, top = '') =>
   classes(
@@ -191,7 +172,7 @@ for (const body of [
   '<p className={on.trim()} />',
   "<p className={cn({ 'text-white': on })} />",
   '<p className={gone} />',
-  '<p className={on} />', // (written as another prop, where nothing looks for classes)
+  '<p className={on} />',
   '<p className={cn(on)} />',
   '<p className={a} />;\nconst { a } = TONE',
   "<>{LIST.map(x => <p className={x.className} />)}</>;\nconst LIST = [{ className: 'text-white' }]",
@@ -201,7 +182,6 @@ for (const body of [
   '<Part tone="text-white" />;\nconst Part = (p: { tone: string }) => <p {...{ className: p.tone }} />'
 ])
   assert.throws(() => inView(body), /which classes are these/, body);
-// (what a component was given, and hands on: read where it is written)
 for (const body of [
   '<p className={className} />',
   '<Part className="flex" />;\nconst Part = (props: { className?: string }) => <p className={cn(props.className)} />',
@@ -215,13 +195,13 @@ const words: [word: string, is: boolean][] = [
   ['fle', false],
   ['hover:bg-ink/8', true],
   ['hover:bg-ink', false],
-  ['hidden', false], // (that is an attribute)
-  ['5', false], // (a number)
+  ['hidden', false],
+  ['5', false],
   ['15s', false],
-  ['bad', false], // (in another one's selector)
-  ['wp-set-item', true], // (room.css's)
-  ['wp-swatch--on', true], // (and there only together with another)
-  ['wp-emote-zw', true], // (chat-overlay.css's)
+  ['bad', false],
+  ['wp-set-item', true],
+  ['wp-swatch--on', true],
+  ['wp-emote-zw', true],
   ['wp-set-itme', false]
 ];
 for (const [word, is] of words) assert.strictEqual(has(word), is, word);
@@ -231,7 +211,6 @@ assert.deepStrictEqual(
   ['2xl:flex', 'space-x', 'a,b']
 );
 
-// ---- our views ----
 const views = fs
   .readdirSync(SRC, { recursive: true, encoding: 'utf8' })
   .filter(f => f.endsWith('.tsx'))

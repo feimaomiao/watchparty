@@ -1,11 +1,10 @@
-"""web/src/shared/protocol.gen.ts, the messages on /ws for the pages: it is what messages.py says, and tsc uses it."""
-
 from __future__ import annotations
 
 import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -15,7 +14,6 @@ from watchparty.messages import ServerMessage, message_types
 
 ROOT = Path(__file__).resolve().parents[2]
 SHARED = Path("web/src/shared")
-# How a page reads messages, a switch that names every one, those it leaves to others too; and how it sends them
 PAGE = """import { neverHeard, readServerMessage } from './shared/message.ts';
 import type { PageMessage } from './shared/protocol.gen.ts';
 export const ready = (rev: number): PageMessage => ({ type: 'tl-ready', rev });
@@ -37,18 +35,22 @@ export function hear(text: string): string {
 """
 
 
-def test_the_file_is_what_the_generator_makes() -> None:
-    have = gen_protocol.OUT.read_text(encoding="utf-8")
-    assert have == gen_protocol.protocol(), "run: node tests/toolchain.ts run tests/gen_protocol.py"
+@pytest.mark.parametrize(
+    ("out", "make"),
+    [(gen_protocol.OUT, gen_protocol.protocol), (gen_protocol.LIMITS_OUT, gen_protocol.limits)],
+    ids=["protocol", "limits"],
+)
+def test_the_file_is_what_the_generator_makes(out: Path, make: Callable[[], str]) -> None:
+    assert out.read_text(encoding="utf-8") == make(), "run: node tests/toolchain.ts run tests/gen_protocol.py"
 
 
 def tsc(here: Path, edit: tuple[str, str, str] | None) -> str:
-    """What tsc says of PAGE, once `edit` (a server file, what to replace, with what) is made and the types are too."""
     shutil.copytree(ROOT / "watchparty", here / "watchparty", ignore=shutil.ignore_patterns("__pycache__"))
     (here / "tests").mkdir()
     shutil.copy(ROOT / "tests/gen_protocol.py", here / "tests")
     shutil.copytree(ROOT / SHARED, here / SHARED)
     shutil.copy(ROOT / "tsconfig.json", here)
+    shutil.copy(ROOT / ".prettierrc.json", here)
     others = sorted(set(message_types(ServerMessage)) - {"present", "timeline"})
     page = PAGE % "".join("    case '%s':\n" % t for t in others)
     (here / "web/src/page.ts").write_text(page, encoding="utf-8")

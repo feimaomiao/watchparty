@@ -1,0 +1,6 @@
+[
+  { "by": "bob", "user": "bob", "roomBy": "alice", "may": true },
+  { "by": "bob", "user": "alice", "roomBy": "alice", "may": true },
+  { "by": "bob", "user": "carol", "roomBy": "alice", "may": false },
+  { "by": "bob", "user": "carol", "roomBy": null, "may": false }
+]

@@ -1,5 +1,3 @@
-// web/src/ui/ without its components: the store, and "Are you sure?". Run: node tests/web/test-ui-logic.ts
-// What they look like and do on a page: tests/harness/render-test-ui.html.
 import assert from 'node:assert';
 import { createAsk } from '../../web/src/ui/ask.ts';
 import { createStore, keepRows, picked } from '../../web/src/ui/store.ts';
@@ -22,13 +20,11 @@ assert.strictEqual(
   picked(store, s => s.none),
   undefined
 );
-picked(store, s => s.n); // (NaN is the same as itself here)
+picked(store, s => s.n);
 
-// what is made anew each time React would take for a change each time (use-store.ts)
 const anew: ((s: Kept) => object)[] = [s => s.list.filter(n => n > 1), s => ({ list: s.list }), s => s.none ?? []];
 for (const pick of anew) assert.throws(() => picked(store, pick), /made something new.*useMemo/);
 
-// a list made anew at every change: what says the same is the same object, so React leaves it alone
 const rowA = { key: 'a', name: 'A', n: 1 },
   rowB = { key: 'b', name: 'B', n: 2 };
 const rows = () => [{ ...rowA }, { ...rowB }];
@@ -44,15 +40,13 @@ assert.deepStrictEqual(
   ]
 );
 assert.ok(next[1] === was[0] && next[2] !== was[1]);
-// the same rows in another order, or fewer of them, are another list
 assert.deepStrictEqual(keepRows(was, rows().reverse()), [was[1], was[0]]);
 assert.deepStrictEqual(keepRows(was, [{ ...rowA }]), [was[0]]);
 assert.deepStrictEqual(keepRows(was, []), []);
 
-// "Are you sure?": one question at a time, and each has one answer
 const ask = createAsk(),
   heard: boolean[] = [];
-ask.answer(true); // (nothing was asked)
+ask.answer(true);
 const first = ask.sure({ title: 'Delete it?', yes: 'Delete' }).then(yes => heard.push(yes));
 assert.deepStrictEqual(ask.store.get(), { open: true, question: { title: 'Delete it?', yes: 'Delete' } });
 assert.strictEqual(await ask.sure({ title: 'And this?', yes: 'Delete' }), false);

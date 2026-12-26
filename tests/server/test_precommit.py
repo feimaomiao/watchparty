@@ -1,9 +1,3 @@
-"""The pre-commit hooks run the same ruff and prettier as the checkout.
-
-.pre-commit-config.yaml pins them on its own (ruff's hook repo, prettier's node env), so its versions must
-match uv.lock and package-lock.json, or the hook and `.venv/bin/ruff` / `npx prettier` format differently.
-"""
-
 from __future__ import annotations
 
 import json

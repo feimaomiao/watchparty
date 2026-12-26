@@ -1,10 +1,3 @@
-"""GIFs people add, to a room or to their own profile, and how a message or a sticker names one (pure helpers).
-
-Which files are taken, what they may be called, how many a set keeps. A set is a list in the order they were
-added: Gif is a room's (PartyRoom.gifs; room/roomgifs.py), OwnGif a person's (ProfileStore.gifs;
-room/mygifs.py).
-"""
-
 from __future__ import annotations
 
 import re
@@ -15,16 +8,14 @@ from urllib.parse import urlsplit
 
 from watchparty.filestore import FILE_ID_RE
 
-GIF_TYPES = {"gif": "image/gif", "webp": "image/webp"}  # ext -> what it is served as
-GIF_MAX = 8 * 1024 * 1024  # bytes, one file (web/src/gifs/names.ts says so before it sends one)
+GIF_TYPES = {"gif": "image/gif", "webp": "image/webp"}
+GIF_MAX = 8 * 1024 * 1024
 GIF_HEAD_MAX = 256 * 1024  # how far into a GIF its first frame may start: comments can go on for megabytes
-GIF_SIDE_MAX = 2048  # px: a small file can still unpack into a huge picture in every viewer's tab
-_NAME_RE = re.compile(r"[A-Za-z0-9_-]{2,32}")  # one word of a message: it is sent as its name, like an emote
+GIF_SIDE_MAX = 2048
+_NAME_RE = re.compile(r"[A-Za-z0-9_-]{2,32}")
 
 
 class Picture(TypedDict):
-    """A GIF kept on this server. id and ext name its file."""
-
     name: str
     id: str
     ext: str
@@ -64,15 +55,11 @@ class KlipyAttached(TypedDict):
     name: str
 
 
-# A GIF attached to a message or a sticker. `kind` says whose it is and so where its picture comes from. A
-# room's GIF needs none of this: its name draws it.
 type Attached = MineAttached | KlipyAttached
 
 
 @dataclass(frozen=True)
 class GifSet[G: OwnGif]:
-    """One kind of set of G: how much it holds, and how a refusal speaks of it."""
-
     most: int
     bytes_max: int
     has: str
@@ -84,8 +71,6 @@ MINE: GifSet[OwnGif] = GifSet(30, 50 * 1024 * 1024, "You have", "Your GIFs")
 
 
 class GifRefused(Exception):
-    """Why a GIF isn't added or removed: an HTTP status, and a sentence the page shows as it is."""
-
     def __init__(self, status: int, text: str) -> None:
         super().__init__(text)
         self.status, self.text = status, text
@@ -94,8 +79,7 @@ class GifRefused(Exception):
 def _gif_size(data: bytes) -> tuple[int, int] | None:
     """(width, height) a GIF87a/89a is drawn at, or None.
 
-    Its screen's, or its first frame's when that is larger (browsers grow the screen to it, so a 1x1 screen
-    could hide a huge one). Reads up to that frame's header: a file cut off before it is no picture.
+    The screen's size, or the first frame's when that is larger: browsers grow the screen to it.
     """
     w, h = int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
     if len(data) < 13:
@@ -115,7 +99,6 @@ def _gif_size(data: bytes) -> tuple[int, int] | None:
 
 
 def _webp_size(data: bytes) -> tuple[int, int] | None:
-    """(width, height) of a WebP, from its first chunk (VP8, VP8L or VP8X), or None."""
     kind, body = data[12:16], data[20:30]
     if kind == b"VP8 " and len(body) == 10 and not body[0] & 1 and body[3:6] == b"\x9d\x01\x2a":
         w, h = (int.from_bytes(body[k : k + 2], "little") & 0x3FFF for k in (6, 8))
@@ -129,7 +112,6 @@ def _webp_size(data: bytes) -> tuple[int, int] | None:
 
 
 def parse_gif(data: bytes) -> tuple[str, int, int] | None:
-    """(ext, width, height) of a GIF or a WebP, read from its headers (never decoded), or None."""
     if data[:6] in (b"GIF87a", b"GIF89a"):
         ext, size = "gif", _gif_size(data)
     elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
@@ -140,7 +122,6 @@ def parse_gif(data: bytes) -> tuple[str, int, int] | None:
 
 
 def check_file(data: bytes) -> tuple[str, int, int]:
-    """parse_gif for a file somebody adds: (ext, width, height), or GifRefused."""
     if len(data) > GIF_MAX:
         raise too_big()
     got = parse_gif(data)
@@ -156,7 +137,6 @@ def too_big() -> GifRefused:
 
 
 def check_set[G: OwnGif](kind: GifSet[G], gifs: Sequence[G], name: str, size: int = 0) -> None:
-    """GifRefused unless `gifs`, a set of that `kind`, can take one more called `name`, of `size` bytes."""
     if not _NAME_RE.fullmatch(name):
         raise GifRefused(400, "A name is 2 to 32 letters, digits, _ or -.")
     if any(g["name"].lower() == name.lower() for g in gifs):
@@ -172,7 +152,6 @@ def _whole(v: object, most: int) -> TypeGuard[int]:
 
 
 def _picture(g: object) -> Picture | None:
-    """The picture of a saved GIF, or None for anything the server can't have written."""
     if not isinstance(g, dict):
         return None
     name, fid, ext, w, h = (g.get(k) for k in ("name", "id", "ext", "w", "h"))
@@ -186,7 +165,6 @@ def _picture(g: object) -> Picture | None:
 
 
 def clean_gifs[G: OwnGif](kind: GifSet[G], v: object) -> list[G]:
-    """A saved set as it is held: a bad entry, or a name or file listed twice, costs only itself."""
     out: list[Gif | OwnGif] = []
     seen: set[str] = set()
     for g in v if isinstance(v, list) else []:
@@ -201,7 +179,6 @@ def clean_gifs[G: OwnGif](kind: GifSet[G], v: object) -> list[G]:
     return cast(list[G], out[: kind.most])
 
 
-# ---- a GIF attached to a message or a sticker ----
 KLIPY_HOSTS = {"static.klipy.com", "static1.klipy.com", "static2.klipy.com"}  # (docs.klipy.com/network-requirements)
 KLIPY_NAME_MAX = 100  # characters: a name here is KLIPY's title, any words
 _KLIPY_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,200}")
@@ -209,7 +186,6 @@ _PLAIN_URL_RE = re.compile(r"https://[A-Za-z0-9._~:/?=&%+@-]{1,500}")  # (nothin
 
 
 def _klipy(v: Mapping[str, object]) -> KlipyAttached | None:
-    """A GIF on KLIPY, or None for what its search can't have given."""
     gid, url, name, w, h = (v.get(k) for k in ("id", "url", "name", "w", "h"))
     if not (isinstance(gid, str) and _KLIPY_ID_RE.fullmatch(gid) and isinstance(name, str)):
         return None
@@ -223,11 +199,6 @@ def _klipy(v: Mapping[str, object]) -> KlipyAttached | None:
 
 
 def attach(asked: object, mine: Iterable[OwnGif], search_on: bool) -> Attached | None:
-    """What a client asks to attach -> what the room gets, or None.
-
-    Of the sender's own only the id is read: the rest is what their set (`mine`) says. One from KLIPY is the
-    sender's word, checked, and only taken while this server has the search.
-    """
     if not isinstance(asked, dict):
         return None
     if asked.get("kind") == "klipy":
@@ -241,7 +212,6 @@ def attach(asked: object, mine: Iterable[OwnGif], search_on: bool) -> Attached |
 
 
 def clean_attached(v: object) -> Attached | None:
-    """A saved message's `gif`, or None. One from KLIPY stays when the search has gone since."""
     if not isinstance(v, dict):
         return None
     if v.get("kind") == "klipy":

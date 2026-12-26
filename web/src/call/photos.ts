@@ -1,11 +1,8 @@
-// Call photos (spec 2026-10-10 §3), like FaceTime's: taken by the SUBJECT's browser.
-// Everyone in the call must have photos on. I ask (call-photo-req); the server checks the room
-// and forwards to the subject, whose browser takes a still from its own camera at the camera's
-// biggest size and sends it back in base64 parts, relayed (never stored) to me only.
+import { PHOTO_PART_MAX_CHARS } from '../shared/limits.gen.ts';
 import type { PhotoEndIn, PhotoReqIn, PhotoReqOut } from '../shared/protocol.gen.ts';
 import type { PhotoFrame } from './app.ts';
 import { reapplyVideo, sizeConstraints } from './devices.ts';
-import { PhotoError } from './errors.ts';
+import { photoError } from './errors.ts';
 import { newCallId } from './pairing.ts';
 import { P2P_MAX, blobBase64, readPhotoNote, sendPhotoP2P } from './photo-channel.ts';
 import { photoSize, photosAllOn } from './picture.ts';
@@ -17,8 +14,8 @@ import type { Peer, Photo, PhotoOfMe } from './types.ts';
 import { emit, photoPending } from './view.ts';
 
 const PHOTO_MAX: Size = { w: 3840, h: 2160 };
-const PHOTO_PART = 192 * 1024; // base64 chars per call-photo-part frame (server cap 256 KB)
-const PHOTO_WAIT_MS = 20000; // a photo that hasn't arrived by then has failed
+const PHOTO_PART_CHARS = (PHOTO_PART_MAX_CHARS * 3) / 4;
+const PHOTO_WAIT_MS = 20000;
 
 function photoEvent(ev: PhotoOfMe): void {
   for (const heard of S.photoListeners) {
@@ -31,9 +28,9 @@ function photoEvent(ev: PhotoOfMe): void {
 }
 export function takePhoto(id: string): Promise<Photo> {
   const peer = S.peers[id];
-  if (!S.inCall || !peer) return Promise.reject(new PhotoError('not-in-call'));
-  if (!photosAllOn(S.members)) return Promise.reject(new PhotoError('not-everyone'));
-  if (photoPending(id)) return Promise.reject(new PhotoError('busy'));
+  if (!S.inCall || !peer) return Promise.reject(photoError('not-in-call'));
+  if (!photosAllOn(S.members)) return Promise.reject(photoError('not-everyone'));
+  if (photoPending(id)) return Promise.reject(photoError('busy'));
   const rid = 'ph-' + newCallId().slice(1, 24);
   return new Promise(function (resolve, reject) {
     const timer = setTimeout(function () {
@@ -46,15 +43,13 @@ export function takePhoto(id: string): Promise<Photo> {
     emit();
   });
 }
-// Settle one of my requests: with the photo, or failed (reason).
 export function endPhotoReq(rid: string, shot: Photo | null, reason = 'failed'): void {
   const rq = S.photoReq[rid];
   if (!rq) return;
   delete S.photoReq[rid];
   clearTimeout(rq.timer);
   if (shot) rq.resolve(shot);
-  else rq.reject(new PhotoError(reason));
-  // + how long from the click until the photo was here (its capture + both transfers)
+  else rq.reject(photoError(reason));
   wsSend({
     type: 'call-event',
     data: {
@@ -64,7 +59,6 @@ export function endPhotoReq(rid: string, shot: Photo | null, reason = 'failed'):
   });
   emit();
 }
-/** Whose photo it is. The roster knows them best; one who just left it is as their pair last had them. */
 function whose(id: string, peer: Peer | undefined): Pick<Photo, 'id' | 'user' | 'name'> {
   const m = memberOf(id);
   return {
@@ -89,7 +83,7 @@ export function onPhotoFrame(f: PhotoFrame): void {
     else endPhotoReq(f.rid, null, 'garbled');
     return;
   }
-  if (f.p2p) return; // (the bytes come on the photo channel: onPhotoData)
+  if (f.p2p) return;
   let blob: Blob;
   try {
     const raw = atob(rq.parts.join('')),
@@ -102,8 +96,6 @@ export function onPhotoFrame(f: PhotoFrame): void {
   }
   endPhotoReq(f.rid, { blob, w: f.w | 0, h: f.h | 0, ...whose(rq.id, S.peers[rq.id]) });
 }
-// Someone asked for a photo of me. My own setting, the room's and my camera decide; the photo
-// comes from my raw camera track (never what anyone receives), and I'm shown what was taken.
 function answerPhoto(f: PhotoReqOut): void {
   const rid = typeof f.rid === 'string' ? f.rid : '';
   if (!rid || !S.inCall) return;
@@ -135,8 +127,8 @@ function answerPhoto(f: PhotoReqOut): void {
       const sent = p2p
         ? sendPhotoP2P(ch, rid, shot)
         : blobBase64(shot.blob).then(function (b64) {
-            for (let i = 0, seq = 0; i < b64.length; i += PHOTO_PART, seq++)
-              wsSend({ type: 'call-photo-part', rid, seq, data: b64.slice(i, i + PHOTO_PART) });
+            for (let i = 0, seq = 0; i < b64.length; i += PHOTO_PART_CHARS, seq++)
+              wsSend({ type: 'call-photo-part', rid, seq, data: b64.slice(i, i + PHOTO_PART_CHARS) });
           });
       return sent.then(function () {
         const end: PhotoEndIn = { type: 'call-photo-end', rid, w: shot.w, h: shot.h };
@@ -165,7 +157,6 @@ function answerPhoto(f: PhotoReqOut): void {
       reportError('photo', e);
     });
 }
-// the requester's side: only for a request of mine to THIS peer
 export function onPhotoData(peer: Peer, d: unknown): void {
   const inn = peer.photoIn;
   if (d instanceof ArrayBuffer) {
@@ -193,9 +184,6 @@ export function onPhotoData(peer: Peer, d: unknown): void {
     endPhotoReq(inn.rid, { blob, w: inn.w, h: inn.h, ...whose(peer.id, peer) });
   }
 }
-// A still at the camera's biggest picture (photoSize): the live track is raised there, a settled
-// frame of the new size is taken (grabStill), then it goes back to the call's capture size
-// (S.capH) and every link's encoding is re-applied.
 function capturePhoto(): Promise<Shot> {
   const vt = track('video');
   if (!vt) return Promise.reject(new Error('no camera'));
@@ -213,7 +201,7 @@ function capturePhoto(): Promise<Shot> {
     caps = vt.getCapabilities?.() ?? {};
   } catch {}
   const big = 'applyConstraints' in vt ? photoSize(cur, caps, PHOTO_MAX) : null;
-  let want: Size | null = null; // what the camera was raised to, once it was
+  let want: Size | null = null;
   // Chrome restarts the camera at the bigger size only when no other page holds it (checked
   // 2026-10-10: shared, the track just stays as it was) -- so trust the track, not the promise
   const up = big

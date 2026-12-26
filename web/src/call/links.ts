@@ -1,4 +1,3 @@
-// What each link carries, looked at once a second (tick): the tiers, the camera's size, who has no pair yet.
 import type { MemberView } from '../shared/protocol.gen.ts';
 import { dict } from '../shared/dict.ts';
 import { lsSet } from '../shared/storage.ts';
@@ -30,18 +29,17 @@ import type { Tier } from './tiers.ts';
 import type { Kind, Peer } from './types.ts';
 import { GRACE_MS, emit } from './view.ts';
 
-const REFRESH_MS = 5000; // pressure + receive caps are re-sent this often (soft state)
-const FREE_HOLD_MS = 10000; // a free link stays free this long after it last was (episode changes)
-const CONNECT_MS = 20000; // a pair that never reached "connected" is rebuilt after this
+const REFRESH_MS = 5000;
+const FREE_HOLD_MS = 10000;
+const CONNECT_MS = 20000;
 const RECREATE_COOLDOWN_MS = 3000;
 
-// ---- adaptation: 1 Hz, per link ----
 function applyEnc(peer: Peer, kind: Kind, idx: number): void {
   const sender = peer.tx[kind]?.sender;
   if (!sender) return;
   const params = sender.getParameters(),
     e0 = params.encodings?.[0];
-  if (!e0) return; // not negotiated yet: retry next tick
+  if (!e0) return;
   const key = kind === 'video' ? 'v' : 'a',
     enc = encodingFor(key, idx, cameraLines());
   e0.active = enc.active;
@@ -78,8 +76,6 @@ export function tick(): void {
   applyVols();
   boostCheck(now);
   if (!S.admitted) return;
-  // Soft state: re-send pressure and receive caps every REFRESH_MS, so one lost or
-  // mis-ordered message can't pin a link low for the rest of the night.
   if (now - S.refreshedAt >= REFRESH_MS) {
     S.refreshedAt = now;
     S.sentPressure = -1;
@@ -101,7 +97,6 @@ export function tick(): void {
       closePeer(peer.id, 'connect timeout');
       continue;
     }
-    // my pressure throttles my upload; theirs throttles what I send into their downlink
     peer.adapt = nextTier(peer.adapt, Math.max(S.myPressure, peer.peerP), now);
     const eff = effectiveCap(up, peer.peerDown, peer.adapt);
     if (eff.v >= MAX.v) anyFull = true;
@@ -114,9 +109,6 @@ export function tick(): void {
   reconcile(now);
 }
 
-// Pure call is meant to be 1080p: say (call-event 'pure-link') what each direction runs at and
-// what holds it there, whenever that changes. On 2026-11-20/21 one ran at 540p for hours and the
-// logs could only say it was someone's setting, not whose nor since when.
 function notePureLink(peer: Peer, up: Tier, now: number): void {
   if (!S.pure || !peer.everConnected || peer.badSince !== null) {
     peer.pureLog = null;
@@ -136,10 +128,6 @@ function notePureLink(peer: Peer, up: Tier, now: number): void {
     });
 }
 
-// The camera runs at 720p unless someone is being sent 1080p (a pure-call viewer showing me
-// big) or call photos are on for everyone (holdForPhotos): then at 1080p, until
-// CAPTURE_HOLD_MS after the last such reason. The live track is
-// re-sized in place; a camera opened later (toggle, device switch) opens at S.capH.
 function manageCapture(anyFull: boolean, now: number): void {
   const tg = captureTarget(anyFull, S.fullAt, now);
   S.fullAt = tg.fullAt;
@@ -169,7 +157,6 @@ function manageCapture(anyFull: boolean, now: number): void {
 }
 function askAgain(vt: MediaStreamTrack | null, now: number): boolean {
   if (!vt || !S.cam || !vt.getCapabilities) return false;
-  // (no ask yet: a camera opened at this size; past the last one: never)
   if (S.capAsks && now - S.capAskedAt < (CAPTURE_AGAIN_MS[S.capAsks - 1] ?? Infinity)) return false;
   try {
     return captureShort(S.capH, vt.getSettings(), vt.getCapabilities());
@@ -177,28 +164,20 @@ function askAgain(vt: MediaStreamTrack | null, now: number): boolean {
     return false;
   }
 }
-// Every non-grace roster member we have no pair with gets one: rebuilds a pair after ICE loss,
-// a connect timeout or a lost first offer, with nobody clicking anything.
 function reconcile(now: number): void {
   for (const m of S.members) {
     if (unpaired(m) && now - (S.closedAt[m.id] ?? -Infinity) >= RECREATE_COOLDOWN_MS) ensurePeer(m.id, true);
   }
 }
-/** In the call now, and no pair of ours. */
 export function unpaired(m: MemberView): boolean {
   return m.id !== S.id && !m.grace && !S.peers[m.id];
 }
 
-// Per person: { callId: device px of THEIR picture } (see displayTier). People missing from the
-// map aren't on this screen. New peers start at MOVIE_V until the next report.
 export function setDisplayHeights(map: Record<string, number | undefined> | null | undefined): void {
   const px = (S.dispPx = map ?? dict<number>());
   for (const peer of pairs()) peer.displayV = displayTier(px[peer.id], receiveCeil(S.pure || S.free));
   sendDownCaps();
 }
-// Pure call on/off for THIS viewer (the overlay owns the setting), or the link free or not
-// (tick): moves the receive ceiling between 720p and 1080p and re-asks everyone with the sizes
-// last reported.
 function reCeil(): void {
   if (S.dispPx) setDisplayHeights(S.dispPx);
   else sendDownCaps();
@@ -216,7 +195,6 @@ function setFree(on: boolean): void {
   log('link free', on);
   reCeil();
 }
-// what's downloading here (linkFree): a copy, or a movie's parts in a burst (job() shows only the former)
 function copyComing(): boolean {
   try {
     const lc = window.__wpLocalCopy;

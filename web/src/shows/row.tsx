@@ -1,4 +1,3 @@
-// A row of a list of shows and movies: its name, and at the end what can be done with it.
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { Button, type ButtonProps } from '../ui/button.tsx';
@@ -15,7 +14,6 @@ export function RowHead({ name, className, children }: { name: string; className
   );
 }
 
-/** One that is only an icon. `title`: what it does; `of`: to which row, for a screen reader. */
 export function RowButton({
   icon,
   title,

@@ -1,4 +1,3 @@
-// ---- call UI (renders call.js snapshots into the dock, the column and the windows) ----
 import type { Snapshot } from '../call/view.ts';
 import { renderBadge } from '../overlay/page/badge.ts';
 import { state } from '../overlay/page/core.ts';
@@ -18,8 +17,6 @@ import { dropAllTiles } from './tiles.ts';
 import { closePop, popWin } from './video-tab.ts';
 import { reportTileHeal, syncPip } from './watchdog.ts';
 
-// Re-render after a settings change: renderCall when there is a snapshot (it re-applies the
-// layout first), else just the layout.
 export function relayout(): void {
   if (state.callSnap) renderCall(state.callSnap);
   else applyLayout();
@@ -35,7 +32,7 @@ export function renderCall(snap: Snapshot): void {
     area = state.callRoot;
   if (!p || !area) return;
   const fly = flyFrom(snap.inCall ? camPlace() : '');
-  applyLayout(); // moves the call area first, so everything below renders in place
+  applyLayout();
   renderDock(snap);
   p.classList.toggle('wp-in-call', snap.inCall);
   if (!snap.inCall) {
@@ -46,7 +43,6 @@ export function renderCall(snap: Snapshot): void {
     prefs = layoutPrefs(),
     floatMode = eff.videoMode === 'float';
   const now = Date.now();
-  // in the video tab (popOut): every picture goes to its stage, and this page's stays hidden
   const popW = popWin();
   document.body.classList.toggle('wp-callpop', !!popW);
   for (const k of syncPip()) reportTileHeal(k, ['pip-stale'], now);

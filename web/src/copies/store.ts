@@ -1,11 +1,12 @@
 import { dict } from '../shared/dict.ts';
 import { codeOf, thrown } from '../shared/errors.ts';
 import type { Item } from '../shared/jellyfin.ts';
-import { mergeIndex, noCopies, readIndexFile } from './index-file.ts';
+import { outOfSpace } from './cuts.ts';
+import { markedAt, mergeIndex, noCopies, readIndexFile } from './index-file.ts';
 import type { CopyIndex, CopyRecord, Merged } from './index-file.ts';
 import { emit } from './page.ts';
 import { liveRecord } from './pieces/state.ts';
-import { dirName, mimeOf, recPart, recState } from './record.ts';
+import { dirName, dirNameWith, mimeOf, recPart, recState } from './record.ts';
 import { canEstimate, storeKind } from './settings.ts';
 import type { StoreKind } from './settings.ts';
 import { err, resolved, st } from './state.ts';
@@ -19,16 +20,13 @@ interface PickedFolder extends Folder {
 const isPicked = (x: unknown): x is PickedFolder =>
   typeof x === 'object' && x !== null && 'queryPermission' in x && 'requestPermission' in x;
 
-// a movie in pieces' folder: its own, beside a whole copy of it (OWN_DIR_RE: swept if orphaned)
-// (not the one a whole copy of it has kept from when it came in pieces: that one goes with the copy)
 export function rollDir(item: Item): string {
   const d = dirName(item),
     c = st.idx?.copies[item.Id.toLowerCase()],
-    mk = (t: string) => d.replace(/ \[([0-9a-f]{8})\]$/, ' (' + t + ') [$1]');
+    mk = (t: string) => dirNameWith(d, t);
   return c?.dir === mk('in pieces') ? mk('in pieces 2') : mk('in pieces');
 }
 
-// -- storage: this browser's private storage (OPFS) or a picked folder --
 function idb(): Promise<IDBDatabase> {
   return new Promise((res, rej) => {
     const r = indexedDB.open('wp-local-copy', 1);
@@ -39,7 +37,6 @@ function idb(): Promise<IDBDatabase> {
     r.onerror = () => rej(r.error ?? err('idb'));
   });
 }
-/** What fn's request brought: whoever asked looks at it. */
 export function idbDo<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<unknown> {
   return idb().then(
     db =>
@@ -57,14 +54,12 @@ export function idbDo<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => ID
       })
   );
 }
-/** The folder picked, or null. */
 export function folderHandle(): Promise<PickedFolder | null> {
   return idbDo('readonly', s => s.get('folder')).then(h => (isPicked(h) ? h : null));
 }
 export function supports(kind: StoreKind): boolean {
   return kind === 'folder' ? 'showDirectoryPicker' in window : !!navigator.storage?.getDirectory;
 }
-// the store's root directory; interactive (a click) may ask for folder permission
 export function root(interactive: boolean, kind: StoreKind = storeKind()): Promise<Folder> {
   if (!supports(kind)) return Promise.reject(err('unsupported'));
   if (kind === 'browser')
@@ -81,10 +76,7 @@ export function root(interactive: boolean, kind: StoreKind = storeKind()): Promi
     });
   });
 }
-// strict (a merge): only a missing file is an empty index; anything else unreadable rejects, as
-// an empty one would make every copy look deleted by another tab. An index with a record this page
-// can't read (badrecord) rejects always, and is never written over: the other copies in it are good
-export function readIndex(dir: Folder, strict: boolean): Promise<CopyIndex> {
+export function readIndex(dir: Folder): Promise<CopyIndex> {
   return dir
     .getFileHandle('index.json')
     .then(h => h.getFile())
@@ -96,12 +88,16 @@ export function readIndex(dir: Folder, strict: boolean): Promise<CopyIndex> {
       throw err(typeof said === 'object' && said && 'copies' in said && said.copies ? 'badrecord' : 'badindex');
     })
     .then(null, (e: unknown) => {
-      if (codeOf(e) === 'badrecord' || (strict && thrown(e).name !== 'NotFoundError')) throw e;
+      if (thrown(e).name !== 'NotFoundError') throw e;
       return noCopies();
     });
 }
-// Other tabs write the same index (mergeIndex): a save reads it first, under a lock all tabs
-// share, and then tells them (BroadcastChannel) so they take it in before their next save.
+export function readIndexOrEmpty(dir: Folder): Promise<CopyIndex> {
+  return readIndex(dir).then(null, (e: unknown) => {
+    if (codeOf(e) === 'badrecord') throw e;
+    return noCopies();
+  });
+}
 let idxWrites: Promise<void> = resolved(),
   idxBase = dict<string>(),
   chan: BroadcastChannel | null = null;
@@ -111,7 +107,6 @@ function snapBase(idx: CopyIndex): void {
   for (const [k, r] of Object.entries(idx.rolls)) idxBase['roll:' + k] = JSON.stringify(r);
 }
 const canLock = (): boolean => !!navigator.locks?.request;
-/** What this browser's tabs hold in common, while fn is at work: a browser without locks goes on without. */
 export async function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
   return canLock() ? navigator.locks.request(name, fn) : fn();
 }
@@ -119,13 +114,12 @@ function takeMerged(idx: CopyIndex, m: Merged): void {
   idx.copies = m.copies;
   idx.done = m.done;
   idx.rolls = m.rolls;
-  const j = st.job; // a download under way keeps writing to its own record
+  const j = st.job;
   if (j?.rec && m.copies[j.itemId]) m.copies[j.itemId] = j.rec;
-  const r = liveRecord(); // (and so does the movie held in pieces now)
+  const r = liveRecord();
   if (r) m.rolls[r.itemId] = r;
-  for (const [k, at] of Object.entries(idx.done)) if (Date.now() - Math.abs(at) > 180 * 86400000) delete idx.done[k];
+  for (const [k, at] of Object.entries(idx.done)) if (Date.now() - markedAt(at) > 180 * 86400000) delete idx.done[k];
 }
-/** A whole copy of it is here. */
 export const savedHere = (id: string): boolean => recState(st.idx?.copies[String(id).toLowerCase()]) === 'done';
 export function saveIndex(): Promise<void> {
   const kind = storeKind();
@@ -134,14 +128,14 @@ export function saveIndex(): Promise<void> {
       if (!st.idx) return;
       return withLock('wp-lc-index', () =>
         root(false, kind).then(dir =>
-          readIndex(dir, true)
+          readIndex(dir)
             .then(null, (e: unknown) => {
               if (codeOf(e) === 'badrecord') throw e;
               return null;
             })
             .then(disk => {
-              if (!st.idx || storeKind() !== kind) return; // (switched stores meanwhile)
-              if (disk) takeMerged(st.idx, mergeIndex(disk, st.idx, idxBase)); // (unreadable: this tab's index, as is)
+              if (!st.idx || storeKind() !== kind) return;
+              if (disk) takeMerged(st.idx, mergeIndex(disk, st.idx, idxBase));
               snapBase(st.idx);
               const snap = JSON.stringify(st.idx);
               return dir
@@ -156,14 +150,13 @@ export function saveIndex(): Promise<void> {
     .catch(() => {});
   return idxWrites;
 }
-// another tab saved: take its changes in (this tab's own unsaved ones stay its own)
 function refreshIndex(): Promise<void> {
   const kind = storeKind();
   idxWrites = idxWrites
     .then(() => {
       if (!st.idx) return;
       return root(false, kind)
-        .then(dir => readIndex(dir, true))
+        .then(dir => readIndex(dir))
         .then(disk => {
           if (!st.idx || storeKind() !== kind) return;
           const m = mergeIndex(disk, st.idx, idxBase);
@@ -181,7 +174,6 @@ function tell(msg: { idx: StoreKind }): void {
     chan?.postMessage(msg);
   } catch {}
 }
-/** From now on this tab hears what the others save. */
 export function hearOthers(): void {
   try {
     chan = new BroadcastChannel('wp-local-copy');
@@ -195,11 +187,7 @@ export function useIndex(j: CopyIndex): void {
   st.idxErr = null;
   snapBase(j);
 }
-/** One for each item a tab is downloading (holdJob, heldJobs). */
 const JOB_LOCK = 'wp-lc-job:';
-/** The folders dirName() makes. */
-export const OWN_DIR_RE = / \[[0-9a-f]{8}\]$/;
-// the names of the folders in dir (as many as came, when the browser can't list it)
 export function listDirs(dir: Folder): Promise<string[]> {
   const out: string[] = [];
   let it: AsyncIterator<FileSystemDirectoryHandle | FileSystemFileHandle>;
@@ -226,9 +214,8 @@ export function markStale(rec: CopyRecord): void {
   emit();
 }
 
-// -- playback: one Blob stitched from the part files --
 export function revoke(itemId: string): void {
-  making.delete(itemId); // (what is being made is for nobody then)
+  urlWanted.delete(itemId);
   const u = st.urls[itemId];
   if (u) {
     try {
@@ -246,35 +233,34 @@ const joined = (files: File[], type: string): Blob | Promise<Blob> => {
   if (files.length < 2 || !/Firefox\//.test(navigator.userAgent)) return movie;
   // (it says "aborted" of a disk that filled up on the way, and takes back what it wrote)
   return new Response(movie).blob().catch((e: unknown) => {
-    throw thrown(e).name === 'AbortError' ? err('space', 'out of storage space') : e;
+    throw thrown(e).name === 'AbortError' ? outOfSpace() : e;
   });
 };
-// the addresses being made, by item: whoever asks meanwhile gets the same one
-const making = new Map<string, { sig: string; url: Promise<string> }>();
+const urlWanted = new Map<string, { sig: string; url: Promise<string> }>();
 export function copyUrl(rec: CopyRecord): Promise<string> {
   const sig = storeKind() + ':' + rec.parts.join(',');
   const { itemId } = rec,
     have = st.urls[itemId],
-    asked = making.get(itemId);
+    asked = urlWanted.get(itemId);
   if (have?.sig === sig) return resolved(have.url);
   if (asked?.sig === sig) return asked.url;
   const mine: { sig: string; url: Promise<string> } = {
     sig,
     url: movieOf(rec).then(
       movie => {
-        if (making.get(itemId) !== mine) throw err('stopped'); // (deleted meanwhile, or another copy of it now)
+        if (urlWanted.get(itemId) !== mine) throw err('stopped');
         revoke(itemId);
         const url = URL.createObjectURL(movie);
         st.urls[itemId] = { url, sig };
         return url;
       },
       (e: unknown) => {
-        if (making.get(itemId) === mine) making.delete(itemId);
+        if (urlWanted.get(itemId) === mine) urlWanted.delete(itemId);
         throw e;
       }
     )
   };
-  making.set(itemId, mine);
+  urlWanted.set(itemId, mine);
   return mine.url;
 }
 async function movieOf(rec: CopyRecord): Promise<Blob> {
@@ -289,7 +275,6 @@ async function movieOf(rec: CopyRecord): Promise<Blob> {
   );
   return joined(files, mimeOf(rec.container));
 }
-/** null: not known (a picked folder, a browser that doesn't say). */
 export function freeSpace(): Promise<number | null> {
   if (storeKind() !== 'browser' || !canEstimate()) return resolved(null);
   return navigator.storage.estimate().then(
@@ -297,7 +282,6 @@ export function freeSpace(): Promise<number | null> {
     () => null
   );
 }
-/** fn while this tab has the lock; `busy` when another one does. */
 export async function withLockIfFree<T, B>(name: string, fn: () => T | Promise<T>, busy: B): Promise<T | B> {
   if (!canLock()) return resolved().then(fn);
   return navigator.locks.request(name, { ifAvailable: true }, lock => (lock ? fn() : busy));
@@ -306,7 +290,6 @@ export async function holdJob<T>(itemId: string, fn: () => Promise<T>, busy: () 
   if (!canLock()) return resolved().then(fn);
   return navigator.locks.request(JOB_LOCK + itemId, { ifAvailable: true }, lock => (lock ? fn() : busy()));
 }
-// the item ids some tab (this one too) is downloading now
 export function heldJobs(): Promise<Set<string>> {
   const out = new Set<string>();
   if (st.job) out.add(st.job.itemId);

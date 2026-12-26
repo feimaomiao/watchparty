@@ -1,4 +1,3 @@
-// The page, for the overlay, the party copies and the telemetry (window.__wpHost: host.ts says what each part is).
 import { roomSetting } from '../../shared/room-settings.ts';
 import { openChannel } from './channel.ts';
 import { R } from './core.ts';
@@ -15,10 +14,8 @@ import { hostPauses } from '../timeline.ts';
 import { playerFailed } from './stage.ts';
 import { send } from './wire.ts';
 
-const PIPE_S = 120; // how far back the pipe's samples count
+const PIPE_S = 120;
 let lastPipe: number | null = null;
-// the stream's pipe (median of the clean samples of the last PIPE_S; the last such value while
-// none come in) and its content rate, bps, for local-copy.js's downloads alongside it
 export const stream: ReturnType<Host['stream']> = {
   pipeBps() {
     const tp = R.P?.abr?.tp;
@@ -36,7 +33,6 @@ export const stream: ReturnType<Host['stream']> = {
   }
 };
 
-/** `config`: the server's /config.json, the one boot read, a promise. */
 export const pageHost = (config: Promise<unknown>): Host => ({
   config: () => config,
   group: () => 'room:' + R.roomId,
@@ -47,7 +43,7 @@ export const pageHost = (config: Promise<unknown>): Host => ({
     if (hostPauses(R.TL)) send({ type: 'tl-cmd', op: 'pause' });
   },
   deviceId,
-  jellyfinUrl: path => R.JF + '/' + path.replace(/^\//, ''), // (a stream's, from Jellyfin, starts with one)
+  jellyfinUrl: path => R.JF + '/' + path.replace(/^\//, ''),
   item,
   nowItem() {
     if (!R.P?.info) return null;
@@ -68,21 +64,13 @@ export const pageHost = (config: Promise<unknown>): Host => ({
     copyPref(on);
     send({ type: 'copy-pref', streamOnly: on });
   },
-  // the overlay's own parts of Settings (Chat, Call, Devices) go in the slot. The page fires 'wp-settings' on
-  // window ({open}) as it opens and closes them.
   settingsSlot: () => R.settingsSlot(),
   openSettings: part => R.openSettings(part),
   settingsChanged: () => R.settingsChanged(),
   gifForm: (box, mine, done) => R.gifForm(box, mine, done),
-  // where the call's cameras go while the room info view is up (its right half), else null; the
-  // page fires 'wp-callslot' on window when that changes (callview/stage.ts stages the call there)
   callSlot: () => R.infoSlot(),
-  // the info view is up ('wp-infoview' on window when that changes): no movie, so the overlay's dock
-  // stays; and where stickers land while there's no <video> (the stage)
   infoUp: () => R.infoShown(),
   picture: () => (R.infoShown() ? el('wp-stage') : null),
-  // the call lowers the movie while someone talks (call.js, reading these at call time): is that
-  // on in this room, and this far down now, 0..1 (how much that is stays here)
   duckOn: () => duckSetting(R.roomMeta).on,
   duck: depth => R.duckTo(depth),
   socket: openChannel,
@@ -91,7 +79,6 @@ export const pageHost = (config: Promise<unknown>): Host => ({
   levels: () => LEVELS.slice()
 });
 
-/** What the tests ask of the room (window.__wpRoom). */
 export const roomDebug = {
   tl: () => R.TL,
   shows: () => R.SHOWS,

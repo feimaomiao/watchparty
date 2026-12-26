@@ -4,13 +4,6 @@
 <body>
 <script src="room-host-stub.js"></script>
 <script>
-  // Regression harness for the socket boundary itself. Most harnesses keep the stub's dead WebSocket
-  // with a dead readyState=0 object, so nothing anywhere exercises what actually crosses the
-  // wire (the hello payload, an incoming `profile` frame, a reply id riding a `msg` send) or
-  // what a `joined` frame does to state that isn't inside [data-wp="msgs"] (the reply chip).
-  // That gap is exactly what let a pending reply survive a reconnect undetected across eight
-  // reviews -- see the `joined` handler's cancelReply() call and its comment.
-  // The room's host: its sign-in's token, and what its player plays (the label on a sent message).
   window.__wpHost.token = function () { return 'tok-wire-0001'; };
   window.__wpHost.nowItem = function () {
     return { Id: '85bf5a793047af6ad04258be4ff9ffb2', Name: 'Local', SeriesName: 'Show', ParentIndexNumber: 2, IndexNumber: 5 };
@@ -37,20 +30,16 @@
       T.state.open = true;
       var sock = window.__wpSocket;
 
-      // 1. The hello frame carries the sign-in, not a name or color (those are the server's).
       res.sentCount = sock.sent.length;
       var hello = sock.sent[0] ? JSON.parse(sock.sent[0]) : null;
       res.helloType = hello && hello.type;
       res.helloNoSeed = !!hello && !('nick' in hello) && !('color' in hello);
-      res.helloToken = hello && hello.token;          // the server asks Jellyfin whose it is
+      res.helloToken = hello && hello.token;
 
-      // 2. A `profile` frame updates identity from the server's values.
       sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Ali', color: '#7fd1c0' }) });
       res.profileNick = T.state.nick;
       res.profileColor = T.state.color;
 
-      // 2b. Your name and color: Settings' You (web/src/home/you.tsx, render-test-room-home.html), or the chat's
-      // /nickname and /color, which send the same frames; the answering `profile` frame is who you are
       var inp0 = document.querySelector('[data-wp="input"]'), b0 = sock.sent.length;
       inp0.value = '/nickname  Allie '; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       inp0.value = '/color purple'; inp0.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -61,7 +50,6 @@
       sock.onmessage({ data: JSON.stringify({ type: 'profile', nick: 'Allie', color: '#b07cff' }) });
       res.setRedrawn = T.state.nick === 'Allie' && T.state.color === '#b07cff';
 
-      // 3. A connected send attaches the reply id, and the chip clears afterward.
       T.addMessage({ id: 'm1', user: 'bob', nick: 'Bob', text: 'first message', ts: T0,
                      color: '#7fd1c0', reactions: {} }, true);
       document.querySelectorAll('.wp-reply-add')[0].click();
@@ -80,12 +68,10 @@
       var msgFrame = sentFrames.filter(function (f) { return f.type === 'msg'; })[0];
       res.sendCarriedReplyTo = !!msgFrame && msgFrame.replyTo === 'm1';
       res.sendText = msgFrame && msgFrame.text;
-      res.sendItem = msgFrame && msgFrame.item;                    // the episode, from __wpHost.nowItem()
+      res.sendItem = msgFrame && msgFrame.item;
       var chip = document.querySelector('[data-wp="replychip"]');
       res.chipClearedAfterSend = chip.style.display === 'none' && T.state.replyTo === null;
 
-      // 4. Fix A's regression guard: a reply held open across a `joined` frame (the shape a
-      // deploy/reconnect produces -- ids restart at 1 in the fresh Room) must not survive it.
       T.addMessage({ id: 'm2', user: 'carol', nick: 'Carol', text: 'second message', ts: T0 + 5,
                      color: '#ff8fc7', reactions: {} }, true);
       document.querySelectorAll('.wp-reply-add')[1].click();
@@ -99,8 +85,6 @@
       res.joinedClearsChip = document.querySelector('[data-wp="replychip"]').style.display === 'none';
       res.joinedClearsTyping = document.querySelector('[data-wp="typing"]').textContent === '';
 
-      // 5. A `msg` frame with no replyTo still renders as an ordinary message (the `joined`
-      // dispatch above wiped the box, so this is the only row).
       sock.onmessage({ data: JSON.stringify({ type: 'msg', id: 'm3', user: 'dave', nick: 'Dave',
         text: 'no reply here', ts: T0 + 10, reactions: {} }) });
       var plainRows = document.querySelectorAll('.wp-msg');
@@ -108,8 +92,6 @@
       res.plainRowNoQuote = plainRows[0] && plainRows[0].querySelector('.wp-quote') === null;
       res.plainRowText = plainRows[0] ? plainRows[0].textContent : '';
 
-      // 5b. Account pictures: the history's authors' (`pics`) and everyone here's (`who`) before their names;
-      // a change (`present`) reaches the rows already there; no picture, no <img>
       var P1 = '0123456789abcdef0123456789abcdef', P2 = 'f123456789abcdef0123456789abcdef';
       var picOf = function (i) { var im = document.querySelectorAll('.wp-msg')[i].querySelector('.wp-user-pic'); return im ? im.src.split('/').pop() : ''; };
       var said = function (id, user) { return { id: id, user: user, nick: '', text: 'hi', ts: T0, reactions: {} }; };
@@ -119,7 +101,7 @@
       res.pics = [picOf(0), picOf(1), picOf(2)].join();
       var r0 = document.querySelectorAll('.wp-msg')[1];
       res.picBeforeName = r0.querySelector('.wp-user-pic').nextSibling === r0.querySelector('.wp-user');
-      res.picRowHeight = r0.offsetHeight - document.querySelectorAll('.wp-msg')[2].offsetHeight; // (a row is no taller for it)
+      res.picRowHeight = r0.offsetHeight - document.querySelectorAll('.wp-msg')[2].offsetHeight;
       sock.onmessage({ data: JSON.stringify({ type: 'present', users: ['Alice', 'bob'],
         who: [{ user: 'Alice', name: 'Alice', pic: '' }, { user: 'bob', name: 'bob', pic: P1 }] }) });
       res.picChanged = [picOf(0), picOf(1), picOf(2)].join();
@@ -127,8 +109,6 @@
         who: [{ user: 'Alice', name: 'Alice', pic: '' }, { user: 'bob', name: 'bob', pic: '' }] }) });
       res.picRemoved = [picOf(0), picOf(1), picOf(2)].join();
 
-      // 6. The server refused the hello (no confirmed Jellyfin sign-in): said once, in the log,
-      // and the status says why instead of "reconnecting…".
       sock.onmessage({ data: JSON.stringify({ type: 'error', reason: 'auth' }) });
       sock.onmessage({ data: JSON.stringify({ type: 'error', reason: 'auth' }) });
       var authLines = [].filter.call(document.querySelectorAll('.wp-sys'), function (r) { return /Jellyfin sign-in/.test(r.textContent); });

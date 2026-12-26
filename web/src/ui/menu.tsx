@@ -1,5 +1,3 @@
-// A menu of things to do, opened from a button: the arrow keys and the first letter of a word go along it, Escape and a
-// press beside it close it, and the focus goes back to the button.
 import { Menu as BaseMenu } from '@base-ui/react/menu';
 import { cn } from 'cn';
 import { useRef, type ReactElement, type ReactNode } from 'react';
@@ -18,11 +16,8 @@ export function Menu({
 }: {
   open: boolean;
   onOpen: (open: boolean) => void;
-  /** Its button. */
   trigger: ReactElement;
-  /** Where it opens, while there is room. */
   side?: 'top' | 'bottom';
-  /** px between the two. */
   offset?: number;
   className?: string;
   children: ReactNode;
@@ -58,7 +53,6 @@ export function Menu({
   );
 }
 
-/** Enter held down on the button opens the menu, and doesn't go on to press what is first in it. */
 export function MenuItem({
   onPick,
   className,

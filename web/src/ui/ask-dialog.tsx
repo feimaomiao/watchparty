@@ -1,5 +1,3 @@
-// The dialog of "Are you sure?" (ask.ts). A click beside it answers nothing, Escape says no, and so does an Enter
-// pressed too soon: Cancel has the focus.
 import { AlertDialog } from '@base-ui/react/alert-dialog';
 import { useRef } from 'react';
 import type { Ask } from './ask.ts';

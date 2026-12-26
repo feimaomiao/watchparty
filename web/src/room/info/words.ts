@@ -1,4 +1,3 @@
-// What the view says: the lobby, one of the room's shows, or the title card of what is on. It draws nothing.
 import type { OverlayView } from '../../overlay/app.ts';
 import type { Item } from '../../shared/jellyfin.ts';
 import { colorForUser, picPath } from '../../shared/person.ts';
@@ -10,13 +9,11 @@ import { epLabel } from '../words.ts';
 import { R } from '../page/core.ts';
 import type { Items } from './items.ts';
 
-/** A button of the view's row of actions. `k` is its data-k. */
 export interface Act {
   readonly k: 'play' | 'next' | 'again' | 'back' | 'find' | 'shows' | 'rooms';
   readonly label: string;
   readonly icon: string;
   readonly primary: boolean;
-  /** What `play` starts for the room; without it, the room goes on with what is on. */
   readonly start?: { readonly id: string; readonly resume: boolean };
 }
 export interface FaceSays {
@@ -29,7 +26,6 @@ export interface Here {
   readonly faces: readonly FaceSays[];
   readonly more: number;
   readonly text: string;
-  /** Someone else is here too. */
   readonly live: boolean;
 }
 export interface Together extends OverlayView {
@@ -44,7 +40,6 @@ export interface Tile {
 }
 export interface Strip {
   readonly tiles: readonly Tile[];
-  /** The one looked at. */
   readonly at: string | null;
 }
 export interface Says {
@@ -54,13 +49,11 @@ export interface Says {
   readonly over: string;
   readonly allWatched: boolean;
   readonly acts: readonly Act[];
-  /** What the room is doing (its words are the store's `doing`): by the actions, or alone on a short card. */
   readonly doing: 'beside' | 'alone' | null;
   readonly here: Here | null;
   readonly together: Together | null;
   readonly strip: Strip | null;
 }
-/** What to say, null while it isn't known; and the backdrop: null for none, undefined for the one there is. */
 export interface Drawn {
   readonly says: Says | null;
   readonly art?: string | null;
@@ -77,16 +70,17 @@ const NOTHING: Omit<Says, 'title'> = {
   together: null,
   strip: null
 };
-const ART_W = Math.min(1920, Math.ceil((window.innerWidth * (window.devicePixelRatio || 1)) / 480) * 480);
+let artW = 0;
+const artWidth = (): number =>
+  (artW ||= Math.min(1920, Math.ceil((window.innerWidth * (window.devicePixelRatio || 1)) / 480) * 480));
 const LOGO_W = 800;
 const TILE_W = 480;
 const FACES = 4;
 
-const backdrop = (it: Item) => imageUrl(R.JF, infoArt(it).backdrop, ART_W);
+const backdrop = (it: Item) => imageUrl(R.JF, infoArt(it).backdrop, artWidth());
 const titleOf = (it: Item, name = it.Name ?? '') => ({ name, logo: imageUrl(R.JF, infoArt(it).logo, LOGO_W) });
 const where = (it: Item) => epWhere(it, R.TL, R.sNow());
 
-/** The room's show the item on now is of. */
 export function showOn(items: Items): string | null {
   const on = R.TL?.item,
     series = items.get(on)?.SeriesId;
@@ -110,7 +104,6 @@ function hereNow(): Here {
     live: present.some(n => n !== myName)
   };
 }
-/** The overlay's chat, call and stickers: the dock is small and off at the edge, and here there is no picture to leave free. */
 function togetherNow(): Together | null {
   const view = window.__wpOverlay?.view();
   return view ? { ...view, who: view.inCall ? '' : callLine(view.members) } : null;
@@ -134,7 +127,7 @@ function tileOf(x: ShowWire, items: Items, on: string | null): Tile {
     id,
     name: it ? (it.Name ?? '') : '…',
     next,
-    title: (it ? `${it.Name} — ` : '') + next, // (the tile cuts a long one short)
+    title: (it ? `${it.Name} — ` : '') + next,
     pic: it && imageUrl(R.JF, infoArt(it).thumb, TILE_W)
   };
 }
@@ -154,18 +147,13 @@ const back = (items: Items, primary: boolean): Act => ({
   primary
 });
 
-/**
- * One of the room's shows: its next episode (where it was left), and Play for the room. `beside`: with an item on. Then
- * Play switches the room to it, and Back returns to what is on; the show that is on has only that.
- */
 export function showSays(items: Items, x: ShowWire, beside: boolean): Drawn {
   const show = items.get(keyOf(x)),
     on = beside ? showOn(items) : null,
     isOn = on === keyOf(x);
-  // (of the show that is on, the episode on, not the one up next)
   const ep = (isOn && !x.movie && items.get(R.TL?.item)) || items.get(x.next);
   const art = show ? backdrop(show) : undefined;
-  if (!show || (x.next && !ep)) return { says: null, art }; // (the art first; the words once both are in)
+  if (!show || (x.next && !ep)) return { says: null, art };
   const id = x.movie ?? x.next,
     acts: Act[] = [];
   if (!isOn)
@@ -176,7 +164,7 @@ export function showSays(items: Items, x: ShowWire, beside: boolean): Drawn {
             label: beside ? 'Switch the room to this' : 'Play for the room',
             icon: beside ? 'swap_horiz' : 'play_arrow',
             primary: true,
-            start: { id, resume: !x.movie || beside } // (switching back to a movie left part way: where it was)
+            start: { id, resume: !x.movie || beside }
           }
         : { k: 'shows', label: 'Choose an episode', icon: 'playlist_play', primary: !beside }
     );
@@ -197,7 +185,6 @@ export function showSays(items: Items, x: ShowWire, beside: boolean): Drawn {
   };
 }
 
-/** Nothing on the room's list: how to start. `beside`: an item is on all the same. */
 export function emptySays(items: Items, beside: boolean): Drawn {
   const name = R.roomMeta.name,
     fresh = R.fresh && !name && !beside,
@@ -220,7 +207,6 @@ export function emptySays(items: Items, beside: boolean): Drawn {
   };
 }
 
-/** The room is invite-only, and this viewer isn't on its list (any more). */
 export function shutSays({ name, by }: NonNullable<typeof R.shut>): Drawn {
   return {
     art: null,
@@ -235,8 +221,6 @@ export function shutSays({ name, by }: NonNullable<typeof R.shut>): Drawn {
 
 function cardActs(tl: Timeline): Act[] {
   if (tl.phase !== 'paused') return [];
-  // Finished with something queued (someone cancelled up next and the room stopped: the stage's panel is under this
-  // card): the next one first, as ▶ and Space do.
   if (tl.why === 'ended' && tl.queue?.length)
     return [
       { k: 'next', label: 'Play next', icon: 'skip_next', primary: true },
@@ -245,12 +229,10 @@ function cardActs(tl: Timeline): Act[] {
   const label = tl.why === 'ended' ? 'Play again' : tl.pos < 1 ? 'Play for the room' : 'Resume for the room';
   return [{ k: 'play', label, icon: 'play_arrow', primary: true }];
 }
-/** What the room is doing, said on the card: the stage's status line is hidden under it. */
 export function doingNow(tl: Timeline): string {
   if (tl.phase === 'paused' && tl.pos < 1 && tl.why !== 'ended') return "Press play when everyone's here.";
   return R.statusText() || 'Starting…';
 }
-/** The title card of what is on. `short`: its words only, while it comes on by itself. */
 export function cardSays(items: Items, tl: Timeline, short: boolean): Drawn {
   const it = items.get(tl.item);
   if (!it) return { says: null };

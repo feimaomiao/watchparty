@@ -1,15 +1,3 @@
-// The voice-isolation gate (our patch to web/rnnoise-worklet.js), measured: RNNoise runs in an
-// OfflineAudioContext in headless Chrome over a fixture of short phrases (macOS `say`) laid at
-// known times over steady static, once as upstream (gate off) and once gated. Against the
-// ungated output it checks that the gaps between phrases drop by >= 20 dB, that each phrase's
-// first 30 ms survives, and that the phrases keep their level. "First" = where the phrase
-// becomes audible in RNNoise's own output (10 dB over its noise floor): an S over white static
-// is gone before the gate sees it (RNNoise removes it with the noise), while a T, Ch or K comes
-// through RNNoise but is not VOICED, so RNNoise's voice probability ignores it for 60-110 ms
-// (2026-10-11): that is what the gate must not clip. Deterministic (seeded noise, offline render).
-// Manual, not in run-tests.sh (needs macOS `say`). Usage (repo root):
-//   node tests/e2e_call/voicegate_check.ts            VG_TABLE=1 for the per-phrase numbers;
-//   VG_GATE='{"loudDb":99}' tries other gate settings (processorOptions.gate) against the same checks
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -26,7 +14,6 @@ const WEB = path.join(import.meta.dirname, '..', '..', 'web');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-vg-'));
 const RATE = 48000,
   ms = (n: number) => Math.round((n * RATE) / 1000);
-// (what the page has no say in stays as it came: the worklet reads more of it than `pre`)
 const settings = process.env.VG_GATE && shape({}, { pre: number })(parseJson(process.env.VG_GATE));
 if (process.env.VG_GATE && !settings) throw new Error('VG_GATE is no JSON object');
 const GATE = settings || true;
@@ -41,11 +28,9 @@ const PHRASES = [
   'Kyoshi warriors!'
 ];
 
-/** A sample, 0 past the end. */
 const at = (x: Float32Array, i: number) => x[i] ?? 0;
 
 function readWav(file: string) {
-  // mono 16-bit PCM; skips any extra chunks
   const b = fs.readFileSync(file);
   let p = 12,
     data: Buffer | null = null;
@@ -64,7 +49,6 @@ function readWav(file: string) {
   return s;
 }
 function envelope(x: Float32Array, win: number) {
-  // RMS per window
   const n = Math.floor(x.length / win),
     e = new Float32Array(n);
   for (let k = 0; k < n; k++) {
@@ -87,13 +71,12 @@ function phrase(text: string, i: number) {
     z = e.length - 1;
   while (a < z && at(e, a) < max * 0.01) a++;
   while (z > a && at(e, z) < max * 0.01) z--;
-  s = s.slice(a * win, (z + 1) * win); // trimmed to the speech itself
+  s = s.slice(a * win, (z + 1) * win);
   let peak = 0;
   for (const v of s) peak = Math.max(peak, Math.abs(v));
   return s.map(v => (v * 0.5) / peak);
 }
-// steady static (seeded white noise, -30 dBFS RMS) plus a little mains hum; phrases at known
-// times after a 4 s lead-in (RNNoise needs seconds to learn a steady noise)
+// RNNoise needs seconds to learn a steady noise, hence the lead-in.
 function fixture() {
   const ph = PHRASES.map(phrase),
     gap = ms(1600);
@@ -143,7 +126,6 @@ function serve(mix: Float32Array<ArrayBuffer>): Promise<http.Server> {
   });
   return new Promise(r => srv.listen(0, '127.0.0.1', () => r(srv)));
 }
-// one offline render through the worklet; gate = processorOptions.gate (undefined = upstream)
 function render(page: Page, gate?: typeof GATE) {
   return page
     .evaluate(async gate => {
@@ -187,7 +169,6 @@ function render(page: Page, gate?: typeof GATE) {
       return new Float32Array(b.buffer, b.byteOffset, b.length / 4);
     });
 }
-// the worklet's delay, found rather than assumed: the lag that best lines output up with the input
 function lagOf(out: Float32Array, mix: Float32Array, w: { start: number; end: number }) {
   let best = 0,
     bestC = -Infinity;
@@ -235,11 +216,12 @@ if (!w0) throw new Error('no phrases');
 const lagOff = lagOf(off, fx.mix, w0),
   lagOn = lagOf(on, fx.mix, w0);
 console.log('worklet delay: upstream', lagOff, 'samples, gated', lagOn, `(+${((lagOn - lagOff) / 48).toFixed(1)} ms)`);
-// the noise floor RNNoise leaves between phrases (ungated): where each phrase becomes audible
+// An S over white static is gone before the gate sees it (RNNoise removes it with the noise), while a T, Ch or K comes
+// through RNNoise but is not VOICED, so its voice probability ignores it for 60-110 ms (2026-10-11).
 const gapWin = fx.words
   .map((w, k) => {
     const next = fx.words[k + 1]?.start ?? fx.mix.length - ms(100);
-    return [w.end + ms(500), next - ms(60)] as const; // past the hold and release, short of the next pre-open
+    return [w.end + ms(500), next - ms(60)] as const;
   })
   .filter(([a, b]) => b - a > ms(300));
 const floor = gapWin.map(([a, b]) => rms(off, a, b, lagOff)).sort((x, y) => x - y)[gapWin.length >> 1] ?? NaN;
@@ -287,8 +269,6 @@ const ck = (n: string, c: boolean, info?: unknown) => {
   if (!c) fails++;
 };
 ck('renders are repeatable (the comparison means something)', same);
-// the gate reads 512 samples further behind per pre-open frame (default 1: +10.7 ms); every
-// ms of it is ms the voice trails the picture, so hold it to exactly that
 const pre = (GATE === true ? undefined : GATE.pre) ?? 1;
 ck(
   `the gate adds exactly ${((512 * pre) / 48).toFixed(1)} ms of delay (pre ${pre})`,

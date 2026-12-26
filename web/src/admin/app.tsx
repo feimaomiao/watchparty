@@ -1,4 +1,3 @@
-// /admin whole: the drawer (a dialog over a narrow page), the bar, the Dashboard and the pages of settings.
 import { cn } from 'cn';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Button } from '../ui/button.tsx';
@@ -33,12 +32,11 @@ function useWindowValue<T>(event: string, on: EventTarget, read: () => T): T {
   });
   return useSyncExternalStore(hear, read);
 }
-/** The page the address names (#chat). */
 function pageNow(): Page {
   const named = location.hash.slice(1);
   return isPage(named) ? named : 'dashboard';
 }
-const wide = matchMedia('(min-width: 841px)'); // (and min-[841px]: below)
+const wide = matchMedia('(min-width: 841px)');
 
 const NAV_ITEM =
   'nav flex min-h-11.5 items-center gap-3 px-4 py-2.75 text-ink no-underline hover:bg-ink/8 aria-[current=page]:bg-accent/20';
@@ -101,7 +99,6 @@ function Nav({ shown, name, className }: { shown: Page; name: string; className?
   );
 }
 
-/** The drawer over a narrow page, from the bar's menu button. */
 function Drawer({
   open,
   close,
@@ -156,11 +153,11 @@ function Summary({ status }: { status: { emotes: string; calls: string; jellyfin
     ['Calls', 'sumCalls', status.calls]
   ] as const;
   return (
-    <dl className="m-0 grid max-w-[54em] gap-x-4 gap-y-0.5 rounded-[4px] bg-elev p-4 min-[841px]:grid-cols-[minmax(7em,11em)_minmax(0,1fr)] min-[841px]:gap-y-2.5">
+    <dl className="m-0 grid max-w-[54em] gap-x-4 gap-y-0.5 rounded-[4px] bg-elev p-4 wide:grid-cols-[minmax(7em,11em)_minmax(0,1fr)] wide:gap-y-2.5">
       {rows.map(([title, id, said]) => (
         <div key={id} className="contents">
           <dt className="font-bold text-ink/87">{title}</dt>
-          <dd id={id} className="m-0 wrap-anywhere max-[840.9px]:mb-2.5">
+          <dd id={id} className="m-0 wrap-anywhere max-wide:mb-2.5">
             {said}
           </dd>
         </div>
@@ -213,10 +210,10 @@ function Shell({ calls }: { calls: Readable<CallsState> }) {
     name = useAdminState(s => s.saved.instanceName),
     refused = useAdminState(s => s.refused),
     changed = useAdminState(s => unsaved(s).size > 0);
-  const [menuFor, setMenuFor] = useState<Page | null>(null); // the page the drawer was opened on: another one shuts it
+  const [menuFor, setMenuFor] = useState<Page | null>(null);
   const menu = useRef<HTMLButtonElement>(null);
   const open = !isWide && menuFor === shown;
-  if (menuFor && !open) setMenuFor(null); // shut is shut: back on that page, or narrow again, it isn't open by itself
+  if (menuFor && !open) setMenuFor(null);
 
   useEffect(() => {
     document.title = `${NAV[shown].title} · ${name} server`;
@@ -243,7 +240,7 @@ function Shell({ calls }: { calls: Readable<CallsState> }) {
         Skip to the settings
       </a>
       {isWide && <Nav shown={shown} name={name} className="fixed inset-y-0 left-0 z-30 w-60" />}
-      <header className="sticky top-0 z-20 flex h-12 items-center gap-1 bg-page px-3 min-[841px]:ml-60">
+      <header className="sticky top-0 z-20 flex h-12 items-center gap-1 bg-page px-3 wide:ml-60">
         {!isWide && (
           <Button
             ref={menu}
@@ -273,11 +270,7 @@ function Shell({ calls }: { calls: Readable<CallsState> }) {
         </span>
       </header>
       <Drawer open={open} close={() => setMenuFor(null)} from={menu} shown={shown} name={name} />
-      <main
-        id="main"
-        tabIndex={-1}
-        className="px-4 pb-16 outline-0 min-[841px]:ml-60 min-[841px]:pr-6 min-[841px]:pl-[15px]"
-      >
+      <main id="main" tabIndex={-1} className="px-4 pb-16 outline-0 wide:ml-60 wide:pr-6 wide:pl-[15px]">
         <Dashboard shown={shown} calls={calls} />
         <form
           id="adminForm"

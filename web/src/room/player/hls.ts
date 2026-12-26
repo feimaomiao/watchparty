@@ -1,4 +1,3 @@
-// hls.js (web/hls.min.js), as much of it as the room uses, and what is made of its errors.
 import type { LoaderClass } from '../true-time.ts';
 import { loadScriptOnce } from '../page/scripts.ts';
 
@@ -7,7 +6,6 @@ interface Frag {
   duration: number;
   stats: { loaded: number; total: number; loading: { start: number; end: number } };
 }
-/** What an ERROR says. */
 export interface HlsError {
   fatal: boolean;
   type?: string;
@@ -40,7 +38,7 @@ interface Config {
 }
 interface HlsClass {
   new (config: Config): HlsPlayer;
-  isSupported(): boolean; // the browser has the MediaSource it plays through (an iPhone before iOS 17.1 has none)
+  isSupported(): boolean;
   Events: {
     ERROR: 'hlsError';
     FRAG_LOADED: 'hlsFragLoaded';
@@ -56,18 +54,15 @@ declare global {
   }
 }
 
-/** The library, loaded with the first stream. */
 export async function loadHls(): Promise<HlsClass> {
   await loadScriptOnce('hls.min.js');
   if (!window.Hls) throw new Error('hls.min.js brought no Hls');
   return window.Hls;
 }
 
-/** An error, for hlsRecovery (loading.ts). */
 export function errorKind(d: HlsError, { ErrorTypes }: HlsClass): 'net' | 'media' | '' {
   return d.type === ErrorTypes.NETWORK_ERROR ? 'net' : d.type === ErrorTypes.MEDIA_ERROR ? 'media' : '';
 }
-/** What an error was, for the play row (`detail`): its kind, the HTTP status, the fragment. */
 export function hlsWhy(d: HlsError): string {
   const c = d.response?.code,
     f = d.frag;
@@ -77,5 +72,4 @@ export function hlsWhy(d: HlsError): string {
     (f ? ' ' + (f.sn === 'initSegment' ? 'init' : 'sn' + f.sn) : '')
   );
 }
-/** ms before hls.js loads again after its nth fatal network error: 1, 2, 4, 8 s. */
 export const netWait = (n: number): number => Math.min(8000, 500 * Math.pow(2, n));

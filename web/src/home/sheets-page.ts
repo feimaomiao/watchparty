@@ -1,4 +1,3 @@
-// What the side panel and Settings do to the page around them, and find on it.
 import type { RoomApp } from '../room/app.ts';
 import { el } from '../room/dom.ts';
 import { drawNow } from '../ui/draw.ts';
@@ -10,19 +9,17 @@ const partOf = (section: HTMLElement): Part => ({
   icon: section.dataset.icon ?? '',
   group: section.dataset.group ?? ''
 });
-/** Not what the body holds that shows nothing, nor the panel and Settings themselves. */
 const isBehind = (e: HTMLElement) =>
   e.id !== 'wp-side' && !e.inert && !/^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(e.tagName);
 
 export function sheetsPage(R: Pick<RoomApp, 'appName'>): SheetsPage {
   let inRoom = false,
-    shown: Pick<SheetsState, 'settings' | 'part'> | null = null, // what the page last said
-    behind: HTMLElement[] = [], // the page under them, as long as it is out of reach
+    shown: Pick<SheetsState, 'settings' | 'part'> | null = null,
+    behind: HTMLElement[] = [],
     opener: Element | null = null;
   const menuButton = () => el(inRoom ? 'wp-room-navbtn' : 'wp-navbtn');
   const sections = () => el('wp-set-body').querySelectorAll<HTMLElement>('.wp-set-part');
 
-  /** The scrim keeps the mouse off the page under them, and this the keyboard. */
   function reach(on: boolean) {
     if (on === !behind.length) return;
     for (const e of behind) e.inert = false;
@@ -37,9 +34,8 @@ export function sheetsPage(R: Pick<RoomApp, 'appName'>): SheetsPage {
     reach(!up);
     classList.toggle('wp-nav-open', up);
     classList.toggle('wp-settings-open', now.settings);
-    if (inRoom) menuButton().setAttribute('aria-expanded', String(now.nav)); // (the homepage's says so itself)
+    if (inRoom) menuButton().setAttribute('aria-expanded', String(now.nav));
     if (!inRoom && shown?.settings !== now.settings) document.title = (now.settings ? 'Settings · ' : '') + R.appName;
-    // (by hand: some of them are other scripts')
     for (const s of sections()) s.classList.toggle('wp-set-on', partOf(s).id === now.part);
     if (shown?.part !== now.part) el('wp-set-body').scrollTop = 0;
     shown = now;
@@ -50,7 +46,7 @@ export function sheetsPage(R: Pick<RoomApp, 'appName'>): SheetsPage {
       case 'menu button':
         return menuButton();
       case 'panel':
-        return el(inRoom ? 'wp-nav-settings' : 'wp-nav-rooms'); // (the homepage's view that is up: its rooms)
+        return el(inRoom ? 'wp-nav-settings' : 'wp-nav-rooms');
       case 'panel, Settings':
         return el('wp-nav-settings');
       case 'Close':

@@ -1,4 +1,3 @@
-// What the bar shows of the room and its player: where it is, when the item ends, what comes next.
 import { say } from '../shown.ts';
 import { endsAt } from '../timeline.ts';
 import { R } from '../page/core.ts';
@@ -18,8 +17,6 @@ export function renderBar(): void {
   renderOffset();
   renderTracks();
 }
-// "Ends at 10:42 PM", by this browser's clock: where the room is, not this player (one catching up
-// doesn't change when the movie ends). Paused, it moves on with the clock: when it would end from now
 const ends = { at: 0, text: '' };
 function endsText(end: number): string {
   const at = endsAt(ends.at, Date.now(), end ? R.curPos() : 0, end);
@@ -29,7 +26,6 @@ function endsText(end: number): string {
   }
   return ends.text;
 }
-// ⏭ moves the room on to what's queued (the up-next box's Play now, any time); off with nothing queued
 function nextOf(): { on: boolean; title: string } {
   const next = R.TL?.item ? R.TL.queue?.[0] : undefined,
     name = next && R.itemInfo(next)?.Name;
@@ -37,5 +33,5 @@ function nextOf(): { on: boolean; title: string } {
 }
 export function toggleFullscreen(): void {
   if (document.fullscreenElement) void document.exitFullscreen();
-  else void document.documentElement.requestFullscreen?.(); // the whole page: the chat and the call stay with the movie
+  else void document.documentElement.requestFullscreen?.();
 }

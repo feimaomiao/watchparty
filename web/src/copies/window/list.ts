@@ -1,24 +1,19 @@
-// The window of the copies here: open or not, what it lists, and what its buttons do. While it is open it follows the
-// copies' engine, which changes its own objects in place and says that it did.
 import { createStore, keepRows, type Readable } from '../../ui/store.ts';
 import { valuesOf } from '../../shared/dict.ts';
 import type { Engine } from './engine.ts';
 import { copyRows, rollRows, totalText, type RollRow, type Row } from './rows.ts';
 
-const CONFIRM_MS = 4000, // a season or a series goes at a second click within this
-  LOOK_MS = 5000; // how long a watched copy still has goes by with nothing said
+const CONFIRM_MS = 4000,
+  LOOK_MS = 5000;
 
 export interface CopiesShown {
   readonly open: boolean;
-  readonly note: string; // what the engine says of the last download
-  /** The copies folder wants its access given again. */
+  readonly note: string;
   readonly locked: boolean;
-  /** Why there are none; '' when there are. */
   readonly none: string;
   readonly rows: readonly Row[];
   readonly total: string;
   readonly rolls: readonly RollRow[];
-  /** The group whose Delete was clicked once. */
   readonly sure: string | null;
 }
 
@@ -29,7 +24,6 @@ export interface CopiesList {
   readonly remove: (id: string) => void;
   readonly removeRoll: (id: string) => void;
   readonly mark: (id: string, watched: boolean) => void;
-  /** Asks to be told again, then deletes them. */
   readonly removeGroup: (key: string, ids: readonly string[], seriesId: string | null) => void;
   readonly allowFolder: () => void;
 }
@@ -46,7 +40,7 @@ export function createList(engine: Engine): CopiesList {
     rolls: [],
     sure: null
   });
-  let stop: (() => void) | null = null, // following the engine
+  let stop: (() => void) | null = null,
     unsure: number | undefined;
 
   function whyNone(): string {

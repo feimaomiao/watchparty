@@ -1,8 +1,3 @@
-"""Telemetry endpoint + sink tests.
-
-Style matches test_server.py: real AppRunner on port 0.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -43,23 +38,17 @@ VALID = {
 }
 
 
-# ---- sanitize_telemetry (pure) ----
-
-
 def cleaned(data: object) -> PlayerRow:
-    """What sanitize_telemetry keeps of a row it takes."""
     rec, err = sanitize_telemetry(data)
     assert rec is not None and err is None, err
     return rec
 
 
 def test_each_row_type_keeps_the_fields_its_page_sends() -> None:
-    # stall-telemetry.js (stall, sample), local-copy.js (copyshare, copy), room/player/ (play): each
-    # row comes back as it was sent, so a field the server doesn't know yet is a failure here
     stall = dict(
         VALID,
-        sinceLoadMs=1234,  # how long after the src started loading a stall began
-        phase="startup",  # what ended it, time paused inside it, buffer shape
+        sinceLoadMs=1234,
+        phase="startup",
         endedBy="playing",
         pausedMs=2100,
         posMoved=0.4,
@@ -70,21 +59,21 @@ def test_each_row_type_keeps_the_fields_its_page_sends() -> None:
         networkState=2,
         readyState=2,
     )
-    del stall["sinceSeekMs"]  # (None: nothing to keep)
+    del stall["sinceSeekMs"]
     copy = {k: v for k, v in COPY.items() if k != "junk"}
     copy["detail"] = "no data for 45 s"
     for row in (
         stall,
-        dict(VALID, srcKind="pieces", hereS=340),  # a movie in pieces: the seconds on disk behind it
-        dict(SAMPLE, probeConn="n", deviceId="dev-laptop", probeMs=98),  # which connection its probe rode
+        dict(VALID, srcKind="pieces", hereS=340),
+        dict(SAMPLE, probeConn="n", deviceId="dev-laptop", probeMs=98),
         COPYSHARE,
-        dict(COPYSHARE, action="start", reason=None, peakS=327, startS=262),  # the bank depth (shareDepth)
+        dict(COPYSHARE, action="start", reason=None, peakS=327, startS=262),
         PLAY,
-        dict(PLAY, ptsShift=3.63, action="far-seek", trigger="not-ready"),  # how late hls.js put the picture
+        dict(PLAY, ptsShift=3.63, action="far-seek", trigger="not-ready"),
         dict(PLAY, ptsShift=-1.4),
         copy,
         dict(copy, action="done", waitMs=9400, paced=True, proto="h2", cuts="23+19:body:11.3:hn;50+2:connect:0:oex"),
-        dict(copy, action="done", how="convert", source="cache", serverCheck=True),  # saved on the server's word
+        dict(copy, action="done", how="convert", source="cache", serverCheck=True),
     ):
         want = {k: v for k, v in row.items() if v is not None}
         rec, err = sanitize_telemetry(dict(row))
@@ -130,22 +119,16 @@ def test_sanitize_truncates_long_strings() -> None:
     assert len(rec["item"]) == 120
 
 
-# ---- append_telemetry rotation ----
-
-
 def test_append_rotates_once_at_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "telemetry.jsonl")
         monkeypatch.setattr(telemetry, "TELEMETRY_MAX_BYTES", 100)
         append_telemetry(path, {"a": "x" * 120})
-        append_telemetry(path, {"b": 1})  # first is over cap -> rotates
+        append_telemetry(path, {"b": 1})
         assert os.path.exists(path + ".1")
         with open(path, encoding="utf-8") as f:
             rows = [json.loads(line) for line in f]
         assert rows == [{"b": 1}]
-
-
-# ---- endpoint ----
 
 
 async def _start(telemetry_path: str) -> tuple[web.AppRunner, str]:
@@ -168,7 +151,7 @@ def test_a_beacon_cut_off_mid_body_is_not_a_500(caplog: pytest.LogCaptureFixture
                     b"Content-Length: 900\r\n\r\n" + json.dumps(VALID).encode()[:40]
                 )
                 await wr.drain()
-                wr.close()  # the tab closed while its beacon was in flight
+                wr.close()
                 await asyncio.sleep(0.3)
                 await runner.cleanup()
             assert not os.path.exists(path)
@@ -193,7 +176,6 @@ def test_access_log_leaves_out_passing_health_checks(caplog: pytest.LogCaptureFi
     lines = [r.getMessage() for r in caplog.records if r.name == "aiohttp.access"]
     assert not any('"GET /healthz HTTP' in ln for ln in lines)
     assert any('"GET /config.json HTTP' in ln for ln in lines) and any("/healthz/nope" in ln for ln in lines)
-    # each line says how long the request took, after the bytes: `200 1234 0.001234s "referer"`
     cfg_line = next(ln for ln in lines if '"GET /config.json HTTP' in ln)
     assert re.search(r'HTTP/1\.1" 200 \d+ \d+\.\d{6}s "', cfg_line), cfg_line
 
@@ -206,7 +188,6 @@ def test_access_log_has_the_viewers_address_not_the_proxys(caplog: pytest.LogCap
         ("/v6", "2001:db8::7", "2001:db8::7"),
         ("/v6-port", "[2001:db8::7]:5123", "2001:db8::7"),
         ("/none", None, peer),
-        # no address in it: whoever connected
         ("/word", "unknown", peer),
         ("/forged", '203.0.113.9 [now] "GET /admin', peer),
         ("/long", "a" * 70 + ' [now] "GET /admin', peer),
@@ -221,7 +202,7 @@ def test_access_log_has_the_viewers_address_not_the_proxys(caplog: pytest.LogCap
         with caplog.at_level("INFO", logger="aiohttp.access"):
             async with aiohttp.ClientSession() as s:
                 for path, value, _ in cases:
-                    headers = {"X-Forwarded-For": "198.51.100.1"}  # (not the header that is set)
+                    headers = {"X-Forwarded-For": "198.51.100.1"}
                     if value is not None:
                         headers["CF-Connecting-IP"] = value
                     assert (await s.get(base + path, headers=headers)).status == 404
@@ -251,7 +232,7 @@ def test_post_accepts_beacon_content_type_and_writes_row() -> None:
                 # sendBeacon(url, string) arrives as text/plain -- must be accepted
                 r = await s.post(base + "/telemetry", data=json.dumps(VALID), headers={"Content-Type": "text/plain"})
                 assert r.status == 204
-                assert "Access-Control-Allow-Origin" not in r.headers  # only this server's own pages send it
+                assert "Access-Control-Allow-Origin" not in r.headers
             with open(path, encoding="utf-8") as f:
                 row = json.loads(f.readline())
             assert row["user"] == "bob" and row["type"] == "stall"
@@ -271,7 +252,7 @@ def test_post_rejects_junk_oversize_and_bad_type() -> None:
                 assert (await s.post(base + "/telemetry", data=json.dumps({"type": "nope"}))).status == 400
                 big = json.dumps({"type": "stall", "item": "x" * 9000})
                 assert (await s.post(base + "/telemetry", data=big)).status == 413
-            assert not os.path.exists(path)  # nothing written for any of them
+            assert not os.path.exists(path)
             await runner.cleanup()
 
     asyncio.run(scenario())
@@ -315,19 +296,17 @@ def test_one_address_cannot_take_everyones_telemetry(monkeypatch: pytest.MonkeyP
 def test_unwritable_sink_still_204_and_warns_once(caplog: pytest.LogCaptureFixture) -> None:
     async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "nosuchdir", "t.jsonl")  # parent missing -> OSError
+            path = os.path.join(d, "nosuchdir", "t.jsonl")
             runner, base = await _start(path)
             async with aiohttp.ClientSession() as s:
                 for _ in range(2):
                     assert (await s.post(base + "/telemetry", data=json.dumps(VALID))).status == 204
             warns = [r for r in caplog.records if "cannot write telemetry" in r.message]
-            assert len(warns) == 1  # transition-warn, not per event (profiles pattern)
+            assert len(warns) == 1
             await runner.cleanup()
 
     asyncio.run(scenario())
 
-
-# ---- sample records (continuous delivery telemetry) ----
 
 SAMPLE = {
     "type": "sample",
@@ -408,7 +387,6 @@ def test_absurd_numbers_are_dropped_not_a_500() -> None:
 
 
 def test_an_app_without_a_telemetry_path_writes_nothing() -> None:
-    # Tests (and any embedder) used to fall back to the repo's own telemetry.jsonl.
     async def scenario() -> None:
         root = settings.TELEMETRY_PATH
         before = os.path.getsize(root) if os.path.exists(root) else None
@@ -426,8 +404,6 @@ def test_an_app_without_a_telemetry_path_writes_nothing() -> None:
     asyncio.run(scenario())
 
 
-# ---- party copies downloading alongside a stream (local-copy.js shareReport) ----
-
 COPYSHARE = {
     "type": "copyshare",
     "action": "stop",
@@ -443,7 +419,6 @@ COPYSHARE = {
 }
 
 
-# one load of the room's player: what it played, why not a copy, how it went (web/src/room/player/)
 PLAY = {
     "type": "play",
     "ts": "2026-11-06T21:04:00Z",
@@ -511,7 +486,6 @@ COPY = {
 
 
 def test_the_health_check_answers_ok() -> None:
-    # (the pages time it, same-origin: their Resource Timing needs no Timing-Allow-Origin)
     async def scenario() -> None:
         runner, base = await serve(create_app(default_cfg(), scratch_path(), ""))
         async with aiohttp.ClientSession() as s:
@@ -533,14 +507,14 @@ def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(
     )
     f.filter(r)
     assert "SECRETticket123" not in r.getMessage() and "t=[redacted]&from=5" in r.getMessage()
-    for key in ("ApiKey", "api_key"):  # Jellyfin's token in an address, its new name and its old one
+    for key in ("ApiKey", "api_key"):
         r = logging.LogRecord("x", logging.INFO, "", 0, "GET /v?a=1&%s=SECRETtoken1&b=2" % key, None, None)
         f.filter(r)
         assert r.getMessage() == "GET /v?a=1&%s=[redacted]&b=2" % key
-    r = logging.LogRecord("x", logging.INFO, "", 0, "GET /emotes.json?at=7", None, None)  # not a ticket
+    r = logging.LogRecord("x", logging.INFO, "", 0, "GET /emotes.json?at=7", None, None)
     f.filter(r)
     assert r.getMessage() == "GET /emotes.json?at=7"
-    path = str(tmp_path / "new" / "watchparty.log")  # (a first start: its directory is not there yet)
+    path = str(tmp_path / "new" / "watchparty.log")
     root = logging.getLogger()
     before = list(root.handlers)
     try:
@@ -554,11 +528,9 @@ def test_copy_tickets_are_redacted_from_the_log_and_the_log_file_keeps_it(
             if h not in before:
                 root.removeHandler(h)
                 h.close()
-    srv._log_to_file("")  # off: no handler
+    srv._log_to_file("")
     assert root.handlers == before
 
-
-# ---- what the operator reads after a night: each row's `telemetry <type>` line (docs/telemetry.md) ----
 
 COPYEVENT = {
     "type": "copyevent",
@@ -649,7 +621,6 @@ def _is(x: str) -> Check:
     return lambda line: line == x
 
 
-# (row, what its log line says: a string is in it, else a check; what the stored row holds: GONE = not there)
 LOGGED: list[tuple[Mapping[str, object], list[str | Check], Mapping[str, object]]] = [
     (
         COPYSHARE,
@@ -659,7 +630,6 @@ LOGGED: list[tuple[Mapping[str, object], list[str | Check], Mapping[str, object]
         ],
         {"mb": 61.5},
     ),
-    # a start says how deep the stream's bank got, and the start that let the download in
     (
         {k: v for k, v in COPYSHARE.items() if k != "reason"} | {"action": "start", "peakS": 327, "startS": 262},
         ["mb=61.5 peak=327s start=262s"],
@@ -679,21 +649,21 @@ LOGGED: list[tuple[Mapping[str, object], list[str | Check], Mapping[str, object]
         ],
         {"itemId": PLAY["itemId"], "call": True},
     ),
-    (dict(PLAY, early="media"), [" after=1840ms early=media"], {"early": "media"}),  # ready before the change
-    (dict(PLAY, ptsShift=3.63), [" shift=3.63s"], {}),  # how late hls.js put a Jellyfin stream's picture
+    (dict(PLAY, early="media"), [" after=1840ms early=media"], {"early": "media"}),
+    (dict(PLAY, ptsShift=3.63), [" shift=3.63s"], {}),
     (dict(PLAY, ptsShift=0), [" shift=0s"], {}),
     (
-        dict(PLAY, action="failed", detail="fragLoadError 500 init"),  # what stopped a stream
+        dict(PLAY, action="failed", detail="fragLoadError 500 init"),
         [_starts("telemetry play"), _ends("why='fragLoadError 500 init'")],
         {"detail": "fragLoadError 500 init"},
     ),
     (
-        dict(PLAY, audioPick=2, sound=1, soundLang="jpn", sub=4),  # the sound asked for and heard
+        dict(PLAY, audioPick=2, sound=1, soundLang="jpn", sub=4),
         [_ends(" asked=2 heard=1/jpn sub=4")],
         {"audioPick": 2, "sound": 1, "soundLang": "jpn", "sub": 4},
     ),
     (
-        COPY,  # 2026-11-09: a party copy failing in a viewer's browser left no trace on the server
+        COPY,
         [
             _starts("telemetry copy user=bob"),
             "action=failed reason=stall mb=211.4 from=96.5 of=412.3 after=905s",
@@ -705,13 +675,11 @@ LOGGED: list[tuple[Mapping[str, object], list[str | Check], Mapping[str, object]
         {},
     ),
     (
-        # 2026-11-10: 14 and 37 retries, and nothing on why any of them happened
         dict(COPY, action="done", reason=None, detail=None, retries=3, stalls=0, waitMs=9400, paced=True, cuts=CUTS),
         [_ends("retries=3 stalls=0 auto hidden waited=9s paced cuts=" + CUTS)],
         {},
     ),
     (
-        # 2026-11-09: a hidden tab saves a copy read from the cache without waiting to be looked at
         dict(COPY, action="done", reason=None, detail=None, how="convert", source="cache", serverCheck=True),
         [_ends("retries=9 stalls=2 auto hidden server-check")],
         {},
@@ -747,7 +715,7 @@ LOGGED: list[tuple[Mapping[str, object], list[str | Check], Mapping[str, object]
         {},
     ),
     (
-        COPIES,  # what a browser holds, with its device (cut to its end)
+        COPIES,
         [
             "device=…0MjUxNDU ",
             "copies=3 complete=2 partial=1 stale=0 watched=1 rolls=0 mb=1290.5",
@@ -759,7 +727,7 @@ LOGGED: list[tuple[Mapping[str, object], list[str | Check], Mapping[str, object]
         dict(COPIES, deviceId="wproom-zh7vb93mkajs5v25iwjy"),
         ["device=wproom-zh7vb93mkajs5v25iwjy "],
         {},
-    ),  # a room page's own id: whole
+    ),
     (
         STORAGE,
         [
@@ -771,7 +739,7 @@ LOGGED: list[tuple[Mapping[str, object], list[str | Check], Mapping[str, object]
         {"quotaMb": 250000, "usedMb": 4600, "leftMb": 6237, "junk": GONE},
     ),
     (
-        PAGE,  # the user agent is the server's word (the request's header), and an old build says so
+        PAGE,
         [
             _starts(
                 "telemetry page user=bob reason=None device=wproom-q7e8t2aqeey5u87exbir build=000000000000 STALE(server "
@@ -781,7 +749,7 @@ LOGGED: list[tuple[Mapping[str, object], list[str | Check], Mapping[str, object]
         ],
         {"ua": UA},
     ),
-    (dict(SAMPLE, ua="x"), [], {"ua": GONE}),  # only a page row carries it
+    (dict(SAMPLE, ua="x"), [], {"ua": GONE}),
     (
         JSERROR,
         [_starts('telemetry jserror user=alice file=local-copy.js:1740:12 count=1 msg="TypeError')],
@@ -816,15 +784,12 @@ def test_each_row_is_stored_and_its_log_line_says_what_the_night_needs(caplog: p
     asyncio.run(scenario())
 
 
-# ---- the chat socket's round trip (hub.py pings each socket and times the pong) ----
-
-
 def test_rtt_pong_matching_and_summary() -> None:
     lat = telemetry.rtt_new()
     p1 = telemetry.rtt_next_ping(lat, 100.0)
     assert telemetry.rtt_note_pong(lat, b"", 100.1) is None  # aiohttp heartbeat pong: not ours
     assert telemetry.rtt_note_pong(lat, p1, 100.040) == 40.0
-    assert telemetry.rtt_note_pong(lat, p1, 100.5) is None  # answered once only
+    assert telemetry.rtt_note_pong(lat, p1, 100.5) is None
     for t0, dt in ((200.0, 0.050), (300.0, 0.030)):
         telemetry.rtt_note_pong(lat, telemetry.rtt_next_ping(lat, t0), t0 + dt)
     assert telemetry.rtt_summary(lat["rtts"]) == {"rttMs": 40.0, "jitterMs": 15.0, "lastMs": 30.0, "n": 3}

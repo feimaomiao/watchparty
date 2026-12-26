@@ -1,13 +1,10 @@
-// Settings' Chat, Call and Devices: what they show (settings-shown.ts), kept while the page's Settings are up, and what
-// each of their controls does. They are parts of the sheet of the room's page, which says so as it opens, shows another
-// part or closes (`wp-settings`).
-import type { DeviceKind } from '../call/types.ts';
 import { relayout } from '../overlay/page/asks.ts';
 import { wakeChat } from '../overlay/page/chat-box.ts';
 import { state } from '../overlay/page/core.ts';
 import { renderDockLook, wakeDock } from '../overlay/page/dock-hide.ts';
 import { applyChatAlpha, prefSet, setCamPick } from '../overlay/page/prefs.ts';
 import { dropToasts } from '../stickers/toasts.ts';
+import type { DeviceKind } from '../shared/devices.ts';
 import { refreshDevices } from './devices.ts';
 import { dockStore } from './dock-store.ts';
 import { drawDock } from './dock.ts';
@@ -18,14 +15,13 @@ import type { Ticked } from './settings-shown.ts';
 import { V } from './state.ts';
 
 export function hearSettings(): void {
-  // up already (a reload at #settings): its wp-settings came before this listened
   drawDock({ settings: document.body.classList.contains('wp-settings-open') });
   window.addEventListener('wp-settings', ({ detail }) => {
     const was = dockStore.get().settings;
     drawDock({ settings: detail.open });
     V.setPart = detail.part;
-    if (!devicesSeen()) stopMicTest(); // (one still being asked for too)
-    if (detail.open && !was) refreshDevices(); // (plugged in or out since)
+    if (!devicesSeen()) stopMicTest();
+    if (detail.open && !was) refreshDevices();
     renderSettings();
     if (detail.open !== was) renderDockLook();
   });
@@ -34,13 +30,11 @@ export function hearSettings(): void {
   });
 }
 
-// ---- what the controls do ----
 const keepTick = (key: string, on: boolean): void => prefSet(key, on ? '1' : '0');
 function ask(tick: Ticked, on: boolean): void {
   asked.ask(tick, on);
   renderSettings();
 }
-/** A setting of the layout. */
 const lay =
   (key: string) =>
   (value: string): void => {
@@ -53,7 +47,6 @@ export const chat = {
     lay('wp_chat_mode')(mode);
     wakeChat(true);
   },
-  /** While it slides the chat looks as it does at rest, or one wouldn't see the change. */
   idle: (percent: string): void => {
     prefSet('wp_chat_alpha', String(Number(percent) / 100));
     applyChatAlpha();
@@ -76,13 +69,12 @@ export const chat = {
   },
   hideAfter: (seconds: string): void => {
     prefSet('wp_dock_hide', seconds);
-    state.dockWokeAt = 0; // restart the countdown with the new delay
+    state.dockWokeAt = 0;
     wakeDock();
     renderDockLook();
     renderSettings();
   }
 };
-/** Other people's: still counted for the budget, just not drawn any more. */
 function fadeStickers(): void {
   for (const st of Object.values(state.stickers)) {
     const el = st.el;
@@ -129,7 +121,7 @@ export const devices = {
     const c = window.__wpCall;
     if (c?.setDevice) c.setDevice(kind, id).then(null, () => {});
     else prefSet('wp_dev_' + kind, id);
-    if (kind === 'mic' && state.micTest) startMicTest(); // test the newly chosen mic
+    if (kind === 'mic' && state.micTest) startMicTest();
     relayout();
   },
   testMic: (): void => {

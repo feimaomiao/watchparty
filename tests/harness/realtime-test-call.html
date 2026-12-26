@@ -1,13 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>CALL_PENDING</title>
-<!-- Harness for call.js's runtime: a 3-peer mesh of REAL RTCPeerConnections (fake camera/mic),
-     each peer in its own iframe (call-peer-fixture.html). This page plays the watchparty
-     server: call roster, call-ok / call-state, rtc relay — and can go DOWN (drops every frame)
-     or RESTART (forgets everything, sends joined). Needs chrome flags
-     --use-fake-device-for-media-stream --use-fake-ui-for-media-stream, or Firefox's settings for
-     the same (run-realtime.ts passes them).
-     Title: CALL_OK / CALL_FAIL: <reasons>. -->
 <body>
 <iframe id="A" src="call-peer-fixture.html#A" allow="camera *; microphone *; autoplay *"></iframe>
 <iframe id="B" src="call-peer-fixture.html#B" allow="camera *; microphone *; autoplay *"></iframe>
@@ -21,8 +14,7 @@
   function finish() { document.title = fails.length ? 'CALL_FAIL: ' + fails.join('; ') : 'CALL_OK'; }
   var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
-  // ---- fake relay (the Task 3 semantics that matter here) ----
-  var relay = { up: true, roster: [], cidOf: {} };     // roster: [{id, name, cam, mic}]
+  var relay = { up: true, roster: [], cidOf: {} };
   function win(n) { return document.getElementById(n).contentWindow; }
   function deliver(n, frame) { win(n).postMessage({ to: n, cmd: 'frame', frame: frame, rid: -1 }, '*'); }
   function state() {
@@ -51,7 +43,6 @@
     }
   }
 
-  // ---- command channel to the fixtures ----
   var rid = 0, pending = {}, ready = {};
   window.addEventListener('message', function (e) {
     var d = e.data || {};
@@ -90,17 +81,15 @@
   function run() {
     var t0;
     return until(function () { return ready.A && ready.B && ready.C; }, 10000, 'fixtures ready')
-    .then(function () {           // the overlay always has a joined (room G) before Join
+    .then(function () {
       NAMES.forEach(function (n) { deliver(n, { type: 'joined', room: 'G', call: { members: [] } }); });
       return sleep(200);
     })
     .then(function () { return cmd('A', 'join', { cam: true }); })
     .then(function () { return cmd('B', 'join', { cam: true }); })
     .then(function () { return cmd('C', 'join', { cam: true }); })
-    // 1. full mesh: every pair connected with its ctl channel open
     .then(function () { return until(function () { return allConnected(2); }, 20000, 'mesh connected'); })
     .then(function (ok) { ck('1 all three pairs connected + ctl open', ok); return sleep(2500).then(statusAll); })
-    // 2. media flows both kinds on every link
     .then(function (sts) {
       sts.forEach(function (s, i) {
         Object.keys(s.peers).forEach(function (pid) {
@@ -108,7 +97,6 @@
           ck('2 ' + NAMES[i] + ' inbound video', s.peers[pid].inV > 0);
         });
       });
-      // 3. server DOWN: camera off/on and an ICE restart still work (ctl carries renegotiation)
       relay.up = false;
       return cmd('A', 'setCam', { on: false });
     })
@@ -138,7 +126,6 @@
     .then(function (sts) {
       ck('3 B still receiving A video after cam toggle + restart', peerOf(sts[1], 'A').inV > t0.inV);
       relay.up = true;
-      // 4. B caps its download: only A->B drops, A->C unchanged
       return cmd('B', 'setCaps', { caps: { up: { v: 'high', a: 64000 }, down: { v: 'low', a: 64000 } } });
     })
     .then(function () {
@@ -149,7 +136,6 @@
     .then(function (ok) { ck('4 A->B video capped to 150k by B download cap', ok); return statusAll(); })
     .then(function (sts) {
       ck('4 A->C video unaffected (1.2M)', peerOf(sts[0], 'C').outV.maxBitrate === 1200000, JSON.stringify(peerOf(sts[0], 'C').outV));
-      // 5. C's movie is draining: everyone sheds INTO C; C also sheds its own upload
       return cmd('C', 'health', { h: { ahead: 40, ingestRate: 0.6, stalled: false, stalledAt: 0, playing: true } });
     })
     .then(function () {
@@ -163,7 +149,6 @@
     .then(function (ok) { ck('5 C pressure 2 -> A->C and C->A shed to low video / 32k audio', ok); return statusAll(); })
     .then(function (sts) {
       ck('5 A->B untouched by C pressure (still B cap 150k, audio 64k)', peerOf(sts[0], 'B').outA.maxBitrate === 64000);
-      // 6. chat-socket reconnect for A: joined -> same id re-sent, peer connections kept
       relay.joins = [];
       deliver('A', { type: 'joined', room: 'G', call: { members: relay.roster.slice().map(function (m) { return { id: m.id, user: m.name, nick: '', cam: m.cam, mic: m.mic, grace: false }; }) } });
       return sleep(1500).then(statusAll);
@@ -172,7 +157,6 @@
       ck('6 A re-sent call-join with the SAME id', (relay.joins || []).some(function (j) { return j.from === 'A' && j.id === relay.cidOf.A; }));
       ck('6 A kept both peer connections', Object.keys(sts[0].peers).length === 2 &&
          Object.keys(sts[0].peers).every(function (i) { return sts[0].peers[i].state === 'connected'; }));
-      // 7. server RESTART: roster wiped, everyone gets joined and rejoins with the same id
       var ids = { A: relay.cidOf.A, B: relay.cidOf.B, C: relay.cidOf.C };
       relay.roster = [];
       NAMES.forEach(function (n) { deliver(n, { type: 'joined', room: 'G', call: { members: [] } }); });
@@ -196,8 +180,6 @@
         Object.keys(s.peers).forEach(function (p) { ck('7 ' + NAMES[i] + ' audio still flowing after restart', s.peers[p].inA > t0[i][p]); });
       });
       t0 = { AC: peerOf(sts[0], 'C').ufrag, BC: peerOf(sts[1], 'C').ufrag };
-      // 8. the P2P path dies while the server stays up — from the offerer's side (A closes its
-      //    pair to B) and from the answerer's side (C closes its pair to A). Nobody clicks.
       return cmd('A', 'closePeer', { peer: relay.cidOf.B }).then(function () { return cmd('C', 'closePeer', { peer: relay.cidOf.A }); });
     })
     .then(function () { return until(function () { return allConnected(2); }, 30000, 'P2P loss recovered'); })
@@ -205,7 +187,6 @@
     .then(function (sts) {
       ck('8 A<->B media flowing again', peerOf(sts[1], 'A').inV > 0 && peerOf(sts[0], 'B').inA > 0);
       ck('8 untouched pair B<->C kept its connection', peerOf(sts[1], 'C').ufrag === t0.BC);
-      // 9. C leaves: A and B keep only each other, C's audio element is gone
       return cmd('C', 'leave');
     })
     .then(function () {
@@ -217,8 +198,6 @@
     })
     .then(function (ok) {
       ck('9 after C leaves: A and B have 1 peer and 1 audio element each', ok);
-      // 10. C rejoins with the LOWEST id (it becomes the offerer — the order clock skew produces)
-      //     and its first offer to A is LOST: connect timeout + reconcile must still converge.
       relay.dropNext = { from: 'C', to: 'A', kind: 'offer' };
       return cmd('C', 'forceId', { id: 'c0000-rejoin-aaaa' }).then(function () { return cmd('C', 'join', { cam: true }); });
     })
@@ -226,7 +205,6 @@
     .then(function (ok) {
       ck('10 relay really dropped the first C->A offer', relay.dropped === 1);
       ck('10 full mesh back after rejoin with a lost first offer (C offering)', ok);
-      // 11. A leaves (B and C stay on for the duck): out of the call, and it does not re-join
       relay.joins = [];
       return cmd('A', 'leave').then(function () { return sleep(1500); }).then(statusAll);
     })
@@ -238,9 +216,7 @@
     .then(duckSteps);
   }
 
-  // The movie's duck, on B's side of a real B <-> C link. The fake mic beeps every 500 ms, inside the
-  // 600 ms hold, so with it running the real constants never let go: `gate` silences the sender's
-  // track with the mic still announced on (a pause in talking), and one step of 15 shortens the hold.
+  // Chrome's fake microphone beeps every 500 ms, inside the 600 ms hold: with it running the duck never lets go.
   function duckState() { return cmd('B', 'duckState'); }
   function duckUntil(fn, ms, label) { return until(function () { return duckState().then(fn); }, ms, label); }
   function oneLink(n) {
@@ -258,7 +234,7 @@
       return cmd('C', 'gate', { on: false });
     })
     .then(function () { return cmd('B', 'gate', { on: false }); })
-    .then(function () { return sleep(2300); })             // over a call.js tick
+    .then(function () { return sleep(2300); })
     .then(duckState)
     .then(function (st) {
       ck('12 no duck timer without the host methods', st.timer === false && st.host === false, JSON.stringify(st));
@@ -267,7 +243,7 @@
     .then(function () { return duckUntil(function (st) { return st.timer; }, 3000, 'duck timer'); })
     .then(function (ok) {
       ck('12 with them: the timer runs, in a call with someone to hear', ok);
-      return cmd('B', 'gate', { on: true });               // B's own beeps, C silent
+      return cmd('B', 'gate', { on: true });
     })
     .then(function () { return sleep(1500); })
     .then(duckState)
@@ -298,7 +274,6 @@
       ck('15 time ducked is counted', st.pct[0] > 500 && st.pct[1] >= st.pct[0], JSON.stringify(st));
       return cmd('B', 'duckCfg', { cfg: { holdMs: 100, releaseMs: 100 } });
     })
-    // the beeps themselves, each ~150 ms over keep: with the hold shorter than the ~350 ms between them
     .then(function () { return cmd('B', 'duckClear'); })
     .then(function () { return cmd('C', 'gate', { on: true }); })
     .then(function () { return sleep(2600); })
@@ -323,7 +298,7 @@
     .then(duckState)
     .then(function (st) {
       ck('16 nor one at volume 0', st.pushes === 0, JSON.stringify(st));
-      return cmd('B', 'peerVol', { user: 'C', v: 1.5, m: false });  // the element muted, the voice through Web Audio
+      return cmd('B', 'peerVol', { user: 'C', v: 1.5, m: false });
     })
     .then(function () { return duckUntil(function (st) { return st.depth > 0; }, 3000, 'boosted duck'); })
     .then(function (ok) {

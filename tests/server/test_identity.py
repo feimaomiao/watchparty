@@ -1,11 +1,3 @@
-"""Who a chat socket is: the Jellyfin account its access token belongs to (review 2026-10-10 #3).
-
-With identity checking on (production: make_app), the hello must carry the page's Jellyfin token;
-the server asks Jellyfin who it is and pins that account name, whatever `user` the hello asserts.
-No token, a token Jellyfin rejects, or Jellyfin unreachable: the hello is refused. create_app
-without identity_check trusts the hello (every other test relies on that).
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -36,8 +28,8 @@ def _checker(calls: list[str], down: bool = False) -> Whoami:
     async def check(token: str) -> str | None:
         calls.append(token)
         if down:
-            return None  # Jellyfin unreachable
-        return TOKENS.get(token, "")  # "" = Jellyfin says the token is no user's
+            return None
+        return TOKENS.get(token, "")
 
     return check
 
@@ -82,7 +74,6 @@ def test_a_hello_without_a_valid_token_is_refused() -> None:
             async with websockets.connect(url) as a:
                 r = await _hello(a, "Alice", token)
                 assert r == {"type": "error", "reason": "auth"}, (token, r)
-        # malformed tokens never reach Jellyfin; only the well-formed unknown one was asked
         assert calls == ["tok-unknown-99"]
         assert not app[keys.HUB].rooms.get("room:group1") or not app[keys.HUB].rooms["room:group1"].clients
         await runner.cleanup()
@@ -98,7 +89,7 @@ def test_jellyfin_down_refuses_and_is_not_cached() -> None:
             async with websockets.connect(url) as a:
                 r = await _hello(a, "Alice", "tok-alice-0001")
                 assert r == {"type": "error", "reason": "auth-unavailable"}
-        assert calls == ["tok-alice-0001", "tok-alice-0001"]  # asked again: no verdict was cached
+        assert calls == ["tok-alice-0001", "tok-alice-0001"]
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -125,21 +116,18 @@ def test_a_verdict_is_cached_per_token() -> None:
 
 
 def test_another_account_cannot_take_over_a_call_slot() -> None:
-    # The finding: call ids are in every call-state, and a takeover was authorized by the
-    # asserted username alone. Now the name is the verified account's.
     async def scenario() -> None:
         calls = []
         runner, url, app = await _start(_checker(calls))
         async with websockets.connect(url) as alice, websockets.connect(url) as bob, websockets.connect(url) as mallory:
             await _hello(alice, "Alice", "tok-alice-0001")
             await _hello(bob, "Bob", "tok-bob-00002")
-            await _hello(mallory, "Alice", "tok-mallory-3")  # claims to be Alice
+            await _hello(mallory, "Alice", "tok-mallory-3")
             await alice.send(json.dumps({"type": "call-join", "id": "call-alice-01"}))
             await _recv_type(alice, CallOkOut)
             await mallory.send(json.dumps({"type": "call-join", "id": "call-alice-01"}))
             r = await _recv_type(mallory, CallErrorOut)
             assert r["reason"] == "id-taken"
-            # the slot still routes to Alice
             await bob.send(json.dumps({"type": "call-join", "id": "call-bob-0002"}))
             await _recv_type(bob, CallOkOut)
             await bob.send(json.dumps({"type": "rtc", "to": "call-alice-01", "kind": "offer", "data": {"sdp": "v=0"}}))
@@ -165,7 +153,7 @@ def test_the_token_never_reaches_the_log(caplog: pytest.LogCaptureFixture) -> No
     asyncio.run(scenario())
     # the server's loggers (the test's own websockets client logs its frames at DEBUG)
     text = "\n".join(r.getMessage() for r in caplog.records if r.name.startswith(("watchparty", "aiohttp")))
-    assert "join group=room:group1 user=Alice" in text  # the records were captured at all
+    assert "join group=room:group1 user=Alice" in text
     assert "tok-alice-0001" not in text and "tok-unknown-99" not in text
 
 
@@ -184,23 +172,21 @@ def test_callers_asking_about_one_token_at_once_share_one_question() -> None:
         waiting = [asyncio.ensure_future(ident.whoami("tok-alice-0001")) for _ in range(5)]
         other = asyncio.ensure_future(ident.whoami("tok-bob-00002"))
         await asyncio.sleep(0)
-        waiting[0].cancel()  # one caller gone: the question goes on for the others
+        waiting[0].cancel()
         gate.set()
         assert [await w for w in waiting[1:]] == ["Alice"] * 4 and await other == "Bob"
         assert sorted(calls) == ["tok-alice-0001", "tok-bob-00002"] and not ident._pending
-        assert await ident.whoami("tok-alice-0001") == "Alice" and len(calls) == 2  # (cached)
+        assert await ident.whoami("tok-alice-0001") == "Alice" and len(calls) == 2
 
-        # forgotten while being asked (Jellyfin moved): the answer reaches its caller, but isn't kept
         gate.clear()
         late = asyncio.ensure_future(ident.whoami("tok-mallory-3"))
-        while "tok-mallory-3" not in calls:  # (asked of Jellyfin, and waiting on it)
+        while "tok-mallory-3" not in calls:
             await asyncio.sleep(0)
         ident.forget()
         gate.set()
         assert await late == "Mallory"
         assert not ident._cache and not ident._pending
 
-        # a check that raises: every waiter hears it, and nothing is left pending
         async def broken(token: str) -> None:
             await asyncio.sleep(0)
             raise RuntimeError("boom")
@@ -213,10 +199,6 @@ def test_callers_asking_about_one_token_at_once_share_one_question() -> None:
 
 
 def test_the_room_list_asks_jellyfin_once_per_token_for_name_and_admin(monkeypatch: pytest.MonkeyPatch) -> None:
-    """/Users/Me says who a token is and whether they are an administrator in one answer.
-
-    The room list's admin link costs no second question.
-    """
     from watchparty import identity
 
     async def scenario() -> None:
@@ -246,7 +228,6 @@ def test_the_room_list_asks_jellyfin_once_per_token_for_name_and_admin(monkeypat
                 assert hits.count(tok) == 1, hits
             r = await s.get(base + "/rooms.json", headers={"X-Jellyfin-Token": "tok-nobody-03"})
             assert r.status == 401
-        # a definite no is kept as long as a yes; a "can't say" never is
         assert identity.ADMIN_CACHE_BAD_S == identity.ADMIN_CACHE_OK_S == 60
         await runner.cleanup()
         await jf_runner.cleanup()
@@ -277,7 +258,6 @@ def test_jellyfin_questions_share_one_session_while_the_app_runs(monkeypatch: py
             assert got is not None and got["name"] == "JF"
             await runner.cleanup()
             assert identity.SESSION is None and session.closed
-            # with none open, each question opens its own
             got = await identity.jellyfin_public_info(jf_base)
             assert got is not None and got["id"] == "abc"
         finally:

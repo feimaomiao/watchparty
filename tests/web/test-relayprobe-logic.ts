@@ -1,6 +1,3 @@
-// The relay probe (web/src/call/probe-worker.ts): its summary, and its Worker's program run here against a
-// made-up clock and made-up sockets. Then the page's part as it is served (in web/dist/call.js), with
-// the program it really pastes. Run: node tests/web/test-relayprobe-logic.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -26,7 +23,6 @@ function yes(name: string, cond: boolean, detail?: unknown) {
   } else console.log(`ok  ${name}`);
 }
 
-// ---- summarize ----
 eq('nothing came back', summarize([], { gapMs: 30000.4, lost: 3, reopens: 2 }, 150), {
   relayN: 0,
   relayGapMs: 30000,
@@ -34,7 +30,7 @@ eq('nothing came back', summarize([], { gapMs: 30000.4, lost: 3, reopens: 2 }, 1
   relayReopens: 2
 });
 const hundred: number[] = [];
-for (let i = 100; i >= 1; i--) hundred.push(i); // 1..100 ms, out of order
+for (let i = 100; i >= 1; i--) hundred.push(i);
 eq('percentiles are nearest-rank', summarize(hundred, { gapMs: 20 }, 150), {
   relayN: 100,
   relayGapMs: 20,
@@ -47,12 +43,11 @@ eq('percentiles are nearest-rank', summarize(hundred, { gapMs: 20 }, 150), {
   relayLate: 0
 });
 eq('one packet', summarize([33.4], { gapMs: 7.6 }, 150).relayP99, 33);
-const spiky = hundred.map(v => 30 + (v > 97 ? 400 : 0)); // three of a hundred held back
+const spiky = hundred.map(v => 30 + (v > 97 ? 400 : 0));
 eq('late = more than lateMs over the median', summarize(spiky, {}, 150).relayLate, 3);
 eq('exactly lateMs over is not late', summarize([30, 30, 30, 180], {}, 150).relayLate, 0);
 eq('the input is left as it was', hundred[0], 100);
 
-// ---- the Worker's program, on a made-up clock ----
 interface Packet {
   n: number;
   at: number;
@@ -63,8 +58,8 @@ class FakeSocket {
   readonly url: string;
   readyState = 0;
   bufferedAmount = 0;
-  readonly sent: (string | Packet)[] = []; // the ticket (a string), then the packets
-  echoed = 0; // packets already sent back
+  readonly sent: (string | Packet)[] = [];
+  echoed = 0;
   closedByPage = false;
   onopen: (() => void) | null = null;
   onmessage: ((ev: { data: ArrayBuffer }) => void) | null = null;
@@ -88,7 +83,6 @@ class FakeSocket {
     this.closedByPage = true;
   }
 }
-/** How long a packet takes to come back (null: it never does). */
 type Trip = (pk: Packet) => number | null;
 interface Timer {
   id: number;
@@ -119,7 +113,6 @@ function world(src = workerSource()) {
     clearInterval: clear,
     clearTimeout: clear,
     postMessage: (m: (typeof posted)[number]) => posted.push(m),
-    // (the program puts its own here)
     onmessage: (ev: { data: ToProbe }): void => {
       throw new Error('nothing hears ' + ev.data.cmd);
     },
@@ -133,7 +126,6 @@ function world(src = workerSource()) {
     DataView
   };
   vm.createContext(sandbox);
-  // exactly what relayStart() pastes into the Worker
   vm.runInContext(src, sandbox);
   const cmd = (m: ToProbe) => sandbox.onmessage({ data: m });
   return {
@@ -148,7 +140,6 @@ function world(src = workerSource()) {
       s.readyState = 1;
       there(s.onopen)();
     },
-    // let `ms` pass
     run(ms: number, rtt: Trip) {
       const end = t + ms;
       for (;;) {
@@ -174,7 +165,6 @@ function world(src = workerSource()) {
       }
       t = end;
     },
-    // what call.js does before each stats row: ask for the numbers since the last time
     take() {
       const id = 'a' + ids;
       cmd({ cmd: 'take', id });
@@ -185,7 +175,6 @@ function world(src = workerSource()) {
 }
 const steady = () => 30;
 
-// a steady link
 let w = world();
 w.cmd({ cmd: 'start', url: 'wss://wp.example/probe/ws', ticket: 'T1' });
 eq('one socket, to the address it was given', [w.sockets.length, w.last().url], [1, 'wss://wp.example/probe/ws']);
@@ -218,33 +207,29 @@ w.run(30000, steady);
 s = there(w.take());
 eq('the next window: 1500 packets, 20 ms apart', [s.relayN, s.relayGapMs, s.relayP50], [1500, 20, 30]);
 
-// packets held back, then delivered in a burst (what TCP does after a lost packet)
-w.run(30000, pk => (pk.n % 500 === 0 ? 900 : 30)); // every 500th takes 900 ms...
+w.run(30000, pk => (pk.n % 500 === 0 ? 900 : 30));
 s = there(w.take());
-// ...and holds back everything behind it: the ones sent during those 900 ms all come back late
 yes('a held-back packet shows in the worst 1% and the gap', there(s.relayMax) >= 900 && s.relayGapMs >= 890, s);
 yes('and the packets queued behind it count as late', there(s.relayLate) > 30 && there(s.relayLate) < 150, s.relayLate);
 eq('but none is lost and the socket stays', [s.relayLost, s.relayReopens, w.sockets.length], [0, 0, 1]);
 
-// nobody asks (alone in the call, no pair to report): it doesn't pile up
 w.run(PROBE.maxWindowMs + 30000, steady);
 s = there(w.take());
 yes('a window nobody took is dropped, not kept growing', s.relayN > 1400 && s.relayN <= 1500, s.relayN);
 
-// the link goes silent: reopened after quietMs, what was in flight is lost
 w = world();
 w.cmd({ cmd: 'start', url: 'wss://x/probe/ws', ticket: 'T1' });
 w.open(w.last());
 w.run(5000, steady);
-w.run(2500, () => null); // silence
+w.run(2500, () => null);
 eq(
   'a silent socket is closed by the page and a new one opened at once',
   [w.sockets.length, w.sockets[0]?.closedByPage],
   [2, true]
 );
-w.cmd({ cmd: 'start', url: 'wss://x/probe/ws', ticket: 'T2' }); // (a resume's call-ok brought a new ticket)
+w.cmd({ cmd: 'start', url: 'wss://x/probe/ws', ticket: 'T2' });
 eq('a new ticket opens no extra socket', w.sockets.length, 2);
-w.run(3000, steady); // the new socket takes 3 s to open (nothing is sent meanwhile)
+w.run(3000, steady);
 eq('nothing sent on a socket that is not open', w.last().sent, []);
 w.open(w.last());
 w.run(19500, steady);
@@ -256,7 +241,6 @@ yes('the gap covers the silence and the reopening', s.relayGapMs >= 5500 && s.re
 eq('round trips of what did come back are unharmed', [s.relayP50, s.relayMax], [30, 30]);
 eq('numbers carry on across sockets', w.last().packets[0]?.n, there(w.sockets[0]?.packets.at(-1)).n + 1);
 
-// a socket that never opens, again and again: waits grow, then it stops for good
 w = world();
 w.cmd({ cmd: 'start', url: 'wss://x/probe/ws', ticket: 'T1' });
 w.run(PROBE.openMs + 100, steady);
@@ -265,7 +249,7 @@ for (let i = 0; i < 200 && !w.posted.some(m => m.end); i++) {
   const sock = w.last();
   if (sock.readyState === 0) {
     sock.readyState = 3;
-    there(sock.onclose)({ code: 1006 }); // refused at once (the probe was switched off: a 404)
+    there(sock.onclose)({ code: 1006 });
   }
   w.run(there(PROBE.retryMs.at(-1)) + 10, steady);
 }
@@ -279,7 +263,6 @@ w.run(60000, steady);
 eq('and nothing runs afterwards', [w.sockets.length, w.timers.length], [n, 0]);
 eq('asked after it ended: no numbers', w.take(), null);
 
-// a ticket the server doesn't know (it restarted): no retry
 w = world();
 w.cmd({ cmd: 'start', url: 'wss://x/probe/ws', ticket: 'old' });
 w.open(w.last());
@@ -289,12 +272,11 @@ there(w.last().onclose)({ code: 4401 });
 eq('ends at once', w.posted.at(-1)?.end, 'ticket');
 w.run(60000, steady);
 eq('no second socket', [w.sockets.length, w.timers.length], [1, 0]);
-w.cmd({ cmd: 'start', url: 'wss://x/probe/ws', ticket: 'new' }); // the resume's call-ok starts it again
+w.cmd({ cmd: 'start', url: 'wss://x/probe/ws', ticket: 'new' });
 w.open(w.last());
 w.run(100, steady);
 eq('a later start runs it again with the new ticket', [w.sockets.length, w.last().sent[0]], [2, 'new']);
 
-// the socket isn't taking packets: skipped, not queued
 w = world();
 w.cmd({ cmd: 'start', url: 'wss://x/probe/ws', ticket: 'T1' });
 w.open(w.last());
@@ -308,7 +290,6 @@ w.run(28000, steady);
 s = there(w.take());
 eq('the skipped ones count as lost, with no reopen', [s.relayLost, s.relayReopens], [50, 0]);
 
-// stop
 w = world();
 w.cmd({ cmd: 'start', url: 'wss://x/probe/ws', ticket: 'T1' });
 w.open(w.last());
@@ -318,7 +299,6 @@ eq('stop closes the socket and every timer', [w.last().closedByPage, w.timers.le
 w.run(60000, steady);
 eq('and posts nothing more', w.posted, []);
 
-// ---- the page's part, as served: the bundle's Worker program is text cut out of the bundle ----
 interface CallWindow {
   __wpBase: string;
   addEventListener: () => void;
@@ -350,7 +330,6 @@ interface CallWindow {
       this.text = parts.join('');
     }
   }
-  // call.js whole, on a page that has nothing of a call but what it asks for as it loads
   const nothing = () => {};
   const kept = { getItem: () => null, setItem: nothing, removeItem: nothing };
   const window: CallWindow = { __wpBase: '/watch/', addEventListener: nothing, dispatchEvent: nothing };
@@ -372,7 +351,6 @@ interface CallWindow {
   const file = path.join(toolchain.WEB_DIST, 'call.js');
   vm.runInNewContext(fs.readFileSync(file, 'utf8'), page, { filename: file });
   const C = there(window.__WP_CALL_TEST__);
-  // (what goes wrong in the call is told the server: state.ts reportError)
   there(window.__wpCall).attach(m => errors.push(JSON.stringify(m)));
   C.relayStart({ path: 'https://elsewhere/', ticket: 'T1' });
   loosely(C.relayStart, { path: '/probe/ws' });

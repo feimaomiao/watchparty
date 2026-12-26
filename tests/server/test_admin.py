@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
     from watchparty.jsonfile import Json
     from watchparty.wire import HistoryEntry
 
-type Answer = tuple[int, Message, str]  # helpers.http's
+type Answer = tuple[int, Message, str]
 
 
 def _serve(
@@ -69,7 +70,7 @@ def test_admin_and_its_emote_refresh_need_the_password_and_json() -> None:
         return [emote_entry("A", "a")]
 
     async def scenario() -> None:
-        _, runner = _serve(admin_pw="")  # (Jellyfin sign-in off and no password: /admin is off)
+        _, runner = _serve(admin_pw="")
         base = await _start(runner)
         loop = asyncio.get_running_loop()
         assert (await loop.run_in_executor(None, lambda: _get(base + "/admin")))[0] == 503
@@ -89,7 +90,7 @@ def test_admin_and_its_emote_refresh_need_the_password_and_json() -> None:
                 assert (await loop.run_in_executor(None, _post, base + path, body, pw))[0] == 401, path
             for ctype in ("text/plain", "application/x-www-form-urlencoded"):
                 assert (await loop.run_in_executor(None, _post, base + path, body, "s3cret", ctype))[0] == 415, path
-            assert not os.path.exists(p)  # config untouched
+            assert not os.path.exists(p)
         allowed["fetch"] = True
         assert (await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "s3cret")))[0] == 200
         await runner.cleanup()
@@ -112,7 +113,7 @@ def test_admin_post_validates_and_persists() -> None:
             assert good[0] == 200
             with open(p, encoding="utf-8") as _f:
                 assert json.load(_f)["instanceName"] == "Friday"
-            assert app[keys.CONFIG]["historySize"] == 25  # live applied
+            assert app[keys.CONFIG]["historySize"] == 25
             pub = json.loads((await loop.run_in_executor(None, lambda: _get(base + "/config.json")))[1])
             assert pub["instanceName"] == "Friday"
             await runner.cleanup()
@@ -121,7 +122,6 @@ def test_admin_post_validates_and_persists() -> None:
 
 
 def _line(n: int) -> HistoryEntry:
-    """What trimming looks at, no more."""
     return cast("HistoryEntry", {"id": n, "user": "Alice", "text": str(n)})
 
 
@@ -139,16 +139,14 @@ def test_lowering_history_size_trims_the_rooms_there_now() -> None:
         room = hub.rooms["room:group1"]
         assert room.history.maxlen == 10 and [e["id"] for e in room.history] == list(range(20, 30))
         room.history.append(_line(30))
-        assert len(room.history) == 10  # (and it keeps the new number from now on)
-        assert hub._save_timer is not None  # the trimmed history goes to disk too
+        assert len(room.history) == 10
+        assert hub._save_timer is not None
         await runner.cleanup()
 
     asyncio.run(scenario())
 
 
 def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_emoterev() -> None:
-    # The fetcher returns the SAME map whatever the set: the refetch a new list triggers is real
-    # but changes nothing, which is what exercises "emoteRev preserved, not reset".
     async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
@@ -162,16 +160,16 @@ def test_saving_set_ids_applies_them_refetches_only_when_they_change_and_keeps_e
             base = await _start(runner)
             loop = asyncio.get_running_loop()
             post = lambda body: loop.run_in_executor(None, lambda: _post(base + "/admin", body, "pw"))
-            await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))  # rev -> 1
+            await loop.run_in_executor(None, lambda: _post(base + "/admin/refresh-emotes", {}, "pw"))
             calls.clear()
             assert (await post({"instanceName": "Renamed", "sevenTv": {"enabled": True, "setIds": ["global"]}}))[
                 0
             ] == 200
-            assert calls == []  # an unrelated field: no refetch
+            assert calls == []
             seven = {"enabled": True, "setIds": ["setA", "global"]}
             assert (await post({"instanceName": "X", "sevenTv": seven}))[0] == 200
-            assert "setA" in calls  # a changed list is fetched at once
-            assert app[keys.CONFIG]["emoteRev"] == 1  # preserved, not reset
+            assert "setA" in calls
+            assert app[keys.CONFIG]["emoteRev"] == 1
             assert app[keys.CONFIG]["sevenTv"] == seven and json.load(open(p, encoding="utf-8"))["sevenTv"] == seven
             page = (await loop.run_in_executor(None, lambda: _get(base + "/admin", "pw")))[1]
             assert admin_page(page)["status"]["emotes"].startswith("1 emotes loaded")
@@ -215,17 +213,12 @@ def test_refresh_emotes_actually_fetches_and_reports_change() -> None:
 
 
 def test_admin_save_clears_config_on_disk_ok_flag() -> None:
-    # A rejected config.json on disk (config_on_disk_ok=False -- see make_app /
-    # refresh_emotes in watchparty/chat/emotepoll.py) must be treated as valid again after a
-    # successful admin Save: the save just wrote a fresh, valid file, so the guard that
-    # stops refresh_emotes from clobbering a BAD file no longer applies, and skipping
-    # persistence from here on would be a needless (and confusing) regression.
     async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "config.json")
 
             async def fetch(set_id: str) -> list[Json]:
-                return [emote_entry(set_id.upper(), set_id)]  # each set adds its own emote
+                return [emote_entry(set_id.upper(), set_id)]
 
             app = create_app(default_cfg(), p, "pw", emote_fetcher=fetch, config_on_disk_ok=False)
             runner = web.AppRunner(app)
@@ -233,9 +226,6 @@ def test_admin_save_clears_config_on_disk_ok_flag() -> None:
             loop = asyncio.get_running_loop()
             assert app[keys.CONFIG_STATE]["on_disk_ok"] is False
             rev0 = app[keys.EMOTES].rev
-            # A changed set list makes admin_post run refresh_emotes itself. That refresh
-            # persists emoteRev ONLY if the flag was cleared before it ran, so the file's
-            # emoteRev catching up proves the clear-then-refresh order.
             status, _ = await loop.run_in_executor(
                 None,
                 lambda: _post(
@@ -253,7 +243,6 @@ def test_admin_save_clears_config_on_disk_ok_flag() -> None:
             assert app[keys.CONFIG_STATE]["on_disk_ok"] is True
             assert app[keys.EMOTES].rev > rev0
             assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app[keys.EMOTES].rev
-            # Prove the flag isn't cosmetic: a subsequent refresh now persists again.
             await refresh_emotes(app)
             assert json.load(open(p, encoding="utf-8"))["emoteRev"] == app[keys.EMOTES].rev
             await runner.cleanup()
@@ -265,7 +254,7 @@ def test_admin_save_that_cannot_write_returns_json_error_and_applies_nothing() -
     async def scenario() -> None:
         with tempfile.TemporaryDirectory() as d:
             blocker = os.path.join(d, "not-a-dir")
-            open(blocker, "w", encoding="utf-8").close()  # config's parent is a FILE -> OSError
+            open(blocker, "w", encoding="utf-8").close()
             app, runner = _serve("pw", cfgpath=os.path.join(blocker, "config.json"))
             base = await _start(runner)
             loop = asyncio.get_running_loop()
@@ -305,10 +294,6 @@ def test_a_non_ascii_admin_password_works_and_a_non_ascii_guess_is_a_401() -> No
 
 
 def test_every_setting_has_its_field_and_goes_out_with_save() -> None:
-    """The page is given every setting, has a field for it, and Save sends it (FIELDS: settings.ts).
-
-    Not what the server keeps for itself, and a setting of config.json alone is shown but not sent.
-    """
     from watchparty.chat import emotes
 
     page = admin.admin_page(default_cfg(), emotes.EmoteCache())
@@ -325,7 +310,6 @@ def test_every_setting_has_its_field_and_goes_out_with_save() -> None:
 
 
 def test_the_page_is_given_each_setting_as_it_is_saved() -> None:
-    # (a field that showed the default would put it back at the next Save)
     from watchparty.chat import emotes
 
     changed = {
@@ -341,7 +325,6 @@ def test_the_page_is_given_each_setting_as_it_is_saved() -> None:
 
 
 def test_no_text_of_a_setting_ends_the_pages_data() -> None:
-    """It is in a <script>: a name with one of these in it closed it, and the rest was the page's own markup."""
     from watchparty.chat import emotes
 
     name = "</script><script>alert(1)</script><!--{x}"
@@ -352,7 +335,6 @@ def test_no_text_of_a_setting_ends_the_pages_data() -> None:
 
 
 def test_the_admin_page_links_to_the_homepage_and_the_viewers_guide() -> None:
-    """Both beside /admin, so relative links hold under any base path; the guide is a served file."""
     from watchparty import assets
 
     drawer = Path(settings.ROOT, "web/src/admin/app.tsx").read_text("utf-8")
@@ -371,28 +353,27 @@ def test_wrong_passwords_lock_the_check_for_longer_each_time(monkeypatch: pytest
         base = await _start(runner)
         loop = asyncio.get_running_loop()
         get = lambda pw: loop.run_in_executor(None, lambda: http(base + "/admin", headers=_auth(pw)))
-        assert (await get(None))[0] == 401  # the browser's first ask carries no password: not counted
+        assert (await get(None))[0] == 401
         for _ in range(admin.ADMIN_FREE_TRIES):
             assert (await get("guess"))[0] == 401
-        assert (await get("pw"))[0] == 200  # still in: the free tries reset on the right one
+        assert (await get("pw"))[0] == 200
         for _ in range(admin.ADMIN_FREE_TRIES + 1):
-            assert (await get("guess"))[0] == 401  # the last of these locks it for 1 s
+            assert (await get("guess"))[0] == 401
         st, h, _ = await get("pw")
-        assert st == 429 and h["Retry-After"] == "1"  # even the right one, until the lock ends
+        assert st == 429 and h["Retry-After"] == "1"
         clock[0] += 1.01
-        assert (await get("guess"))[0] == 401  # the next wrong one: 2 s
+        assert (await get("guess"))[0] == 401
         st, h, _ = await get("guess")
         assert st == 429 and h["Retry-After"] == "2"
         clock[0] += 2.01
         assert (await get("pw"))[0] == 200
-        assert app[keys.ADMIN_FAILS]["by"] == {}
+        assert app[keys.ADMIN_THROTTLE].by == {}
         await runner.cleanup()
 
     asyncio.run(scenario())
 
 
 def test_a_lock_on_one_address_never_holds_another(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Behind a public tunnel a stranger's guesses lock only the stranger (README: Self-hosting)."""
     from watchparty import admin
 
     clock = [1000.0]
@@ -410,9 +391,8 @@ def test_a_lock_on_one_address_never_holds_another(monkeypatch: pytest.MonkeyPat
         for _ in range(admin.ADMIN_FREE_TRIES + 3):
             await get("guess", "203.0.113.66")
         st, h, _ = await get("pw", "203.0.113.66")
-        assert st == 429 and h["Retry-After"] == "1"  # the stranger is locked (the later tries bounced)
-        assert (await get("pw", "198.51.100.7"))[0] == 200  # the owner is not
-        # the client's own X-Forwarded-For entries don't pick the address: the proxy's last one does
+        assert st == 429 and h["Retry-After"] == "1"
+        assert (await get("pw", "198.51.100.7"))[0] == 200
         st, _, _ = await get("pw", "198.51.100.7, 203.0.113.66")
         assert st == 429
         await runner.cleanup()
@@ -435,15 +415,15 @@ def test_guesses_from_many_addresses_lock_all_but_those_that_signed_in(monkeypat
             h = dict(_auth(pw), **{"X-Forwarded-For": ip})
             return loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
 
-        assert (await get("pw", "198.51.100.7"))[0] == 200  # the owner signed in earlier
-        for i in range(admin.ADMIN_ALL_FAILS + 1):  # one wrong guess each from many addresses
+        assert (await get("pw", "198.51.100.7"))[0] == 200
+        for i in range(admin.ADMIN_ALL_FAILS + 1):
             clock[0] += 1
             assert (await get("guess", "203.0.113.%d" % (i % 250)))[0] == 401
-        st, h, _ = await get("pw", "192.0.2.1")  # a new address, even with the right password
+        st, h, _ = await get("pw", "192.0.2.1")
         assert st == 429 and int(h["Retry-After"]) == admin.ADMIN_ALL_LOCK_S
-        assert (await get("pw", "198.51.100.7"))[0] == 200  # the owner's address still gets in
+        assert (await get("pw", "198.51.100.7"))[0] == 200
         clock[0] += admin.ADMIN_ALL_LOCK_S + 1
-        assert (await get("pw", "192.0.2.1"))[0] == 200  # and the lock ends
+        assert (await get("pw", "192.0.2.1"))[0] == 200
         await runner.cleanup()
 
     asyncio.run(scenario())
@@ -460,12 +440,11 @@ def test_one_address_alone_cannot_trip_the_backstop(monkeypatch: pytest.MonkeyPa
         base = await _start(runner)
         loop = asyncio.get_running_loop()
         h = dict(_auth("guess"), **{"X-Forwarded-For": "203.0.113.66"})
-        # guessing as fast as its own lock lets it, for the whole window
         end = clock[0] + admin.ADMIN_ALL_WINDOW_S
         while clock[0] < end:
             await loop.run_in_executor(None, lambda: http(base + "/admin", headers=h))
             clock[0] += 0.5
-        assert app[keys.ADMIN_FAILS]["until"] == 0.0
+        assert app[keys.ADMIN_THROTTLE].until == 0.0
         assert (await loop.run_in_executor(None, lambda: http(base + "/admin", headers=_auth("pw"))))[0] == 200
         await runner.cleanup()
 
@@ -476,19 +455,35 @@ def test_the_remembered_addresses_stay_bounded(monkeypatch: pytest.MonkeyPatch) 
     from watchparty import admin
 
     monkeypatch.setattr(admin, "ADMIN_ADDRS_MAX", 8)
-    by: dict[str, admin.AddressFails] = {"10.0.0.%d" % i: {"n": 1, "last": float(i), "until": 0.0} for i in range(8)}
-    admin._forget_addrs(by, now=5.0)  # none stale yet: the oldest half goes
-    assert sorted(by) == ["10.0.0.4", "10.0.0.5", "10.0.0.6", "10.0.0.7"]
-    admin._forget_addrs(by, now=5.0 + admin.ADMIN_FAIL_FORGET_S + 10)  # all stale
-    assert by == {}
+    throttle = admin.LoginThrottle()
+    throttle.by = {"10.0.0.%d" % i: {"n": 1, "last": float(i), "until": 0.0} for i in range(8)}
+    throttle._forget_addrs(now=5.0)
+    assert sorted(throttle.by) == ["10.0.0.4", "10.0.0.5", "10.0.0.6", "10.0.0.7"]
+    throttle._forget_addrs(now=5.0 + admin.ADMIN_FAIL_FORGET_S + 10)
+    assert throttle.by == {}
+
+
+def test_wrong_passwords_checked_at_once_are_all_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    from watchparty import admin
+
+    together = threading.Barrier(4, timeout=5)
+
+    def slow_and_wrong(stored: str, word: str) -> bool:
+        together.wait()
+        return False
+
+    monkeypatch.setattr(admin, "password_ok", slow_and_wrong)
+
+    async def scenario() -> None:
+        app = create_app(default_cfg(), scratch_path(), "pw")
+        tries = [admin._password_state(app, "203.0.113.9", "", "guess-%d" % i) for i in range(4)]
+        assert await asyncio.gather(*tries) == ["unauth"] * 4
+        assert app[keys.ADMIN_THROTTLE].by["203.0.113.9"]["n"] == 4
+
+    asyncio.run(scenario())
 
 
 def test_admin_pages_never_ask_another_host() -> None:
-    """The scripts' addresses stay on this host, whatever the page's own path starts with.
-
-    A link to //other.host/…/admin that a proxy tidied on its way here: the scripts build their addresses
-    from location.pathname, which still starts with the two slashes the browser has.
-    """
     for name in ("admin.js", "admin-signin.js"):
         uses = web_file(name).split("location.pathname")[1:]
         assert uses and all(re.match(r"""\.replace\(/\^\\/\+/, ['"]/['"]\)""", u) for u in uses)

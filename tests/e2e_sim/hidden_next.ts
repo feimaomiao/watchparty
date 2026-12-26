@@ -1,17 +1,8 @@
-// The episode changes while a viewer is in another tab (over the credits, say): the next one is made ready in a
-// <video> created in a hidden tab (room/player/ahead.ts, 2026-12-16), and Chrome loads no media in a hidden
-// tab that never played any (2026-11-09). The room must start the next episode with them still away.
-//   1. both play; bob goes to another tab before anything is made ready, and stays there
-//   2. near the end, alice presses Next: it starts for both, bob's tab hidden all along
-//   3. bob comes back: in step
-//   off: the same with nothing made ready, to compare.      real: Chrome's own autoplay rules, one click each
-//   node tests/e2e_sim/hidden_next.ts [off] [real]      (lib.ts has the setup)
 import * as L from './lib.ts';
 import { Browser } from './cdp.ts';
 
 declare global {
   interface Window {
-    /** Every <video> made since we began to count. */
     __vids: HTMLVideoElement[];
   }
 }
@@ -38,7 +29,7 @@ try {
       const R = window.__wpRoomApp,
         make = document.createElement.bind(document),
         made: HTMLVideoElement[] = [];
-      R.link = () => ({ usual: 60e6, now: 0, n: 5, fits: 4e7, auto: 5e6 }); // (as measured on other nights)
+      R.link = () => ({ usual: 60e6, now: 0, n: 5, fits: 4e7, auto: 5e6 });
       if (no) R.aheadTick = () => {};
       window.__vids = made;
       document.createElement = (n: string, o?: ElementCreationOptions) => {

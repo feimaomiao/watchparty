@@ -2,9 +2,6 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <!-- /admin, drawn by its real script: the example of how a React view is tested. What it decides is a Node test
-     (tests/web/test-admin-logic.ts); here is what only a page shows: that the fields are wired to it, where the focus
-     goes, and what is there when a part of it breaks. With a server and real clicks: tests/e2e_call/admin_check.ts. -->
     <title>running</title>
     <link rel="stylesheet" href="../../web/dist/admin.css" />
     <link rel="stylesheet" href="../../web/dist/ui-base.css" />
@@ -12,7 +9,6 @@
   <body>
     <script src="admin-page.js"></script>
     <script>
-      // the calls' dates can't be written: the table of Recent calls throws as it is drawn
       var date = Date.prototype.toLocaleString;
       Date.prototype.toLocaleString = function () {
         throw new Error('no dates today');
@@ -23,10 +19,9 @@
     <script>
       (async function () {
         await until(() => el('callsNow') && el('callsNow').querySelector('[role=alert]'));
-        // ---- a part that breaks (ui/page.tsx Boundary) ----
         ok(
           'broken: the error is heard as one nobody caught, once',
-          thrown.length === 1 && /^(Uncaught )?Error: no dates today$/.test(thrown[0]), // (Chrome's first word)
+          thrown.length === 1 && /^(Uncaught )?Error: no dates today$/.test(thrown[0]),
           thrown
         );
         ok('broken: the rest is there', el('sumName').textContent === 'Film club' && !!el('adminForm'));
@@ -35,7 +30,6 @@
         await until(() => el('callsNow').querySelector('td'));
         ok('broken: Try again draws it', /al \(camera\)/.test(el('callsNow').textContent), el('callsNow').textContent);
 
-        // ---- the pages ----
         location.hash = '#chat';
         await until(() => !el('page-chat').hidden);
         ok('pages: one at a time', document.querySelectorAll('section.page:not([hidden])').length === 1);
@@ -54,7 +48,6 @@
             ok('described: ' + f.id + ' by ' + id, !!el(id));
         }
 
-        // ---- a save ----
         put('historySize', '60');
         await until(() => el('nav-chat').classList.contains('changed'));
         ok(
@@ -62,7 +55,6 @@
           document.querySelectorAll('.nav.changed').length === 1 && !el('unsaved').hidden
         );
         const save = el('page-chat').querySelector('.save');
-        // (told only once the second click is in: an answer of its own could come before anyone looked at the button)
         let tell;
         answers.save = () => new Promise(r => (tell = r));
         save.focus();
@@ -79,7 +71,6 @@
           document.activeElement.outerHTML.slice(0, 80)
         );
 
-        // ---- a refused one: on another page, in a part that is folded away ----
         answers.save = () => ({ status: 400, body: { error: 'jellyfinServerUrl must be an http address' } });
         save.click();
         await until(() => !el('page-jellyfin').hidden && document.activeElement === el('jellyfinServerUrl'));
@@ -94,7 +85,6 @@
         await until(() => !field.hasAttribute('aria-invalid'));
         ok('refused: an edit takes it away', el('jellyfinServerUrlErr').textContent === '');
 
-        // ---- a secret, cleared: its button goes, and the focus with it ----
         location.hash = '#chat';
         await until(() => !el('page-chat').hidden);
         const clear = document.querySelector('.clr[data-for="klipyKey"]');

@@ -1,5 +1,3 @@
-// The player's bar: where the film is, play and the jumps, what comes next, this browser's download, volume, subtitles
-// on and off, and full screen.
 import { cn } from 'cn';
 import type { MouseEvent } from 'react';
 import { Button } from '../../ui/button.tsx';
@@ -15,14 +13,10 @@ import { hearWheel } from './volume.ts';
 import type { Clock } from '../shown.ts';
 
 const { clock, bar } = shown;
-/** Where it is, of how long: under a hand, where that is. */
 const timeOf = ({ held, pos, duration }: Clock): string =>
   fmtTime(held !== null && duration ? (held * duration) / 1000 : pos) + ' / ' + fmtTime(duration);
 
-/**
- * A slider the mouse let go of (keys make no click on one): the keyboard is the player's again, and the bars go in full
- * screen.
- */
+/** A range input gets a click from the mouse alone, never from the keys. */
 const letGo = (e: MouseEvent<HTMLInputElement>): void => e.currentTarget.blur();
 
 function Seek() {
@@ -50,7 +44,6 @@ function Seek() {
   );
 }
 
-/** ⏮ −10 ▶ +10 ⏭ sit together, closer than the bar's gap. */
 function Transport() {
   const going = useStore(bar, b => b.going),
     next = useStore(bar, b => b.next),
@@ -145,7 +138,6 @@ function Download() {
   );
 }
 
-/** The subtitle check's suggestion, only while it's worth acting on. */
 function Suggestion() {
   const chip = useStore(bar, b => b.check?.chip ?? null);
   return (

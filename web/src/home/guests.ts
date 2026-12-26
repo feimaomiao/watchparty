@@ -1,5 +1,3 @@
-// Who can join a room (its creator's to say): anyone signed in, or only the people ticked. The names are Jellyfin's
-// accounts, and any typed in.
 import { createStore, type Readable } from '../ui/store.ts';
 
 export interface Access {
@@ -9,11 +7,8 @@ export interface Access {
 export interface GuestsState {
   readonly only: boolean;
   readonly ticked: ReadonlySet<string>;
-  /** Who there is to tick, in the order they came up: nobody moves under the pointer. */
   readonly names: readonly string[];
-  /** Something else is picked than what the room has. */
   readonly dirty: boolean;
-  /** What was picked here is what the room has. */
   readonly saved: boolean;
 }
 export interface Guests {
@@ -22,21 +17,12 @@ export interface Guests {
   readonly pickOnly: (only: boolean) => void;
   readonly tick: (name: string, on: boolean) => void;
   readonly add: (typed: string) => void;
-  /** Jellyfin's accounts, asked again. */
   readonly look: () => void;
-  /** What the room has. What is picked and not saved yet stays. */
   readonly follow: (room: { access?: string; allowed?: readonly string[] }) => void;
   readonly keep: () => void;
 }
 
-export function createGuests({
-  me,
-  accounts
-}: {
-  /** Whose room it is, or will be: never on the list, always let in. */
-  me: string;
-  accounts: () => Promise<readonly string[]>;
-}): Guests {
+export function createGuests({ me, accounts }: { me: string; accounts: () => Promise<readonly string[]> }): Guests {
   const store = createStore<GuestsState>({
     only: false,
     ticked: new Set(),
@@ -44,7 +30,7 @@ export function createGuests({
     dirty: false,
     saved: false
   });
-  let looked = false, // (who is on the list counts before Jellyfin has named them)
+  let looked = false,
     had = '';
 
   const accessOf = ({ only, ticked }: Pick<GuestsState, 'only' | 'ticked'>): Access =>
@@ -61,7 +47,6 @@ export function createGuests({
       saved
     });
   }
-  /** What the room has now. `saved`: it was picked here (said on, as long as the room has the same). */
   function take({ access, allowed = [] }: { access?: string; allowed?: readonly string[] }, saved: boolean) {
     const now = { only: access === 'list', ticked: new Set(allowed) },
       was = had;

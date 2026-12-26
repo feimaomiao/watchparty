@@ -1,18 +1,3 @@
-// End-to-end: the sound picked in the party room is the sound heard (production 2026-11-10, room
-// "Show A / Show B": Show A S2's dual-audio MKVs, Japanese first and English flagged default, played Japanese under
-// "English - Default", and every pick played the track picked before it).
-// REAL watchparty (watchparty_server.py) serving web/room.html, the REAL throwaway Jellyfin
-// (throwaway_jellyfin.sh), one headless Chrome. The fixture is an episode with two
-// sound tracks that are pure tones: track 1 Japanese 440 Hz (not default), track 2 English 1760 Hz
-// (flagged default), like the dual-audio files. Each load's <video> goes through an AnalyserNode, so the
-// tone that comes out says which track plays. Checks, for no pick and then picks 1, 2, 1:
-//   - the tone heard is the track the menu shows, and a pick's tone is the pick's
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~1 min). By hand, with Docker:
-//   bash tests/e2e_jellyfin/throwaway_jellyfin.sh
-//   node tests/e2e_room/audio_tracks.ts
-// It adds "WP Tones" (Season 01) to the throwaway's /tv with the container's own ffmpeg, and takes it
-// out again when done, so the other e2e tests find the throwaway's library as they left it. HEADED=1
-// shows the browser.
 import { execFileSync } from 'node:child_process';
 import type { Page } from 'playwright';
 import type { Item } from '../../web/src/shared/jellyfin.ts';
@@ -21,19 +6,15 @@ import * as L from './lib.ts';
 
 declare global {
   interface Window {
-    /** What each <video> that was listened to goes through. */
     __tones?: { ctx: AudioContext; seen: WeakMap<HTMLVideoElement, AnalyserNode> };
   }
 }
-// the two-tone episode, made for the run and taken out after it (unfixture: the folder and a library scan)
 const SHOW = '/tv/WP Tones';
 const inJellyfin = (...cmd: string[]) => execFileSync('docker', ['exec', L.NAME, ...cmd]);
 function unfixture() {
   inJellyfin('rm', '-rf', SHOW);
 }
 function fixture() {
-  // (there whole or not at all, as throwaway_jellyfin.sh's own films are: half of one, left by a run that was
-  // stopped, is a film no scan can read, and no `up` would finish again)
   inJellyfin(
     'bash',
     '-euc',
@@ -50,7 +31,6 @@ function fixture() {
   );
 }
 
-// the room's current <video>, through an analyser: which tone is louder (440 = track 1, 1760 = track 2)
 const tone = (p: Page) =>
   p.evaluate(async () => {
     const v = document.querySelector<HTMLVideoElement>('#wp-video video');
@@ -129,7 +109,6 @@ try {
       30000,
       500
     );
-  // none picked: whatever Jellyfin's default is for the account, the menu shows what plays
   const t0n = await heard(),
     m0 = await shown(A);
   L.ck('no pick: the menu shows the track heard', t0n?.track !== undefined && t0n.track === m0, {

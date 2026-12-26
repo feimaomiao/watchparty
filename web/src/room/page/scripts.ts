@@ -1,5 +1,5 @@
-// The page's other scripts: loaded once each, and what stall-telemetry.js is told.
-import { BASE } from './core.ts';
+import type { TelOp } from '../../telemetry/tel.ts';
+import { R } from './core.ts';
 import { err } from './jellyfin.ts';
 
 const loaded = new Map<string, Promise<unknown>>();
@@ -8,7 +8,7 @@ export function loadScriptOnce(file: string): Promise<unknown> {
   if (was) return was;
   const now = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = BASE + '/' + file;
+    s.src = R.BASE + '/' + file;
     s.onload = resolve;
     s.onerror = () => {
       loaded.delete(file);
@@ -20,11 +20,8 @@ export function loadScriptOnce(file: string): Promise<unknown> {
   return now;
 }
 
-// What only this page knows, for stall-telemetry.js: a 'wp-tel' event on window (its onTel says what
-// each op means). Kept until that script is in: it loads beside the socket, and an item can start
-// loading first; t is when it happened.
 interface Told {
-  op: string;
+  op: TelOp;
   trigger: string | undefined;
   t: number;
 }
@@ -34,12 +31,11 @@ function tell(detail: Told): void {
     window.dispatchEvent(new CustomEvent('wp-tel', { detail }));
   } catch {}
 }
-export function tel(op: string, trigger?: string): void {
+export function tel(op: TelOp, trigger?: string): void {
   const d = { op, trigger, t: performance.now() };
   if (kept) kept.push(d);
   else tell(d);
 }
-/** It is in, or can't be loaded: nothing is kept from here on. */
 export function telReady(): void {
   const all = kept ?? [];
   kept = null;

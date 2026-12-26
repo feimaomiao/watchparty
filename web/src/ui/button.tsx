@@ -28,7 +28,7 @@ const button = cva(
 
 export type ButtonProps = Omit<BaseButton.Props, 'className'> & VariantProps<typeof button> & { className?: string };
 
-/** Enter held down clicks once: a browser clicks at every repeat, which is also the second click of a button that asks to be sure. */
+/** A browser clicks at every repeat of an Enter held down. */
 const once =
   <E extends KeyboardEvent>(also?: (e: E) => void) =>
   (e: E): void => {
@@ -36,10 +36,6 @@ const once =
     also?.(e);
   };
 
-/**
- * `disabled` leaves the focus where it is (aria-disabled, and no click comes through): a button that is off while it
- * works is the one a keyboard has just pressed. Not type="submit" unless it says so.
- */
 export function Button({ variant, size, className, onKeyDown, ...props }: ButtonProps) {
   return (
     <BaseButton
@@ -53,10 +49,6 @@ export function Button({ variant, size, className, onKeyDown, ...props }: Button
   );
 }
 
-/**
- * One whose look is a class of room.css or chat-overlay.css (wp-...): of Button it has only that Enter held down clicks once.
- * `disabled` is the browser's own, which those stylesheets go by.
- */
 export function PlainButton({ onKeyDown, ...props }: ComponentProps<'button'>) {
   return <button type="button" onKeyDown={once(onKeyDown)} {...props} />;
 }

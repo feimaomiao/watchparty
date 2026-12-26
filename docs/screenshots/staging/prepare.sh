@@ -1,20 +1,13 @@
 #!/bin/bash
-# Downloads what the README screenshots show and lays it out for Jellyfin, all under $WP_SHOTS_DIR
-# (default ~/wp-shots). Safe to run again: whatever is already there is kept.
 #   films   Sintel and Caminandes 1-3 (Blender open movies, CC BY; credited in the README)
 #   photos  the three stock photos the call's cameras show (Unsplash and Pexels licences)
-#   library Jellyfin's folders: our own NFO text, posters and backgrounds cut from film frames (no
-#           online metadata and no logos), Sintel's English subtitles beside it
-#   cams    each photo cropped to 16:9 as a y4m file Chrome plays as a fake camera, and a square
-#           avatar for each person's profile
-# Needs curl, ffmpeg and about 1 GB of disk.
 set -eu
 W=${WP_SHOTS_DIR:-$HOME/wp-shots}
 SRC=$W/src
 LIB=$W/jf
 mkdir -p "$SRC" "$W/people"
 
-get() { # get <file> <url>: resumes a cut-off download, and checks a video decodes
+get() {
   local f=$SRC/$1
   if [ -s "$f.ok" ]; then return; fi
   echo "downloading $1"
@@ -33,11 +26,10 @@ get theo.jpg 'https://unsplash.com/photos/rxv21vABFVU/download?w=1600'
 get sam.jpg 'https://unsplash.com/photos/LSsFXnlAY5Y/download?w=1600'
 
 ff() { ffmpeg -loglevel error -y "$@" </dev/null; }
-grab() { ff -ss "$2" -i "$1" -frames:v 1 -q:v 2 ${4:+-vf "$4"} "$3"; } # grab <video> <second> <jpg> [filter]
+grab() { ff -ss "$2" -i "$1" -frames:v 1 -q:v 2 ${4:+-vf "$4"} "$3"; }
 
-# the people: a 16:9 camera picture with no laptop in it, then an avatar from it
 cd "$W/people"
-person() { # person <who> <16:9 crop of the 1600-wide photo, or null> <square crop of that tile>
+person() {
   ff -i "$SRC/$1.jpg" -vf "$2,scale=1600:900" -q:v 3 "$1-tile.jpg"
   ff -i "$1-tile.jpg" -vf "$3,scale=256:256" -q:v 2 "$1-avatar.jpg"
   ff -loop 1 -i "$1-tile.jpg" -t 2 -r 15 -vf "scale=1280:720,format=yuv420p" -f yuv4mpegpipe "$1-cam.y4m"
@@ -46,7 +38,6 @@ person june "crop=1600:900:0:560" "crop=450:450:590:160"
 person theo "crop=1300:731:230:20" "crop=400:400:430:20"
 person sam "null" "crop=420:420:570:230"
 
-# the library
 mkdir -p "$LIB/media/Sintel (2010)" "$LIB/tv/Caminandes/Season 01"
 cd "$LIB/media/Sintel (2010)"
 ln -f "$SRC/sintel.mp4" "Sintel (2010).mp4"
@@ -86,7 +77,7 @@ cat >tvshow.nfo <<'EOF'
 EOF
 
 cd "Season 01"
-episode() { # episode <n> <title> <video> <thumbnail second> <aired> <plot>
+episode() {
   local b="Caminandes - S01E0$1 - $2"
   ln -f "$SRC/$3" "$b.mp4"
   grab "$SRC/$3" "$4" "$b-thumb.jpg"

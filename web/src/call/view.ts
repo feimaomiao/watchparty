@@ -1,4 +1,3 @@
-// The call as the overlay sees it: a snapshot for every change.
 import type { MemberView } from '../shared/protocol.gen.ts';
 import { dict } from '../shared/dict.ts';
 import { photosAllOn } from './picture.ts';
@@ -7,13 +6,11 @@ import type { Caps, Tier } from './tiers.ts';
 import type { Peer, State } from './types.ts';
 import { VOL_DEFAULT } from './voice.ts';
 
-export const GRACE_MS = 15000; // ICE failed/disconnected this long -> the peer is gone
-const EMIT_COALESCE_MS = 40; // the peers' getStats answers of one tick land within this
+export const GRACE_MS = 15000;
+const EMIT_COALESCE_MS = 40;
 
-/** A photo I asked them for is on its way. */
 export const photoPending = (id: string): boolean => Object.values(S.photoReq).some(rq => rq.id === id);
 
-/** One person, for their tile. */
 export interface PeerView {
   stream: MediaStream;
   state: RTCPeerConnectionState;
@@ -64,7 +61,6 @@ export interface Snapshot {
   /** off: the OTHER people who haven't turned photos on (I can see my own setting) */
   photos: { mine: boolean; allOn: boolean; off: string[] };
 }
-/** It only reads: what the roster says of a peer is put on them as it comes (pairs.ts noteMember). */
 export function snapshot(): Snapshot {
   const peers = dict<PeerView>(),
     now = Date.now();
@@ -127,8 +123,6 @@ export function snapshot(): Snapshot {
     photos: { mine: S.photos, allOn: photosAllOn(S.members), off }
   };
 }
-// Stats move the speaking levels of every peer once a second, each in its own getStats answer:
-// one render for all of them (the overlay's renderCall is a whole-UI pass), not one per peer.
 export function emitSoon(): void {
   if (S.emitT) return;
   S.emitT = setTimeout(function () {
@@ -151,7 +145,6 @@ export function emit(): void {
     }
   }
 }
-// Their camera is held back on purpose: this screen asks for none, or a struggling movie here or there
 export function pausedFor(peer: Peer): boolean {
   return peer.adapt?.v === 0 || !!peer.sentDown?.startsWith('0/');
 }

@@ -12,18 +12,15 @@ import { bookSlot, releaseSlot } from '../slot.ts';
 import { err, st } from '../state.ts';
 import { rollDir, root, saveIndex } from '../store.ts';
 import { explain } from '../words.ts';
-import { close, handOver } from './end.ts';
+import { close, forgetKeptBooking } from './end.ts';
 import { at, loop, plan, refreshIx } from './fetch.ts';
 import { loaders } from './read.ts';
 import { FAKE_URL, isLive, isPlaced, openNow, pieces, rollLock, rolls } from './state.ts';
 import type { Placed, Session } from './state.ts';
 
-// Open itemId (a movie) in pieces, for the player (o.play) or to fill its window ahead (o.pos: where
-// it starts). -> the session, or null: not a movie, copies off here, Jellyfin plays the file as is (no
-// conversion to cut), the server's slot busy, or its cache full (then nothing can come in pieces).
 export function open(itemId: string, o: RollAs = {}): Promise<RollSession | null> {
   const id = String(itemId || '').toLowerCase();
-  if (o.play) pieces.why = ''; // (only the player's: a fill ahead has no play row)
+  if (o.play) pieces.why = '';
   function none(why: string): Promise<null> {
     if (o.play) pieces.why = why;
     return Promise.resolve(null);
@@ -50,7 +47,7 @@ export function open(itemId: string, o: RollAs = {}): Promise<RollSession | null
     if (o.pos != null) at(cur, o.pos, true);
     return given(cur);
   }
-  if (cur && !cur.play) close(cur); // (filling another movie ahead: this one comes first)
+  if (cur && !cur.play) close(cur);
   if (openNow()) return none('roll-busy');
   const s: Session = {
     itemId: id,
@@ -64,23 +61,20 @@ export function open(itemId: string, o: RollAs = {}): Promise<RollSession | null
     job: { itemId: id, auto: !o.play && !o.now },
     ix: null,
     samples: [],
-    speed: 0
+    bytesPerS: 0
   };
   pieces.cur = s;
   s.ready = begin(s).then(null, (e: unknown) => {
     const code = codeOf(e);
     if (s.play && !s.late) pieces.why = rollWhyOf(code);
     s.error = e;
-    // not converted far enough yet: the player streams, but the conversion goes on (the booking kept),
-    // so the movie's download picks it up from the server instead of Jellyfin starting over (2026-11-25)
-    if (!s.closed) close(s, code, code === 'front');
+    if (!s.closed) close(s, code, { keepBooking: code === 'front' });
     if (s.play && code && !/^(notmovie|asis|nocache|front|stopped)$/.test(String(code)))
       toast("Your copy of this movie can't come in pieces: " + explain(e));
     return null;
   });
   return given(s);
 }
-// each step of an open; null: closed meanwhile, or the index didn't come
 function begin(s: Session): Promise<Session | null> {
   const id = s.itemId;
   return getItem(id)
@@ -94,9 +88,8 @@ function begin(s: Session): Promise<Session | null> {
       if (!plan || s.closed) return null;
       if (plan.how !== 'convert') throw err('asis');
       s.plan = plan;
-      handOver(id);
+      forgetKeptBooking(id);
       return bookSlot(s.job, plan).then(() => {
-        // closed while the booking was asked for (the player displaced this fill): free what came back
         if (s.closed) {
           releaseSlot(s.job, 'stopped');
           return null;
@@ -109,12 +102,12 @@ function begin(s: Session): Promise<Session | null> {
       if (!top || s.closed) return null;
       return lockRoll(s).then(() => top);
     })
-    .then(top => {
+    .then(async top => {
       if (!top || s.closed) return null;
       const rec = recordOf(s, top);
       if (!rec) return null;
       s.rec = rec;
-      return top.getDirectoryHandle(rec.dir, { create: !!s.owner });
+      return s.owner ? makeListedDir(s, top, rec) : top.getDirectoryHandle(rec.dir);
     })
     .then(dir => {
       if (!dir || s.closed) return null;
@@ -128,9 +121,9 @@ function begin(s: Session): Promise<Session | null> {
       if (!isLive(s)) {
         close(s, 'noindex');
         return null;
-      } // (the index didn't come: not left open, holding every other movie off as "busy")
+      }
       const live = s;
-      if (s.play && behind(s)) throw err('front'); // nowhere near converted yet: it streams
+      if (s.play && behind(s)) throw err('front');
       void saveIndex();
       emit();
       s.tick = setInterval(() => loop(live), 1000);
@@ -141,7 +134,6 @@ function begin(s: Session): Promise<Session | null> {
       return s;
     });
 }
-// its record: the one there is, unless its bytes are another fetch's of the conversion
 function recordOf(s: Session, top: FileSystemDirectoryHandle): RollRecord | null {
   const { item, plan: p } = s,
     id = s.itemId;
@@ -152,7 +144,6 @@ function recordOf(s: Session, top: FileSystemDirectoryHandle): RollRecord | null
     top.removeEntry(prev.dir, { recursive: true }).catch(() => {});
     prev = null;
   }
-  // (another tab holding it keeps the record: this one only reads the parts, as that tab saves them)
   const rec: RollRecord = prev ?? {
     itemId: id,
     name: itemName(item),
@@ -163,7 +154,7 @@ function recordOf(s: Session, top: FileSystemDirectoryHandle): RollRecord | null
     runTicks: item.RunTimeTicks || 0,
     added: Date.now(),
     cap: p.cap ? p.cap.bps : 0,
-    level: p.quality === 'small' ? p.bps : 0 // (settings.ts smallBps: what the movie keeps)
+    level: p.quality === 'small' ? p.bps : 0
   };
   if (s.owner) {
     rec.used = Date.now();
@@ -176,14 +167,13 @@ function recordOf(s: Session, top: FileSystemDirectoryHandle): RollRecord | null
       sourceSize: p.sourceSize || null
     };
     rolls()[id] = rec;
-    void saveIndex(); // (before its folder: another tab's start-up sweep spares only listed ones)
   }
   return rec;
 }
-// The player's open, in time. Every step of it is a fetch or the disk, and none has a timeout of
-// its own: one that went quiet would leave the room's player on "Loading…", and this movie's
-// session open for good (nothing else could come in pieces after it). Past ROLL_OPEN_MS it's
-// closed and the movie streams; a fill ahead (not o.play) holds nobody up and just waits.
+async function makeListedDir(s: Session, top: FileSystemDirectoryHandle, rec: RollRecord) {
+  await saveIndex();
+  return s.closed ? null : top.getDirectoryHandle(rec.dir, { create: true });
+}
 const ROLL_OPEN_MS = 30000;
 function inTime(s: Session, o: RollAs): Promise<Session | null> {
   const ready = s.ready ?? Promise.resolve(null);
@@ -192,7 +182,7 @@ function inTime(s: Session, o: RollAs): Promise<Session | null> {
     const t = setTimeout(() => {
       s.late = true;
       pieces.why = 'slow';
-      close(s, 'slow', true);
+      close(s, 'slow', { keepBooking: true });
       res(null);
     }, ROLL_OPEN_MS);
     void ready.then(x => {
@@ -201,8 +191,6 @@ function inTime(s: Session, o: RollAs): Promise<Session | null> {
     });
   });
 }
-// The room starts past what the server has converted (a movie resumed mid-way, its conversion just
-// started): wait a little for the conversion to get there -- as is, it runs ~80x real time.
 function behind(s: Session): boolean {
   const ix = s.ix;
   return !ix?.init || !ix.frags.length || (!ix.done && s.pos > ix.frontS - ROLL_FRONT_S);
@@ -215,8 +203,6 @@ function frontWait(s: Placed, t0: number): Promise<void> {
     .then(() => refreshIx(s))
     .then(() => frontWait(s, t0));
 }
-// One tab fetches and deletes a movie's parts (a lock per movie, held as long as it's open); another
-// tab playing it too reads the parts that one keeps, and fetches nothing.
 function lockRoll(s: Session): Promise<void> {
   if (!navigator.locks?.request) {
     s.owner = true;
@@ -227,7 +213,7 @@ function lockRoll(s: Session): Promise<void> {
       if (s.closed) {
         got();
         return null;
-      } // (closed meanwhile: not held for the tab's life)
+      }
       s.owner = !!lock;
       got();
       return lock
@@ -239,7 +225,6 @@ function lockRoll(s: Session): Promise<void> {
   });
 }
 
-// what the room reports and shows
 export function info(s: Session): RollInfo {
   const p = s.last ?? (isLive(s) ? plan(s) : null);
   return {
@@ -250,8 +235,8 @@ export function info(s: Session): RollInfo {
     budget: budget(),
     frontS: s.ix ? s.ix.frontS : 0,
     done: !!s.ix?.done,
-    fetching: !!s.fetch && s.fetch.i >= 0,
-    speed: s.fetch ? Math.round(s.speed) : 0,
+    fetching: !!s.fetch && s.fetch.i !== 'init',
+    speed: s.fetch ? Math.round(s.bytesPerS) : 0,
     owner: !!s.owner,
     last: s.lastPart ?? null,
     win: p
@@ -271,7 +256,6 @@ function sessionApi(s: Session): RollSession {
     front: () => (s.ix ? s.ix.frontS : 0),
     frontLead: ROLL_FRONT_S,
     close: () => close(s),
-    // the server goes on converting it for the others
-    toStream: () => close(s, 'stream', true)
+    toStream: () => close(s, 'stream', { keepBooking: true })
   });
 }

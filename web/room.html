@@ -7,7 +7,6 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%8D%BF%3C/text%3E%3C/svg%3E">
 <script data-inline="room-head.ts"></script>
 </head><body>
-<!-- the homepage, with New room; and the side panel and Settings, there and in a room (web/src/home/) -->
 <div id="wp-home" hidden></div>
 <div id="wp-side"></div>
 <div id="wp-room">
@@ -24,22 +23,17 @@
   </header>
   <main id="wp-stage" class="wp-dark">
     <div id="wp-video"></div>
-    <!-- over the picture while it's in a small window on the room's home (room/info/ goHome) -->
     <button id="wp-mini" type="button" hidden title="Back to the picture (Esc)" aria-label="Back to the picture"><span class="material-icons" aria-hidden="true">open_in_full</span></button>
-    <!-- the room info view (room/info/): the lobby, or an item's title card until its picture plays;
-         in a call, the cameras take #wp-infocall (never rebuilt: a staged tile may live in it) -->
     <div id="wp-info" hidden>
       <div class="wp-info-art"></div><div class="wp-info-art"></div><div class="wp-info-scrim"></div>
       <div id="wp-info-body"></div>
       <div id="wp-infocall"></div>
     </div>
-    <!-- a text subtitle's lines; the sample stands in for them while their style is being set (room.css) -->
     <div id="wp-subbox"><span id="wp-textsubs" class="wp-subline" aria-live="off"></span><span id="wp-subsample" class="wp-subline" aria-hidden="true">Subtitles look
 like this</span></div>
-    <!-- what the page has to say, who dropped, the status line, Skip and up next (room/bar/) -->
     <div id="wp-over"></div>
   </main>
-  <footer id="wp-bar"></footer> <!-- room/bar/ -->
+  <footer id="wp-bar"></footer>
 </div>
 <div id="wp-signin" hidden>
   <h2>Sign in with Jellyfin</h2>

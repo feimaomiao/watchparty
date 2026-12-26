@@ -9,7 +9,6 @@ import { effectiveLayout } from '../places.ts';
 import { relayout } from './asks.ts';
 import { state } from './core.ts';
 
-// ---- layout (see effectiveLayout): where the chat and the cameras go ----
 export function prefGet(key: string, otherwise: string): string;
 export function prefGet(key: string, otherwise: null): string | null;
 export function prefGet(key: string, otherwise: string | null): string | null {
@@ -25,13 +24,11 @@ export function layoutPrefs(): LayoutPrefs {
     chat: prefGet('wp_chat', '1') !== '0',
     self: prefGet('wp_selfview', '1') !== '0',
     view: prefGet('wp_video_view', 'everyone') === 'speaker' ? 'speaker' : 'everyone',
-    camMax: CAM_MAX.includes(mx) ? mx : 4,
+    camMax: CAM_MAX.find(n => n === mx) ?? 4,
     pick: camPicks(),
-    // pure call is the CALL's mode, not a per-viewer setting (10-10)
     pure: !!state.callSnap?.roomPure?.on
   };
 }
-/** What is kept by user name, of one kind. */
 function perPerson<T>(key: string, one: Reader<T>): Record<string, T> {
   const kept = parseJson(lsGet(key)),
     all = dict<T>();
@@ -42,7 +39,6 @@ function perPerson<T>(key: string, one: Reader<T>): Record<string, T> {
     }
   return all;
 }
-// Pin / Hide, by user name.
 export const camPicks = (): Record<string, string> => perPerson('wp_cam_pick', text);
 export function setCamPick(user: string, v: string): void {
   const o = camPicks();
@@ -52,8 +48,6 @@ export function setCamPick(user: string, v: string): void {
   if (v === 'hide' && state.camSpot === user) state.camSpot = null;
   relayout();
 }
-// How far this viewer turned someone's picture, clockwise (0, 90, 180 or 270), by user name: for a
-// camera that is mounted sideways or upside down. Only on this viewer's screen; nothing is sent.
 const camTurns = (): Record<string, number> => perPerson('wp_cam_turn', number);
 export function camTurn(user: string): number {
   const v = camTurns()[user];
@@ -69,7 +63,6 @@ export function setCamTurn(user: string, deg: number): void {
 export function currentLayout(): Layout {
   return effectiveLayout(layoutPrefs(), !!state.callSnap?.inCall);
 }
-// Messages count as seen only when the chat is on screen (see-through counts).
 export function chatVisible(): boolean {
   return state.open && currentLayout().chat;
 }
@@ -84,7 +77,6 @@ export function chatAlpha(): number {
 export function applyChatAlpha(): void {
   document.body.style.setProperty('--wp-chat-alpha', String(chatAlpha()));
 }
-// Settings > Hide these controls: '3' / '10' = hide after that many seconds, '0' = never
 export function dockIdleMs(): number {
   const v = prefGet('wp_dock_hide', '3');
   return v === '0' ? 0 : v === '10' ? 10000 : 3000;

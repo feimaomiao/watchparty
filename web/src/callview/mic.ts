@@ -1,11 +1,8 @@
-// The microphone's level in Settings.
 import { state } from '../overlay/page/core.ts';
 import { named } from './page.ts';
 import { V } from './state.ts';
 
 const meterBar = () => state.setPanel?.querySelector<HTMLElement>(named('callmeter'));
-// Level meter on one mic track (the call's raw mic, or the pre-join test); restarted when
-// that track changes (a device or processing switch swaps it).
 export function startMicMeter(t: MediaStreamTrack): void {
   stopMicMeter();
   if (!window.AudioContext) return;

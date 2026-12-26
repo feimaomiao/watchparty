@@ -1,5 +1,3 @@
-// The homepage's rooms: asked for every 15 s, what Jellyfin knows of what is on them, and the one featured. With none,
-// what a first one could begin with.
 import { infoArt } from '../room/info.ts';
 import { codeOf } from '../shared/errors.ts';
 import { readItems, type Item } from '../shared/jellyfin.ts';
@@ -12,26 +10,18 @@ export interface Suggestions {
   readonly heading: string;
 }
 export interface LobbyState {
-  /** 'wait': nothing to show yet. */
   readonly kind: 'wait' | 'failed' | 'rooms' | 'invite';
-  /** The page's first picture: it settles in, and a later one doesn't. */
   readonly first: boolean;
   readonly rooms: readonly Card[];
-  /** What Jellyfin has said of what is on them. */
   readonly items: ReadonlyMap<string, Item>;
-  /** When the rooms were last heard of, s: "used 3 min ago" counts from here. */
   readonly now: number;
   readonly suggest: Suggestions | null;
-  /** The room featured, or with none the suggestion pointed at, by its id. */
   readonly featured: string | null;
 }
 export interface Lobby {
   readonly store: Readable<LobbyState>;
-  /** A mouse rests on one for a moment; null: it left. */
   readonly hover: (id: string | null) => void;
-  /** The keyboard is on one. */
   readonly feature: (id: string) => void;
-  /** Rows or cards slid under a resting mouse: it points at nothing for a moment. */
   readonly slid: () => void;
 }
 
@@ -40,7 +30,6 @@ const HOVER_MS = 160;
 const SLID_MS = 450;
 const PICKS = 12;
 
-/** The backdrop of what a room is at: the item on, else its first show. */
 export const artOf = (card: Card, items: LobbyState['items']) => {
   const [show] = card.shows ?? [];
   return infoArt(items.get(card.item ?? '') ?? items.get(show?.series || show?.movie || '')).backdrop;
@@ -56,7 +45,6 @@ export function createLobby({
 }: {
   api: Api;
   jf: (path: string) => Promise<unknown>;
-  /** This viewer's id in Jellyfin. */
   user: () => string | undefined;
   admin: (on: boolean) => void;
   paint: (theme: Theme | null) => void;
@@ -72,9 +60,9 @@ export function createLobby({
     featured: null
   });
   let asked = 0,
-    seen = 0, // the look whose answer is up: a slower older one never paints over it
+    shownSeq = 0,
     suggesting = false,
-    drawn: string | undefined, // the colors the page is in
+    drawn: string | undefined,
     hovering: ReturnType<typeof setTimeout> | undefined,
     slidAt = -Infinity;
   const jellyfin = async (path: string): Promise<readonly Item[]> => readItems(await jf(path))?.Items ?? [];
@@ -88,7 +76,6 @@ export function createLobby({
     store.set(change);
     dress();
   }
-  /** The page in the featured room's colors. */
   function dress() {
     const { kind, rooms, featured } = store.get();
     if (kind !== 'rooms' && kind !== 'invite') return;
@@ -98,7 +85,6 @@ export function createLobby({
     drawn = as;
     paint(theme);
   }
-  /** What is on the rooms and not known yet, by its id. */
   async function learn(rooms: readonly Card[]): Promise<LobbyState['items']> {
     const { items } = store.get(),
       on = rooms.flatMap(c => [c.item, ...(c.shows ?? []).map(x => x.series || x.movie)]),
@@ -122,7 +108,7 @@ export function createLobby({
             ),
             heading: 'Start one with something new in Jellyfin'
           };
-    } catch {} // (the invitation has none then)
+    } catch {}
     show({ suggest: { ...found, items: found.items.slice(0, PICKS) } });
     void load();
   }
@@ -131,19 +117,19 @@ export function createLobby({
     let rooms: readonly Card[];
     try {
       const got = readRooms(await api('GET', '/rooms.json'));
-      if (my < seen) return;
+      if (my < shownSeq) return;
       admin(got?.admin === true);
       rooms = got?.rooms ?? [];
     } catch (e) {
-      if (my < seen) return;
-      seen = my;
+      if (my < shownSeq) return;
+      shownSeq = my;
       if (codeOf(e) === 'auth') return signedOut();
       return show({ kind: 'failed' });
     }
     const items = await learn(rooms);
-    if (my < seen) return; // (not "a later one is asked": Jellyfin may take longer than the next look)
-    seen = my;
-    const invited = !rooms.length && !store.get().suggest; // (it is drawn once its picks are in)
+    if (my < shownSeq) return;
+    shownSeq = my;
+    const invited = !rooms.length && !store.get().suggest;
     show({ kind: rooms.length ? 'rooms' : invited ? 'wait' : 'invite', rooms, items, now: Date.now() / 1000 });
     if (invited) void suggest();
   }
@@ -163,7 +149,6 @@ export function createLobby({
     },
     start() {
       void load();
-      // (not while the tab is hidden: it catches up the moment it shows again)
       const look = () => {
         if (!document.hidden) void load();
       };

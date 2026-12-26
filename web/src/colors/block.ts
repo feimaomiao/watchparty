@@ -1,6 +1,3 @@
-// The Colors block, in Settings (This room) and in New room: the theme it has, and the color being picked in it. Each
-// color is put into the theme as it is by then, so two people changing one each keep both, unless they do it at the same
-// instant.
 import type { Theme } from '../shared/protocol.gen.ts';
 import { createStore, type Readable } from '../ui/store.ts';
 import { accentOf, rgbHex, sameTheme, themeColors, themeWith } from './math.ts';
@@ -8,34 +5,25 @@ import { accentOf, rgbHex, sameTheme, themeColors, themeWith } from './math.ts';
 export type Key = keyof Theme;
 export interface BlockState {
   readonly theme: Theme | null;
-  /** The field whose color is being picked, and the color it is at. */
   readonly picking: { readonly key: Key; readonly hex: string } | null;
-  /** What the two fields were given: what a browser's picker starts from. Any other color in one is the viewer's. */
   readonly given: { readonly accent: string; readonly bg: string };
 }
 export interface Block {
   readonly store: Readable<BlockState>;
-  /** What the room has now: somebody else may have changed it. */
   readonly set: (theme: Theme | null) => void;
-  /** Gives up a color being picked, for when the block goes out of sight. */
   readonly end: () => void;
   readonly drag: (key: Key, hex: string) => void;
-  /** '': none, the default. */
   readonly pick: (key: Key, hex: string) => void;
-  /** A field's picker closed at a color. */
   readonly close: (key: Key, hex: string) => void;
-  /** The keyboard came into a field, whose picker may be open, or left it. */
   readonly enter: (key: Key) => void;
   readonly leave: (key: Key) => void;
 }
 
 const LEFT_MS = 250; // a picker closed by a click elsewhere: its `change` may come after the field was left
 
-/** The theme with the color being picked in it. */
 export const shownTheme = ({ theme, picking }: BlockState): Theme | null =>
   picking ? themeWith(theme, picking.key, picking.hex) : theme;
 
-/** (the background's picker starts from the dark page's: that is what a pick is held to) */
 const colorsOf = (theme: Theme | null): BlockState['given'] => ({
   accent: accentOf(theme),
   bg: theme?.bg || rgbHex(themeColors(theme).base)
@@ -43,16 +31,13 @@ const colorsOf = (theme: Theme | null): BlockState['given'] => ({
 
 export function createBlock(
   theme: Theme | null,
-  /** While a color is being picked; undefined: that ended without one. */
   onPreview: (theme: Theme | null | undefined) => void,
-  /** One is picked. `false`: that couldn't be done, and the block keeps the theme it had. */
   onPick: (theme: Theme | null) => boolean
 ): Block {
   const store = createStore<BlockState>({ theme, picking: null, given: colorsOf(theme) });
   let entered: Key | null = null,
     leaving: ReturnType<typeof setTimeout> | undefined;
 
-  /** `force`: a field in use follows too: its color is picked, or given up. */
   function show(change: Partial<BlockState>, force?: boolean) {
     const now = { ...store.get(), ...change },
       t = shownTheme(now),
@@ -95,7 +80,7 @@ export function createBlock(
     },
     leave(key) {
       entered = null;
-      if (store.get().picking?.key !== key) return show({}); // (what changed while it was in use)
+      if (store.get().picking?.key !== key) return show({});
       clearTimeout(leaving);
       leaving = setTimeout(end, LEFT_MS);
     }

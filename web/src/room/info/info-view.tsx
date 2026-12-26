@@ -1,4 +1,3 @@
-// The room info view's words, as they lie over the backdrop: the title, the facts, the actions, and the room's shows.
 import { cn } from 'cn';
 import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
 import { Button } from '../../ui/button.tsx';
@@ -9,13 +8,12 @@ import { ShowStrip } from './strip.tsx';
 import type { InfoView } from './view.ts';
 import type { Act, Here, Says, Together } from './words.ts';
 
-/** Buttons that come and go: when the one the keyboard is on goes, the first of those that stay has it. */
 function Row({ className, children }: { className: string; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null),
     had = useRef(false);
   useLayoutEffect(() => {
     if (!had.current || document.activeElement !== document.body) return;
-    had.current = false; // (with none left the keyboard is nowhere, and those that come later leave it there)
+    had.current = false;
     row.current?.querySelector('button')?.focus();
   });
   const left = (e: FocusEvent<HTMLElement>) => {
@@ -108,7 +106,6 @@ function Doing({ info, className, alone }: { info: InfoView; className: string; 
   return <As className={cn('text-[14.5px]', className)}>{text}</As>;
 }
 
-/** Who is in the room: their faces, then in words, in the live green once someone else is here. */
 function People({ here: { faces, more, text, live } }: { here: Here }) {
   return (
     <p className={cn('m-0 inline-flex items-center gap-2.5 text-[13.5px]', live ? 'text-live' : 'text-dim')}>
@@ -162,10 +159,6 @@ const OVERLAY = cn(
   'px-2.5 py-1.25 text-[13.5px] text-dim',
   'not-data-disabled:hover:border-ink/10 not-data-disabled:hover:bg-page/62 not-data-disabled:hover:text-text'
 );
-/**
- * The overlay's call, chat and stickers as plain buttons: quieter than Play, louder than the dock. Who is in a call
- * already leads.
- */
 function Overlay({ together }: { together: Together }) {
   const { who, inCall, canCall, chat, unread } = together;
   const button = (k: string, icon: string, label: string, does: (e: MouseEvent) => void, badge?: ReactNode) => (
@@ -207,7 +200,7 @@ function Overlay({ together }: { together: Together }) {
         )
       )}
       {button('stickers', 'emoji_emotions', 'Stickers', e => {
-        e.stopPropagation(); // (a click on the page shuts the tray)
+        e.stopPropagation();
         window.__wpOverlay?.stickers();
       })}
     </Row>

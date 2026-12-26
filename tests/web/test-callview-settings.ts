@@ -1,5 +1,3 @@
-// What Settings' Chat, Call and Devices show, and what their controls do (web/src/callview/settings*.ts), without the
-// page. Run: node tests/web/test-callview-settings.ts. How it looks: tests/harness/render-test-callui.html and -layout.html.
 import assert from 'node:assert';
 import { mock } from 'node:test';
 import type { PeerView, Snapshot } from '../../web/src/call/view.ts';
@@ -10,18 +8,17 @@ import { there } from './typed.ts';
 
 const eq = (name: string, got: unknown, want: unknown) => assert.deepStrictEqual(got, want, name);
 
-// ---- a page, as much of it as these modules see ----
 type Heard = Map<string, (e?: object) => void>;
 const heard: { window: Heard; devices: Heard } = { window: new Map(), devices: new Map() };
 const listen = (to: Heard) => (kind: string, does: (e?: object) => void) => to.set(kind, does);
 const body = new Set<string>();
-const kept = new Map<string, string>(); // localStorage
+const kept = new Map<string, string>();
 const times = { dockLook: 0, listed: 0 };
 interface Track {
   held: boolean;
   stop: () => void;
 }
-const opened: Track[] = []; // microphones, each with whether it is still held
+const opened: Track[] = [];
 Object.assign(globalThis, {
   localStorage: {
     getItem: (key: string) => kept.get(key) ?? null,
@@ -54,7 +51,7 @@ Object.defineProperty(globalThis, 'navigator', {
   }
 });
 Object.assign(globalThis, {
-  window: { addEventListener: listen(heard.window), __wpHost: { infoUp: () => true } } // (the dock stays)
+  window: { addEventListener: listen(heard.window), __wpHost: { infoUp: () => true } }
 });
 const { call, chat, devices, hearSettings } = await import('../../web/src/callview/settings.ts');
 const { renderSettings, settingsStore: store } = await import('../../web/src/callview/settings-draw.ts');
@@ -66,14 +63,13 @@ const { camPicks, layoutPrefs, prefGet } = await import('../../web/src/overlay/p
 setDoers({ relayout: renderSettings, redrawNames() {} });
 const dock = {
   contains: () => false,
-  offsetWidth: -1, // (as wide as it was: state.dockW)
+  offsetWidth: -1,
   classList: { contains: () => false, toggle: (cls: string) => void (cls === 'wp-dock--gone' && times.dockLook++) }
 };
 Object.assign(state, { user: 'me', dock, dockAwake: true });
 const laid = layoutPrefs();
 const now = () => store.get();
 const settled = () => new Promise(done => setImmediate(done));
-/** The page's Settings open, close, or show another part. */
 const sheet = (open: boolean, part?: string) => there(heard.window.get('wp-settings'))({ detail: { open, part } });
 
 const person = (name: string, more?: Partial<PeerView>) => someone({ name, user: name, ...more });
@@ -104,7 +100,6 @@ const shown = (snap: Snapshot | null, more?: Partial<SettingsFrom>) =>
     ...more
   });
 
-// ---- what they show: before there is a call it is what this browser kept ----
 const alone = shown(null);
 eq('nobody is listed', [alone.inCall, alone.people], [false, []]);
 eq('the slider is at one of its steps', alone.idle, '40');
@@ -113,7 +108,6 @@ eq('on unless it was turned off', [alone.toasts, alone.stickers, alone.ns, alone
 eq('off unless it was turned on', [alone.photos, alone.isolation], [false, false]);
 eq('the browser has not said what they are called', alone.named, false);
 
-// ---- in a call it is what the call says ----
 const said = shown(inCall({ a: person('Bob', { vol: 1.234, localMute: true }) }));
 eq(
   'its limits',
@@ -125,7 +119,6 @@ eq('its ticks', [said.ns, said.ec, said.agc, said.photos, said.isolation], [true
 eq('whom photos wait for', said.photosSay, 'Waiting for: Bob.');
 eq('why there is no isolation', said.isolationSays, "Couldn't start (no worklet), so your normal microphone is on.");
 eq('a person', said.people, [{ key: 'Bob', name: 'Bob', volume: 123, muted: true, camera: '' }]);
-// (volume and camera are kept by account; a call id stands in for a guest, and a name is only a name)
 laid.pick = Object.assign(dict<string>(), { constructor: 'pin' });
 eq(
   'one row for an account that is in it twice',
@@ -142,7 +135,6 @@ eq(
 );
 laid.pick = dict();
 
-// ---- a tick that takes a moment stays as it was left ----
 {
   let at = 0;
   const asked = createAsked(() => at),
@@ -155,7 +147,6 @@ laid.pick = dict();
   eq('it did not come to it', call(false), false);
 }
 
-// ---- opened, and what is drawn again ----
 hearSettings();
 await settled();
 eq('closed: nothing is asked', times.listed, 0);
@@ -186,7 +177,6 @@ eq(
 eq('the lists of devices too', now().mic === was.mic && now().cam === was.cam, true);
 stop();
 
-// ---- what the controls ask of the call ----
 const asks: unknown[][] = [];
 const ask =
   (name: string) =>
@@ -239,7 +229,6 @@ eq('...shown at once, though the call opens the microphone first', now().ec, tru
 call.camera('Bob', 'pin');
 eq('a camera', camPicks().Bob, 'pin');
 
-// ---- without call.js it is kept for when it comes ----
 Reflect.deleteProperty(window, '__wpCall');
 state.callSnap = null;
 devices.processing('ec', false);
@@ -253,7 +242,6 @@ eq(
 );
 eq('and shown', [now().ec, now().spk.value, now().isolation, now().photos], [false, 's1', true, true]);
 
-// ---- the chat's ----
 body.add('wp-chat-float');
 chat.idle('55');
 eq('the background, and the chat at rest to see it', [now().idle, body.has('wp-chat-idle')], ['55', true]);
@@ -269,7 +257,6 @@ chat.stickers(false);
 mock.timers.reset();
 eq("others' stickers go, one's own stay", [other.el, !!mine.el], [null, true]);
 
-// ---- the microphone is held for a test only while its part is seen ----
 const held = () => opened.filter(t => t.held).length;
 sheet(true, 'devices');
 devices.testMic();
@@ -290,14 +277,13 @@ devices.testMic();
 await settled();
 sheet(false, 'devices');
 eq('closed', held(), 0);
-sheet(true); // (a page that shows all parts at once doesn't say which)
+sheet(true);
 devices.testMic();
 await settled();
 eq('all of them are up', held(), 1);
 devices.testMic();
 eq('stopped', [held(), now().testing], [0, false]);
 
-// ---- plugged in while it is up ----
 const n = times.listed;
 there(heard.devices.get('devicechange'))();
 eq('asked again', times.listed, n + 1);

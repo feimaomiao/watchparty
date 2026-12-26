@@ -17,7 +17,6 @@ type Switch = Literal["partyCopies", "relayProbe", "turnForce"]
 
 
 def why_refused(settings: Mapping[str, object]) -> str:
-    """What validate_config says of settings it refuses."""
     cfg, why = c.validate_config(settings)
     assert cfg is None and why is not None, settings
     return why
@@ -32,24 +31,24 @@ def test_merge_forward_keeps_unknown_out_and_fills_missing() -> None:
     cfg = checked_cfg({"instanceName": "Movie Night", "extra": "ignored"})
     assert cfg["instanceName"] == "Movie Night"
     assert "extra" not in cfg
-    assert cfg["historySize"] == 50  # filled from defaults
-    assert checked_cfg({"emoteRev": 7})["emoteRev"] == 7  # the saved rev comes back
+    assert cfg["historySize"] == 50
+    assert checked_cfg({"emoteRev": 7})["emoteRev"] == 7
 
 
 def test_a_bad_value_is_refused_by_name() -> None:
     for bad in (
         {"reactionSet": []},
-        {"reactionSet": ["👍", "   "]},  # a blank one
+        {"reactionSet": ["👍", "   "]},
         {"reactionSet": ["👍", "👍"]},
         {"historySize": 0},
         {"historySize": 99999},
-        {"historySize": True},  # bool is not a valid int here
+        {"historySize": True},
         {"sevenTv": {"enabled": "yes", "setIds": ["a"]}},
         {"sevenTv": {"enabled": True, "setIds": []}},
         {"sevenTv": {"enabled": True, "setIds": ["   "]}},
         {"sevenTv": {"enabled": True, "setIds": ["x" * 65]}},
         {"sevenTv": {"enabled": True, "setIds": [123]}},
-        {"sevenTv": {"enabled": True, "setIds": ["a"] * 21}},  # over the cap
+        {"sevenTv": {"enabled": True, "setIds": ["a"] * 21}},
         {"sevenTv": {"enabled": True, "setIds": "nope"}},
         {"sevenTv": {"enabled": True, "setIds": {"a": 1}}},
         {"emoteRev": -1},
@@ -61,7 +60,6 @@ def test_a_bad_value_is_refused_by_name() -> None:
 
 
 def test_the_page_reads_the_settings_the_server_sends() -> None:
-    """readConfig() takes a field it doesn't get, or that is something else, for one that is missing."""
     page = (Path(__file__).parents[2] / "web/src/shared/config.ts").read_text(encoding="utf-8")
     readers = {str: "text", bool: "flag"}
     sent = {key: readers[kind] for key, kind in get_type_hints(c.PublicConfig).items()}
@@ -76,49 +74,46 @@ def test_public_subset() -> None:
         "partyCopies": True,
         "jellyfinPublicUrl": "",
     }
-    assert "reactionSet" not in pub  # reactions arrive via the joined frame, emotes from /emotes.json
+    assert "reactionSet" not in pub
 
 
 def test_load_missing_returns_defaults_and_save_roundtrip() -> None:
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "sub", "config.json")
-        cfg = c.load_config(p)  # missing file -> defaults
+        cfg = c.load_config(p)
         assert cfg["historySize"] == 50
         cfg["instanceName"] = "Roundtrip"
-        c.save_config(p, cfg)  # creates dirs
+        c.save_config(p, cfg)
         assert json.load(open(p, encoding="utf-8"))["instanceName"] == "Roundtrip"
         assert c.load_config(p)["instanceName"] == "Roundtrip"
 
 
 def test_seventv_setids_trimmed_and_deduped() -> None:
     cfg = checked_cfg({"sevenTv": {"enabled": True, "setIds": ["  A ", "B", "A"]}})
-    assert cfg["sevenTv"]["setIds"] == ["A", "B"]  # trimmed + first-wins dedup
+    assert cfg["sevenTv"]["setIds"] == ["A", "B"]
 
 
 def test_seventv_keeps_only_its_two_keys() -> None:
     cfg = checked_cfg({"sevenTv": {"enabled": True, "setIds": ["new"], "setId": "old"}})
     assert cfg["sevenTv"] == {"enabled": True, "setIds": ["new"]}
-    assert why_refused({"sevenTv": {"setId": "old"}}).startswith("sevenTv")  # not {enabled, setIds}
+    assert why_refused({"sevenTv": {"setId": "old"}}).startswith("sevenTv")
 
 
 @pytest.mark.parametrize(
     "key, default, public",
     [
-        ("partyCopies", True, True),  # local-copy.js reads it in /config.json
-        ("relayProbe", False, False),  # callers learn these from call-ok
+        ("partyCopies", True, True),
+        ("relayProbe", False, False),
         ("turnForce", False, False),
     ],
 )
 def test_a_switch_is_a_plain_bool(key: Switch, default: bool, public: bool) -> None:
-    assert checked_cfg({"instanceName": "Old"})[key] is default  # a config.json from before it existed
+    assert checked_cfg({"instanceName": "Old"})[key] is default
     cfg = checked_cfg({key: not default})
     assert cfg[key] is (not default)
     assert (c.public_subset(cfg).get(key) is (not default)) if public else key not in c.public_subset(cfg)
     for bad in ("yes", 1, None):
         assert key in why_refused({key: bad}), bad
-
-
-# ---- roomGraceMin (an empty party room keeps its chat + timeline this long; spec 2026-10-30) ----
 
 
 def test_room_grace_default_validated_and_not_public() -> None:
@@ -128,17 +123,14 @@ def test_room_grace_default_validated_and_not_public() -> None:
     assert checked_cfg({"roomGraceMin": 10080})["roomGraceMin"] == 10080
     for bad in (1, 10081, True, 30.5, "60", None):
         assert "roomGraceMin" in why_refused({"roomGraceMin": bad}), bad
-    assert "roomGraceMin" not in c.public_subset(default_cfg())  # the server's business only
-
-
-# ---- jellyfinPublicUrl (Jellyfin as the party room page reaches it; spec 2026-10-30 §3) ----
+    assert "roomGraceMin" not in c.public_subset(default_cfg())
 
 
 def test_jellyfin_public_url_validated_trimmed_and_public() -> None:
     assert default_cfg()["jellyfinPublicUrl"] == ""
     cfg = checked_cfg({"jellyfinPublicUrl": " https://jellyfin.example.ts.net/ "})
     assert cfg["jellyfinPublicUrl"] == "https://jellyfin.example.ts.net"
-    assert c.public_subset(cfg)["jellyfinPublicUrl"] == "https://jellyfin.example.ts.net"  # the room page reads it
+    assert c.public_subset(cfg)["jellyfinPublicUrl"] == "https://jellyfin.example.ts.net"
     assert (
         checked_cfg({"jellyfinPublicUrl": "http://10.0.0.5:8096/jf"})["jellyfinPublicUrl"] == "http://10.0.0.5:8096/jf"
     )
@@ -155,19 +147,16 @@ def test_jellyfin_public_url_validated_trimmed_and_public() -> None:
         assert "jellyfinPublicUrl" in why_refused({"jellyfinPublicUrl": bad}), bad
 
 
-# ---- calls: the STUN servers every caller is handed (2026-12-10) ----
-
-
 def test_call_stun_has_a_built_in_default_and_can_be_emptied() -> None:
     assert default_cfg()["callStun"] == ["stun:stun.cloudflare.com:3478"]
-    assert checked_cfg({"instanceName": "Old"})["callStun"]  # a config.json from before it existed
-    cfg = checked_cfg({"callStun": []})  # none: a tailnet or a LAN only
+    assert checked_cfg({"instanceName": "Old"})["callStun"]
+    cfg = checked_cfg({"callStun": []})
     assert cfg["callStun"] == []
     cfg = checked_cfg({"callStun": ["stun:a.example:3478", "stun:b.example", "stun:a.example:3478"]})
-    assert cfg["callStun"] == ["stun:a.example:3478", "stun:b.example"]  # (twice is once)
+    assert cfg["callStun"] == ["stun:a.example:3478", "stun:b.example"]
     for bad in (
         "stun:a.example",
-        ["turn:a.example:3478"],  # a relay needs credentials: that is the environment's (calls.Turn)
+        ["turn:a.example:3478"],
         ["stun:a.example, stun:b.example"],
         ["stun:has space"],
         ["https://a.example"],
@@ -176,11 +165,11 @@ def test_call_stun_has_a_built_in_default_and_can_be_emptied() -> None:
         None,
     ):
         assert "callStun" in why_refused({"callStun": bad}), bad
-    assert "callStun" not in c.public_subset(default_cfg())  # callers get it in call-ok
+    assert "callStun" not in c.public_subset(default_cfg())
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no permission modes: the folder decides who can read")
 def test_config_json_is_readable_by_its_owner_only() -> None:
     path = scratch_path()
-    c.save_config(path, default_cfg())  # (it holds the TURN and ntfy secrets)
+    c.save_config(path, default_cfg())
     assert os.stat(path).st_mode & 0o777 == 0o600

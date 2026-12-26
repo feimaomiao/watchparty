@@ -1,5 +1,3 @@
-// index.json, where one record can't be read: people's downloads are in it, so no save may write over it, and no
-// folder goes. The real local-copy.js, as built, on a stub page. Run: node tests/web/test-localcopy-index.ts
 import vm from 'node:vm';
 import { dict } from '../../web/src/shared/dict.ts';
 import { parseJson } from '../../web/src/shared/json.ts';
@@ -40,7 +38,6 @@ const index = (...copies: Parameters<typeof indexOf>[0]) => JSON.stringify(index
 const GOOD = [copy('a'), copy('b'), copy('c')];
 const ODD = index(...GOOD, { ...copy('d'), bytes: null });
 
-/** A page on a disk that has this index.json (undefined: none). */
 async function page(text: string | undefined) {
   const p: { text: string | undefined; removed: string[] } = { text, removed: [] };
   const missing = (name: string) => Promise.reject(Object.assign(new Error(name), { name: 'NotFoundError' }));
@@ -141,7 +138,7 @@ async function page(text: string | undefined) {
 
 {
   const p = await page(index(...GOOD));
-  p.text = ODD; // (another tab's save since)
+  p.text = ODD;
   p.T.markWatched(id('a'), true);
   await p.settled();
   eq("a save where another tab's record can't be read: the file stays as it is", p.text, ODD);
@@ -154,8 +151,7 @@ async function page(text: string | undefined) {
   eq('...nor does a download by hand write over it', p.text, ODD);
   eq('...or remove a folder', p.removed, []);
 }
-// a field that decides whether a copy goes, of a type no version wrote: a copy that lost it would be cleaned up
-const begun = { ...copy('d'), complete: undefined }, // (JSON leaves it out)
+const begun = { ...copy('d'), complete: undefined },
   conversion = { ...begun, kind: 'convert', ver: 'v1' };
 for (const [what, d] of [
   ['complete: 1', { ...conversion, ver: null, complete: 1 }],
@@ -167,7 +163,6 @@ for (const [what, d] of [
   eq(`a copy with ${what}: no copies here, and why`, [p.st.idx, p.st.idxErr], [null, 'badrecord']);
   eq('...it stays, and its folder', [p.text === text, p.removed], [true, []]);
 }
-// ...null, or not there at all: what has neither is a leftover, as it always was
 for (const [what, d] of [
   ['complete and ver null', { ...conversion, ver: null, complete: null }],
   ['neither', { ...begun, kind: 'convert' }]
@@ -175,7 +170,6 @@ for (const [what, d] of [
   const p = await page(index(...GOOD, d));
   eq(`a conversion with ${what}: cleaned up`, [p.saved(), p.removed], [['a', 'b', 'c'], [d.dir]]);
 }
-// as it always was: no index yet, or one that isn't JSON
 {
   const p = await page(index(...GOOD));
   p.text = '{"v":1,"cop';

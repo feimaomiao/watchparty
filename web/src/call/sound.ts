@@ -1,4 +1,3 @@
-// What is heard of the others: each voice's element, the speaker, and each person's volume.
 import { clipCurve } from '../shared/clip-curve.ts';
 import { lsSet } from '../shared/storage.ts';
 import { needsGraph, volumeLocked } from '../shared/volume-lock.ts';
@@ -7,8 +6,6 @@ import type { Boost, Peer } from './types.ts';
 import { emit } from './view.ts';
 import { BOOST, DB_SILENT, DUCK, VOL_DEFAULT, VOL_MAX, boostVerdict, dbOf } from './voice.ts';
 
-// Remote voice plays from the TAB's document, never from the panel: moving the panel to the
-// popout (or collapsing the video area) can't interrupt anyone's audio.
 export function playAudio(peer: Peer): void {
   let el = peer.audioEl;
   if (!el) {
@@ -40,7 +37,6 @@ function refreshAudioBlocked(): void {
     emit();
   }
 }
-// From a click ("tap to enable audio"): a user gesture lets the blocked elements play.
 export function resumeAudio(): void {
   for (const p of pairs()) {
     if (p.audioEl) {
@@ -49,7 +45,6 @@ export function resumeAudio(): void {
     }
   }
 }
-// ---- speaker + per-person volume (remote voices play from per-peer <audio> elements) ----
 export function applySink(peer: Peer): void {
   aimBoost();
   const el = peer.audioEl;
@@ -68,15 +63,10 @@ export function applySink(peer: Peer): void {
     }
   );
 }
-// Per-person volume, 0..VOL_MAX. Up to 1 it's the voice's own <audio> element. Past 1 an element
-// can't go, so the voice goes through a gain and a soft clipper (exactly linear below ~-4 dBFS,
-// rounded peaks above: no DynamicsCompressor, whose own make-up gain made 1.5x come out 0.9x) in a
-// playback AudioContext on the chosen speaker; the element stays playing but muted, because
-// Chrome feeds Web Audio a remote WebRTC stream only while an element plays it. Until that
-// context runs (it needs a click after a reload), a boosted voice plays at 100%.
-// On an iPhone an element's volume can't be set (volumeLocked): a voice below 100% goes that way too, and one muted
-// for this viewer is a muted element.
-let locked: boolean | null = null; // null: not asked yet
+// Past 1 a volume needs Web Audio: a gain and a soft clipper (not DynamicsCompressor, whose make-up gain made
+// 1.5x come out 0.9x). Chrome feeds Web Audio a remote WebRTC stream only while an element plays it, so the
+// element plays on, muted. On an iPhone an element's volume can't be set.
+let locked: boolean | null = null;
 function askLock(): void {
   if (locked !== null) return;
   locked = false;
@@ -89,10 +79,9 @@ function askLock(): void {
   );
 }
 let boostCtx: AudioContext | null = null,
-  boostAll: GainNode | null = null, // every boosted voice, on the way to the speaker
-  boostEl: HTMLAudioElement | null = null, // what plays them where the context can't be given one
+  boostAll: GainNode | null = null,
+  boostEl: HTMLAudioElement | null = null,
   curve: Float32Array<ArrayBuffer> | null = null;
-// the clipper's curve over its input domain ±1, which is the voice scaled by 1/VOL_MAX
 function softClip() {
   return (curve ??= clipCurve(VOL_MAX));
 }
@@ -137,26 +126,21 @@ function aimBoost(): void {
   playBoost();
 }
 function playBoost(): void {
-  if (boostEl?.paused) boostEl.play().then(null, e => log('boost play', e)); // (waits for a click, as the context does)
+  if (boostEl?.paused) boostEl.play().then(null, e => log('boost play', e));
 }
 function dropBoost(): void {
   boostEl?.remove();
   boostCtx = boostAll = boostEl = null;
 }
-/** The context restBoost() suspended, running again (a join). */
 export function wakeBoost(): void {
   if (boostCtx?.state === 'suspended') boostCtx.resume().then(null, function () {});
 }
-/** Out of a call nothing plays through it: its audio thread stops. */
 export function restBoost(): void {
   if (boostCtx?.state === 'running') boostCtx.suspend().then(null, function () {});
 }
-/** All of them: once a second too, for a context that waits for a gesture. */
 export function applyVols(): void {
   for (const peer of pairs()) applyVol(peer);
 }
-// A boosted voice after a reload: the call rejoins with no click, so the context can't start
-// yet (the voice plays at 100% meanwhile); the next click anywhere starts it.
 let boostWaiting = false;
 function boostOnClick(): void {
   if (boostWaiting) return;
@@ -171,9 +155,7 @@ function boostOnClick(): void {
     { once: true, capture: true }
   );
 }
-// What a path puts out, kept for boostCheck: BOOST.lookMs of it. One analyser holds 0.7 s at most
-// (at 48 kHz), so each further one hears it later by what those before it hold. An analyser is
-// pulled without an output.
+// An analyser is pulled without an output.
 const HOLDS = 32768; // samples, the most an analyser may
 function listen(ctx: AudioContext, out: AudioNode): Boost['mon'] {
   const each = HOLDS / ctx.sampleRate,
@@ -208,8 +190,6 @@ export function boostOff(peer: Peer): void {
     for (const m of b.mon) m.late.disconnect();
   } catch {}
 }
-// A fresh boost path for every boosted voice (the same context): after the video tab closes and
-// when pure call switches, the two moves that came before the silence of 2026-11-10 (BOOST).
 export function soundAgain(): void {
   for (const peer of pairs())
     if (peer.boost) {
@@ -217,8 +197,6 @@ export function soundAgain(): void {
       applyVol(peer);
     }
 }
-// The voice's level: the RTP audio level of its transceiver's receiver. A level that isn't there
-// reads as silent, and so does a frozen one (DUCK says why).
 export function peerDb(peer: Peer, now: number): number {
   let s: RTCRtpSynchronizationSource | undefined;
   try {
@@ -231,8 +209,6 @@ export function peerDb(peer: Peer, now: number): number {
   }
   return now - (peer.duckRtpAt ?? now) > DUCK.frozenMs ? DB_SILENT : dbOf(s.audioLevel ?? 0);
 }
-// The boost check, each tick (boostVerdict). A failure plays that voice from its element at
-// 100% (peer.boostFail keeps applyVol off the boost) and the next click tries the boost again.
 export function boostCheck(now: number): void {
   for (const peer of pairs()) {
     const b = peer.boost;
@@ -258,13 +234,11 @@ export function boostCheck(now: number): void {
     });
     peer.boostFail = r.fail;
     if (r.fail === 'stalled') S.boostStalled = true;
-    applyVol(peer); // (boostFail: the element, at 100%)
+    applyVol(peer);
     boostOnClick();
     emit();
   }
 }
-// From a click: the boost again. A context whose clock stopped is replaced (a new one starts
-// only in a gesture, which this is).
 function boostRetry(): void {
   let any = false;
   for (const peer of pairs())
@@ -286,7 +260,6 @@ function boostRetry(): void {
   applyVols();
   emit();
 }
-/** 0 when muted (this viewer's own, by name). */
 export function peerVol(peer: Peer): number {
   const pv = S.vol[peer.user ?? ''];
   if (pv?.m) return 0;
@@ -305,21 +278,12 @@ export function applyVol(peer: Peer): void {
   if (!ctx || !tr || !boostAll) {
     // the element alone (a NaN volume throws, and froze emit())
     boostOff(peer);
-    // undo only our own mute: something else may mute it on purpose (e2e_call's harness mutes
-    // every element it plays; unmuting it there made the voice's level move, the level emits,
-    // and each render restarted a paused camera tile before the tile watchdog could see it)
-    const off = !!locked && v === 0;
-    if (peer.boostMuted && !off) {
-      peer.boostMuted = false;
-      peer.audioEl.muted = false;
-    }
+    setOurMute(peer, peer.audioEl, !!locked && v === 0);
     peer.audioEl.volume = Math.min(1, v);
-    if (off) muteOurs(peer.audioEl, peer);
     return;
   }
   let b = peer.boost;
   if (!b || b.track !== tr) {
-    // (a new track after a renegotiation: a new source)
     boostOff(peer);
     const src = ctx.createMediaStreamSource(new MediaStream([tr])),
       gain = ctx.createGain(),
@@ -332,14 +296,14 @@ export function applyVol(peer: Peer): void {
   }
   playBoost();
   b.v = v;
-  b.gain.gain.value = v / VOL_MAX; // (the curve scales it back up by VOL_MAX)
+  b.gain.gain.value = v / VOL_MAX;
   peer.audioEl.volume = 1;
-  muteOurs(peer.audioEl, peer);
+  setOurMute(peer, peer.audioEl, true);
 }
-function muteOurs(el: HTMLAudioElement, peer: Peer): void {
-  if (el.muted) return;
-  el.muted = true;
-  peer.boostMuted = true;
+function setOurMute(peer: Peer, el: HTMLAudioElement, mute: boolean): void {
+  if (mute ? el.muted : !peer.mutedByUs) return;
+  el.muted = mute;
+  peer.mutedByUs = mute;
 }
 export function setPeerVolume(user: string, v?: number | null, muted?: boolean): void {
   if (!user) return;
@@ -357,7 +321,6 @@ export function setPeerVolume(user: string, v?: number | null, muted?: boolean):
   emit();
 }
 
-// A short tone through the chosen speaker, from the user's click.
 export function testSpeaker(): Promise<void> {
   const rate = 48000,
     n = Math.round(rate * 0.6),
@@ -380,7 +343,7 @@ export function testSpeaker(): Promise<void> {
   w(36, 'data');
   dv.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i++) {
-    const env = Math.min(1, i / 2400, (n - i) / 2400); // no clicks at the ends
+    const env = Math.min(1, i / 2400, (n - i) / 2400);
     dv.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 660 * i) / rate) * 0.25 * env * 32767), true);
   }
   const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));

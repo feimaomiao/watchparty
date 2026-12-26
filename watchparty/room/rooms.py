@@ -1,11 +1,3 @@
-"""Party rooms (spec 2026-10-30): the PartyRooms service and its HTTP routes.
-
-The service is who gets in, create, edit, delete, the homepage's list. A room's own state is
-party.PartyRoom. The homepage's other routes are here too: the signed-in viewer's own profile (GET / POST
-/profile) and account picture (POST / DELETE /profile/picture), and everyone's pictures (GET
-/pictures/<id>.jpg).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -18,6 +10,7 @@ from aiohttp import web
 
 from watchparty import identity, keys, settings, wire
 from watchparty import profiles as profilesmod
+from watchparty.identity import Refused
 from watchparty.messages import ErrorOut
 from watchparty.room import timeline as tlmod
 from watchparty.room.party import edit_meta, room_meta, room_name
@@ -36,18 +29,17 @@ log = logging.getLogger("watchparty")
 _ROOM_ID_RE = tlmod.ROOM_ID_RE
 
 
-_ROOM_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"  # room.js newRoomId's alphabet
-ROOMS_MAX = 100  # named (kept) rooms: history.json is rewritten whole at every save
-ROOM_DELETED_HOLD_S = 600  # a deleted room's id is refused this long (a late reconnect would re-make it)
+ROOM_ID_CHARS = "abcdefghijkmnpqrstuvwxyz23456789"
+ROOM_ID_LEN = 10
+ROOMS_MAX = 100
+ROOM_DELETED_HOLD_S = 600
 
 
-ROOMS_BODY_MAX = 16384  # POST /rooms: a name, up to SHOWS_MAX shows and ROOM_ALLOWED_MAX names
-PROFILE_BODY_MAX = 2048  # POST /profile: a name (64 characters at most) and a color
+ROOMS_BODY_MAX = 16384
+PROFILE_BODY_MAX = 2048
 
 
 class RoomCard(TypedDict):
-    """A room as the homepage lists it."""
-
     id: str
     name: str
     by: str
@@ -63,49 +55,28 @@ class RoomCard(TypedDict):
 
 
 async def _rooms_user(request: web.Request, fresh: bool = False) -> str:
-    """Who's asking (X-Jellyfin-Token, the room page's own sign-in): their name, or an HTTP error.
-
-    fresh: Jellyfin is asked now, not taken at its word of up to a minute ago.
-    With Jellyfin sign-in checks off (tests), X-Watchparty-User is believed.
-    """
-    user, why = await request.app[keys.HUB].ident.user(
+    user = await request.app[keys.HUB].ident.user(
         request.headers.get("X-Jellyfin-Token", ""), request.headers.get("X-Watchparty-User"), "guest", fresh
     )
-    if why == "jellyfin":
-        raise web.HTTPServiceUnavailable(text="can't reach Jellyfin to check the sign-in")
-    if user is None:
+    if isinstance(user, Refused):
+        if user.why == "jellyfin":
+            raise web.HTTPServiceUnavailable(text="can't reach Jellyfin to check the sign-in")
         raise web.HTTPUnauthorized(text="sign in")
     return user
 
 
 async def _rooms_admin(request: web.Request) -> bool:
-    """Whether the caller (X-Jellyfin-Token, already known to be someone's) is a Jellyfin administrator.
-
-    The pages then link to /admin. Jellyfin is asked, as /admin does; no while it can't be, and no with
-    sign-in checks off, where nobody has shown who they are.
-    """
     if not request.app[keys.HUB].ident.on:
         return False
     return await identity.check_admin_token(request.app, request.headers.get("X-Jellyfin-Token", "")) is True
 
 
 class PartyRooms:
-    """Every party room's lifecycle, in one place (Hub.parties).
-
-    The hello's admission, create (the homepage), edit (room-meta), delete, and the homepage's list.
-    Room.party holds each one's state.
-    """
-
     def __init__(self, hub: Hub) -> None:
         self.hub = hub
-        self.deleted: dict[str, float] = {}  # group -> monotonic time its "deleted" stands until (review R5)
+        self.deleted: dict[str, float] = {}
 
     def refuse(self, group: str, user: str) -> ErrorOut | None:
-        """Why the hello for a party room is turned away (an error frame), or None.
-
-        A room deleted moments ago (a late reconnect would re-make it: R5), or an invite-only room
-        `user` isn't on. hub checks the id's form first.
-        """
         gone = self.deleted.get(group)
         if gone is not None and gone > time.monotonic():
             return {"type": "error", "reason": "room-deleted"}
@@ -124,7 +95,6 @@ class PartyRooms:
         }
 
     def full(self) -> bool:
-        """The server keeps ROOMS_MAX named rooms already."""
         return sum(1 for r in self.hub.rooms.values() if r.party.kept) >= ROOMS_MAX
 
     def _sets_changed(self, group: str) -> None:
@@ -143,13 +113,12 @@ class PartyRooms:
         emote_sets: object = None,
         theme: object = None,
     ) -> tuple[str, str]:
-        """A named party room (so kept until deleted): its id. ValueError when the server has ROOMS_MAX."""
         hub = self.hub
         if self.full():
             raise ValueError("This server has %d rooms already. Delete one first." % ROOMS_MAX)
         name = room_name(name) or (user + "'s room")[:60]
         for _ in range(20):
-            rid = "".join(secrets.choice(_ROOM_ID_CHARS) for _ in range(10))
+            rid = "".join(secrets.choice(ROOM_ID_CHARS) for _ in range(ROOM_ID_LEN))
             if tlmod.ROOM_PREFIX + rid not in hub.rooms:
                 break
         room = hub.room(tlmod.ROOM_PREFIX + rid)
@@ -166,9 +135,9 @@ class PartyRooms:
                 "theme": theme,
             }
         )
-        room.party.shows_edit("set", who=user, shows=shows if isinstance(shows, list) else [])
+        room.party.set_shows(shows if isinstance(shows, list) else [], user)
         room.active_at = time.time()
-        hub._arm_expire(room.group, room)  # (named: nothing to arm; clears any old timer)
+        hub._arm_expire(room.group, room)
         hub.save_history()
         if room.party.meta.get("emoteSets"):
             self._sets_changed(room.group)
@@ -176,15 +145,10 @@ class PartyRooms:
         return rid, name
 
     async def edit(self, room: Room, user: str, m: RoomMetaIn) -> bool:
-        """room-meta: a change in Settings, This room or Shows.
-
-        Rename, settings; from its creator, who may join (anyone no longer allowed is let go); with
-        `shows`, the whole list. False when nothing changed.
-        """
         party, hub = room.party, self.hub
         meta = edit_meta(party.meta, user, m)
         new_meta = meta != party.meta
-        new_shows = "shows" in m and party.shows_edit("set", who=user, shows=m.get("shows"))
+        new_shows = "shows" in m and party.set_shows(m.get("shows"), user)
         if not (new_meta or new_shows):
             return False
         if new_meta:
@@ -214,7 +178,6 @@ class PartyRooms:
             for ws, rec in list(room.clients.items()):
                 if not party.lets_in(rec["user"]):
                     hub.let_go(ws, self._not_invited(party))
-            # a hold that lost its reason: the setting went off, or who it waits for can't come back
             tl, released = party.timeline, False
             for who in tl.dropped_users():
                 if not party.drop_pause or not party.lets_in(who):
@@ -224,13 +187,9 @@ class PartyRooms:
         return True
 
     def delete(self, rid: str, user: str) -> None:
-        """Delete a party room: everyone in it is told and let go; its chat, shows and place go.
-
-        LookupError: no such room; PermissionError: only its creator may.
-        """
         hub = self.hub
         group = tlmod.ROOM_PREFIX + rid
-        room = hub.rooms.get(group) if _ROOM_ID_RE.match(rid) else None
+        room = hub.rooms.get(group) if _ROOM_ID_RE.fullmatch(rid) else None
         if room is None:
             raise LookupError(rid)
         if user != room.party.meta.get("by"):
@@ -240,7 +199,7 @@ class PartyRooms:
             room.expire.cancel()
         now = time.monotonic()
         self.deleted = {g: t for g, t in self.deleted.items() if t > now}
-        self.deleted[group] = now + ROOM_DELETED_HOLD_S  # a tab reconnecting late can't bring it back
+        self.deleted[group] = now + ROOM_DELETED_HOLD_S
         for ws in list(room.clients):
             hub.let_go(ws, {"type": "room-deleted", "user": user})
         hub.save_history()
@@ -265,11 +224,6 @@ class PartyRooms:
         }
 
     def list_for(self, user: str) -> list[RoomCard]:
-        """The homepage's room list: every party room `user` may join.
-
-        People-in-it first, then the most recently used (10-31: all rooms, to anyone signed in). One a wrong
-        link opened, and nobody did anything in, isn't listed once they have left.
-        """
         cards = [
             self.card(g[len(tlmod.ROOM_PREFIX) :], r)
             for g, r in self.hub.rooms.items()
@@ -346,12 +300,7 @@ async def profile_get(request: web.Request) -> web.Response:
 
 
 async def profile_post(request: web.Request) -> web.Response:
-    """Change the caller's own profile: {nick} and/or {color} -> the profile as it stands now.
-
-    Each is as the chat socket's `nick` / `color` frame carries it and under the same rules (Hub.set_nick,
-    Hub.set_color); their open chat sockets and rooms hear it as after that frame. A dark color comes back
-    lifted.
-    """
+    """Change the caller's own profile: {nick} and/or {color} -> the profile as it stands now."""
     user = await _rooms_user(request)
     body, why = await wire.read_json_body(request, PROFILE_BODY_MAX)
     if why == "size":
@@ -391,8 +340,6 @@ async def profile_picture_delete(request: web.Request) -> web.Response:
     return _profile_json(user, await request.app[keys.HUB].edit_picture(user, None))
 
 
-# Someone's upload, on the origin that keeps the viewers' sign-ins: it is a picture and nothing else,
-# whatever is in it. Kept for good (a new picture is a new address), by the viewer's browser only.
 PICTURE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
@@ -408,10 +355,7 @@ async def picture_get(request: web.Request) -> web.Response:
     return web.Response(body=data, content_type="image/jpeg", headers=PICTURE_HEADERS)
 
 
-# The page keeps a viewer's Jellyfin sign-in (localStorage): no other site may frame it (clickjacking
-# its buttons); X-Frame-Options for a browser that reads only the old header. The test harnesses that
-# use frames are on this origin. Referrer-Policy: what browsers do anyway, said outright (a room link
-# never goes further than this origin).
+# X-Frame-Options is for a browser that reads only the old header.
 PAGE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "frame-ancestors 'self'",
@@ -421,12 +365,9 @@ PAGE_HEADERS = {
 
 
 async def room_page(request: web.Request) -> web.FileResponse:
-    """The party room (room.html) at /room and /room/<id>, and the homepage at /.
-
-    The same page: it reads the id from the URL, and with none shows the rooms.
-    """
+    """The party room (room.html) at /room and /room/<id>, and the homepage at /."""
     rid = request.match_info.get("rid")
-    if rid is not None and not _ROOM_ID_RE.match(rid):
+    if rid is not None and not _ROOM_ID_RE.fullmatch(rid):
         raise web.HTTPNotFound()
     return web.FileResponse(
         os.path.join(settings.WEB_DIR, "room.html"),

@@ -6,13 +6,11 @@ import { cleanErrText, errSource, errStack } from '../errors.ts';
 import { BASE, state } from './core.ts';
 import { isElement } from './find.ts';
 
-// ---- a page started, and errors in this server's scripts (telemetry; 2026-11-11: a viewer's room
-// in a second browser profile had no copies, and nothing said it was another browser) ----
 function telPost(row: object): void {
   const body = JSON.stringify(row);
   try {
     if (navigator.sendBeacon(BASE + '/telemetry', body)) return;
-  } catch {} // (a browser without it, too)
+  } catch {}
   try {
     fetch(BASE + '/telemetry', { method: 'POST', body, keepalive: true }).catch(function () {});
   } catch {}
@@ -34,8 +32,6 @@ function pageRow(reason: 'start' | 'stale', cfg?: Config): object {
     reason
   };
 }
-// this tab runs an older build than the server's now (open across a deploy): a page row, once, that
-// says so (the server's log marks it STALE)
 export function staleReport(): void {
   if (staleSent) return;
   staleSent = true;
@@ -46,13 +42,12 @@ export function pageReport(cfg: Config): void {
   pageSent = true;
   telPost(pageRow('start', cfg));
 }
-// one row per error (its first time), again at its 10th and 100th; at most ERR_MAX rows a page
 const ERR_MAX = 12,
   seen = new Map<string, number>();
 let sent = 0;
 function onPageError(msg: string, file: string | undefined, line: number, col: number, stack: string): void {
   const src = errSource(file, BASE, msg);
-  if (src === null) return; // not ours
+  if (src === null) return;
   const key = msg + '|' + src + '|' + line,
     n = (seen.get(key) ?? 0) + 1;
   seen.set(key, n);
@@ -81,9 +76,8 @@ export function watchErrors(): void {
     const why: unknown = e.reason,
       stack = stackOf(why),
       { name, message } = thrown(why);
-    // whose: the first stack frame naming a file
     const m = /(https?:\/\/[^\s)]+?):(\d+):(\d+)/.exec(stack);
-    if (!m) return; // (a rejection with no stack: can't tell whose)
+    if (!m) return;
     onPageError('unhandled rejection: ' + (message || name || String(why)), m[1], Number(m[2]), Number(m[3]), stack);
   });
 }

@@ -1,12 +1,9 @@
-// What Jellyfin says of the items the view names (overview, pictures' tags, where each was left), asked for once.
 import type { Item } from '../../shared/jellyfin.ts';
 import { R } from '../page/core.ts';
 
 export interface Items {
   readonly get: (id: string | null | undefined) => Item | null;
-  /** Asked for, unless it was. One that failed is asked for the next time. */
   readonly ask: (id: string | null | undefined) => void;
-  /** Where it was left has moved: asked for once more, and what is known stands until then. */
   readonly old: (id: string | null | undefined) => void;
 }
 

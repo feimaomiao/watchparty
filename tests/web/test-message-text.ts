@@ -1,5 +1,3 @@
-// What a message's text is drawn as (web/src/overlay/message-text.tsx), as HTML: no page. Run:
-// node tests/web/test-message-text.ts
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -32,7 +30,7 @@ const { MessageText } = await import('../../web/src/overlay/message-text.tsx');
 type Props = Parameters<typeof MessageText>[0];
 
 const complaints: string[] = [];
-console.error = (...what: unknown[]) => complaints.push(what.join(' ')); // (React's: a key that is missing, a wrong attribute)
+console.error = (...what: unknown[]) => complaints.push(what.join(' '));
 // (a server's React names the pictures first, to have them fetched early)
 const html = (props: Props) =>
   renderToStaticMarkup(createElement(MessageText, props)).replace(/<link rel="preload"[^>]*>/g, '');
@@ -50,17 +48,14 @@ const cat = (more: string) =>
 assert.strictEqual(said('two  words'), 'two  words');
 assert.strictEqual(said(''), '');
 assert.strictEqual(said('<b>x</b> &amp;'), '&lt;b&gt;x&lt;/b&gt; &amp;amp;');
-// a link, and what is around it
 assert.strictEqual(
   said('see (https://a.example/b?c=1&d=2), ok'),
   'see (<a class="wp-link" href="https://a.example/b?c=1&amp;d=2" target="_blank" rel="noopener noreferrer">' +
     'https://a.example/b?c=1&amp;d=2</a>), ok'
 );
 assert.strictEqual(said('javascript:alert(1) data:text/html,x'), 'javascript:alert(1) data:text/html,x');
-// who is called: the viewer, and nobody in a quote
 assert.strictEqual(said('hi @Alice: ok', { names: ['alice'] }), 'hi <span class="wp-mention">@Alice:</span> ok');
 assert.strictEqual(said('hi @Alice: ok'), 'hi @Alice: ok');
-// emoticons, emotes, and what lies over one
 assert.strictEqual(
   said('so :) KEKW'),
   'so <span class="wp-emoji" role="img" title=":)" aria-label="smile">🙂</span> ' + KEKW
@@ -69,11 +64,9 @@ assert.strictEqual(
   said('KEKW Rain Rain'),
   `<span class="wp-emote-stack">${KEKW}${'<img class="wp-emote wp-emote-zw" alt=":Rain:" title="Rain" src="r.webp"/>'.repeat(2)}</span>`
 );
-// a GIF keeps its place before it loads; alone it is large, where the place says so
 assert.strictEqual(said('cat', { large: true }), cat(' style="width:213px"'));
 assert.strictEqual(said('cat'), cat(''));
 assert.strictEqual(said('a cat', { large: true }), 'a ' + cat(''));
-// an attached one: KLIPY is told no page, before it is asked; one that is gone, or is from elsewhere, is its name
 const klipy: Attached = {
   kind: 'klipy',
   id: 'x',

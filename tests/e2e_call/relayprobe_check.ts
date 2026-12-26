@@ -1,10 +1,3 @@
-// The relay probe, end to end (watchparty/call/relayprobe.py, web/src/call/relay-probe.ts): the real
-// server with the probe switched on, two real Chromes in a voice call through the real overlay,
-// and the numbers the pages measured arriving in /admin's Calls data. The Node test runs the
-// Worker's program against made-up sockets; this is the only check of the real Worker (made from
-// a Blob on the room page), the real WebSocket and the ticket together.
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (about a minute).
-// Usage (repo root): node tests/e2e_call/relayprobe_check.ts
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,7 +9,6 @@ import { calls } from './calls.ts';
 
 declare global {
   interface Window {
-    /** How many Workers the page has started, and ended. */
     __probeWorkers: number;
     __probeEnded: number;
   }
@@ -36,9 +28,8 @@ async function open(browser: Browser, user: string) {
   await ctx.grantPermissions(['camera', 'microphone']);
   await ctx.addInitScript(() => {
     try {
-      localStorage.setItem('wp_dock_hide', '0'); // (a headless mouse never moves: keep the dock up)
+      localStorage.setItem('wp_dock_hide', '0');
     } catch {}
-    // count the Workers this page starts and ends (the probe's is the only one on this page)
     window.__probeWorkers = window.__probeEnded = 0;
     window.Worker = class extends Worker {
       constructor(url: string | URL) {
@@ -95,7 +86,6 @@ try {
     const workers = await p.evaluate(() => window.__probeWorkers);
     ck(name + "'s page started the probe's Worker", workers === 1, workers);
   }
-  // each page reports a pair's stats 30 s after its first sample, and asks the probe then
   const probed = async () => (await calls()).live[0]?.pairs.filter(r => r.relayN !== undefined) ?? [];
   let rows: Awaited<ReturnType<typeof probed>> = [];
   for (let i = 0; i < 50 && rows.length < 2; i++) {
@@ -104,7 +94,7 @@ try {
   }
   ck("both callers' rows carry the probe's numbers", rows.length === 2, rows.length);
   for (const r of rows) {
-    const { relayN: n = NaN, relayP50: p50 = NaN, relayP99: p99 = NaN } = r; // (NaN: in no range)
+    const { relayN: n = NaN, relayP50: p50 = NaN, relayP99: p99 = NaN } = r;
     const got = {
       n: r.relayN,
       p50: r.relayP50,
@@ -115,7 +105,6 @@ try {
       lost: r.relayLost,
       reopens: r.relayReopens
     };
-    // ~30 s at 50 a second; loopback: a round trip of a few ms, no gap, nothing lost
     ck(r.user + ': about 30 s of packets came back', n > 1000 && n <= 1600, got);
     ck(r.user + ': round trips are loopback-quick', p50 <= 20 && p99 <= 250, got);
     ck(r.user + ': nothing lost, no reopen', r.relayLost === 0 && r.relayReopens === 0, got);
@@ -124,7 +113,6 @@ try {
       cand: r.cand
     });
   }
-  // leaving the call ends the probe
   await A.evaluate(() => window.__wpCall.leave('test'));
   await sleep(500);
   const after = await A.evaluate(() => [window.__wpCall.inCall(), window.__probeEnded]);

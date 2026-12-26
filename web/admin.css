@@ -1,7 +1,3 @@
-/* The /admin page and its sign-in page (watchparty/pages/, drawn by web/src/admin/): their palette, and what stands
-   under everything. Dressed as Jellyfin's own dashboard (measured on 10.11's dark theme), so an administrator coming
-   from there reads it the same way. The names are the room's (room.css), so the components of web/src/ui/ take
-   their colors from here; nothing of the room's look comes along. Dark only, as Jellyfin's is unless told otherwise. */
 @font-face {
   font-family: 'Material Icons';
   font-style: normal;
@@ -57,7 +53,7 @@
   --wp-warn: #ffc107;
   --wp-danger: #b3402f;
   --wp-on-danger: #fff;
-  --wp-warn-text: #ffe9a6; /* (only here) */
+  --wp-warn-text: #ffe9a6;
 }
 * {
   box-sizing: border-box;

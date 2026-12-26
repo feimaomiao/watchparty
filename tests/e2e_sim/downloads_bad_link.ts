@@ -1,17 +1,3 @@
-// 2026-11-09: a viewer's link (~4-5 Mbps) dropped for seconds every few minutes, and their party
-// copies failed ("Download failed: network error") or hung (fixed 34d5323: a cut keeps what came
-// down and resumes, a silent connection is ended after 45 s, the tries start again whenever bytes
-// arrived). An episode downloads ahead in a party room over a link that does the same, scaled down
-// so a run takes minutes: parts of 1-2 MiB take 4-8 s (production: 32 MiB, about a minute), with a
-// fault every 10-20 s (production: every few minutes).
-//   cuts   (default) the link goes down 2-4 s: the download in flight is reset, new requests fail
-//   hangs  the download in flight goes silent for good (a half-open connection); the link is fine
-//   night  the whole link at once, as it is in life: downloads, requests and the room's socket, for
-//          3 s, 3 s, then 12 s (long enough for the server to close the room socket), again and again
-//   conv   (default) mkv + AC3: the copy is Jellyfin's conversion, read from watchparty's cache
-//   plain  an mp4 show: the copy is the original straight from Jellyfin, checked byte for byte
-//          against the server's file
-//   node tests/e2e_sim/downloads_bad_link.ts [cuts|hangs|night] [conv|plain]      (lib.ts has the setup)
 import { execFileSync } from 'node:child_process';
 import { flag, number, shape, text } from '../../web/src/shared/shape.ts';
 import * as L from './lib.ts';
@@ -21,7 +7,6 @@ import { flaky } from './flaky.ts';
 const profile = process.argv[2] || 'cuts',
   kind = process.argv[3] || 'conv',
   port = L.freePort();
-// the link's speed (bytes/s), the part size, and how much longer between faults (conv: a 15 MB episode)
 const RATE = kind === 'conv' ? 125000 : 500000,
   PART = kind === 'conv' ? 1048576 : 2097152,
   SLOW = kind === 'conv' ? 2 : 1;
@@ -108,7 +93,6 @@ try {
   L.ck('the download started', !!started, started || (await look()));
   const tStart = Date.now(),
     link = kind === 'conv' ? pW : pJ;
-  // the bad link
   let faults = 0;
   void (async () => {
     if (profile === 'clean') return;
@@ -118,14 +102,12 @@ try {
       if (profile === 'night') {
         const ms = faults % 3 ? 3000 : 12000;
         await Promise.all([pJ.down(ms, 'cut'), pW.down(ms, 'cut')]);
-      } // the whole link: downloads, requests, the room's socket
-      else if (profile === 'cuts') await link.down(2000 + Math.random() * 2000, 'cut');
+      } else if (profile === 'cuts') await link.down(2000 + Math.random() * 2000, 'cut');
       else if (profile === 'stalls') await link.down(4000, 'stall');
       else link.hang();
       await L.sleep((profile === 'hangs' ? 16000 + Math.random() * 6000 : 8000 + Math.random() * 4000) * SLOW);
     }
   })();
-  // what the viewer's browser does about it
   let last = '',
     jobs = 0,
     hadJob = true,
@@ -239,7 +221,6 @@ try {
       silentCloses: srv.grep(/closing a silent/).length
     });
   }
-  // what ended each attempt (2026-11-10: 37 retries in one download, and no word on why)
   const rows = srv
     .telemetry()
     .map(readRow)

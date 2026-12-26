@@ -1,5 +1,3 @@
-// The browser's own list, dressed by us: a phone's own wheel, typing a letter and a screen reader all work as they do
-// elsewhere, however long the list is.
 import type { ComponentProps } from 'react';
 import { cn } from 'cn';
 

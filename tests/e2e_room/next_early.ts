@@ -1,15 +1,3 @@
-// End-to-end: the next episode made ready while the one before it ends (room/player/ahead.ts, 2026-12-16).
-// REAL watchparty (its own origin) and the REAL throwaway Jellyfin, two headless Chromes
-// (wp-alice, wp-bob), each request 80 ms away at 60 Mbps. The same change of episode with it off, then on:
-//   1. a file played directly: ready before the change on both pages, and the change is quicker
-//   2. the room's own countdown moves it on: the same
-//   3. B has the next one downloaded: ready from its copy
-//   4. an episode Jellyfin converts: its questions are asked early, no conversion starts before the change
-//   5. a jump back, then Next: nothing stale plays
-//   All along: until the change Jellyfin sees the episode that's on, and nothing else, and no page errors.
-// Prints how long each change took (the room's frame -> the new picture moving) and each load's own time.
-// Not in run-tests.sh: .github/workflows/e2e.yml runs it (~4 min). By hand, with the throwaway Jellyfin (see room.ts's header):
-//   node tests/e2e_room/next_early.ts        HEADED=1 shows the browsers
 import type { Page } from 'playwright';
 import * as L from './lib.ts';
 
@@ -23,7 +11,6 @@ interface Change {
 }
 declare global {
   interface Window {
-    /** The change of episode clock() waits for. */
     __change: Change;
   }
 }
@@ -32,7 +19,6 @@ const playing = (p: Page) =>
     const v = document.querySelector<HTMLVideoElement>('#wp-video video');
     return !!v && !v.paused && v.readyState >= 3 && window.__wpRoomApp.TL?.phase === 'playing';
   });
-// from the frame that moves the room on to the new picture moving, as this page sees it
 const clock = (p: Page) =>
   p.evaluate(() => {
     const RR = window.__wpRoomApp,
@@ -57,7 +43,7 @@ const seekTo = (p: Page, s: number) => p.evaluate(t => window.__wpRoomApp.seekRo
 const srv = await L.serve();
 // (the machine's own media keys stay out of it: one pressed while this ran paused the room)
 const browser = await L.launch(L.AUTOPLAY, '--disable-features=HardwareMediaKeyHandling');
-const took = new Map<string, number[]>(); // the slower page's times, ms
+const took = new Map<string, number[]>();
 try {
   const ta = await L.login('wp-alice'),
     tb = await L.login('wp-bob');
@@ -85,7 +71,7 @@ try {
     });
     return p;
   };
-  const pieces: string[] = []; // Jellyfin's converted pieces asked for, by either page
+  const pieces: string[] = [];
   const A = await open(),
     B = await open();
   let first = true;
@@ -103,14 +89,12 @@ try {
     first = false;
     for (const p of [A, B]) {
       await L.until(() => p.evaluate(() => !!window.__wpRoomApp.P?.meta), 20000);
-      // (a connection measured before, as in any browser that has been here)
       await p.evaluate(() => {
         window.__wpRoomApp.link = () => ({ usual: 60e6, now: 0, n: 5, fits: 4e7, auto: 5e6 });
       });
     }
     return id;
   };
-  // (each change's pages are loaded anew, the room's own on)
   const aheadOff = (p: Page) =>
     p.evaluate(() => {
       window.__wpRoomApp.aheadTick = () => {};
@@ -121,7 +105,6 @@ try {
     for (const p of [A, B]) mine.push(await p.evaluate(() => window.__wpHost.deviceId()));
     return (await L.sessions(ta)).filter(s => mine.includes(s.DeviceId ?? '')).flatMap(s => s.NowPlayingItem?.Id ?? []);
   };
-  // one change of episode, pressed (or by the countdown); -> [A's, B's]
   interface Steps {
     before?: () => Promise<void>;
     check?: () => Promise<void>;

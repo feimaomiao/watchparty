@@ -1,4 +1,3 @@
-// "Play something…": the search in the room's header.
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Item } from '../../shared/jellyfin.ts';
 import { Button } from '../../ui/button.tsx';
@@ -9,7 +8,6 @@ import { walk } from '../../ui/walk.ts';
 import { itemTitle } from '../words.ts';
 import { R } from '../page/core.ts';
 
-/** How an item goes on the room's list: a movie, a show from the viewer's Next Up, or the show of an episode from there. */
 function addOf(it: Item) {
   const { Id, SeriesId } = it;
   switch (it.Type) {
@@ -38,7 +36,6 @@ function addOf(it: Item) {
   return null;
 }
 
-/** `pick`: one of them was picked, and does this. */
 function Found({ item, pick }: { item: Item; pick: (e: MouseEvent, does: () => void) => void }) {
   const show = item.Type === 'Series',
     add = addOf(item);
@@ -74,7 +71,6 @@ export function Find() {
   const field = useRef<HTMLInputElement>(null),
     box = useRef<HTMLDivElement>(null),
     up = !!found.length;
-  // a press beside them shuts the results, and is one
   useEffect(() => {
     if (!up) return;
     const press = (e: PointerEvent) => {
@@ -86,7 +82,7 @@ export function Find() {
 
   function pick(e: MouseEvent, does: () => void) {
     search.clear();
-    if (!e.detail) field.current?.focus(); // (by keyboard: the button had the focus, and goes)
+    if (!e.detail) field.current?.focus(); // (a click made by the keyboard has detail 0)
     does();
   }
   function keys(e: KeyboardEvent<HTMLElement>) {
@@ -94,7 +90,7 @@ export function Find() {
       search.clear();
       field.current?.focus();
     } else walk(e, 'input, button');
-    if (e.target !== field.current) e.stopPropagation(); // (Space presses the button, not the player's)
+    if (e.target !== field.current) e.stopPropagation();
   }
   return (
     <div ref={box} onKeyDown={keys}>

@@ -1,14 +1,9 @@
-// The movie's duck: a 25 ms poll of who's talking (the envelope itself is in voice.ts).
 import type { Host } from '../room/host.ts';
 import { peerDb, peerVol } from './sound.ts';
 import { S, log, pairs } from './state.ts';
 import type { Peer } from './types.ts';
 import { DB_SILENT, DUCK, duckStep } from './voice.ts';
 
-// The page (window.__wpHost's duckOn / duck) is read at call time. tick() starts it. It runs while
-// the room wants it, we're in a call and someone can be heard; once none of that holds it reads
-// silence, so the movie comes back up by the same release, and it stops itself at depth 0. Your own
-// voice never comes into it. Ignored: a peer this viewer can't hear. Not audioEl.muted: that's also how a voice boosted past 100% plays.
 type Ducker = Pick<Host, 'duckOn' | 'duck'>;
 function duckHost(): Ducker | null {
   return window.__wpHost || null;
@@ -57,7 +52,7 @@ function duckBeat(): void {
     if (d.timer) clearInterval(d.timer);
     d.timer = null;
     d.at = 0;
-    d.st = { armMs: 0, holdMs: 0, depth: 0 };
+    d.st = { loudMs: 0, holdLeftMs: 0, depth: 0 };
   }
 }
 export function duckWake(): void {

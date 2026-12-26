@@ -1,8 +1,3 @@
-// ---- pure call on/off (dock ⛶ or Settings; spec 2026-10-10 §2) ----
-// It's the whole call's mode: the switch goes to the server, and everyone's stage follows the
-// call-state that comes back. On while something plays: this page pauses the room's playback
-// (through its timeline, so everyone stays in step) and leaves a player fullscreen that would hide
-// the stage. Off never resumes the movie.
 import { moviePlaying } from '../overlay/call.ts';
 import { state } from '../overlay/page/core.ts';
 import { host } from '../room/host.ts';

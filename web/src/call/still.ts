@@ -1,4 +1,4 @@
-// One lit, settled frame of the camera, as a JPEG: a call photo.
+import { NOT_THE_MOVIE } from '../shared/movie-video.ts';
 import { STILL, stillPick } from './picture.ts';
 import type { Looking, Size } from './picture.ts';
 
@@ -8,7 +8,7 @@ export interface Still {
   h: number;
 }
 export type Shot = Still & {
-  dark: boolean; // the camera never gave a lit frame in time
+  dark: boolean;
 };
 
 function delay(ms: number): Promise<void> {
@@ -17,11 +17,8 @@ function delay(ms: number): Promise<void> {
   });
 }
 
-// One frame of the track -> JPEG, the first one stillPick takes (want: the size the camera was
-// just raised to, if it was). ImageCapture where there is one (Chrome); else an offscreen
-// <video> (WebKit), kept inside a .wp-float so movieVideo() never mistakes it for the movie.
-// A dark ImageCapture result gets one more try through the <video> (grabFrame itself may be what
-// hands back black), and the brighter of the two is kept.
+// ImageCapture where there is one (Chrome), else a <video>, inside a .wp-float so movieVideo() never takes it for
+// the movie. grabFrame itself may hand back black, so a dark one is tried again through the <video>.
 export function grabStill(vt: MediaStreamTrack, want: Size | null): Promise<Shot> {
   let pick: Looking | null = null;
   const lastLuma = () => pick?.luma ?? null;
@@ -36,7 +33,7 @@ export function grabStill(vt: MediaStreamTrack, want: Size | null): Promise<Shot
   };
   const viaVideo = function (): Promise<Shot> {
     const box = document.createElement('div');
-    box.className = 'wp-float';
+    box.className = NOT_THE_MOVIE;
     box.style.cssText =
       'position:fixed;left:-10000px;top:0;width:4px;height:4px;overflow:hidden;opacity:0;pointer-events:none';
     const v = document.createElement('video');
@@ -106,7 +103,6 @@ function imageCapture(vt: MediaStreamTrack): ImageCapture | null {
   }
 }
 
-// Mean brightness (0..255) of a frame, from a 32x18 copy; null if it can't be read.
 let lumaCanvas: HTMLCanvasElement | null = null;
 function frameLuma(src: CanvasImageSource): number | null {
   try {

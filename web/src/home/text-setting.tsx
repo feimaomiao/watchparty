@@ -1,4 +1,3 @@
-// A field that is saved as it is left, or on Enter. Escape puts back what it had.
 import type { ComponentProps, KeyboardEvent } from 'react';
 import { isIme } from '../ui/keys.ts';
 import { useHeld } from '../ui/use-held.ts';
@@ -9,7 +8,6 @@ export function TextSetting({
   ...props
 }: Omit<ComponentProps<'input'>, 'type' | 'value' | 'onChange' | 'onFocus' | 'onBlur' | 'onKeyDown'> & {
   value: string;
-  /** Something else is in it than it had. What `value` says after this is what it shows. */
   onSave: (typed: string) => void;
 }) {
   const held = useHeld(value);
@@ -19,7 +17,7 @@ export function TextSetting({
       e.preventDefault();
       e.currentTarget.blur();
     } else if (e.key === 'Escape' && held.value !== held.was) {
-      e.preventDefault(); // (what it is in stays open until the next one)
+      e.preventDefault();
       held.set(held.was);
     }
   }

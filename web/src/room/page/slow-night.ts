@@ -1,9 +1,8 @@
-// The slow-night pop-up (slowDue): stalls counted from the player's health (stall-telemetry.js).
 import { R } from './core.ts';
 import { slowDue, slowText } from '../link.ts';
 import { stream } from './page-host.ts';
 
-const told = new Set<string>(); // the items it was said for
+const told = new Set<string>();
 let slow: { item: string; seen: number; stalls: number[] } | null = null;
 
 export function slowTick(): void {
@@ -23,7 +22,6 @@ export function slowTick(): void {
     'network_check'
   );
 }
-/** bits/s: what comes in right now, and what the item plays at; 0 for what isn't known. */
 function rates(item: string, copy: boolean): { now: number; need: number } {
   try {
     if (!copy) {

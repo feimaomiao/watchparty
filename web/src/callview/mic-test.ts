@@ -1,4 +1,3 @@
-// The microphone's test in Settings, before a join.
 import { state } from '../overlay/page/core.ts';
 import { refreshDevices } from './devices.ts';
 import { stopMicMeter } from './mic.ts';
@@ -15,10 +14,9 @@ export function startMicTest(): void {
   const gen = ++V.micTestGen;
   navigator.mediaDevices
     .getUserMedia({ audio })
-    .then(null, () => navigator.mediaDevices.getUserMedia({ audio: true })) // chosen mic gone: default
+    .then(null, () => navigator.mediaDevices.getUserMedia({ audio: true }))
     .then(
       function (st) {
-        // stopped (settings closed, Join, a newer test) while the browser asked: never hold the mic twice
         if (gen !== V.micTestGen) {
           release(st);
           return;
@@ -31,9 +29,8 @@ export function startMicTest(): void {
       () => callNotify("Couldn't open the microphone for a test (permission?).")
     );
 }
-// Released on stop, when settings close, on join (never hold the mic twice) and on group leave.
 export function stopMicTest(): void {
-  V.micTestGen++; // a test still being asked won't land
+  V.micTestGen++;
   if (!state.micTest) return;
   release(state.micTest);
   state.micTest = null;

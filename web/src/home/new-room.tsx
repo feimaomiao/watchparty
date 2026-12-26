@@ -1,4 +1,3 @@
-// New room's form, in a dialog over the homepage.
 import { useRef } from 'react';
 import { Colors } from '../colors/colors.tsx';
 import { EpisodePick, WholePick } from '../shows/lists.tsx';
@@ -63,7 +62,7 @@ function Editor({ form }: { form: Form }) {
         onChange={e => form.rename(e.target.value)}
       />
       <div className="wp-ed-lbl">Shows and movies</div>
-      <RowList none={field}>
+      <RowList focusWhenEmpty={field}>
         {rows.map(row => (
           <Row key={row.id} row={row} form={form} />
         ))}
@@ -73,7 +72,6 @@ function Editor({ form }: { form: Form }) {
         the room). One that plays as it is comes whole either way.
       </div>
       <SearchBox search={form.search} field={field} onPick={form.add} float />
-      {/* (a first room needs a name and a show; the rest has good defaults) */}
       <details className="wp-ed-more">
         <summary>
           <b>More options</b>
@@ -84,7 +82,6 @@ function Editor({ form }: { form: Form }) {
         <GuestPicker guests={form.guests} />
       </details>
       <div className="wp-ed-foot">
-        {/* (in the foot, which stays in sight however far the options are scrolled) */}
         <div role="alert" data-wp="ednote" className="mr-auto self-center text-sm text-alert">
           {note}
         </div>

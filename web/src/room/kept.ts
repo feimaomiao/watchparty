@@ -4,13 +4,6 @@ import { roomSetting } from '../shared/room-settings.ts';
 import { number, shape } from '../shared/shape.ts';
 import type { Shaped } from '../shared/shape.ts';
 
-// -- a viewer's settings for a room: this browser's, and that room's only --
-// Each room keeps its own (2026-11-24; before that every room in a browser shared one value of each):
-// {at, v: {key: value}} under wp_room_set:<id>, by the keys those values had before. What's about the
-// browser rather than the room stays shared: the sign-in, the volume, the storage copies may take
-// (wp_lc_budget_gb: one disk), where they're saved and when watched ones go (wp_lc_store, wp_lc_clean,
-// wp_lc_movie_days), and the tests' own knobs.
-// Streaming only is the server's, per user per room (copy-pref).
 export const SET_KEY = 'wp_room_set:',
   SET_ROOMS_MAX = 60;
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
@@ -46,13 +39,19 @@ export function roomSettingPut(
     s = was ?? { v: dict<string>() };
   if (v === null) delete s.v[k];
   else s.v[k] = String(v);
+  keep(ls, id, s, now);
+  if (!was) pruneRoomSettings(ls);
+}
+export function startRoomSettingsEmpty(ls: Store, id: string, now: number): void {
+  keep(ls, id, { v: dict<string>() }, now);
+  pruneRoomSettings(ls);
+}
+function keep(ls: Store, id: string, s: Shaped<typeof readKept>, now: number): void {
   s.at = now;
   try {
     ls.setItem(SET_KEY + id, JSON.stringify(s));
   } catch {}
-  if (!was) pruneRoomSettings(ls);
 }
-// the rooms set longest ago go past SET_ROOMS_MAX (a deleted room's own go when this page hears of it)
 function pruneRoomSettings(ls: Store): void {
   const all = [];
   try {
@@ -64,9 +63,6 @@ function pruneRoomSettings(ls: Store): void {
     for (const x of all.slice(SET_ROOMS_MAX)) ls.removeItem(x.k);
   } catch {}
 }
-// A room from before its settings were its own starts with what this browser had for every room;
-// one made since (created, s, after `since`, ms: when this browser first ran this) with the defaults.
-// -> whether anything was taken over
 export function seedRoomSettings(
   ls: Store,
   id: string | null | undefined,

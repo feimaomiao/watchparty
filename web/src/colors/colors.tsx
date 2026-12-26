@@ -6,7 +6,6 @@ import { shownTheme, type Block, type Key } from './block.ts';
 import { ACCENTS, accentOf } from './math.ts';
 import { AnyColor, Swatch } from './swatch.tsx';
 
-/** The room's accent and background. */
 export function Colors({ block }: { block: Block }) {
   const now = useStore(block.store, s => s),
     theme = shownTheme(now),
@@ -61,7 +60,7 @@ export function Colors({ block }: { block: Block }) {
           focusableWhenDisabled={false}
           onClick={() => {
             block.pick('bg', '');
-            if (!block.store.get().theme?.bg) bg.current?.querySelector('input')?.focus(); // (not lost with the button)
+            if (!block.store.get().theme?.bg) bg.current?.querySelector('input')?.focus();
           }}
         >
           Auto

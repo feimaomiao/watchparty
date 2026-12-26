@@ -3,8 +3,7 @@ import type { CopyRecord, RollRecord } from './index-file.ts';
 import { copyMeta, recState, rollBytes } from './record.ts';
 import type { StoreKind } from './settings.ts';
 
-// A `storage` row's sizes, MB (storageReport). est: navigator.storage.estimate()'s; a folder store's
-// copies are outside it, so there only the budget limits them.
+// A folder store's copies are outside navigator.storage.estimate(), so there only the budget limits them.
 export function storageRow(est: StorageEstimate | null | undefined, copies: number, budget: number, store: StoreKind) {
   const mb = (b: number) => Math.round(b / 1e6),
     mbOf = (b: number | null) => (b == null ? null : mb(b));
@@ -22,9 +21,6 @@ export function storageRow(est: StorageEstimate | null | undefined, copies: numb
     leftMb: mb(left)
   };
 }
-// What a browser holds, for its `copies` row: counts, MB, and each copy as "label:state:MB[:w]"
-// (state d done, p partial, s stale, r a movie in pieces; w marked watched), oldest first, as many
-// whole entries as fit in max chars. copies/rolls: the index's records.
 export function copyLabel(rec: Parameters<typeof copyMeta>[0]): string {
   const m = copyMeta(rec);
   if (m.kind === 'episode') return (m.series ? m.series.slice(0, 14) + ' ' : '') + 'S' + m.season + 'E' + m.episode;

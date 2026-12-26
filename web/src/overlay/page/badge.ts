@@ -11,8 +11,6 @@ export function renderBadge(): void {
   chatButton(seen, seen ? '' : unreadBadge(state.unread));
   announce();
 }
-// 'wp-overlay' on window says the view changed (from renderBadge, which every
-// layout change, message and call snapshot passes through).
 export function overlayView(): OverlayView {
   const snap = state.callSnap,
     cv = callButtonView(snap),

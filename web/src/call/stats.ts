@@ -1,5 +1,3 @@
-// What a pair's getStats() says of it: rates, pictures that stand still, voices out of step with their picture.
-
 /** An entry of an RTCStatsReport, as far as it is read here: which fields it has depends on its type and the browser. */
 export interface Stat {
   id: string;
@@ -28,20 +26,20 @@ export interface Stat {
 
 /** One pair at one moment. The counters are totals so far, null is what the browser doesn't say. */
 export interface Sample {
-  inV: number; // bytes
+  inV: number;
   inA: number;
   outV: number;
   outA: number;
-  recv: number; // packets
+  recv: number;
   lost: number;
   jitterMs: number | null;
-  level: number; // the voice's, 0..1
-  inH: number | null; // the pictures' heights and frame rates
+  level: number;
+  inH: number | null;
   inFps: number | null;
   outH: number | null;
   outFps: number | null;
   rttMs: number | null;
-  cand: string | null; // the kinds of address in use here and there
+  cand: string | null;
   candRemote: string | null;
   avSkewMs: number | null;
   vFrames: number | null;
@@ -49,12 +47,9 @@ export interface Sample {
   codec: string | null;
 }
 
-// Cumulative counters for one pair out of an RTCStatsReport's values (an array). The
-// connection in use comes from transport.selectedCandidatePairId, falling back to the
-// nominated succeeded pair (WebKit may not expose the former). Candidate TYPES only —
-// never addresses. avSkewMs: how far this person's voice plays ahead (+) or behind (-) their
-// picture here, from each receiver's estimatedPlayoutTimestamp (sender time now playing; Chrome
-// reports it only for an audio+video pair that shares a stream, i.e. one it lip-syncs).
+// The pair in use comes from transport.selectedCandidatePairId, else the nominated succeeded pair: WebKit may not
+// expose the former. Candidate types only, never addresses. Chrome reports estimatedPlayoutTimestamp only for
+// audio and video that share a stream.
 export function collectStats(list: readonly Stat[]): Sample {
   const byId = new Map(list.map(s => [s.id, s]));
   let pairId: string | null = null,
@@ -105,7 +100,7 @@ export function collectStats(list: readonly Stat[]): Sample {
         if (s.frameHeight) c.outH = s.frameHeight;
         if (s.framesPerSecond) c.outFps = s.framesPerSecond;
         const mime = byId.get(s.codecId ?? '')?.mimeType;
-        if (mime) c.codec = mime.replace(/^.*\//, '').toLowerCase(); // 'vp9'
+        if (mime) c.codec = mime.replace(/^.*\//, '').toLowerCase();
       } else if (s.kind === 'audio') c.outA += s.bytesSent || 0;
     } else if (s.type === 'transport' && s.selectedCandidatePairId) {
       pairId = s.selectedCandidatePairId;
@@ -131,8 +126,6 @@ export function collectStats(list: readonly Stat[]): Sample {
   if (aPlay !== null && vPlay !== null) c.avSkewMs = Math.round(aPlay - vPlay);
   return c;
 }
-// Rates between two collectStats() samples dtMs apart. A counter that went DOWN means the
-// pair was rebuilt in between: count from zero rather than report a negative rate.
 type Counters = Pick<Sample, 'inV' | 'inA' | 'outV' | 'outA' | 'recv' | 'lost'>;
 export interface Rates {
   inKbps: number;
@@ -149,7 +142,7 @@ export function statsDelta(prev: Counters | null, cur: Counters, dtMs: number): 
   };
   const kbps = function (bytes: number) {
     return dtMs > 0 ? Math.round((bytes * 8) / dtMs) : 0;
-  }; // bytes*8/ms = kbps
+  };
   const recv = d('recv'),
     lost = d('lost');
   return {
@@ -161,18 +154,15 @@ export function statsDelta(prev: Counters | null, cur: Counters, dtMs: number): 
   };
 }
 
-/** How long someone's picture has stood still or crawled. */
 export interface Flow {
-  t: number; // when it was looked at
-  frames: number | null; // decoded, in all so far
-  pkts: number | null; // sound packets, likewise
+  t: number;
+  frames: number | null;
+  pkts: number | null;
   moveAt: number;
   heardAt: number;
   slowAt: number | null;
-  seen: boolean; // it has moved at all
+  seen: boolean;
 }
-// From one stats sample a second, and the last answer. A gap between samples (a sleeping tab) starts over: nothing
-// was looked at then. cam: theirs is on.
 export const FLOW = { gapMs: 4000, slowFps: 6 };
 type Now = Pick<Flow, 'frames' | 'pkts'> & { cam: boolean };
 export function flowStep(f: Flow | null, s: Now, now: number): Flow {
@@ -198,17 +188,10 @@ export function flowStep(f: Flow | null, s: Now, now: number): Flow {
     seen: f.seen || got > 0
   };
 }
-// Lip sync backstop (2026-10-12). Once a person's audio and video share a stream (attachLocal),
-// the browser re-aligns them every second by itself; this is for when that still fails. One
-// stats sample a second; only samples with a skew and a MOVING picture count (a camera that's
-// off or frozen reads as no answer, not as drift). AV.n bad samples in a row -> rebuild that
-// pair (a reload, for just that one person), at most once per AV.gapMs.
-// Audio in DTX (withDtx) sends next to nothing in silence and its playout estimate stands still:
-// a sample counts only while the sound flows too (AV.aPkts packets since the last, ~1 s), and one
-// in silence is skipped, not a reset (sampleStats).
+// Audio in DTX sends next to nothing in silence, and its playout estimate stands still.
 export const AV = { badMs: 400, n: 30, gapMs: 300000, aPkts: 40 };
 export interface AvWatch {
-  n: number; // bad samples in a row
+  n: number;
   healAt: number | null;
   heal: boolean;
 }
