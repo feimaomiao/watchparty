@@ -1,8 +1,8 @@
 // How a size is said, everywhere: in the units the storage limit is in (1 GB is 1024 MB), or two places would give one
 // movie two sizes.
 const KB = 1024,
-  MB = KB * 1024,
-  GB = MB * 1024;
+  MB = KB * 1024;
+export const GB = MB * 1024;
 
 /** "307 MB", "4.4 GB", "165 GB"; '?' for a size nobody knows. */
 export function sizeText(bytes: number | null | undefined): string {

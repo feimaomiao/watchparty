@@ -12,7 +12,6 @@ import type {
 } from '../../shared/protocol.gen.ts';
 import { channelsClose } from './channel.ts';
 import { BASE, R } from './core.ts';
-import { el } from '../dom.ts';
 import { whoOf } from '../home.ts';
 import { SET_KEY, seedRoomSettings } from '../kept.ts';
 import { pref, setPref } from './prefs.ts';
@@ -129,6 +128,18 @@ function joined(m: JoinedOut): void {
   if (want && /^[0-9a-f]{32}$/.test(want) && !m.timeline?.item) R.startItem(want, true);
 }
 
+/** Not on the room's list. It may have been, until now: out of the call and the chat too, whose buttons go with the rest. */
+function shutOut({ name = '', by = '' }: ErrorOut, ws: WebSocket): void {
+  ws.onclose = null; // (nothing reconnects)
+  ws.close();
+  window.__wpCall?.leave('not-invited');
+  if (window.__wpOverlay?.view().chat) window.__wpOverlay.chat();
+  channelsClose();
+  R.shut = { name, by };
+  R.joined = R.offline = false;
+  R.onTimeline(null, true); // (the info view says so)
+  status('');
+}
 function refused(m: ErrorOut, ws: WebSocket, reconnect: () => void): void {
   switch (m.reason) {
     case 'room-deleted': // moments ago (review R5)
@@ -136,18 +147,7 @@ function refused(m: ErrorOut, ws: WebSocket, reconnect: () => void): void {
       location.href = BASE + '/?deleted=';
       return;
     case 'not-invited':
-      ws.onclose = null;
-      ws.close();
-      R.shut = { name: m.name ?? '', by: m.by ?? '' };
-      R.joined = R.offline = false; // (closed on purpose: nothing reconnects)
-      // Somebody taken off the list was watching: out of the call and the chat too, as their buttons go (room.css)
-      window.__wpCall?.leave('not-invited');
-      if (window.__wpOverlay?.view().chat) window.__wpOverlay.chat();
-      channelsClose();
-      document.body.classList.add('wp-shut');
-      el('wp-info-body').role = 'status'; // (read out)
-      R.onTimeline(null, true); // (the info view says so)
-      return status('');
+      return shutOut(m, ws);
     case 'rooms-full':
       R.notice("This server keeps as many rooms as it can: the name wasn't saved. Delete a room first.");
       return R.renderRoomSet(); // (its field: no name again)

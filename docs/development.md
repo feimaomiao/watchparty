@@ -366,7 +366,8 @@ harness pages load as they are.
 - **A bare control**: a view writes no `<button>`, `<select>`, checkbox, radio or slider of its own. `Button` has the shared
   look; `PlainButton` has none, for a `wp-` class of `room.css`. A question before something is deleted is `createAsk()`
   (`ui/ask.ts`) with one `<AskDialog>` on the page, and what went wrong is said beside the button pressed: `confirm()` and
-  `alert()` stop the page, the player too. A search with results under it is `Found`.
+  `alert()` stop the page, the player too. A search with results under it is `Found`,
+  when a result has one thing to do (the header's have two).
 - **A new part of an npm package** (`@base-ui/react/popover`): a line in `web/src/ui-base.ts`, under the name it is imported
   by, and a component in `web/src/ui/`. A component made for Base UI's parts takes `data-slot`, as those there do: that is what
   gives it `box-sizing` and the page's font.

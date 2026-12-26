@@ -201,6 +201,7 @@
           drawn(R.renderInfo);
           is('invite-only', [R.infoShown(), $('wp-info').hidden, box.querySelector('h2').textContent, /^Ask bob to add you/.test(box.querySelector('p').textContent),
             [].map.call(box.querySelectorAll('button'), function (b) { return b.dataset.k; }), R.goHome()], [true, false, '“Private” is invite-only', true, ['rooms'], false]);
+          is('only that is left, and read out', [body.classList.contains('wp-shut'), box.role], [true, 'status']);
           R.shut = { name: '', by: '' }; drawn(R.renderInfo);
           is('no name, and nobody to ask', [box.querySelector('h2').textContent, box.querySelector('p').textContent],
             ['This room is invite-only', 'Ask whoever sent you the link to add you, then open the link again.']);

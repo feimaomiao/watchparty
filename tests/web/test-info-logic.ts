@@ -133,11 +133,13 @@ function make() {
     art?: string | null;
     small: boolean;
     on: boolean;
-  } = { mode: null, linger: 0, short: false, small: false, on: false };
+    shut: boolean;
+  } = { mode: null, linger: 0, short: false, small: false, on: false, shut: false };
   const view = createInfoView({
     show: (mode, linger) => Object.assign(stage, { mode, linger }),
     look: (_, short) => Object.assign(stage, { short }),
     backdrop: art => (stage.art = art),
+    shut: () => (stage.shut = true),
     picture: (small, on) => Object.assign(stage, { small, on })
   });
   const says = () => view.store.get().says,

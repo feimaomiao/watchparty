@@ -17,7 +17,7 @@ import { picksOf, playInfo } from './asks.ts';
 import type { PlayAnswer } from './asks.ts';
 import { holdFrame } from './frame.ts';
 import { R } from '../page/core.ts';
-import { whyNot } from '../page/jellyfin.ts';
+import { jellyfinWhy } from '../page/jellyfin.ts';
 import { msg } from '../page/stage.ts';
 import { send } from '../page/wire.ts';
 import { setMediaSession } from './media-session.ts';
@@ -113,7 +113,7 @@ export function loadItem(id: string, o: LoadOptions = {}): void {
       keepSignIn(null);
       location.reload();
     } else if (code === 'timeout') late(me);
-    else failed("Can't play this here: " + whyNot(e) + '.');
+    else failed("Can't play this here: " + jellyfinWhy(e) + '.');
   });
 }
 /**

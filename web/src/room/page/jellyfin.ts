@@ -54,16 +54,18 @@ export class HttpError extends CodedError {
   }
 }
 /** Why Jellyfin didn't answer, to stand inside a sentence. Our own errors say it themselves. */
-export function whyNot(e: unknown): string {
+export function jellyfinWhy(e: unknown): string {
   if (e instanceof HttpError)
     return e.status === 404 ? "Jellyfin doesn't have it" : `Jellyfin had a problem, ${e.status}`;
-  const code = codeOf(e),
-    { name, message } = thrown(e);
-  if (code === 'timeout') return 'Jellyfin took too long to answer';
-  if (code === 'auth') return 'you are signed out: reload the page';
-  // (each browser has its own words for a fetch that got nowhere)
-  if (name === 'TypeError' && /fetch|network|load failed/i.test(message)) return "Jellyfin can't be reached";
-  return message || String(e);
+  switch (codeOf(e)) {
+    case 'timeout':
+      return 'Jellyfin took too long to answer';
+    case 'unreachable':
+      return "Jellyfin can't be reached";
+    case 'auth':
+      return 'you are signed out: reload the page';
+  }
+  return thrown(e).message || String(e);
 }
 // A fetch has no timeout of its own: one that went quiet (a connection dead on a link that roamed
 // or slept) would leave a load on "Loading…", and the room waiting for this viewer. Past
@@ -89,6 +91,8 @@ export async function jf(
       body: body ? JSON.stringify(body) : undefined,
       keepalive,
       signal: ctrl.signal
+    }).catch(() => {
+      throw err('unreachable', plain + ' got nowhere'); // (each browser has words of its own for it)
     });
     if (r.status === 401) throw err('auth');
     if (!r.ok) throw new HttpError(r.status, plain);

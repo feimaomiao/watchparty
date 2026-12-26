@@ -3,7 +3,7 @@ import { CodedError } from '../../shared/errors.ts';
 import { readItems } from '../../shared/jellyfin.ts';
 import type { Item } from '../../shared/jellyfin.ts';
 import { R } from '../page/core.ts';
-import { jf, whyNot } from '../page/jellyfin.ts';
+import { jf, jellyfinWhy } from '../page/jellyfin.ts';
 import { msg, playerBack } from '../page/stage.ts';
 import { send } from '../page/wire.ts';
 
@@ -59,6 +59,6 @@ async function start(id: string, resume: boolean): Promise<void> {
 }
 export function startItem(id: string, resume = false): void {
   start(id, resume).catch((e: unknown) => {
-    msg("Couldn't open that item (" + whyNot(e) + ').');
+    msg("Couldn't open that item (" + jellyfinWhy(e) + ').');
   });
 }

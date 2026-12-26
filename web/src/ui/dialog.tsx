@@ -2,7 +2,7 @@
 // it was opened from.
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from 'cn';
-import type { ReactNode, RefObject } from 'react';
+import type { ComponentProps, ReactNode, RefObject } from 'react';
 import { Button, type ButtonProps } from './button.tsx';
 import { KEEP_KEYS, keepLost } from './popup-keys.ts';
 import { usePopupPlace } from './use-container.ts';
@@ -12,11 +12,42 @@ import { usePopupPlace } from './use-container.ts';
  * would go to the button behind it, and Escape close the Settings that one is in. In a microtask, as Base UI looks at what
  * has the focus before that, and gives it to nothing in a dialog that has it.
  */
-export function arrived(popup: HTMLElement | null) {
+function arrived(popup: HTMLElement | null) {
   queueMicrotask(() => {
     if (popup && !popup.contains(popup.ownerDocument.activeElement)) popup.focus({ preventScroll: true });
   });
   return keepLost(popup);
+}
+
+/** What a dialog is on the page, inside its Root: the shade, and the box over it. */
+export function DialogBox({
+  from,
+  form,
+  className,
+  ...props
+}: Omit<ComponentProps<typeof BaseDialog.Popup>, 'ref' | 'className'> & {
+  /** It lies where this shows. */
+  from: RefObject<HTMLElement | null>;
+  /** It has fields to fill in. */
+  form?: boolean | undefined;
+  className?: string;
+}) {
+  return (
+    <BaseDialog.Portal {...usePopupPlace(from)}>
+      <BaseDialog.Backdrop
+        data-slot="dialog-backdrop"
+        className={cn('fixed inset-0 z-(--wp-z-ui)', form ? 'bg-scrim-form' : 'bg-scrim')}
+        onMouseDown={e => e.preventDefault()} // (a right click would take the focus out, and the keys go with it)
+      />
+      <BaseDialog.Popup
+        ref={arrived}
+        data-slot="dialog"
+        {...KEEP_KEYS}
+        className={cn('fixed z-(--wp-z-ui) overflow-y-auto bg-page text-text shadow-pop outline-0', className)}
+        {...props}
+      />
+    </BaseDialog.Portal>
+  );
 }
 
 export function Dialog({
@@ -55,25 +86,17 @@ export function Dialog({
         if (!now) onClose();
       }}
     >
-      <BaseDialog.Portal {...usePopupPlace(from)}>
-        <BaseDialog.Backdrop
-          data-slot="dialog-backdrop"
-          className={cn('fixed inset-0 z-(--wp-z-ui)', form ? 'bg-scrim-form' : 'bg-scrim')}
-          onMouseDown={e => e.preventDefault()} // (a right click would take the focus out, and the keys go with it)
-        />
-        <BaseDialog.Popup
-          ref={arrived}
-          id={id}
-          data-slot="dialog"
-          aria-label={label}
-          initialFocus={first}
-          finalFocus={back ? () => back() ?? false : from}
-          {...KEEP_KEYS}
-          className={cn('fixed z-(--wp-z-ui) overflow-y-auto bg-page text-text shadow-pop outline-0', className)}
-        >
-          {children}
-        </BaseDialog.Popup>
-      </BaseDialog.Portal>
+      <DialogBox
+        from={from}
+        form={form}
+        id={id}
+        aria-label={label}
+        initialFocus={first}
+        finalFocus={back ? () => back() ?? false : from}
+        className={className}
+      >
+        {children}
+      </DialogBox>
     </BaseDialog.Root>
   );
 }

@@ -34,8 +34,7 @@ export function SearchBox({
     field = given ?? own;
   // Escape empties it, and what it is in stays (not every browser empties one by itself)
   function keys(e: KeyboardEvent<HTMLElement>) {
-    if (isIme(e)) return e.stopPropagation(); // (an input method has the arrows and Enter to itself)
-    if (e.key !== 'Escape' || !term) return;
+    if (e.key !== 'Escape' || !term || isIme(e)) return;
     search.clear();
     e.preventDefault();
     e.stopPropagation();

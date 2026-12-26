@@ -2,6 +2,7 @@
 // screen reader says which is marked and how many there are.
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import type { ReactElement, ReactNode } from 'react';
+import { isIme } from './keys.ts';
 
 export function Found<T>({
   field,
@@ -45,7 +46,12 @@ export function Found<T>({
       value={term}
       onValueChange={onType}
     >
-      <Autocomplete.Input render={field} />
+      <Autocomplete.Input
+        render={field}
+        onKeyDownCapture={e => {
+          if (isIme(e)) e.stopPropagation(); // (an input method has the arrows and Enter to itself)
+        }}
+      />
       <div data-slot="found" hidden={!up && !children} className={className}>
         <Autocomplete.List aria-label={label} data-slot="found-list">
           {items.map((item, i) => (

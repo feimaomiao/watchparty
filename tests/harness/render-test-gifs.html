@@ -290,17 +290,17 @@
       drop.click();
       return answer(true);
     }).then(function () {
-    ok('asked to remove it', asked[3].method === 'DELETE' && asked[3].path === '/rooms/harness1/gifs/' + DOG.id);
-    name.focus();
-    asked[3].yes(null);
-    list([WIDE, DANCE], 'remove', 'party_dog', 'Alice');
-    ok('the list follows, the form stays', all('.wp-gif-row', box).length === 2 && all('.wp-gif-row', box)[0] === rows[0] &&
-      document.activeElement === name && name.value === 'half-typed');
-    var heard = 0;
-    document.addEventListener('keydown', function () { heard++; }, { once: true });
-    var esc = key(name, 'Escape');
-    ok('Escape gives it up', esc.defaultPrevented && !one('.wp-gifform', box));
-    ok('and Settings, which hears keys on the document, stays', heard === 0);
+      ok('asked to remove it', asked[3].method === 'DELETE' && asked[3].path === '/rooms/harness1/gifs/' + DOG.id);
+      name.focus();
+      asked[3].yes(null);
+      list([WIDE, DANCE], 'remove', 'party_dog', 'Alice');
+      ok('the list follows, the form stays', all('.wp-gif-row', box).length === 2 && all('.wp-gif-row', box)[0] === rows[0] &&
+        document.activeElement === name && name.value === 'half-typed');
+      var heard = 0;
+      document.addEventListener('keydown', function () { heard++; }, { once: true });
+      var esc = key(name, 'Escape');
+      ok('Escape gives it up', esc.defaultPrevented && !one('.wp-gifform', box));
+      ok('and Settings, which hears keys on the document, stays', heard === 0);
     });
   }).then(function () {
     // -- your own --
@@ -429,12 +429,12 @@
     pickFile(f2, 'new one.gif');
     all('.wp-gif-row button', box)[0].click();
     return Promise.resolve(answer(true)).then(function () {
-    ok('asked for by its id', asked[n].method === 'DELETE' && asked[n].path === '/profile/gifs/' + MYCAT.id);
-    asked[n].yes(null);
-    key(one('.wp-gifform-name', f2), 'Enter');
-    asked[n + 1].yes(own('new_one', '9', 5, 5));
-    ok('not before the answer', shown() === 'cat,snail');
-    return wait(50);
+      ok('asked for by its id', asked[n].method === 'DELETE' && asked[n].path === '/profile/gifs/' + MYCAT.id);
+      asked[n].yes(null);
+      key(one('.wp-gifform-name', f2), 'Enter');
+      asked[n + 1].yes(own('new_one', '9', 5, 5));
+      ok('not before the answer', shown() === 'cat,snail');
+      return wait(50);
     }).then(function () {
       ok('removed and added, as answered', shown() === 'snail,new_one' && !one('.wp-gifform', box), shown());
       ok('...and the focus is back', document.activeElement === adds);

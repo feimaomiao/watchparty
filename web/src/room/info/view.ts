@@ -121,6 +121,7 @@ export function createInfoView(stage: Stage): InfoView {
   }
   function draw(): void {
     const now = whichMode();
+    if (R.shut) stage.shut();
     setMode(now);
     stage.picture(now === 'lobby' && home, !!R.TL?.item);
     if (!now) return;
