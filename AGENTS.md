@@ -50,6 +50,16 @@ and `uv.lock` (the Docker image installs from `uv.lock`). An npm package that en
 them, goes in `dependencies` (the image installs those); anything else in `devDependencies`. Run `npm install <pkg>`
 in a worktree of your own, never in the main checkout. Each worktree has its own `node_modules`: run `npm ci` in a new one.
 
+## Finding your way
+
+About half of what agents spend here goes on finding and reading code, so ask for less of it at a time.
+
+- **Text**: `git grep -n 'seek' -- web/src 'tests/*.ts'`, or `rg`. Both leave out vendored code, `web/dist/` and
+  `node_modules/`; `grep -r` doesn't. Quote a pattern with a `*`: at an unquoted `--include=*.ts` zsh stops before
+  grep starts.
+- **A doc**: `grep -n '^#' docs/development.md`, then the section.
+- **A diff**: `git diff --stat` first, then the files that matter. **A long log**: into a file, then its `tail`.
+
 ## Rules and what enforces them
 
 Every rule names the check that catches a break. "You" means nothing does: a review is the only thing
@@ -81,6 +91,7 @@ another process is editing.
 | The throwaway Jellyfin's address and container come from `tests/e2e_jellyfin/instance.ts`: each worktree has its own. `throwaway_jellyfin.sh down` when done, two is all there are | `test_throwaway_jellyfin.py`; you for the `down` |
 | A script that runs in Node is a `.ts` file, an ES module as strict as `web/src/` (the rows on `any`, on what can be erased and on maps below), checked with `tests/tsconfig.json`: [how](docs/development.md#writing-a-script-that-runs-in-node). Only three that harness pages load are `.js` | `tsc` and `eslint`; `test_web_lint.py` that none is a `.js` |
 | `pytest` runs on a `web/dist/` built from `web/` as it is now | `conftest.py` stops it |
+| A search prints nothing that isn't ours: a vendored or minified file is `-diff` in `.gitattributes` and listed in `.ignore` | `test_search.py` |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |
@@ -138,7 +149,7 @@ another process is editing.
 | Every served file is listed in `WEB_ASSETS` (`watchparty/assets.py`) and has one source, `web/<name>` or `web/src/<name>.ts(x)`. `web/` holds nothing else but `*-NOTICE.txt`, `src/` and `dist/` | `test_manifest.py` |
 | `web/dist/` is made by the build and never edited or committed | `.gitignore`; the next build writes over it |
 | What the image is built from is in `ci.yml`'s two path lists | `test_workflows.py` |
-| Never reformat or edit vendored files: they stay byte-for-byte upstream (`rnnoise-NOTICE.txt` pins a SHA-256). A new one needs a `<name>-NOTICE.txt` with version, source and license | `.prettierignore` and `&vendored` keep the formatters off; you for the rest |
+| Never reformat or edit vendored files: they stay byte-for-byte upstream (`rnnoise-NOTICE.txt` pins a SHA-256). A new one needs a `<name>-NOTICE.txt` with version, source and license | `.prettierignore` and `&vendored` keep the formatters off, `test_search.py` that searches do too; you for the rest |
 
 **Product, privacy, and infrastructure**
 
