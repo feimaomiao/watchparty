@@ -96,6 +96,7 @@ another process is editing.
 | `pytest` runs on a `web/dist/` built from `web/` as it is now | `conftest.py` stops it |
 | A search prints nothing that isn't ours: a vendored or minified file is `-diff` in `.gitattributes` and listed in `.ignore` | `test_search.py` |
 | What is in a file is written down nowhere (`tests/map.ts` reads it from the code). Each source folder has its line in [File layout](docs/development.md#file-layout) | `test_search.py` for the folders; you for the rest |
+| A test that runs `git init` or `git config` does it to its own folder, also while a commit hook's `GIT_DIR` names this repository | `run-tests.sh` unsets it (`test_precommit.py`), `conftest.py` for pytest |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |

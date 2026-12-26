@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import NotRequired, TypedDict
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,3 +55,21 @@ def test_prettier_matches_package_lock() -> None:
     assert hook["additional_dependencies"] == [f"prettier@{locked}"], (
         f"prettier hook {hook['additional_dependencies']} != package-lock.json prettier {locked}"
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for npm is a script with a #! line")
+def test_no_test_a_commit_runs_gets_the_hooks_repository(tmp_path: Path) -> None:
+    """Tests that made a repository of their own set core.bare in ours, twice."""
+    first = tmp_path / "npm"
+    first.write_text("#!/bin/sh\nenv\nexit 1\n", encoding="utf-8")
+    first.chmod(0o755)
+    hook = {
+        "GIT_DIR": str(ROOT / ".git"),
+        "GIT_INDEX_FILE": "index",
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+    }
+    got = subprocess.run(
+        ["bash", "run-tests.sh"], cwd=ROOT, env={**os.environ, **hook}, capture_output=True, encoding="utf-8"
+    )
+    assert "PATH=" in got.stdout, got.stderr
+    assert "GIT_DIR=" not in got.stdout and "GIT_INDEX_FILE=" not in got.stdout, "run-tests.sh: unset git's variables"

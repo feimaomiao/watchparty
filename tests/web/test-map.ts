@@ -5,8 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { map } from '../map.ts';
 
-// (a commit hook's GIT_DIR is this repository's)
-for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name];
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-e2e-'));
 const write = (file: string, ...lines: string[]) => {
   fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
