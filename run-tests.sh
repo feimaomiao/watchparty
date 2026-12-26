@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -u
 cd "$(dirname "$0")"
+unset $(git rev-parse --local-env-vars) # a commit hook's GIT_DIR: a test's `git init` would change this repository
 fast=1
 browser=1
 realtime=1

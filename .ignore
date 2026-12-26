@@ -1,0 +1,9 @@
+# What ripgrep, and the agents' search tools made of it, leave out: the files that are -diff in .gitattributes.
+# `rg --no-ignore` searches them.
+/.claude/skills/
+/web/hls.min.js
+/web/libpgs.js
+/web/libpgs.worker.js
+/web/rnnoise-worklet.js
+/web/subtitles-octopus.js
+/web/subtitles-octopus-worker.js

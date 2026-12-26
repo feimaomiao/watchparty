@@ -13,7 +13,7 @@ Documentation map (keep each fact in its home doc and link rather than duplicate
 - [docs/architecture.md](docs/architecture.md) — system topology, `/ws` wire protocol, HTTP routes
   and auth, browser build and boot chain, `window.__wpHost` contract, and design rationale.
 - [docs/development.md](docs/development.md) — local dev loop (with and without Jellyfin),
-  pre-commit hooks, test layers, end-to-end scripts, writing tests, CI, and the full file layout.
+  pre-commit hooks, test layers, end-to-end scripts, writing tests, CI, and what each folder is for.
 - [docs/telemetry.md](docs/telemetry.md) — telemetry rows, access/server logs, relay probe, server
   emote polling, and party-copy server internals.
 - [README.md](README.md) — host-facing features, Docker quickstart, self-hosting, settings,
@@ -50,6 +50,20 @@ and `uv.lock` (the Docker image installs from `uv.lock`). An npm package that en
 them, goes in `dependencies` (the image installs those); anything else in `devDependencies`. Run `npm install <pkg>`
 in a worktree of your own, never in the main checkout. Each worktree has its own `node_modules`: run `npm ci` in a new one.
 
+## Finding your way
+
+About half of what agents spend here goes on finding and reading code, so ask for less of it at a time.
+
+- **Where is it, who uses it**: `node tests/map.ts` lists every source folder with its files. With a folder it says what
+  each file exports and who imports it, with a file its functions and types by line, with a name where that is
+  (`node tests/map.ts web/src/copies`). It needs `npm ci`, no build. Then read those lines, not the file.
+- **Text**: `git grep -n 'seek' -- web/src 'tests/*.ts'`, or `rg`. Both leave out vendored code, `web/dist/` and
+  `node_modules/`; `grep -r` doesn't. Quote a pattern with a `*`: at an unquoted `--include=*.ts` zsh stops before
+  grep starts.
+- **A doc**: `grep -n '^#' docs/development.md`, then the section.
+- **A diff**: `git diff --stat` first, then the files that matter. **A long log**: into a file, then its `tail`.
+- **Several look-ups** that don't wait for each other's answer: in one step. Each step pays for the whole conversation again.
+
 ## Rules and what enforces them
 
 Every rule names the check that catches a break. "You" means nothing does: a review is the only thing
@@ -64,6 +78,7 @@ with the reason, a date it ends, and who approved it.
 | Work in a worktree of your own (`git worktree add`) and stage files by name. No `git stash`, `add -A`/`-u`, or checkout over uncommitted files: they take other agents' work | `.claude/hooks/git-guard.ts` in Claude Code; you in any other agent |
 | Run a test on older code with `node tests/on-commit.ts <commit> [--with <new test>] -- <command>` | the guard names it when it refuses a stash |
 | Never commit with `--no-verify`, never push a branch that was not made from `origin/main` | the guard; you in any other agent |
+| Once your pull request is merged, its worktree and local branch go: `git worktree remove`, `git branch -d`, without force. When one refuses, something isn't saved or merged: ask. Other agents' stay | You (GitHub deletes its own branch) |
 | Never weaken `ruff.toml`, `.prettierrc.json`, `.prettierignore` or `.pre-commit-config.yaml` (`&vendored` included), or add `# noqa` or a blanket type ignore, to get a commit through. A wrong rule changes in a commit of its own that says why | You |
 | `ruff` and `prettier` hook versions match `uv.lock` and `package-lock.json` | `test_precommit.py` |
 | No home folders, private addresses, host names or remarks about people in files or commit messages. Host notes go in `AGENTS.local.md` (gitignored) | `tests/private_details.py` (commit hook, CI). It knows shapes; names only from your own `git config watchparty.privateWords` |
@@ -81,6 +96,9 @@ another process is editing.
 | The throwaway Jellyfin's address and container come from `tests/e2e_jellyfin/instance.ts`: each worktree has its own. `throwaway_jellyfin.sh down` when done, two is all there are | `test_throwaway_jellyfin.py`; you for the `down` |
 | A script that runs in Node is a `.ts` file, an ES module as strict as `web/src/` (the rows on `any`, on what can be erased and on maps below), checked with `tests/tsconfig.json`: [how](docs/development.md#writing-a-script-that-runs-in-node). Only three that harness pages load are `.js` | `tsc` and `eslint`; `test_web_lint.py` that none is a `.js` |
 | `pytest` runs on a `web/dist/` built from `web/` as it is now | `conftest.py` stops it |
+| A search prints nothing that isn't ours: a vendored or minified file is `-diff` in `.gitattributes` and listed in `.ignore` | `test_search.py` |
+| What is in a file is written down nowhere (`tests/map.ts` reads it from the code). Each source folder has its line in [File layout](docs/development.md#file-layout) | `test_search.py` for the folders; you for the rest |
+| A test that runs `git init` or `git config` does it to its own folder, also while a commit hook's `GIT_DIR` names this repository | `run-tests.sh` unsets it (`test_precommit.py`), `conftest.py` for pytest |
 | A container gets named volumes, never a folder of the host: files go in with `docker exec` or `docker cp` | `test_docker_mounts.py` for scripts; you for a `docker run` typed by hand |
 | `open()`, `read_text()` and `write_text()` name their encoding | `ruff` (PLW1514); CI's Windows job |
 | Every Python function has types, in the tests too, and none is `typing.Any`: use a `TypedDict`, `jsonfile.Json`, or `object` for what is only passed on | `ruff` (ANN, TID251); `ty check` |
@@ -92,6 +110,7 @@ another process is editing.
 | The pages keep the ids, `wp-` classes, `data-*` attributes, `window.__wp*` hooks with their members, and storage keys the browser tests use (see [docs/development.md](docs/development.md#the-names-tests-hold-on-to)) | `test_page_names.py` for a name that is in no source any more (stylesheets don't count); `e2e.yml` for one on the wrong thing, and with `tsc` for a hook's members |
 | Wait for the thing itself, not a fixed time. A test that fails now and then is broken: find out why | You |
 | A new check is seen failing on the bug it is for, and a check that couldn't run never says OK | You; `test_deploy_smoke.py` for the deploy check |
+| A new test catches a break that no other test does: look for one to extend first | You |
 | A workflow job after a skipped one says when it runs. The check main requires, `test` in `ci.yml`, waits for every job that must pass | `test_workflows.py` |
 
 **Server (`watchparty/`)**
@@ -138,7 +157,7 @@ another process is editing.
 | Every served file is listed in `WEB_ASSETS` (`watchparty/assets.py`) and has one source, `web/<name>` or `web/src/<name>.ts(x)`. `web/` holds nothing else but `*-NOTICE.txt`, `src/` and `dist/` | `test_manifest.py` |
 | `web/dist/` is made by the build and never edited or committed | `.gitignore`; the next build writes over it |
 | What the image is built from is in `ci.yml`'s two path lists | `test_workflows.py` |
-| Never reformat or edit vendored files: they stay byte-for-byte upstream (`rnnoise-NOTICE.txt` pins a SHA-256). A new one needs a `<name>-NOTICE.txt` with version, source and license | `.prettierignore` and `&vendored` keep the formatters off; you for the rest |
+| Never reformat or edit vendored files: they stay byte-for-byte upstream (`rnnoise-NOTICE.txt` pins a SHA-256). A new one needs a `<name>-NOTICE.txt` with version, source and license | `.prettierignore` and `&vendored` keep the formatters off, `test_search.py` that searches do too; you for the rest |
 
 **Product, privacy, and infrastructure**
 
@@ -147,6 +166,8 @@ another process is editing.
 | Call media is browser-to-browser (WebRTC mesh); the server only relays signaling. No server-side media relay or SFU (see [docs/architecture.md](docs/architecture.md)) | You |
 | Never log or store a Jellyfin access token. `watchparty.log` and `telemetry.jsonl` hold usernames, IPs and watch history: never paste them unredacted into issues, PRs or tests | You |
 | [web/help.html](web/help.html) follows any change viewers see, [README.md](README.md) any setting or security change | You |
+| A new setting is one of three: everyone's in a room, a person's in one room, or a person's in every room. One room's never reach another. Ask when the request doesn't say which | You |
+| Nobody deploys to a host or restarts its server unasked, or while somebody is watching | You |
 | Never register a self-hosted GitHub Actions runner here (see [docs/development.md](docs/development.md#ci)) | You |
 
 ## Agent skills

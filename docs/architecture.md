@@ -75,7 +75,7 @@ One `aiohttp` application on one port, wired in `watchparty/app.py`:
   `RoomGifs.forget`), and a start sweeps the files nothing names, except when the list was missing or couldn't
   be read: then every one would look like nobody's.
 
-Subsystems by package (see [docs/development.md](development.md#file-layout) for every file):
+Subsystems by package (`node tests/map.ts watchparty` for every file):
 - `watchparty/chat/` — `Hub`, `Room`, `HistoryStore`, per-socket `Outbox`, stickers, 7TV emote
   resolution/polling (`docs/telemetry.md#emote-sets-on-the-server`), and the rules of a set of GIFs, a
   room's or a person's (`gifs.py`).

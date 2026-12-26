@@ -3,5 +3,13 @@
 * text=auto eol=lf
 # Vendored agent skill (impeccable): keep upstream's bytes, so the sh script stays LF and the .cmd CRLF
 # on Windows checkouts with core.autocrlf=true.
-.claude/skills/** -text
+.claude/skills/** -text -diff
 .agents/skills/** -text
+# -diff: `git grep` and `git diff` name what is not ours in one line and don't print it (a search for "seek" was
+# 1 MB, 26 KB of it ours). `git grep -a` and `git diff --text` do. .ignore says the same to ripgrep.
+web/hls.min.js -diff
+web/libpgs.js -diff
+web/libpgs.worker.js -diff
+web/rnnoise-worklet.js -diff
+web/subtitles-octopus.js -diff
+web/subtitles-octopus-worker.js -diff
